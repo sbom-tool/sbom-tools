@@ -45,10 +45,8 @@ fn schema() -> Value {
     serde_json::from_str(&text).expect("schema is JSON")
 }
 
-fn as_of() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-        .expect("valid instant")
-        .with_timezone(&chrono::Utc)
+fn as_of() -> jiff::Timestamp {
+    sbom_tools::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant")
 }
 
 /// Files under the SBOM directories that are not SBOMs (sidecars, docs,
@@ -127,9 +125,7 @@ fn deadline_check(
     profile: PqcProfile,
     category: Option<CnsaCategory>,
 ) -> ComplianceResult {
-    let instant = chrono::DateTime::parse_from_rfc3339(as_of)
-        .expect("valid instant")
-        .with_timezone(&chrono::Utc);
+    let instant = sbom_tools::utils::time::parse_rfc3339(as_of).expect("valid instant");
     let mut checker = ComplianceChecker::new(level)
         .with_as_of(instant)
         .with_pqc_mode(PqcMode::Deadline)

@@ -4,7 +4,9 @@ use super::mapping::ProductMapper;
 use crate::enrichment::source::{JsonCache, namespaced_cache_dir};
 use crate::enrichment::stats::EnrichmentError;
 use crate::model::{Component, EolInfo, EolStatus};
-use chrono::NaiveDate;
+use crate::utils::time::TimestampExt as _;
+use crate::utils::time::WholeDays as _;
+use jiff::civil::Date;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -28,11 +30,11 @@ pub enum DateOrBool {
 }
 
 impl DateOrBool {
-    /// Parse as a `NaiveDate`, if the value is a date string.
+    /// Parse as a `Date`, if the value is a date string.
     #[must_use]
-    pub fn as_date(&self) -> Option<NaiveDate> {
+    pub fn as_date(&self) -> Option<Date> {
         match self {
-            Self::Date(s) => NaiveDate::parse_from_str(s, "%Y-%m-%d").ok(),
+            Self::Date(s) => crate::utils::time::parse_date(s).ok(),
             Self::Bool(_) => None,
         }
     }
@@ -47,8 +49,8 @@ impl DateOrBool {
         match self {
             Self::Bool(b) => *b,
             Self::Date(s) => {
-                if let Ok(date) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
-                    let today = chrono::Utc::now().date_naive();
+                if let Ok(date) = crate::utils::time::parse_date(s) {
+                    let today = jiff::Timestamp::now().date_utc();
                     date <= today
                 } else {
                     false
@@ -471,20 +473,20 @@ fn match_cycle<'a>(version: &str, cycles: &'a [EolCycle]) -> Option<&'a EolCycle
 
 /// Compute EOL status and info from a matched cycle.
 fn compute_eol_info(product: &str, cycle: &EolCycle) -> EolInfo {
-    let today = chrono::Utc::now().date_naive();
+    let today = jiff::Timestamp::now().date_utc();
     let eol_date = cycle.eol.as_date();
     let support_end_date = cycle.support.as_ref().and_then(DateOrBool::as_date);
     let latest_release_date = cycle
         .latest_release_date
         .as_ref()
-        .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
+        .and_then(|s| crate::utils::time::parse_date(s).ok());
 
     let is_lts = cycle.lts.as_ref().is_some_and(|v| match v {
         DateOrBool::Bool(b) => *b,
         DateOrBool::Date(_) => true, // If there's an LTS date, it's LTS
     });
 
-    let days_until_eol = eol_date.map(|d| (d - today).num_days());
+    let days_until_eol = eol_date.map(|d| (d - today).whole_days());
 
     let status = compute_eol_status(&cycle.eol, cycle.support.as_ref(), days_until_eol);
 
@@ -547,10 +549,7 @@ mod tests {
     #[test]
     fn test_date_or_bool_date() {
         let d = DateOrBool::Date("2025-04-30".to_string());
-        assert_eq!(
-            d.as_date(),
-            Some(NaiveDate::from_ymd_opt(2025, 4, 30).unwrap())
-        );
+        assert_eq!(d.as_date(), Some(jiff::civil::date(2025, 4, 30)));
     }
 
     #[test]
@@ -606,7 +605,7 @@ mod tests {
         assert_eq!(cycle.latest.as_deref(), Some("3.11.8"));
         // The parsed date, not `is_reached()`: 2027-10-31 is only in the
         // future until it passes (test_date_or_bool_future_date covers that).
-        assert_eq!(cycle.eol.as_date(), NaiveDate::from_ymd_opt(2027, 10, 31));
+        assert_eq!(cycle.eol.as_date(), Some(jiff::civil::date(2027, 10, 31)));
     }
 
     #[test]

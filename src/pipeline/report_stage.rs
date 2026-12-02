@@ -250,9 +250,8 @@ mod tests {
         let new_sbom = NormalizedSbom::default();
 
         // The shared test clock (tests/common/clock.rs).
-        let as_of = chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-            .expect("valid instant")
-            .with_timezone(&chrono::Utc);
+        let as_of =
+            crate::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant");
         let make_config = |with_compliance: bool| {
             let (old_cra, new_cra) = if with_compliance {
                 let checker = ComplianceChecker::new(ComplianceLevel::CraPhase2).with_as_of(as_of);

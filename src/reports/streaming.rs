@@ -32,7 +32,8 @@
 use super::{ReportConfig, ReportError, ReportFormat, ReportGenerator, ReportType, WriterReporter};
 use crate::diff::DiffResult;
 use crate::model::NormalizedSbom;
-use chrono::Utc;
+use crate::utils::time::TimestampExt as _;
+use jiff::Timestamp;
 use serde::Serialize;
 use std::io::Write;
 
@@ -243,7 +244,7 @@ impl<'w, W: Write> StreamingJsonWriter<'w, W> {
                 name: "sbom-tools".to_string(),
                 version: env!("CARGO_PKG_VERSION").to_string(),
             },
-            generated_at: Utc::now().to_rfc3339(),
+            generated_at: Timestamp::now().to_rfc3339(),
             old_sbom: SbomInfo {
                 format: old_sbom.document.format.to_string(),
                 file_path: config.metadata.old_sbom_path.clone(),
@@ -495,7 +496,7 @@ impl<'w, W: Write> NdjsonWriter<'w, W> {
             type_: "metadata",
             tool: "sbom-tools",
             version: env!("CARGO_PKG_VERSION"),
-            generated_at: Utc::now().to_rfc3339(),
+            generated_at: Timestamp::now().to_rfc3339(),
             old_sbom_format: old_sbom.document.format.to_string(),
             new_sbom_format: new_sbom.document.format.to_string(),
             old_component_count: old_sbom.component_count(),

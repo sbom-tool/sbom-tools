@@ -146,12 +146,8 @@ fn validate_json_names_the_sbom_it_read() {
     assert!(from_stdin["subject"].get("file_name").is_none());
     assert_eq!(from_stdin["subject"]["sha256"], digest.as_str());
     let as_of = from_stdin["as_of"].as_str().expect("as_of");
-    let instant = chrono::DateTime::parse_from_rfc3339(as_of).expect("an RFC 3339 instant");
-    assert_eq!(
-        instant.timestamp_subsec_nanos(),
-        0,
-        "to the second: {as_of}"
-    );
+    let instant = sbom_tools::utils::time::parse_rfc3339(as_of).expect("an RFC 3339 instant");
+    assert_eq!(instant.subsec_nanosecond(), 0, "to the second: {as_of}");
 }
 
 #[test]

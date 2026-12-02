@@ -20,10 +20,8 @@ use sbom_tools::quality::{ComplianceChecker, ComplianceLevel};
 pub const AS_OF: &str = "2026-10-12T00:00:00Z";
 
 /// [`AS_OF`] as a timestamp, for fixture dates relative to it.
-pub fn as_of() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339(AS_OF)
-        .expect("valid AS_OF")
-        .with_timezone(&chrono::Utc)
+pub fn as_of() -> jiff::Timestamp {
+    sbom_tools::utils::time::parse_rfc3339(AS_OF).expect("valid AS_OF")
 }
 
 /// A compliance checker that evaluates at [`AS_OF`].

@@ -1,6 +1,8 @@
 //! CISA KEV (Known Exploited Vulnerabilities) catalog data structures.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use crate::utils::time::WholeDays as _;
+use jiff::Timestamp;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -66,13 +68,13 @@ pub struct KevEntry {
     /// Vulnerability name
     pub vulnerability_name: String,
     /// Date added to KEV catalog
-    pub date_added: DateTime<Utc>,
+    pub date_added: Timestamp,
     /// Short description
     pub description: String,
     /// Required action
     pub required_action: String,
     /// Due date for remediation
-    pub due_date: DateTime<Utc>,
+    pub due_date: Timestamp,
     /// Whether known to be used in ransomware campaigns
     pub known_ransomware_use: bool,
     /// Additional notes
@@ -104,13 +106,13 @@ impl KevEntry {
     /// Check if remediation is overdue
     #[must_use]
     pub fn is_overdue(&self) -> bool {
-        Utc::now() > self.due_date
+        Timestamp::now() > self.due_date
     }
 
     /// Days until due date (negative if overdue)
     #[must_use]
     pub fn days_until_due(&self) -> i64 {
-        (self.due_date - Utc::now()).num_days()
+        (self.due_date - Timestamp::now()).whole_days()
     }
 }
 
@@ -122,7 +124,7 @@ pub struct KevCatalog {
     /// Catalog version
     pub version: String,
     /// When the catalog was last updated
-    pub last_updated: DateTime<Utc>,
+    pub last_updated: Timestamp,
     /// Total count of entries
     pub count: usize,
 }
@@ -134,7 +136,7 @@ impl KevCatalog {
         Self {
             entries: HashMap::new(),
             version: String::new(),
-            last_updated: Utc::now(),
+            last_updated: Timestamp::now(),
             count: 0,
         }
     }
@@ -155,7 +157,7 @@ impl KevCatalog {
         Self {
             entries,
             version: response.catalog_version,
-            last_updated: Utc::now(),
+            last_updated: Timestamp::now(),
             count,
         }
     }
@@ -220,12 +222,11 @@ impl Default for KevCatalog {
     }
 }
 
-/// Parse KEV date format (YYYY-MM-DD) to `DateTime`<Utc>
-fn parse_kev_date(date_str: &str) -> Option<DateTime<Utc>> {
-    NaiveDate::parse_from_str(date_str, "%Y-%m-%d")
+/// Parse KEV date format (YYYY-MM-DD) to a UTC-midnight `Timestamp`
+fn parse_kev_date(date_str: &str) -> Option<Timestamp> {
+    crate::utils::time::parse_date(date_str)
         .ok()
-        .and_then(|d| d.and_hms_opt(0, 0, 0))
-        .map(|dt| DateTime::from_naive_utc_and_offset(dt, Utc))
+        .map(crate::utils::time::midnight_utc)
 }
 
 /// Normalize CVE ID for consistent lookup
@@ -240,7 +241,7 @@ mod tests {
     #[test]
     fn test_parse_kev_date() {
         let date = parse_kev_date("2024-01-15").unwrap();
-        assert_eq!(date.format("%Y-%m-%d").to_string(), "2024-01-15");
+        assert_eq!(date.strftime("%Y-%m-%d").to_string(), "2024-01-15");
     }
 
     #[test]
@@ -279,10 +280,10 @@ mod tests {
                 vendor_project: "Test".to_string(),
                 product: "Test".to_string(),
                 vulnerability_name: "Test".to_string(),
-                date_added: Utc::now(),
+                date_added: Timestamp::now(),
                 description: "Test".to_string(),
                 required_action: "Test".to_string(),
-                due_date: Utc::now(),
+                due_date: Timestamp::now(),
                 known_ransomware_use: false,
                 notes: None,
             },

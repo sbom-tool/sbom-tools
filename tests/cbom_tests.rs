@@ -20,10 +20,8 @@ const FIXTURES_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures"
 /// Pinned evaluation instant for certificate-expiry assertions, so no test
 /// changes verdict as real time passes (cbom-quantum-ready's certificate
 /// expires on 2029-01-01).
-fn as_of(rfc3339: &str) -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339(rfc3339)
-        .expect("valid timestamp")
-        .with_timezone(&chrono::Utc)
+fn as_of(rfc3339: &str) -> jiff::Timestamp {
+    sbom_tools::utils::time::parse_rfc3339(rfc3339).expect("valid timestamp")
 }
 
 fn fixture_path(name: &str) -> std::path::PathBuf {

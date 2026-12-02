@@ -1972,7 +1972,7 @@ mod model_tests {
         // Same bytes MUST produce the same hash — this is the diff
         // engine's identity check and the incremental cache key. This doc
         // deliberately has NO timestamp: parsers previously substituted
-        // Utc::now(), making every parse of a timestamp-less document
+        // Timestamp::now(), making every parse of a timestamp-less document
         // content-unique.
         let mut sbom2 = parse_sbom_str(content).unwrap();
         sbom2.calculate_content_hash();

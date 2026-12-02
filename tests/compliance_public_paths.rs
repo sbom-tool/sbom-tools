@@ -102,7 +102,7 @@ fn every_public_compliance_function_resolves() {
     let _: fn(ComplianceLevel, &Violation) -> String = finding_key::<Violation>;
     let _: for<'a> fn(&'a Violation) -> std::borrow::Cow<'a, str> = finding_subject::<Violation>;
     let _: fn(ComplianceLevel) -> &'static str = generic_rule_id_for_level;
-    let _: fn(&str) -> Result<chrono::DateTime<chrono::Utc>, String> = parse_as_of;
+    let _: fn(&str) -> Result<jiff::Timestamp, String> = parse_as_of;
     let _: fn(&str) -> Result<&'static str, String> = resolve_rule_id;
     let _: fn(&RuleCatalogFilter) -> Vec<RuleCatalogEntry> = rule_catalog;
     let _: fn(&str) -> Option<RuleCatalogEntry> = rule_catalog_entry;

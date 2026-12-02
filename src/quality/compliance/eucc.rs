@@ -130,7 +130,7 @@ impl ComplianceChecker {
                     category: ViolationCategory::DocumentMetadata,
                     message: format!(
                         "[EUCC] EUCC certificate has expired (valid-until {})",
-                        until.format("%Y-%m-%d")
+                        until.strftime("%Y-%m-%d")
                     ),
                     element: None,
                     requirement: "EUCC Substantial: certificate validity".to_string(),
@@ -143,16 +143,23 @@ impl ComplianceChecker {
                     severity_override: None,
                     deadline: None,
                     field: None,
-                    observed: observed(&until.format("%Y-%m-%d").to_string()),
+                    observed: observed(&until.strftime("%Y-%m-%d").to_string()),
                 });
             }
-            Some(until) if until <= ctx.ev.as_of() + chrono::Duration::days(180) => {
+            Some(until)
+                if until
+                    <= ctx
+                        .ev
+                        .as_of()
+                        .checked_add(crate::utils::time::days(180))
+                        .unwrap_or(jiff::Timestamp::MAX) =>
+            {
                 violations.push(Violation {
                     severity: ViolationSeverity::Warning,
                     category: ViolationCategory::DocumentMetadata,
                     message: format!(
                         "[EUCC] EUCC certificate expires within 180 days ({})",
-                        until.format("%Y-%m-%d")
+                        until.strftime("%Y-%m-%d")
                     ),
                     element: None,
                     requirement: "EUCC Substantial: certificate validity".to_string(),
@@ -165,7 +172,7 @@ impl ComplianceChecker {
                     severity_override: None,
                     deadline: None,
                     field: None,
-                    observed: observed(&until.format("%Y-%m-%d").to_string()),
+                    observed: observed(&until.strftime("%Y-%m-%d").to_string()),
                 });
             }
             Some(_) => {}

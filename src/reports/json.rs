@@ -4,7 +4,8 @@ use super::{ReportConfig, ReportError, ReportFormat, ReportGenerator, ReportType
 use crate::diff::DiffResult;
 use crate::model::{Component, NormalizedSbom, VulnerabilityRef};
 use crate::quality::ComplianceResult;
-use chrono::{DateTime, Utc};
+use crate::utils::time::TimestampExt as _;
+use jiff::Timestamp;
 use serde::Serialize;
 
 /// JSON report generator
@@ -69,7 +70,7 @@ impl ReportGenerator for JsonReporter {
                     name: "sbom-tools".to_string(),
                     version: env!("CARGO_PKG_VERSION").to_string(),
                 },
-                generated_at: Utc::now().to_rfc3339(),
+                generated_at: Timestamp::now().to_rfc3339(),
                 old_sbom: SbomInfo {
                     format: old_sbom.document.format.to_string(),
                     file_path: config.metadata.old_sbom_path.clone(),
@@ -224,7 +225,7 @@ impl ReportGenerator for JsonReporter {
                     name: "sbom-tools".to_string(),
                     version: env!("CARGO_PKG_VERSION").to_string(),
                 },
-                generated_at: Utc::now().to_rfc3339(),
+                generated_at: Timestamp::now().to_rfc3339(),
                 sbom: SbomInfo {
                     format: sbom.document.format.to_string(),
                     file_path: config.metadata.old_sbom_path.clone(),
@@ -651,7 +652,7 @@ impl From<&VulnerabilityRef> for VulnerabilityView {
     }
 }
 
-fn rfc3339(dt: DateTime<Utc>) -> String {
+fn rfc3339(dt: Timestamp) -> String {
     dt.to_rfc3339()
 }
 

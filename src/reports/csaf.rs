@@ -45,7 +45,9 @@ pub fn emit_csaf(sbom: &NormalizedSbom, options: &CsafEmitOptions) -> Result<Str
 }
 
 fn build_csaf_document(sbom: &NormalizedSbom, opt: &CsafEmitOptions) -> CsafDocOut {
-    let now_rfc3339 = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let now_rfc3339 = jiff::Timestamp::now()
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+        .to_string();
 
     // Build product_tree and a (component_id) → product_id index.
     let mut product_index: BTreeMap<String, String> = BTreeMap::new();
@@ -143,7 +145,7 @@ fn build_csaf_document(sbom: &NormalizedSbom, opt: &CsafEmitOptions) -> CsafDocO
     let document_id = opt.document_id.clone().unwrap_or_else(|| {
         format!(
             "sbom-tools-vex-{}",
-            chrono::Utc::now().format("%Y%m%d%H%M%S")
+            jiff::Timestamp::now().strftime("%Y%m%d%H%M%S")
         )
     });
 

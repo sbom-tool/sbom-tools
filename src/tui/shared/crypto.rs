@@ -365,7 +365,10 @@ pub fn certificate_detail_lines(
     }
     lines.push(Line::raw(""));
     if let Some(nb) = &cert.not_valid_before {
-        lines.push(Line::from(format!("Valid From: {}", nb.format("%Y-%m-%d"))));
+        lines.push(Line::from(format!(
+            "Valid From: {}",
+            nb.strftime("%Y-%m-%d")
+        )));
     }
     if let Some(na) = &cert.not_valid_after {
         let color = if cert.is_expired() {
@@ -385,7 +388,7 @@ pub fn certificate_detail_lines(
         lines.push(Line::from(vec![
             Span::raw("Valid To:   "),
             Span::styled(
-                na.format("%Y-%m-%d").to_string(),
+                na.strftime("%Y-%m-%d").to_string(),
                 Style::default().fg(color),
             ),
             Span::styled(status_label, Style::default().fg(color)),
@@ -447,13 +450,13 @@ pub fn key_material_detail_lines(
     }
     lines.push(Line::raw(""));
     if let Some(d) = &mat.creation_date {
-        lines.push(Line::from(format!("Created:   {}", d.format("%Y-%m-%d"))));
+        lines.push(Line::from(format!("Created:   {}", d.strftime("%Y-%m-%d"))));
     }
     if let Some(d) = &mat.activation_date {
-        lines.push(Line::from(format!("Activated: {}", d.format("%Y-%m-%d"))));
+        lines.push(Line::from(format!("Activated: {}", d.strftime("%Y-%m-%d"))));
     }
     if let Some(d) = &mat.expiration_date {
-        lines.push(Line::from(format!("Expires:   {}", d.format("%Y-%m-%d"))));
+        lines.push(Line::from(format!("Expires:   {}", d.strftime("%Y-%m-%d"))));
     }
 
     lines
@@ -628,7 +631,7 @@ mod tests {
         let empty = NormalizedSbom::default();
         let refs = CryptoRefLookup::new(&empty);
         let cert = CertificateProperties::new()
-            .with_not_valid_after(chrono::Utc::now() + chrono::Duration::days(365));
+            .with_not_valid_after(jiff::Timestamp::now() + crate::utils::time::days(365));
         let mut cert = cert;
         cert.signature_algorithm_ref = Some("sig-algo-ref".to_string());
         cert.subject_public_key_ref = Some("pubkey-ref".to_string());
@@ -673,7 +676,7 @@ mod tests {
         let mut mat =
             RelatedCryptoMaterialProperties::new(crate::model::CryptoMaterialType::PrivateKey);
         mat.algorithm_ref = Some("algo-ref".to_string());
-        mat.creation_date = Some(chrono::Utc::now());
+        mat.creation_date = Some(jiff::Timestamp::now());
         mat.secured_by = Some(crate::model::SecuredBy {
             mechanism: "HSM".to_string(),
             algorithm_ref: None,

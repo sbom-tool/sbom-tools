@@ -9,6 +9,8 @@ use super::shared::{
 use super::ssdf::{cdxa_note, standard_references_eucc};
 use super::*;
 use crate::model::{AttestationRuleFamily, EvidenceLevel};
+use crate::utils::time::TimestampExt as _;
+use crate::utils::time::WholeDays as _;
 
 /// Why the class-conditional checks (EUCC reference, conformity-module
 /// certificate) did not run: they depend on the product class, which the
@@ -264,7 +266,7 @@ impl ComplianceChecker {
         ) {
             violations.push(future);
         } else {
-            let age_days = (now - doc.created).num_days();
+            let age_days = (now - doc.created).whole_days();
             if age_days > 90 {
                 violations.push(Violation {
                     severity: ViolationSeverity::Warning,
@@ -285,7 +287,7 @@ impl ComplianceChecker {
                     field: None,
                     observed: observed(
                         &doc.created
-                            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                            .to_rfc3339_secs(),
                     ),
                 });
             } else if age_days > 30 {
@@ -308,7 +310,7 @@ impl ComplianceChecker {
                     field: None,
                     observed: observed(
                         &doc.created
-                            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                            .to_rfc3339_secs(),
                     ),
                 });
             }
@@ -1025,16 +1027,13 @@ impl ComplianceChecker {
     /// Internal entry point taking an explicit `now` so tests can pin it.
     pub(crate) fn check_article_14_readiness_at(
         &self,
-        now: chrono::DateTime<chrono::Utc>,
+        now: jiff::Timestamp,
         violations: &mut Vec<Violation>,
     ) {
         // Article 14 reporting-obligation deadline.
         // CRA enters into force 2024-12-10; reporting obligations apply
         // 21 months later on 2026-09-11.
-        let deadline: chrono::DateTime<chrono::Utc> =
-            chrono::DateTime::parse_from_rfc3339("2026-09-11T00:00:00Z")
-                .expect("hard-coded deadline literal is RFC-3339")
-                .into();
+        let deadline = crate::utils::time::utc(2026, 9, 11, 0, 0, 0);
         let art_14_active = now >= deadline;
         // Severity escalation by product class: when class is explicitly set
         // and ≥ ImportantClass2, post-deadline missing channels become Errors

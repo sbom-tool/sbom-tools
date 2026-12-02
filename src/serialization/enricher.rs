@@ -5,6 +5,7 @@
 
 use crate::model::{NormalizedSbom, VexJustification, VexState, VexStatus, VulnerabilityRef};
 use crate::parsers::cyclonedx_analysis;
+use crate::utils::time::TimestampExt as _;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
@@ -422,7 +423,7 @@ fn inject_spdx2_annotations(doc: &mut Value, sbom: &NormalizedSbom) {
             for vuln in &comp.vulnerabilities {
                 annots.push(serde_json::json!({
                     "annotator": "Tool: sbom-tools",
-                    "annotationDate": chrono::Utc::now().to_rfc3339(),
+                    "annotationDate": jiff::Timestamp::now().to_rfc3339(),
                     "annotationType": "REVIEW",
                     "comment": format!(
                         "Vulnerability {}: {}",

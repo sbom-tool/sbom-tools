@@ -2,8 +2,6 @@
 
 #[path = "common/clock.rs"]
 mod clock;
-
-use chrono::{TimeZone, Utc};
 use clock::checker;
 use sbom_tools::diff::DiffEngine;
 use sbom_tools::model::{
@@ -26,7 +24,7 @@ fn base_document_metadata() -> DocumentMetadata {
         spec_version: "1.6".to_string(),
         serial_number: Some("urn:uuid:00000000-0000-0000-0000-000000000000".to_string()),
         doc_version: None,
-        created: Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(),
+        created: sbom_tools::utils::time::utc(2026, 1, 1, 0, 0, 0),
         created_unparsed: None,
         creators: vec![Creator {
             creator_type: CreatorType::Organization,
@@ -465,7 +463,7 @@ fn diff_json_report_honours_adjacent_cra_sidecar_per_sbom() {
     let parsed_new = parse_sbom_str(SIDECAR_PARITY_SBOM).expect("parse new SBOM");
     let sidecar = CraSidecarMetadata::from_file(&sidecar_path).expect("load sidecar");
     let expected = ComplianceChecker::new(ComplianceLevel::CraPhase2)
-        .with_as_of(Utc::now())
+        .with_as_of(jiff::Timestamp::now())
         .with_sidecar(sidecar)
         .check(&parsed_new);
     let new_detail = &report["cra_compliance"]["new"];

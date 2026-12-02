@@ -249,14 +249,14 @@ fn eucc_sidecar_empty_or_expired_evidence_does_not_satisfy() {
     );
     assert!(
         check(CraSidecarMetadata {
-            eucc_valid_until: Some(as_of() - chrono::Duration::days(365)),
+            eucc_valid_until: Some(as_of() - crate::utils::time::days(365)),
             ..Default::default()
         }),
         "an expired EUCC validity date must not satisfy the Annex IV gate"
     );
     assert!(
         !check(CraSidecarMetadata {
-            eucc_valid_until: Some(as_of() + chrono::Duration::days(365)),
+            eucc_valid_until: Some(as_of() + crate::utils::time::days(365)),
             ..Default::default()
         }),
         "a live EUCC validity date satisfies the Annex IV gate"
@@ -267,7 +267,7 @@ fn eucc_sidecar_empty_or_expired_evidence_does_not_satisfy() {
         check(CraSidecarMetadata {
             eucc_protection_profile_id: Some("PP-CC-ROUTER-01".to_string()),
             eucc_itsef_identifier: Some("ITSEF-DE-0042".to_string()),
-            eucc_valid_until: Some(as_of() - chrono::Duration::days(1)),
+            eucc_valid_until: Some(as_of() - crate::utils::time::days(1)),
             ..Default::default()
         }),
         "identifiers beside an expired validity date must not satisfy the Annex IV gate"
@@ -275,7 +275,7 @@ fn eucc_sidecar_empty_or_expired_evidence_does_not_satisfy() {
     assert!(
         !check(CraSidecarMetadata {
             eucc_protection_profile_id: Some("PP-CC-ROUTER-01".to_string()),
-            eucc_valid_until: Some(as_of() + chrono::Duration::days(365)),
+            eucc_valid_until: Some(as_of() + crate::utils::time::days(365)),
             ..Default::default()
         }),
         "an identifier with a live validity date satisfies the Annex IV gate"
@@ -425,11 +425,7 @@ fn cra_dependency_cycles_scale_with_product_class() {
 #[test]
 fn cra_freshness_flags_a_future_timestamp() {
     use crate::model::{Component, DocumentMetadata, NormalizedSbom};
-    let ts = |s: &str| {
-        chrono::DateTime::parse_from_rfc3339(s)
-            .expect("test timestamp must parse")
-            .with_timezone(&chrono::Utc)
-    };
+    let ts = |s: &str| crate::utils::time::parse_rfc3339(s).expect("test timestamp must parse");
     let mut sbom = NormalizedSbom::new(DocumentMetadata::default());
     sbom.document.created = ts("2026-12-01T00:00:00Z");
     sbom.add_component(
@@ -946,9 +942,7 @@ fn article_14_pre_deadline_emits_info_only() {
 fn article_14_pre_deadline_mocked_clock_emits_4_infos() {
     let checker = checker(ComplianceLevel::CraPhase2);
     let mut violations = Vec::new();
-    let now = chrono::DateTime::parse_from_rfc3339("2026-04-26T00:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let now = crate::utils::time::parse_rfc3339("2026-04-26T00:00:00Z").unwrap();
     checker.check_article_14_readiness_at(now, &mut violations);
 
     let infos = violations
@@ -977,9 +971,7 @@ fn article_14_pre_deadline_mocked_clock_emits_4_infos() {
 fn article_14_post_deadline_mocked_clock_emits_4_warnings() {
     let checker = checker(ComplianceLevel::CraPhase2);
     let mut violations = Vec::new();
-    let now = chrono::DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let now = crate::utils::time::parse_rfc3339("2026-12-01T00:00:00Z").unwrap();
     checker.check_article_14_readiness_at(now, &mut violations);
 
     let infos = violations

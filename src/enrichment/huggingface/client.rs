@@ -409,9 +409,9 @@ fn apply_model_info(
     // 3. lastModified → staleness signal (only when not already populated).
     if component.staleness.is_none()
         && let Some(ts) = &info.last_modified
-        && let Ok(dt) = chrono::DateTime::parse_from_rfc3339(ts)
+        && let Ok(dt) = crate::utils::time::parse_rfc3339(ts)
     {
-        component.staleness = Some(StalenessInfo::from_date(dt.with_timezone(&chrono::Utc)));
+        component.staleness = Some(StalenessInfo::from_date(dt));
         changed = true;
     }
 

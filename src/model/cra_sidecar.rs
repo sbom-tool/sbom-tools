@@ -9,7 +9,7 @@
 //! - Support end dates
 //! - Manufacturer details
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -33,7 +33,7 @@ pub struct CraSidecarMetadata {
 
     /// End of support/security updates date
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub support_end_date: Option<DateTime<Utc>>,
+    pub support_end_date: Option<Timestamp>,
 
     /// Manufacturer/vendor name (supplements SBOM creator info)
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -157,7 +157,7 @@ pub struct CraSidecarMetadata {
     /// inventories may carry RED references through their support
     /// horizon.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub red_repealed_until: Option<DateTime<Utc>>,
+    pub red_repealed_until: Option<Timestamp>,
 
     // -------- EUCC Substantial (CRA-P5.4 reference profile) --------
     /// Common Criteria Protection Profile identifier (e.g., "PP-CC-MFR-2024-01").
@@ -175,7 +175,7 @@ pub struct CraSidecarMetadata {
 
     /// EUCC certificate valid-until date.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub eucc_valid_until: Option<DateTime<Utc>>,
+    pub eucc_valid_until: Option<Timestamp>,
 
     // -------- prEN 40000-1-2/1-4 controls-assertion (CRA-P5.5) --------
     /// Per-control assertions for CRA Annex I Part I, keyed by control ID
@@ -518,13 +518,13 @@ impl CraSidecarMetadata {
     /// holds.
     #[must_use]
     pub fn has_live_eucc_evidence(&self) -> bool {
-        self.has_live_eucc_evidence_at(Utc::now())
+        self.has_live_eucc_evidence_at(Timestamp::now())
     }
 
     /// [`Self::has_live_eucc_evidence`] against a pinned evaluation instant
     /// (reproducible compliance runs; see `ComplianceChecker::with_as_of`).
     #[must_use]
-    pub fn has_live_eucc_evidence_at(&self, now: DateTime<Utc>) -> bool {
+    pub fn has_live_eucc_evidence_at(&self, now: Timestamp) -> bool {
         if self.eucc_valid_until.is_some_and(|d| d <= now) {
             return false;
         }
@@ -571,7 +571,7 @@ impl CraSidecarMetadata {
         let example = Self {
             security_contact: Some("security@example.com".to_string()),
             vulnerability_disclosure_url: Some("https://example.com/security".to_string()),
-            support_end_date: Some(Utc::now() + chrono::Duration::days(365 * 2)),
+            support_end_date: Some(Timestamp::now() + crate::utils::time::days(365 * 2)),
             manufacturer_name: Some("Example Corp".to_string()),
             manufacturer_email: Some("contact@example.com".to_string()),
             product_name: Some("Example Product".to_string()),
@@ -673,7 +673,7 @@ mod tests {
     fn test_json_roundtrip() {
         let original = CraSidecarMetadata {
             security_contact: Some("test@example.com".to_string()),
-            support_end_date: Some(Utc::now()),
+            support_end_date: Some(Timestamp::now()),
             ..Default::default()
         };
         let json = serde_json::to_string(&original).unwrap();
@@ -915,11 +915,9 @@ mod tests {
     /// identifiers that describe it.
     #[test]
     fn live_eucc_evidence_requires_an_unexpired_certificate() {
-        let now = DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-            .expect("valid instant")
-            .with_timezone(&Utc);
-        let day = chrono::Duration::days(1);
-        let sidecar = |pp: Option<&str>, valid_until: Option<DateTime<Utc>>| CraSidecarMetadata {
+        let now = crate::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant");
+        let day = crate::utils::time::days(1);
+        let sidecar = |pp: Option<&str>, valid_until: Option<Timestamp>| CraSidecarMetadata {
             eucc_protection_profile_id: pp.map(str::to_string),
             eucc_valid_until: valid_until,
             ..CraSidecarMetadata::default()

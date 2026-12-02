@@ -143,10 +143,8 @@ fn one_gap_in_a_large_sbom_barely_moves_the_score() {
 }
 
 /// The evaluation instant the remediation tests pin the checker to.
-fn remediation_test_clock() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-        .expect("valid RFC 3339 instant")
-        .with_timezone(&chrono::Utc)
+fn remediation_test_clock() -> jiff::Timestamp {
+    crate::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid RFC 3339 instant")
 }
 
 /// An NTIA run over a one-component SBOM of the given format whose
@@ -332,11 +330,7 @@ fn as_of_clock_pins_deadline_checks() {
             .with_version("1.0".to_string())
             .with_purl("pkg:cargo/lib@1.0".to_string()),
     );
-    let ts = |s: &str| {
-        chrono::DateTime::parse_from_rfc3339(s)
-            .unwrap()
-            .with_timezone(&chrono::Utc)
-    };
+    let ts = |s: &str| crate::utils::time::parse_rfc3339(s).unwrap();
 
     // Art. 14: Info before the 2026-09-11 application date, stronger after.
     let art14_severity = |as_of: &str| {

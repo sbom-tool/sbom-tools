@@ -24,7 +24,7 @@ use crate::quality::{
     Applicability, ComplianceLevel, ComplianceResult, ConformityAssessmentSummary, FindingIdentity,
     PassedCheck, RuleEvaluation, Violation, finding_id, finding_key, standard_key,
 };
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -232,7 +232,7 @@ pub fn generate_compliance_json(results: &[ComplianceResult]) -> Result<String, 
 pub fn generate_compliance_json_at(
     results: &[ComplianceResult],
     assessed: &AssessedSbom<'_>,
-    as_of: DateTime<Utc>,
+    as_of: Timestamp,
 ) -> Result<String, ReportError> {
     render(
         results,
@@ -479,10 +479,8 @@ mod tests {
     use crate::quality::{ComplianceChecker, ComplianceLevel};
     use std::borrow::Cow;
 
-    fn as_of() -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-            .expect("valid instant")
-            .with_timezone(&chrono::Utc)
+    fn as_of() -> jiff::Timestamp {
+        crate::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant")
     }
 
     /// `level`'s result for a one-component CycloneDX 1.6 SBOM. Its spec

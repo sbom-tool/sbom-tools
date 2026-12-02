@@ -261,10 +261,8 @@ mod tests {
         DefinedStandard, EvidenceLevel, NormalizedSbom, SignaturePresence,
     };
 
-    fn ts(s: &str) -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::parse_from_rfc3339(s)
-            .expect("test timestamp must parse")
-            .with_timezone(&chrono::Utc)
+    fn ts(s: &str) -> jiff::Timestamp {
+        crate::utils::time::parse_rfc3339(s).expect("test timestamp must parse")
     }
 
     /// An SBOM whose declarations carry one fully-supported SSDF PS.1

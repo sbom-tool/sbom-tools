@@ -11,6 +11,7 @@
 //!
 //! The output re-parses through the SPDX 2.x parser ([`crate::parsers::spdx`]).
 
+use crate::utils::time::TimestampExt as _;
 use std::collections::HashSet;
 
 use serde_json::{Map, Value, json};
