@@ -25,7 +25,7 @@ mod json_schema;
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::Timestamp;
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use sbom_tools::model::{
@@ -57,7 +57,7 @@ const SCHEMA_PATH: &str = concat!(
     "/schemas/compliance/v2.schema.json"
 );
 
-fn as_of() -> DateTime<Utc> {
+fn as_of() -> Timestamp {
     parse_as_of(AS_OF).expect("valid instant")
 }
 
@@ -474,7 +474,7 @@ impl CryptoSpec {
                 let mut certificate = CertificateProperties::new();
                 certificate.subject_name = Some("CN=acme".to_string());
                 certificate.not_valid_after =
-                    expires_in_days.map(|days| as_of() + Duration::days(days));
+                    expires_in_days.map(|days| as_of() + sbom_tools::utils::time::days(days));
                 certificate.signature_algorithm_ref = signature_algorithm.map(str::to_string);
                 CryptoProperties::new(CryptoAssetType::Certificate)
                     .with_certificate_properties(certificate)
@@ -917,9 +917,9 @@ impl DocSpec {
             format_version: self.spec_version.to_string(),
             spec_version: self.spec_version.to_string(),
             created: match self.created {
-                Created::Past(days) => as_of() - Duration::days(days),
-                Created::Future(days) => as_of() + Duration::days(days),
-                Created::Unparsed(_) | Created::Absent => DateTime::UNIX_EPOCH,
+                Created::Past(days) => as_of() - sbom_tools::utils::time::days(days),
+                Created::Future(days) => as_of() + sbom_tools::utils::time::days(days),
+                Created::Unparsed(_) | Created::Absent => Timestamp::UNIX_EPOCH,
             },
             created_unparsed: match self.created {
                 Created::Unparsed(text) => Some(text.to_string()),
@@ -945,7 +945,7 @@ impl DocSpec {
             vulnerability_disclosure_url: self.disclosure_url.text(),
             support_end_date: self
                 .support_end_in_days
-                .map(|days| as_of() + Duration::days(days)),
+                .map(|days| as_of() + sbom_tools::utils::time::days(days)),
             signature: self.signature.map(|has_value| SignatureInfo {
                 algorithm: "ES256".to_string(),
                 has_value,

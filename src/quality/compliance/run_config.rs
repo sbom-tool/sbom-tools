@@ -14,7 +14,8 @@ use super::{
     RuleSettings,
 };
 use crate::model::{CraProductClass, CraSidecarMetadata, NormalizedSbom};
-use chrono::{DateTime, Utc};
+use crate::utils::time::TimestampExt as _;
+use jiff::Timestamp;
 
 /// The inputs of one compliance run: the evaluation clock (`--as-of`), the
 /// CRA sidecar (`--cra-sidecar`, or the one found next to the SBOM), the
@@ -31,9 +32,7 @@ use chrono::{DateTime, Utc};
 /// use sbom_tools::model::{CraProductClass, NormalizedSbom};
 /// use sbom_tools::quality::{ComplianceLevel, ComplianceRunConfig};
 ///
-/// let as_of = chrono::DateTime::parse_from_rfc3339("2027-01-01T00:00:00Z")
-///     .unwrap()
-///     .with_timezone(&chrono::Utc);
+/// let as_of = sbom_tools::utils::time::parse_rfc3339("2027-01-01T00:00:00Z").unwrap();
 /// let run = ComplianceRunConfig::new()
 ///     .with_as_of(as_of)
 ///     .with_product_class(CraProductClass::ImportantClass1);
@@ -47,7 +46,7 @@ use chrono::{DateTime, Utc};
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct ComplianceRunConfig {
-    as_of: Option<DateTime<Utc>>,
+    as_of: Option<Timestamp>,
     sidecar: Option<CraSidecarMetadata>,
     product_class: Option<CraProductClass>,
     pqc_mode: PqcMode,
@@ -79,7 +78,7 @@ impl ComplianceRunConfig {
     /// (CRA Art. 14 readiness, SBOM age, EUCC certificate expiry) judges this
     /// instant instead of the wall clock, so a run is reproducible.
     #[must_use]
-    pub const fn with_as_of(mut self, as_of: DateTime<Utc>) -> Self {
+    pub const fn with_as_of(mut self, as_of: Timestamp) -> Self {
         self.as_of = Some(as_of);
         self
     }
@@ -185,7 +184,7 @@ impl ComplianceRunConfig {
 
     /// The pinned evaluation clock, or `None` for the wall clock.
     #[must_use]
-    pub const fn as_of(&self) -> Option<DateTime<Utc>> {
+    pub const fn as_of(&self) -> Option<Timestamp> {
         self.as_of
     }
 
@@ -195,9 +194,9 @@ impl ComplianceRunConfig {
     /// every standard is judged at the one instant `-o json` states, and
     /// [`Self::check_levels`] judges each of its levels at it.
     #[must_use]
-    pub fn judged_at(&self) -> DateTime<Utc> {
+    pub fn judged_at(&self) -> Timestamp {
         self.as_of
-            .unwrap_or_else(|| chrono::SubsecRound::trunc_subsecs(Utc::now(), 0))
+            .unwrap_or_else(|| Timestamp::now().trunc_subsecs())
     }
 
     /// The attached CRA sidecar.
@@ -450,15 +449,14 @@ pub struct PqcInputsError;
 ///
 /// Any other value. The message names the accepted forms; the caller
 /// names its input and the value.
-pub fn parse_as_of(raw: &str) -> Result<DateTime<Utc>, String> {
-    if let Ok(dt) = DateTime::parse_from_rfc3339(raw) {
-        return Ok(dt.with_timezone(&Utc));
+pub fn parse_as_of(raw: &str) -> Result<Timestamp, String> {
+    if let Ok(dt) = crate::utils::time::parse_rfc3339(raw) {
+        return Ok(dt);
     }
-    if let Ok(ndt) = raw.parse::<chrono::NaiveDateTime>() {
-        return Ok(ndt.and_utc());
-    }
-    if let Ok(d) = raw.parse::<chrono::NaiveDate>() {
-        return Ok(d.and_hms_opt(0, 0, 0).expect("midnight is valid").and_utc());
+    if let Ok(ndt) = raw.parse::<jiff::civil::DateTime>()
+        && let Ok(zoned) = ndt.to_zoned_datetime(jiff::tz::TimeZone::UTC)
+    {
+        return Ok(zoned.timestamp());
     }
     Err(
         "expected an RFC 3339 datetime (e.g. 2027-01-01T00:00:00Z), an offset-less \
@@ -473,15 +471,13 @@ mod tests {
     use super::*;
     use crate::model::ConformityRoute;
 
-    fn as_of() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-            .expect("valid instant")
-            .with_timezone(&Utc)
+    fn as_of() -> Timestamp {
+        crate::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant")
     }
 
     fn sidecar() -> CraSidecarMetadata {
         CraSidecarMetadata {
-            support_end_date: Some(as_of() + chrono::Duration::days(3650)),
+            support_end_date: Some(as_of() + crate::utils::time::days(3650)),
             is_high_risk_ai: true,
             product_class: Some(CraProductClass::Critical),
             conformity_assessment_route: Some(ConformityRoute::ModuleH),
@@ -732,10 +728,10 @@ mod tests {
         let pinned = ComplianceRunConfig::new().with_as_of(as_of());
         assert_eq!(pinned.judged_at(), as_of());
 
-        let before = chrono::SubsecRound::trunc_subsecs(Utc::now(), 0);
+        let before = Timestamp::now().trunc_subsecs();
         let now = ComplianceRunConfig::default().judged_at();
-        assert!(now >= before && now <= Utc::now(), "{now}");
-        assert_eq!(chrono::Timelike::nanosecond(&now), 0, "{now}");
+        assert!(now >= before && now <= Timestamp::now(), "{now}");
+        assert_eq!(now.subsec_nanosecond(), 0, "{now}");
     }
 
     #[test]

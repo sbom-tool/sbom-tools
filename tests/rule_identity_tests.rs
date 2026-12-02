@@ -28,7 +28,7 @@ use std::collections::BTreeSet;
 /// versions/suppliers/identifiers, no edges.
 fn violating_sbom() -> NormalizedSbom {
     let mut sbom = NormalizedSbom::new(DocumentMetadata::default());
-    sbom.document.created = chrono::DateTime::UNIX_EPOCH;
+    sbom.document.created = jiff::Timestamp::UNIX_EPOCH;
     sbom.document.creators.clear();
     for i in 0..3 {
         sbom.add_component(Component::new(format!("lib{i}"), format!("lib{i}@1")));

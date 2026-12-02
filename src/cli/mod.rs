@@ -407,7 +407,7 @@ pub(crate) fn require_vuln_data(fail_on_vuln: bool, osv_missing: bool) -> anyhow
 /// - RFC 3339 datetime with offset (`2027-01-01T00:00:00Z`, `…+02:00`)
 /// - offset-less datetime, taken as UTC (`2027-01-01T00:00:00`)
 /// - bare date, meaning midnight UTC (`2027-01-01`)
-pub(crate) fn parse_as_of(raw: &str) -> anyhow::Result<chrono::DateTime<chrono::Utc>> {
+pub(crate) fn parse_as_of(raw: &str) -> anyhow::Result<jiff::Timestamp> {
     crate::quality::parse_as_of(raw).map_err(|e| anyhow::anyhow!("invalid --as-of {raw:?}: {e}"))
 }
 
@@ -427,12 +427,11 @@ pub fn error_report(err: &anyhow::Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{TimeZone, Utc};
 
     #[test]
     fn parse_as_of_accepts_rfc3339_with_offset() {
         let t = super::parse_as_of("2027-01-01T02:00:00+02:00").unwrap();
-        assert_eq!(t, Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap());
+        assert_eq!(t, crate::utils::time::utc(2027, 1, 1, 0, 0, 0));
     }
 
     #[test]
@@ -440,13 +439,13 @@ mod tests {
         // Regression: this spelling used to fail with a misleading
         // "trailing input" error from the bare-date fallback.
         let t = super::parse_as_of("2027-01-01T12:30:00").unwrap();
-        assert_eq!(t, Utc.with_ymd_and_hms(2027, 1, 1, 12, 30, 0).unwrap());
+        assert_eq!(t, crate::utils::time::utc(2027, 1, 1, 12, 30, 0));
     }
 
     #[test]
     fn parse_as_of_accepts_bare_date_as_midnight_utc() {
         let t = super::parse_as_of("2027-01-01").unwrap();
-        assert_eq!(t, Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap());
+        assert_eq!(t, crate::utils::time::utc(2027, 1, 1, 0, 0, 0));
     }
 
     #[test]

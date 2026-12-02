@@ -481,9 +481,7 @@ fn json_schema_v1_keeps_the_pre_0_4_shape() {
     let path = fixture_path("demo-new.cdx.json");
     let raw = std::fs::read_to_string(&path).expect("fixture readable");
     let sbom = sbom_tools::parse_sbom_str(&raw).expect("fixture parses");
-    let as_of = chrono::DateTime::parse_from_rfc3339(AS_OF)
-        .expect("valid instant")
-        .with_timezone(&chrono::Utc);
+    let as_of = sbom_tools::utils::time::parse_rfc3339(AS_OF).expect("valid instant");
     let check = |standard: &str| -> ComplianceResult {
         let level = standard
             .parse::<StandardSelector>()

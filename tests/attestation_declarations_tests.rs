@@ -14,7 +14,7 @@
 //! nothing in phase 1 verifies a JSF signature cryptographically, and the
 //! reported evidence level is capped at `SignaturePresent`.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use sbom_tools::model::{AttestationRuleFamily, CdxaResolution, EvidenceLevel, NormalizedSbom};
 use sbom_tools::{parse_sbom, parse_sbom_str};
 use std::path::PathBuf;
@@ -29,10 +29,8 @@ fn parse_fixture(name: &str) -> NormalizedSbom {
     parse_sbom(&fixture_path(name)).expect("fixture must parse")
 }
 
-fn ts(s: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(s)
-        .expect("test timestamp must parse")
-        .with_timezone(&Utc)
+fn ts(s: &str) -> Timestamp {
+    sbom_tools::utils::time::parse_rfc3339(s).expect("test timestamp must parse")
 }
 
 #[test]

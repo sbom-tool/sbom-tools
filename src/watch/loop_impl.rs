@@ -372,7 +372,7 @@ fn process_sbom_change(
             } else {
                 // First time seeing this file (added) — summarize as "all added"
                 DiffSnapshot {
-                    timestamp: chrono::Utc::now(),
+                    timestamp: jiff::Timestamp::now(),
                     components_added: new_sbom.component_count(),
                     components_removed: 0,
                     components_modified: 0,
@@ -495,7 +495,7 @@ fn build_diff_snapshot(
             }
 
             DiffSnapshot {
-                timestamp: chrono::Utc::now(),
+                timestamp: jiff::Timestamp::now(),
                 components_added: result.components.added.len(),
                 components_removed: result.components.removed.len(),
                 components_modified: result
@@ -515,7 +515,7 @@ fn build_diff_snapshot(
         Err(e) => {
             tracing::warn!("Diff failed: {e}");
             DiffSnapshot {
-                timestamp: chrono::Utc::now(),
+                timestamp: jiff::Timestamp::now(),
                 components_added: 0,
                 components_removed: 0,
                 components_modified: 0,

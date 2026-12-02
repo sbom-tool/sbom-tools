@@ -29,19 +29,20 @@ use rule_matrix::{
     assert_no_violations_in, check, render_violations, run_matrix,
 };
 use sbom_tools::quality::{ComplianceLevel, PCIDSS_SARIF_RULE_IDS, ViolationSeverity as Sev};
+use sbom_tools::utils::time::TimestampExt as _;
 
 const LEVEL: ComplianceLevel = ComplianceLevel::PciDss632;
 
 /// A recent RFC 3339 timestamp (the day before the pinned test clock), so
 /// the tool-policy staleness advisory never trips the fixtures.
 fn recent_timestamp() -> String {
-    (as_of() - chrono::Duration::days(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    (as_of() - sbom_tools::utils::time::days(1)).to_rfc3339_secs()
 }
 
 /// A timestamp 30 days after the pinned test clock, i.e. after the
 /// evaluation instant.
 fn future_timestamp() -> String {
-    (as_of() + chrono::Duration::days(30)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    (as_of() + sbom_tools::utils::time::days(30)).to_rfc3339_secs()
 }
 
 /// A fixture that satisfies every PCI DSS 6.3.2 element the engine checks —

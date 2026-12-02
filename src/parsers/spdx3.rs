@@ -15,7 +15,7 @@ use crate::model::{
     VulnerabilityRef, VulnerabilitySource,
 };
 use crate::parsers::traits::{FormatConfidence, FormatDetection, ParseError, SbomParser};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 
@@ -512,7 +512,7 @@ impl Spdx3Parser {
 
         // Deterministic fallback: a document with a missing or invalid
         // timestamp must hash identically on every parse (created is folded
-        // into the content hash; Utc::now() here made every parse of such a
+        // into the content hash; Timestamp::now() here made every parse of such a
         // document content-unique, defeating diff identity and the
         // incremental cache). Epoch is an honest "unknown" sentinel rather
         // than a fabricated parse time. An invalid value is kept, so the
@@ -1113,7 +1113,7 @@ impl Spdx3Parser {
                 .unwrap_or_else(|| "unknown".to_string()),
             // Deterministic: annotations without timestamps must not make
             // serialized output differ run-to-run.
-            annotation_date: DateTime::UNIX_EPOCH,
+            annotation_date: Timestamp::UNIX_EPOCH,
             annotation_type: ann_type,
             comment: statement,
         });
@@ -1414,14 +1414,10 @@ impl Spdx3Parser {
 
         // Parse published/modified times
         if let Some(t) = &vuln.published_time {
-            vuln_ref.published = DateTime::parse_from_rfc3339(t)
-                .ok()
-                .map(|dt| dt.with_timezone(&Utc));
+            vuln_ref.published = crate::utils::time::parse_rfc3339(t).ok();
         }
         if let Some(t) = &vuln.modified_time {
-            vuln_ref.modified = DateTime::parse_from_rfc3339(t)
-                .ok()
-                .map(|dt| dt.with_timezone(&Utc));
+            vuln_ref.modified = crate::utils::time::parse_rfc3339(t).ok();
         }
 
         vuln_ref
@@ -3386,9 +3382,7 @@ mod tests {
         assert_eq!(sbom.document.spec_version, "3.0.1");
         assert_eq!(
             sbom.document.created,
-            DateTime::parse_from_rfc3339("2026-07-10T15:23:05Z")
-                .expect("valid RFC3339")
-                .with_timezone(&Utc)
+            crate::utils::time::parse_rfc3339("2026-07-10T15:23:05Z").expect("valid RFC3339")
         );
         assert!(
             sbom.document

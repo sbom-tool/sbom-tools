@@ -691,9 +691,7 @@ fn cbom(assets: &[Asset]) -> NormalizedSbom {
 }
 
 fn check(sbom: &NormalizedSbom, level: ComplianceLevel) -> ComplianceResult {
-    let as_of = chrono::DateTime::parse_from_rfc3339(AS_OF)
-        .expect("valid AS_OF")
-        .with_timezone(&chrono::Utc);
+    let as_of = sbom_tools::utils::time::parse_rfc3339(AS_OF).expect("valid AS_OF");
     ComplianceChecker::new(level).with_as_of(as_of).check(sbom)
 }
 

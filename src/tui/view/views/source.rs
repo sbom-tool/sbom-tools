@@ -847,7 +847,7 @@ fn render_compact_header(
         " {} {} \u{2502} {}",
         doc.format,
         doc.format_version,
-        doc.created.format("%Y-%m-%d"),
+        doc.created.strftime("%Y-%m-%d"),
     );
     render_str(
         buf,

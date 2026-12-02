@@ -139,9 +139,8 @@ fn bench_all_standards(c: &mut Criterion) {
         .iter()
         .map(|standard| standard.level())
         .collect();
-    let as_of = chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-        .expect("valid instant")
-        .with_timezone(&chrono::Utc);
+    let as_of =
+        sbom_tools::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant");
     let run = ComplianceRunConfig::new().with_as_of(as_of);
     let results = run.check_levels(&levels, &sbom);
     let assessed = AssessedSbom::new(&sbom, text.as_bytes());

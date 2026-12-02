@@ -402,10 +402,8 @@ mod render_tests;
 // Date-gate boundaries
 // ============================================================================
 
-fn ts(rfc3339: &str) -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339(rfc3339)
-        .expect("valid timestamp")
-        .with_timezone(&chrono::Utc)
+fn ts(rfc3339: &str) -> jiff::Timestamp {
+    sbom_tools::utils::time::parse_rfc3339(rfc3339).expect("valid timestamp")
 }
 
 fn cra_fixture(name: &str) -> NormalizedSbom {

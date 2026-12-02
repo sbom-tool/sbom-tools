@@ -71,7 +71,7 @@ pub fn render_certificates(frame: &mut Frame, area: Rect, app: &ViewApp) {
 
             let expiry = cert
                 .and_then(|c| c.not_valid_after.as_ref())
-                .map(|d| d.format("%Y-%m-%d").to_string())
+                .map(|d| d.strftime("%Y-%m-%d").to_string())
                 .unwrap_or_else(|| "-".to_string());
 
             let style = if i == app.certificates_selected {

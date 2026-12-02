@@ -129,10 +129,10 @@ pub const fn view_tab_export_scope(tab: ViewTab) -> &'static str {
 /// - `{format}` → json, md, html, etc.
 /// - `{command}` → diff, view, compliance, matrix
 fn expand_template(template: &str, command: &str, format: &ExportFormat) -> String {
-    let now = chrono::Local::now();
+    let now = jiff::ZonedDateTime::now();
     template
-        .replace("{date}", &now.format("%Y-%m-%d").to_string())
-        .replace("{time}", &now.format("%H%M%S").to_string())
+        .replace("{date}", &now.strftime("%Y-%m-%d").to_string())
+        .replace("{time}", &now.strftime("%H%M%S").to_string())
         .replace("{format}", format.extension())
         .replace("{command}", command)
 }
@@ -153,7 +153,7 @@ fn build_export_filename(
             format!("{expanded}.{}", format.extension())
         }
     } else {
-        let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
+        let timestamp = jiff::ZonedDateTime::now().strftime("%Y%m%d_%H%M%S");
         format!("sbom_{command}_{timestamp}.{}", format.extension())
     };
     output_dir.map_or_else(
@@ -265,7 +265,7 @@ pub fn export_compliance(
     output_dir: Option<&str>,
     template: Option<&str>,
 ) -> ExportResult {
-    let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
+    let timestamp = jiff::ZonedDateTime::now().strftime("%Y%m%d_%H%M%S");
     let result = results.get(selected_standard);
 
     let (ext, content) = match format {

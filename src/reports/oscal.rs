@@ -38,7 +38,7 @@ use crate::quality::{
     ComplianceLevel, ComplianceResult, PassedCheck, Violation, ViolationSeverity, standard_key,
 };
 use anyhow::Result;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::ser::{Serialize, SerializeMap, SerializeSeq, Serializer};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -58,7 +58,7 @@ const PROP_NS: &str = "https://sbom.tools/ns/oscal";
 /// the label its findings give it. Prefer [`generate_assessment_results_at`],
 /// which is reproducible and describes the SBOM and its components.
 pub fn generate_assessment_results(results: &[ComplianceResult]) -> Result<String> {
-    build_assessment_results(results, None, Utc::now(), &mut RandomUuids::default())
+    build_assessment_results(results, None, Timestamp::now(), &mut RandomUuids::default())
 }
 
 /// Generate an OSCAL 1.2.3 assessment-results JSON document about
@@ -86,7 +86,7 @@ pub fn generate_assessment_results(results: &[ComplianceResult]) -> Result<Strin
 pub fn generate_assessment_results_at(
     results: &[ComplianceResult],
     assessed: &AssessedSbom<'_>,
-    as_of: DateTime<Utc>,
+    as_of: Timestamp,
 ) -> Result<String> {
     let mut uuids = DerivedUuids::new(results, assessed.sha256(), as_of);
     build_assessment_results(results, Some(assessed), as_of, &mut uuids)
@@ -95,7 +95,7 @@ pub fn generate_assessment_results_at(
 fn build_assessment_results<U: UuidSource>(
     results: &[ComplianceResult],
     assessed: Option<&AssessedSbom<'_>>,
-    timestamp: DateTime<Utc>,
+    timestamp: Timestamp,
     uuids: &mut U,
 ) -> Result<String> {
     let collected = instant_text(timestamp);
@@ -217,7 +217,7 @@ struct DerivedUuids {
 }
 
 impl DerivedUuids {
-    fn new(results: &[ComplianceResult], sbom_digest: &str, timestamp: DateTime<Utc>) -> Self {
+    fn new(results: &[ComplianceResult], sbom_digest: &str, timestamp: Timestamp) -> Self {
         let standards: Vec<&str> = results.iter().map(|r| standard_key(r.level)).collect();
         Self {
             namespace: Uuid::new_v5(&Uuid::NAMESPACE_URL, UUID_NAMESPACE_NAME.as_bytes()),
@@ -1052,7 +1052,7 @@ mod tests {
     use crate::quality::{
         ComplianceLevel, ComplianceResult, Violation, ViolationCategory, ViolationSeverity,
     };
-    use chrono::{DateTime, TimeZone, Utc};
+    use jiff::Timestamp;
     use std::borrow::Cow;
     use uuid::Uuid;
 
@@ -1094,10 +1094,8 @@ mod tests {
         }
     }
 
-    fn instant(year: i32, month: u32, day: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(year, month, day, 12, 0, 0)
-            .single()
-            .expect("valid timestamp")
+    fn instant(year: i16, month: i8, day: i8) -> Timestamp {
+        crate::utils::time::utc(year, month, day, 12, 0, 0)
     }
 
     /// The document for `results` about `sbom` (or, without one, only what
@@ -1446,10 +1444,7 @@ mod tests {
     #[test]
     fn pinned_instant_makes_the_document_byte_identical() {
         use super::generate_assessment_results_at;
-        let as_of = Utc
-            .with_ymd_and_hms(2026, 10, 12, 0, 0, 0)
-            .single()
-            .expect("valid timestamp");
+        let as_of = crate::utils::time::utc(2026, 10, 12, 0, 0, 0);
         let sbom = lodash_sbom();
         let results = [result(vec![
             violation("missing timestamp"),

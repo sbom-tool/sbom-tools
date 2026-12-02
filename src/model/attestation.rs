@@ -52,7 +52,7 @@
 //! be misclassified.
 
 use super::{CanonicalId, Contact, ExternalReference, Organization};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// How strongly a piece of compliance evidence is attested.
@@ -316,10 +316,10 @@ pub struct DeclaredEvidence {
     pub data: Vec<EvidenceDataItem>,
     /// When the evidence was created.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub created: Option<DateTime<Utc>>,
+    pub created: Option<Timestamp>,
     /// When the evidence stops being valid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expires: Option<DateTime<Utc>>,
+    pub expires: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<Contact>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -339,7 +339,7 @@ impl DeclaredEvidence {
     /// the evaluation instant) never counts. Missing timestamps impose no
     /// constraint.
     #[must_use]
-    pub fn is_fresh(&self, as_of: DateTime<Utc>) -> bool {
+    pub fn is_fresh(&self, as_of: Timestamp) -> bool {
         if let Some(expires) = self.expires
             && expires <= as_of
         {
@@ -675,7 +675,7 @@ impl AttestationDeclarations {
     /// parser's tolerance convention keeps them in the model (marked
     /// [`CdxaResolution::Dangling`]) for rules that surface them.
     #[must_use]
-    pub fn supported_requirements(&self, as_of: DateTime<Utc>) -> Vec<SupportedRequirement<'_>> {
+    pub fn supported_requirements(&self, as_of: Timestamp) -> Vec<SupportedRequirement<'_>> {
         let mut supported = Vec::new();
         for attestation in &self.attestations {
             for entry in &attestation.map {
@@ -770,7 +770,7 @@ impl AttestationDeclarations {
     pub fn evidence_for_family(
         &self,
         family: AttestationRuleFamily,
-        as_of: DateTime<Utc>,
+        as_of: Timestamp,
     ) -> Vec<SupportedRequirement<'_>> {
         self.supported_requirements(as_of)
             .into_iter()
@@ -783,10 +783,8 @@ impl AttestationDeclarations {
 mod tests {
     use super::*;
 
-    fn ts(s: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(s)
-            .expect("test timestamp must parse")
-            .with_timezone(&Utc)
+    fn ts(s: &str) -> Timestamp {
+        crate::utils::time::parse_rfc3339(s).expect("test timestamp must parse")
     }
 
     #[test]

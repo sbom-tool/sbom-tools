@@ -905,9 +905,8 @@ fn check_sbom(
         checker = checker.with_sidecar(sidecar.clone());
     }
     if let Some(deadline) = &fixture.deadline {
-        let as_of = chrono::DateTime::parse_from_rfc3339(deadline.as_of)
-            .expect("DeadlineFixture::as_of is RFC 3339")
-            .with_timezone(&chrono::Utc);
+        let as_of = sbom_tools::utils::time::parse_rfc3339(deadline.as_of)
+            .expect("DeadlineFixture::as_of is RFC 3339");
         checker = checker
             .with_as_of(as_of)
             .with_pqc_mode(PqcMode::Deadline)

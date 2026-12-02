@@ -33,9 +33,10 @@
 //! and its `notValidAfter`, and records the deadline. Readiness mode, the
 //! default, is unchanged.
 
+use crate::utils::time::TimestampExt as _;
 use std::collections::BTreeMap;
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::evidence::ComponentView;
 use super::pqc_calendar::{CalendarVerdict, PkUse};
@@ -846,7 +847,7 @@ fn nist_quantum_vulnerable(
     calendar: &Calendar,
     cls: &AlgorithmClassification,
     declared: &Declared,
-    on: NaiveDate,
+    on: Date,
 ) -> CalendarVerdict {
     let family = cls.family.as_deref();
     if cls.class != AlgorithmClass::ClassicalQuantumVulnerable {
@@ -897,7 +898,7 @@ fn nist_quantum_vulnerable(
 /// How deadline mode judges, on `on`, a broken algorithm under NIST PQC:
 /// SHA-1 outside a signature by IR 8547 Table 8; anything else, SHA-1
 /// signatures included, is disallowed now.
-fn nist_broken(cls: &AlgorithmClassification, signs: bool, on: NaiveDate) -> CalendarVerdict {
+fn nist_broken(cls: &AlgorithmClassification, signs: bool, on: Date) -> CalendarVerdict {
     match cls.family.as_deref() {
         Some("SHA-1") if !signs => CalendarVerdict::Dated(Calendar::sha1(on)),
         Some("SHA-1") => CalendarVerdict::Undated(
@@ -1007,7 +1008,7 @@ fn cnsa_not_approved(
     calendar: &Calendar,
     cls: &AlgorithmClassification,
     declared: &Declared,
-    on: NaiveDate,
+    on: Date,
 ) -> CalendarVerdict {
     if cls.class == AlgorithmClass::ClassicalQuantumVulnerable && cnsa1_with_evidence(cls, declared)
     {
@@ -1026,9 +1027,9 @@ fn cnsa_not_approved(
 fn certificate_expiry_after_today(
     calendar: &Calendar,
     cert: Option<&CertificateProperties>,
-) -> Option<NaiveDate> {
+) -> Option<Date> {
     cert.and_then(|c| c.not_valid_after)
-        .map(|expiry| expiry.date_naive())
+        .map(|expiry| expiry.date_utc())
         .filter(|expiry| *expiry > calendar.today)
 }
 
@@ -1044,7 +1045,7 @@ struct Calendared {
 impl Calendared {
     /// The finding as `verdict` judges it (`None` in readiness mode), on a
     /// certificate's later `expiry` when it was judged on that date.
-    fn of(verdict: Option<CalendarVerdict>, expiry: Option<NaiveDate>) -> Self {
+    fn of(verdict: Option<CalendarVerdict>, expiry: Option<Date>) -> Self {
         match verdict {
             None => Self {
                 severity: ViolationSeverity::Error,
@@ -1221,7 +1222,7 @@ impl ComplianceChecker {
 
         let violations = &mut findings.violations;
         // Deadline mode's calendar; `None` in readiness mode.
-        let calendar = self.pqc_calendar(ctx.ev.as_of().date_naive());
+        let calendar = self.pqc_calendar(ctx.ev.as_of().date_utc());
         let calendar = calendar.as_ref();
 
         // Count only assets the classifier could actually judge against the
@@ -1882,7 +1883,7 @@ impl ComplianceChecker {
             ..
         } = findings;
         // Deadline mode's calendar; `None` in readiness mode.
-        let calendar = self.pqc_calendar(ctx.ev.as_of().date_naive());
+        let calendar = self.pqc_calendar(ctx.ev.as_of().date_utc());
         let calendar = calendar.as_ref();
         // The federal TLS 1.3 deadline (PQC-PROTO-003) is judged under the
         // federal profile of deadline mode only.

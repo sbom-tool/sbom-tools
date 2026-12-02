@@ -4,6 +4,7 @@
 //! NDJSON (machine-readable), and webhook (HTTP POST, feature-gated).
 
 use super::state::{DiffSnapshot, WatchSummary};
+use crate::utils::time::TimestampExt as _;
 use std::io::Write;
 use std::path::Path;
 
@@ -80,7 +81,7 @@ impl AlertSink for StdoutAlertSink {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("unknown");
-        let ts = chrono::Local::now().format("%H:%M:%S");
+        let ts = jiff::ZonedDateTime::now().strftime("%H:%M:%S");
 
         let mut parts = Vec::new();
         if snapshot.components_added > 0 {
@@ -137,7 +138,7 @@ impl AlertSink for StdoutAlertSink {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("unknown");
-        let ts = chrono::Local::now().format("%H:%M:%S");
+        let ts = jiff::ZonedDateTime::now().strftime("%H:%M:%S");
         self.write_line(&format!(
             "[{ts}] {name}: enrichment found {} new vuln(s): {}",
             vuln_ids.len(),
@@ -150,7 +151,7 @@ impl AlertSink for StdoutAlertSink {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("unknown");
-        let ts = chrono::Local::now().format("%H:%M:%S");
+        let ts = jiff::ZonedDateTime::now().strftime("%H:%M:%S");
         self.write_line(&format!("[{ts}] {name}: file removed"))
     }
 
@@ -158,7 +159,7 @@ impl AlertSink for StdoutAlertSink {
         if self.quiet {
             return Ok(());
         }
-        let ts = chrono::Local::now().format("%H:%M:%S");
+        let ts = jiff::ZonedDateTime::now().strftime("%H:%M:%S");
         self.write_line(&format!(
             "[{ts}] Watching {} SBOMs | {} healthy | {} error | {} vulns | uptime {}s",
             summary.tracked_count,
@@ -170,7 +171,7 @@ impl AlertSink for StdoutAlertSink {
     }
 
     fn on_cra_standard(&mut self, event: &CraStandardEvent) -> anyhow::Result<()> {
-        let ts = chrono::Local::now().format("%H:%M:%S");
+        let ts = jiff::ZonedDateTime::now().strftime("%H:%M:%S");
         match &event.kind {
             CraEventKind::InitialBaseline { status } => {
                 if !self.quiet {
@@ -235,7 +236,7 @@ impl AlertSink for NdjsonAlertSink {
         let event = serde_json::json!({
             "type": "new_vulns",
             "path": path.display().to_string(),
-            "timestamp": chrono::Utc::now().to_rfc3339(),
+            "timestamp": jiff::Timestamp::now().to_rfc3339(),
             "vuln_ids": vuln_ids,
         });
         self.write_event(&event)
@@ -245,7 +246,7 @@ impl AlertSink for NdjsonAlertSink {
         let event = serde_json::json!({
             "type": "removed",
             "path": path.display().to_string(),
-            "timestamp": chrono::Utc::now().to_rfc3339(),
+            "timestamp": jiff::Timestamp::now().to_rfc3339(),
         });
         self.write_event(&event)
     }
@@ -253,7 +254,7 @@ impl AlertSink for NdjsonAlertSink {
     fn on_status(&mut self, summary: &WatchSummary) -> anyhow::Result<()> {
         let event = serde_json::json!({
             "type": "status",
-            "timestamp": chrono::Utc::now().to_rfc3339(),
+            "timestamp": jiff::Timestamp::now().to_rfc3339(),
             "tracked": summary.tracked_count,
             "healthy": summary.healthy_count,
             "errors": summary.error_count,
@@ -285,7 +286,7 @@ impl AlertSink for NdjsonAlertSink {
             "from": from,
             "to": to,
             "status": status,
-            "timestamp": chrono::Utc::now().to_rfc3339(),
+            "timestamp": jiff::Timestamp::now().to_rfc3339(),
         });
         self.write_event(&payload)
     }
@@ -351,7 +352,7 @@ impl AlertSink for WebhookAlertSink {
         let payload = serde_json::json!({
             "type": "new_vulns",
             "path": path.display().to_string(),
-            "timestamp": chrono::Utc::now().to_rfc3339(),
+            "timestamp": jiff::Timestamp::now().to_rfc3339(),
             "vuln_ids": vuln_ids,
         });
         self.post_json(&payload)
@@ -361,7 +362,7 @@ impl AlertSink for WebhookAlertSink {
         let payload = serde_json::json!({
             "type": "removed",
             "path": path.display().to_string(),
-            "timestamp": chrono::Utc::now().to_rfc3339(),
+            "timestamp": jiff::Timestamp::now().to_rfc3339(),
         });
         self.post_json(&payload)
     }
@@ -499,7 +500,7 @@ mod tests {
         let mut sinks = build_alert_sinks(&config).unwrap();
 
         let snapshot = DiffSnapshot {
-            timestamp: chrono::Utc::now(),
+            timestamp: jiff::Timestamp::now(),
             components_added: 2,
             components_removed: 0,
             components_modified: 0,
@@ -540,7 +541,7 @@ mod tests {
         let mut sink = NdjsonAlertSink::new(Box::new(writer));
 
         let snapshot = DiffSnapshot {
-            timestamp: chrono::Utc::now(),
+            timestamp: jiff::Timestamp::now(),
             components_added: 3,
             components_removed: 1,
             components_modified: 2,
@@ -646,7 +647,7 @@ mod tests {
     fn test_stdout_sink_does_not_panic() {
         let mut sink = StdoutAlertSink::with_writer(true, Box::new(std::io::stderr()));
         let snapshot = DiffSnapshot {
-            timestamp: chrono::Utc::now(),
+            timestamp: jiff::Timestamp::now(),
             components_added: 1,
             components_removed: 0,
             components_modified: 0,

@@ -1,6 +1,8 @@
 //! Diff result structures.
 
 use crate::model::{CanonicalId, Component, ComponentRef, DependencyEdge, VulnerabilityRef};
+use crate::utils::time::TimestampExt as _;
+use crate::utils::time::WholeDays as _;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -170,7 +172,7 @@ impl DiffResult {
     /// derived from them) do not go stale across midnight. Returns true if
     /// anything changed.
     pub fn refresh_derived_day_counts(&mut self) -> bool {
-        let today = chrono::Utc::now().date_naive();
+        let today = jiff::Timestamp::now().date_utc();
         let mut changed = false;
         for detail in self
             .vulnerabilities
@@ -187,7 +189,7 @@ impl DiffResult {
     /// Whether any vulnerability day-count field is stale for today.
     #[must_use]
     pub fn day_counts_stale(&self) -> bool {
-        let today = chrono::Utc::now().date_naive();
+        let today = jiff::Timestamp::now().date_utc();
         self.vulnerabilities
             .introduced
             .iter()
@@ -1332,26 +1334,26 @@ impl VulnerabilityDetail {
 
     /// Create from a vulnerability reference and component
     pub fn from_ref(vuln: &VulnerabilityRef, component: &Component) -> Self {
-        // Calculate days since published (published is DateTime<Utc>)
+        // Calculate days since published (published is Timestamp)
         let days_since_published = vuln.published.map(|dt| {
-            let today = chrono::Utc::now().date_naive();
-            (today - dt.date_naive()).num_days()
+            let today = jiff::Timestamp::now().date_utc();
+            (today - dt.date_utc()).whole_days()
         });
 
         // Format published date as string for serialization
-        let published_date = vuln.published.map(|dt| dt.format("%Y-%m-%d").to_string());
+        let published_date = vuln.published.map(|dt| dt.strftime("%Y-%m-%d").to_string());
 
         // Get KEV info if present. days_until_due is DATE-granular
         // (matching days_since_published above and refresh_day_counts):
-        // KevInfo::days_until_due() truncates a DateTime delta, which is one
+        // KevInfo::days_until_due() truncates a timestamp delta, which is one
         // day lower for midnight-UTC due dates at any time past 00:00 — a
         // fresh value the refresher would immediately "correct", defeating
         // the cache's no-clone fast path and making hit/miss disagree.
         let (kev_due_date, days_until_due) = vuln.kev_info.as_ref().map_or((None, None), |kev| {
-            let today = chrono::Utc::now().date_naive();
+            let today = jiff::Timestamp::now().date_utc();
             (
-                Some(kev.due_date.format("%Y-%m-%d").to_string()),
-                Some((kev.due_date.date_naive() - today).num_days()),
+                Some(kev.due_date.strftime("%Y-%m-%d").to_string()),
+                Some((kev.due_date.date_utc() - today).whole_days()),
             )
         });
 
@@ -1407,21 +1409,21 @@ impl VulnerabilityDetail {
     /// counts. Returns true if anything changed. `days_until_due` follows
     /// `KevInfo::days_until_due` semantics (whole days, date-granular here
     /// since only the date string is stored).
-    pub(crate) fn refresh_day_counts(&mut self, today: chrono::NaiveDate) -> bool {
+    pub(crate) fn refresh_day_counts(&mut self, today: jiff::civil::Date) -> bool {
         let mut changed = false;
         if let Some(published) = self.published_date.as_deref()
-            && let Ok(date) = chrono::NaiveDate::parse_from_str(published, "%Y-%m-%d")
+            && let Ok(date) = crate::utils::time::parse_date(published)
         {
-            let days = (today - date).num_days();
+            let days = (today - date).whole_days();
             if self.days_since_published != Some(days) {
                 self.days_since_published = Some(days);
                 changed = true;
             }
         }
         if let Some(due) = self.kev_due_date.as_deref()
-            && let Ok(date) = chrono::NaiveDate::parse_from_str(due, "%Y-%m-%d")
+            && let Ok(date) = crate::utils::time::parse_date(due)
         {
-            let days = (date - today).num_days();
+            let days = (date - today).whole_days();
             if self.days_until_due != Some(days) {
                 self.days_until_due = Some(days);
                 changed = true;

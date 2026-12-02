@@ -22,7 +22,7 @@ use crate::model::{
 };
 use crate::parsers::cyclonedx_analysis;
 use crate::parsers::traits::{ParseError, SbomParser};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 
@@ -192,15 +192,11 @@ impl CycloneDxParser {
                         || name_lower.contains("supportend")
                         || name_lower.contains("support_end")
                     {
-                        if let Ok(dt) = DateTime::parse_from_rfc3339(value) {
-                            sbom.document.support_end_date = Some(dt.with_timezone(&Utc));
-                        } else if let Ok(dt) = chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
-                        {
-                            sbom.document.support_end_date = Some(
-                                dt.and_hms_opt(0, 0, 0)
-                                    .expect("midnight is always valid")
-                                    .and_utc(),
-                            );
+                        if let Ok(dt) = crate::utils::time::parse_rfc3339(value) {
+                            sbom.document.support_end_date = Some(dt);
+                        } else if let Ok(dt) = crate::utils::time::parse_date(value) {
+                            sbom.document.support_end_date =
+                                Some(crate::utils::time::midnight_utc(dt));
                         }
                     }
                 }
@@ -418,7 +414,7 @@ impl CycloneDxParser {
     fn convert_metadata(&self, cdx: &CycloneDxBom) -> DocumentMetadata {
         // Deterministic fallback: a document with a missing or invalid
         // timestamp must hash identically on every parse (created is folded
-        // into the content hash; Utc::now() here made every parse of such a
+        // into the content hash; Timestamp::now() here made every parse of such a
         // document content-unique, defeating diff identity and the
         // incremental cache). Epoch is an honest "unknown" sentinel rather
         // than a fabricated parse time. An invalid value is kept, so the
@@ -1033,13 +1029,11 @@ impl CycloneDxParser {
         cert.not_valid_before = cdx
             .not_valid_before
             .as_deref()
-            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-            .map(|dt| dt.with_timezone(&Utc));
+            .and_then(|s| crate::utils::time::parse_rfc3339(s).ok());
         cert.not_valid_after = cdx
             .not_valid_after
             .as_deref()
-            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-            .map(|dt| dt.with_timezone(&Utc));
+            .and_then(|s| crate::utils::time::parse_rfc3339(s).ok());
         cert.related_crypto_assets =
             convert_related_crypto_assets(&cdx.related_cryptographic_assets);
         // The deprecated single-ref fields stay populated for consumers that
@@ -1119,10 +1113,9 @@ impl CycloneDxParser {
             });
         }
 
-        let parse_dt = |s: &Option<String>| -> Option<DateTime<Utc>> {
+        let parse_dt = |s: &Option<String>| -> Option<Timestamp> {
             s.as_deref()
-                .and_then(|v| DateTime::parse_from_rfc3339(v).ok())
-                .map(|dt| dt.with_timezone(&Utc))
+                .and_then(|v| crate::utils::time::parse_rfc3339(v).ok())
         };
         mat.creation_date = parse_dt(&cdx.creation_date);
         mat.activation_date = parse_dt(&cdx.activation_date);
@@ -2270,11 +2263,10 @@ fn convert_declarations(
         list.iter().flatten().map(mk_ref).collect()
     };
 
-    let parse_dt = |value: &Option<String>| -> Option<DateTime<Utc>> {
+    let parse_dt = |value: &Option<String>| -> Option<Timestamp> {
         value
             .as_deref()
-            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-            .map(|dt| dt.with_timezone(&Utc))
+            .and_then(|s| crate::utils::time::parse_rfc3339(s).ok())
     };
     // Structural signature-presence only — never verifies the JSF signature.
     let jsf = |value: &Option<serde_json::Value>| -> Option<SignaturePresence> {

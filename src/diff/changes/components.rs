@@ -6,6 +6,7 @@ use crate::model::{
     Component, CryptoAssetType, CryptoProperties, DatasetInfo, DatasetRef, MlModelInfo,
     NormalizedSbom,
 };
+use crate::utils::time::TimestampExt as _;
 use std::collections::HashSet;
 
 /// Computes component-level changes between SBOMs.

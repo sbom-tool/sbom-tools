@@ -3,7 +3,8 @@
 use crate::enrichment::source::{JsonCache, namespaced_cache_dir};
 use crate::enrichment::stats::EnrichmentError;
 use crate::model::{Component, Ecosystem, StalenessInfo, StalenessLevel};
-use chrono::{DateTime, Utc};
+use crate::utils::time::WholeDays as _;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -58,7 +59,7 @@ pub struct PackageMetadata {
     /// Latest version available
     pub latest_version: Option<String>,
     /// Last publish date
-    pub last_published: Option<DateTime<Utc>>,
+    pub last_published: Option<Timestamp>,
     /// Whether deprecated
     pub is_deprecated: bool,
     /// Whether archived
@@ -167,8 +168,7 @@ impl RegistryClient {
                 let last_published = time
                     .and_then(|t| latest_version.as_ref().and_then(|v| t.get(v.as_str())))
                     .and_then(|v| v.as_str())
-                    .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-                    .map(|d| d.with_timezone(&Utc));
+                    .and_then(|s| crate::utils::time::parse_rfc3339(s).ok());
 
                 let is_deprecated = json.get("deprecated").is_some();
                 let deprecation_message = json
@@ -229,19 +229,17 @@ impl RegistryClient {
 
                 // Get release dates
                 let releases = json.get("releases").and_then(|r| r.as_object());
-                let last_published = releases
-                    .and_then(|r| {
-                        r.values()
-                            .filter_map(|v| v.as_array())
-                            .flat_map(|arr| arr.iter())
-                            .filter_map(|item| {
-                                item.get("upload_time_iso_8601")
-                                    .and_then(|t| t.as_str())
-                                    .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-                            })
-                            .max()
-                    })
-                    .map(|d| d.with_timezone(&Utc));
+                let last_published = releases.and_then(|r| {
+                    r.values()
+                        .filter_map(|v| v.as_array())
+                        .flat_map(|arr| arr.iter())
+                        .filter_map(|item| {
+                            item.get("upload_time_iso_8601")
+                                .and_then(|t| t.as_str())
+                                .and_then(|s| crate::utils::time::parse_rfc3339(s).ok())
+                        })
+                        .max()
+                });
 
                 let is_deprecated = info
                     .and_then(|i| i.get("classifiers"))
@@ -313,8 +311,7 @@ impl RegistryClient {
                 let last_published = krate
                     .and_then(|c| c.get("updated_at"))
                     .and_then(|u| u.as_str())
-                    .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-                    .map(|d| d.with_timezone(&Utc));
+                    .and_then(|s| crate::utils::time::parse_rfc3339(s).ok());
 
                 let repository_url = krate
                     .and_then(|c| c.get("repository"))
@@ -436,7 +433,7 @@ impl StalenessEnricher {
         }
 
         if let Some(last_published) = metadata.last_published {
-            let days = (Utc::now() - last_published).num_days().max(0) as u32;
+            let days = (Timestamp::now() - last_published).whole_days().max(0) as u32;
 
             if days >= self.config.abandoned_threshold_days {
                 return StalenessLevel::Abandoned;
@@ -486,7 +483,7 @@ impl StalenessEnricher {
                     let level = self.calculate_staleness(&metadata);
                     let days_since_update = metadata
                         .last_published
-                        .map(|d| (Utc::now() - d).num_days().max(0) as u32);
+                        .map(|d| (Timestamp::now() - d).whole_days().max(0) as u32);
 
                     component.staleness = Some(StalenessInfo {
                         level,
@@ -538,7 +535,7 @@ mod tests {
             name: "test".to_string(),
             ecosystem: "npm".to_string(),
             latest_version: Some("1.0.0".to_string()),
-            last_published: Some(Utc::now() - chrono::Duration::days(30)),
+            last_published: Some(Timestamp::now() - crate::utils::time::days(30)),
             is_deprecated: false,
             is_archived: false,
             deprecation_message: None,
@@ -551,7 +548,7 @@ mod tests {
 
         // Stale - 400 days ago
         let metadata = PackageMetadata {
-            last_published: Some(Utc::now() - chrono::Duration::days(400)),
+            last_published: Some(Timestamp::now() - crate::utils::time::days(400)),
             ..metadata.clone()
         };
         assert_eq!(

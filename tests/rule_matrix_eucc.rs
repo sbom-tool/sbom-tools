@@ -40,8 +40,8 @@ fn eucc_universe() -> Vec<&'static str> {
 }
 
 /// `days` after the pinned test clock.
-fn days_from_now(days: i64) -> chrono::DateTime<chrono::Utc> {
-    as_of() + chrono::Duration::days(days)
+fn days_from_now(days: i64) -> jiff::Timestamp {
+    as_of() + sbom_tools::utils::time::days(days)
 }
 
 /// A sidecar carrying all four Common Criteria references, with a

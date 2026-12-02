@@ -3,6 +3,7 @@
 use crate::tui::theme::colors;
 use crate::tui::view::app::{FocusPanel, ViewApp, VulnGroupBy};
 use crate::tui::widgets::{SeverityBadge, extract_display_name, truncate_str};
+use crate::utils::time::WholeDays as _;
 use ratatui::{
     prelude::*,
     widgets::{
@@ -1581,7 +1582,7 @@ fn render_vuln_table_panel(
                     // #3: Compact age column
                     let age_str = format_vuln_age(v.published);
                     let age_color = if let Some(pub_date) = v.published {
-                        let days = (chrono::Utc::now() - pub_date).num_days();
+                        let days = (jiff::Timestamp::now() - pub_date).whole_days();
                         if days < 30 {
                             scheme.critical
                         }
@@ -2024,12 +2025,16 @@ fn render_group_detail_panel(
             let min_date = dates.iter().min();
             let max_date = dates.iter().max();
             if let (Some(min), Some(max)) = (min_date, max_date) {
-                let oldest_age = (chrono::Utc::now() - *min).num_days();
-                let newest_age = (chrono::Utc::now() - *max).num_days();
+                let oldest_age = (jiff::Timestamp::now() - *min).whole_days();
+                let newest_age = (jiff::Timestamp::now() - *max).whole_days();
                 lines.push(Line::from(vec![
                     Span::styled("  Published: ", Style::default().fg(scheme.muted)),
                     Span::styled(
-                        format!("{} — {}", min.format("%Y-%m-%d"), max.format("%Y-%m-%d")),
+                        format!(
+                            "{} — {}",
+                            min.strftime("%Y-%m-%d"),
+                            max.strftime("%Y-%m-%d")
+                        ),
                         Style::default().fg(scheme.text),
                     ),
                     Span::styled(
@@ -2116,7 +2121,7 @@ fn render_group_detail_panel(
                 .map_or_else(|| "  -".to_string(), |c| format!("{c:>4.1}"))
         } else {
             v.published
-                .map_or_else(|| "    ".to_string(), |d| format!("{}", d.format("%Y")))
+                .map_or_else(|| "    ".to_string(), |d| format!("{}", d.strftime("%Y")))
         };
         // Phase 4: CVE line with KEV/FIX badges
         let mut cve_spans = vec![
@@ -2370,7 +2375,7 @@ fn render_vuln_detail_panel(
         Span::styled(&v.source, Style::default().fg(scheme.primary)),
     ];
     if let Some(pub_date) = v.published {
-        let age_days = (chrono::Utc::now() - pub_date).num_days();
+        let age_days = (jiff::Timestamp::now() - pub_date).whole_days();
         meta_spans.push(Span::styled(
             "  Published: ",
             Style::default().fg(scheme.muted),
@@ -2381,7 +2386,7 @@ fn render_vuln_detail_panel(
             scheme.text
         };
         meta_spans.push(Span::styled(
-            format!("{}", pub_date.format("%Y-%m-%d")),
+            format!("{}", pub_date.strftime("%Y-%m-%d")),
             Style::default().fg(age_color),
         ));
         meta_spans.push(Span::styled(
@@ -2395,12 +2400,12 @@ fn render_vuln_detail_panel(
     if let Some(mod_date) = v.modified {
         let show_modified = v
             .published
-            .is_none_or(|p| (mod_date - p).num_days().abs() > 1);
+            .is_none_or(|p| (mod_date - p).whole_days().abs() > 1);
         if show_modified {
             lines.push(Line::from(vec![
                 Span::styled("Modified: ", Style::default().fg(scheme.muted)),
                 Span::styled(
-                    format!("{}", mod_date.format("%Y-%m-%d")),
+                    format!("{}", mod_date.strftime("%Y-%m-%d")),
                     Style::default().fg(scheme.text),
                 ),
             ]));
@@ -2482,20 +2487,24 @@ fn render_vuln_detail_panel(
             Style::default().fg(scheme.kev()).bold(),
         ));
         if let Some(due) = v.kev_due_date {
-            let days_until = (due - chrono::Utc::now()).num_days();
+            let days_until = (due - jiff::Timestamp::now()).whole_days();
             let (due_str, due_color) = if days_until < 0 {
                 (
-                    format!("{} OVERDUE ({} days)", due.format("%Y-%m-%d"), -days_until),
+                    format!(
+                        "{} OVERDUE ({} days)",
+                        due.strftime("%Y-%m-%d"),
+                        -days_until
+                    ),
                     scheme.critical,
                 )
             } else if days_until < 14 {
                 (
-                    format!("{} ({} days left)", due.format("%Y-%m-%d"), days_until),
+                    format!("{} ({} days left)", due.strftime("%Y-%m-%d"), days_until),
                     scheme.high,
                 )
             } else {
                 (
-                    format!("{} ({} days left)", due.format("%Y-%m-%d"), days_until),
+                    format!("{} ({} days left)", due.strftime("%Y-%m-%d"), days_until),
                     scheme.text,
                 )
             };
@@ -3350,9 +3359,9 @@ pub struct VulnRow {
     pub affected_components: Vec<String>,
     pub cwes: Vec<String>,
     /// Published date
-    pub published: Option<chrono::DateTime<chrono::Utc>>,
+    pub published: Option<jiff::Timestamp>,
     /// Last modified date
-    pub modified: Option<chrono::DateTime<chrono::Utc>>,
+    pub modified: Option<jiff::Timestamp>,
     /// Affected version ranges
     pub affected_versions: Vec<String>,
     /// Source database
@@ -3372,7 +3381,7 @@ pub struct VulnRow {
     pub remediation_desc: Option<String>,
     // --- Improvement #2: KEV details ---
     /// KEV due date for remediation
-    pub kev_due_date: Option<chrono::DateTime<chrono::Utc>>,
+    pub kev_due_date: Option<jiff::Timestamp>,
     /// Whether known to be used in ransomware campaigns
     pub kev_ransomware: bool,
     /// Required action from CISA
@@ -3706,11 +3715,11 @@ fn cvss_score_color(score: f64, scheme: &crate::tui::theme::ColorScheme) -> Colo
 }
 
 /// #3: Format vulnerability age as compact string (e.g., "3d", "2mo", "1y")
-fn format_vuln_age(published: Option<chrono::DateTime<chrono::Utc>>) -> String {
+fn format_vuln_age(published: Option<jiff::Timestamp>) -> String {
     let Some(pub_date) = published else {
         return "-".to_string();
     };
-    let days = (chrono::Utc::now() - pub_date).num_days();
+    let days = (jiff::Timestamp::now() - pub_date).whole_days();
     if days < 0 {
         "new".to_string()
     } else if days == 0 {

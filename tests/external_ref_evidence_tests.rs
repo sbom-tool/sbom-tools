@@ -302,7 +302,7 @@ fn an_eucc_certificate_reference_is_the_eucc_certification_reference() {
         eucc_protection_profile_id: Some("PP-CC-ROUTER-01".to_string()),
         eucc_target_of_evaluation: Some("acme-router-os 4.2.0".to_string()),
         eucc_itsef_identifier: Some("ITSEF-DE-0042".to_string()),
-        eucc_valid_until: Some(clock::as_of() + chrono::Duration::days(730)),
+        eucc_valid_until: Some(clock::as_of() + sbom_tools::utils::time::days(730)),
         ..CraSidecarMetadata::default()
     };
     assert_reference_satisfies("SBOM-EUCC-CERTREF", EUCC_CERTIFICATE, |sbom| {

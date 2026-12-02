@@ -9,7 +9,6 @@ use crate::model::{
     LicenseExpression, NormalizedSbom, Organization, SbomFormat,
 };
 use crate::parsers::traits::{ParseError, SbomParser};
-use chrono::{DateTime, Utc};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde::Deserialize;
@@ -1018,9 +1017,9 @@ impl SpdxParser {
                 .iter()
                 .find(|p| id_map.get(&p.spdx_id) == Some(primary_id))
             && let Some(valid_until) = &pkg.valid_until_date
-            && let Ok(dt) = DateTime::parse_from_rfc3339(valid_until)
+            && let Ok(dt) = crate::utils::time::parse_rfc3339(valid_until)
         {
-            sbom.document.support_end_date = Some(dt.with_timezone(&Utc));
+            sbom.document.support_end_date = Some(dt);
         }
 
         // Development, build and test dependencies (`DEV_DEPENDENCY_OF`
@@ -1052,7 +1051,7 @@ impl SpdxParser {
 
         // Deterministic fallback: a document with a missing or invalid
         // timestamp must hash identically on every parse (created is folded
-        // into the content hash; Utc::now() here made every parse of such a
+        // into the content hash; Timestamp::now() here made every parse of such a
         // document content-unique, defeating diff identity and the
         // incremental cache). Epoch is an honest "unknown" sentinel rather
         // than a fabricated parse time. An invalid value is kept, so the

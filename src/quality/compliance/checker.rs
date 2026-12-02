@@ -55,7 +55,7 @@ pub struct ComplianceChecker {
     /// Evaluation clock. `None` means wall clock; pin it (CLI `--as-of`,
     /// tests) so deadline-sensitive checks (Art. 14 readiness, SBOM age,
     /// EUCC certificate expiry) are reproducible across runs.
-    pub(super) as_of: Option<chrono::DateTime<chrono::Utc>>,
+    pub(super) as_of: Option<jiff::Timestamp>,
     /// How CNSA 2.0 and NIST PQC judge quantum-vulnerable cryptography
     /// (CLI `--pqc-mode`); readiness unless set.
     pqc_mode: PqcMode,
@@ -127,14 +127,14 @@ impl ComplianceChecker {
     /// instant instead of the wall clock — reproducible CI runs, testable
     /// boundary dates.
     #[must_use]
-    pub const fn with_as_of(mut self, as_of: chrono::DateTime<chrono::Utc>) -> Self {
+    pub const fn with_as_of(mut self, as_of: jiff::Timestamp) -> Self {
         self.as_of = Some(as_of);
         self
     }
 
     /// The evaluation instant: the pinned `as_of` clock, or the wall clock.
-    pub(crate) fn now(&self) -> chrono::DateTime<chrono::Utc> {
-        self.as_of.unwrap_or_else(chrono::Utc::now)
+    pub(crate) fn now(&self) -> jiff::Timestamp {
+        self.as_of.unwrap_or_else(jiff::Timestamp::now)
     }
 
     /// Judge quantum-vulnerable cryptography under CNSA 2.0 and NIST PQC by
@@ -176,7 +176,7 @@ impl ComplianceChecker {
 
     /// The calendar the crypto checks judge by on `today`, the date of the
     /// evaluation instant: `None` in readiness mode.
-    pub(crate) fn pqc_calendar(&self, today: chrono::NaiveDate) -> Option<Calendar> {
+    pub(crate) fn pqc_calendar(&self, today: jiff::civil::Date) -> Option<Calendar> {
         (self.pqc_mode == PqcMode::Deadline)
             .then(|| Calendar::new(self.pqc_profile, self.cnsa_category, today))
     }

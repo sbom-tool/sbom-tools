@@ -62,7 +62,7 @@ impl ReportGenerator for MarkdownReporter {
         writeln!(
             md,
             "**Date:** {}\n",
-            chrono::Utc::now().format("%Y-%m-%d %H:%M:%S UTC")
+            jiff::Timestamp::now().strftime("%Y-%m-%d %H:%M:%S UTC")
         )?;
 
         // Table of contents

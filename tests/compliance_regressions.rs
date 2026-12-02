@@ -226,9 +226,7 @@ fn evaluate(entry: &Entry, check: &Check) -> ComplianceResult {
         .standard
         .parse()
         .unwrap_or_else(|e| panic!("{}: {e}", entry.id));
-    let as_of = chrono::DateTime::parse_from_rfc3339(AS_OF)
-        .expect("valid AS_OF")
-        .with_timezone(&chrono::Utc);
+    let as_of = sbom_tools::utils::time::parse_rfc3339(AS_OF).expect("valid AS_OF");
     let mut checker = ComplianceChecker::new(selector.level()).with_as_of(as_of);
     if let Some(sidecar) = &entry.sidecar {
         let sidecar_path = resolve(sidecar);

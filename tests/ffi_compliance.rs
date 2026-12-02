@@ -19,6 +19,7 @@ use sbom_tools::ffi::{
     SbomToolsErrorCode, sbom_tools_rule_catalog_json, sbom_tools_score_sbom_with_options_json,
     sbom_tools_validate_json,
 };
+use sbom_tools::utils::time::TimestampExt as _;
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -289,9 +290,9 @@ fn validate_states_the_bytes_and_the_instant_it_judged() {
     // The same document with other bytes is another subject.
     let reformatted = format!("{content}\n\n");
     for bytes in [&content, &reformatted] {
-        let before = chrono::SubsecRound::trunc_subsecs(chrono::Utc::now(), 0);
+        let before = jiff::Timestamp::now().trunc_subsecs();
         let envelope = json(&validate(bytes, &json!({})).expect("validates"));
-        let after = chrono::Utc::now();
+        let after = jiff::Timestamp::now();
         let digest: String = Sha256::digest(bytes.as_bytes())
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -299,9 +300,7 @@ fn validate_states_the_bytes_and_the_instant_it_judged() {
         assert_eq!(envelope["subject"]["sha256"], digest.as_str());
         assert!(envelope["subject"].get("file_name").is_none(), "{envelope}");
         let as_of = envelope["as_of"].as_str().expect("as_of");
-        let judged = chrono::DateTime::parse_from_rfc3339(as_of)
-            .expect("RFC 3339")
-            .with_timezone(&chrono::Utc);
+        let judged = sbom_tools::utils::time::parse_rfc3339(as_of).expect("RFC 3339");
         assert!(before <= judged && judged <= after, "{as_of}");
         assert!(!as_of.contains('.'), "to the second: {as_of}");
     }

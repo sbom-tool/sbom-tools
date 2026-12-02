@@ -286,10 +286,8 @@ mod tests {
     use crate::quality::{ComplianceChecker, StandardSelector, ViolationSeverity};
     use clap::ValueEnum as _;
 
-    fn as_of() -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-            .expect("valid instant")
-            .with_timezone(&chrono::Utc)
+    fn as_of() -> jiff::Timestamp {
+        crate::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant")
     }
 
     /// NTIA findings for an SBOM with no author and one supplier-less
