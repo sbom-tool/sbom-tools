@@ -92,10 +92,8 @@ fn parse(path: &Path) -> NormalizedSbom {
     parse_sbom_str(&read(path)).unwrap_or_else(|e| panic!("{} must parse: {e}", path.display()))
 }
 
-fn as_of() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339(AS_OF)
-        .expect("valid AS_OF")
-        .with_timezone(&chrono::Utc)
+fn as_of() -> jiff::Timestamp {
+    sbom_tools::utils::time::parse_rfc3339(AS_OF).expect("valid AS_OF")
 }
 
 fn check(

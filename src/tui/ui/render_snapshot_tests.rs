@@ -52,9 +52,7 @@ fn render_tab(active_tab: TabKind, width: u16, height: u16) -> String {
 /// Deadline transitions are exercised by the compliance module's clock tests.
 fn pin_snapshot_compliance(app: &mut App) {
     use crate::quality::{ComplianceChecker, ComplianceLevel, QualityScorer};
-    let as_of = chrono::DateTime::parse_from_rfc3339("2026-04-26T00:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let as_of = crate::utils::time::parse_rfc3339("2026-04-26T00:00:00Z").unwrap();
     let results = |sbom: &crate::model::NormalizedSbom| {
         ComplianceLevel::all()
             .iter()
@@ -114,7 +112,7 @@ const DIFF_TABS: [(&str, TabKind); 10] = [
 #[test]
 fn snapshot_all_diff_tabs() {
     // Redact any "N(d|days|months|years) ago" fragments that some views derive
-    // from `Utc::now()`. The demo fixture has no dated vulnerabilities today, so
+    // from `Timestamp::now()`. The demo fixture has no dated vulnerabilities today, so
     // this is defensive: it keeps snapshots stable if a fixture later gains them.
     let mut settings = insta::Settings::clone_current();
     settings.add_filter(r"\d+d ago", "Nd ago");
@@ -249,8 +247,8 @@ fn diff_vuln_detail_shows_ransomware_badge() {
     );
     vuln.is_kev = true;
     let mut kev = crate::model::KevInfo::new(
-        chrono::Utc::now(),
-        chrono::Utc::now() + chrono::Duration::days(30),
+        jiff::Timestamp::now(),
+        jiff::Timestamp::now() + crate::utils::time::days(30),
         "patch".to_string(),
     );
     kev.known_ransomware_use = true;
@@ -589,9 +587,8 @@ mod diff_alignment {
             is_high_risk_ai: true,
             ..Default::default()
         };
-        let as_of = chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-            .expect("valid instant")
-            .with_timezone(&chrono::Utc);
+        let as_of =
+            crate::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant");
         let run = crate::quality::ComplianceRunConfig::new()
             .with_as_of(as_of)
             .with_sidecar(sidecar);
@@ -1297,7 +1294,7 @@ fn policy_preset_uses_shared_score_formula() {
     // `run_compliance_check` evaluates at the wall clock (the TUI has no
     // clock seam), so the expectation must too.
     let expected = ComplianceChecker::new(ComplianceLevel::CraPhase2)
-        .with_as_of(chrono::Utc::now())
+        .with_as_of(jiff::Timestamp::now())
         .check(app.data.new_sbom.as_ref().expect("demo new SBOM"))
         .score()
         .expect("CRA applies to the demo SBOM");

@@ -21,7 +21,7 @@ use crate::quality::{
     ViolationSeverity, compose_finding_key, finding_fingerprint, finding_id,
     generic_rule_id_for_level, rule_meta, standard_key,
 };
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -103,7 +103,7 @@ impl SarifOptions {
     /// format, spec version and how the document was read). `validate`
     /// sets it.
     #[must_use]
-    pub fn with_subject(mut self, assessed: &AssessedSbom<'_>, as_of: DateTime<Utc>) -> Self {
+    pub fn with_subject(mut self, assessed: &AssessedSbom<'_>, as_of: Timestamp) -> Self {
         let mut fields: Vec<audit::AuditField<'_>> = audit::run_fields(as_of);
         fields.extend(audit::subject_fields(assessed));
         self.subject = Some(SarifSubject {

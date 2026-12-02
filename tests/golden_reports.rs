@@ -44,9 +44,7 @@ fn stable_config() -> ReportConfig {
     let mut config = ReportConfig::all();
     // Snapshot the pre-deadline contract; production uses the current date.
     // Dedicated Article 14 tests exercise both sides of the deadline.
-    let as_of = chrono::DateTime::parse_from_rfc3339("2026-04-26T00:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let as_of = sbom_tools::utils::time::parse_rfc3339("2026-04-26T00:00:00Z").unwrap();
     let (_, old, new) = demo_diff();
     let checker = sbom_tools::quality::ComplianceChecker::new(
         sbom_tools::quality::ComplianceLevel::CraPhase2,

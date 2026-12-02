@@ -267,7 +267,7 @@ struct OutputProvenance<'a> {
     /// of its file.
     assessed: AssessedSbom<'a>,
     /// The instant every standard was judged at.
-    judged_at: chrono::DateTime<chrono::Utc>,
+    judged_at: jiff::Timestamp,
     /// How `-o sarif` renders the results: the SBOM file they point into,
     /// their category and whether passed checks are listed.
     sarif: SarifOptions,
@@ -679,9 +679,8 @@ mod tests {
 
     fn text_of(level: ComplianceLevel, sbom: &str) -> String {
         let sbom = crate::parse_sbom_str(sbom).expect("fixture parses");
-        let as_of = chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-            .expect("valid instant")
-            .with_timezone(&chrono::Utc);
+        let as_of =
+            crate::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant");
         let result = crate::quality::ComplianceChecker::new(level)
             .with_as_of(as_of)
             .check(&sbom);

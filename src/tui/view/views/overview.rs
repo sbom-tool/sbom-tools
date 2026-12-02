@@ -3,6 +3,7 @@
 use crate::tui::theme::colors;
 use crate::tui::view::app::ViewApp;
 use crate::tui::widgets::{extract_display_name, format_count};
+use crate::utils::time::WholeDays as _;
 use ratatui::{
     prelude::*,
     widgets::{Block, Borders, Paragraph, Row, Table, Wrap},
@@ -1161,7 +1162,7 @@ fn render_document_info(frame: &mut Frame, area: Rect, app: &ViewApp) {
         let (age_str, age_color) = format_age(doc.created);
         let mut spans = vec![
             Span::styled("Created: ", label_style),
-            Span::raw(doc.created.format("%Y-%m-%d %H:%M:%S").to_string()),
+            Span::raw(doc.created.strftime("%Y-%m-%d %H:%M:%S").to_string()),
         ];
         // Append the relative age only when it fits whole — narrow panels
         // clipped it to a meaningless "(2 y".
@@ -1379,7 +1380,7 @@ fn render_document_info(frame: &mut Frame, area: Rect, app: &ViewApp) {
             let (eol_str, eol_color) = format_support_eol(eol);
             lines.push(Line::from(vec![
                 Span::styled("EOL:      ", label_style),
-                Span::raw(eol.format("%Y-%m-%d").to_string()),
+                Span::raw(eol.strftime("%Y-%m-%d").to_string()),
                 Span::styled(format!("  ({eol_str})"), Style::default().fg(eol_color)),
             ]));
         }
@@ -1415,9 +1416,9 @@ fn render_document_info(frame: &mut Frame, area: Rect, app: &ViewApp) {
 }
 
 /// Format support end-of-life date with color coding.
-fn format_support_eol(eol: chrono::DateTime<chrono::Utc>) -> (String, Color) {
+fn format_support_eol(eol: jiff::Timestamp) -> (String, Color) {
     let scheme = colors();
-    let days_until = (eol - chrono::Utc::now()).num_days();
+    let days_until = (eol - jiff::Timestamp::now()).whole_days();
 
     let label = if days_until < 0 {
         let days_past = -days_until;
@@ -1577,9 +1578,9 @@ fn render_top_depended_on(frame: &mut Frame, area: Rect, app: &ViewApp) {
 }
 
 /// Format SBOM age as a human-readable string with appropriate color.
-fn format_age(created: chrono::DateTime<chrono::Utc>) -> (String, Color) {
+fn format_age(created: jiff::Timestamp) -> (String, Color) {
     let scheme = colors();
-    let age_days = (chrono::Utc::now() - created).num_days();
+    let age_days = (jiff::Timestamp::now() - created).whole_days();
 
     let age_str = if age_days < 0 {
         "in the future".to_string()

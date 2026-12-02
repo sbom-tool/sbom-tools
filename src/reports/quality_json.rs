@@ -52,10 +52,8 @@ mod tests {
     use crate::model::{DocumentMetadata, NormalizedSbom};
     use crate::quality::{QualityScorer, ScoringProfile};
 
-    fn as_of() -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-            .expect("valid instant")
-            .with_timezone(&chrono::Utc)
+    fn as_of() -> jiff::Timestamp {
+        crate::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant")
     }
 
     fn render(profile: ScoringProfile, path: &str) -> Value {

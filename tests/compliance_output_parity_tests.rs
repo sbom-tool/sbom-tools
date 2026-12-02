@@ -51,10 +51,8 @@ const PINNED: &[(&str, &[&str])] = &[
     ("cyclonedx/minimal.cdx.json", &["ai-act", "bsi-ai"]),
 ];
 
-fn as_of() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-        .expect("valid instant")
-        .with_timezone(&chrono::Utc)
+fn as_of() -> jiff::Timestamp {
+    sbom_tools::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant")
 }
 
 /// Rule settings that set severities and turn rules off in the pinned

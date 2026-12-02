@@ -251,7 +251,7 @@ impl ComplianceChecker {
         }
 
         // SBOM Timestamp (Error) — "date and time of the most recent update
-        // to the SBOM data". Parsers normalize timestamps to DateTime<Utc>
+        // to the SBOM data". Parsers normalize timestamps to Timestamp
         // and substitute the UNIX_EPOCH sentinel for a missing/unparseable
         // source value, so the check degrades to has_known_timestamp(): the
         // element's RFC 9557 source-syntax requirement is unverifiable

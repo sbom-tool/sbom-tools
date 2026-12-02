@@ -2,6 +2,7 @@
 //!
 //! Provides detailed metrics for different aspects of SBOM quality.
 
+use crate::utils::time::WholeDays as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::model::{
@@ -1317,7 +1318,7 @@ impl ProvenanceMetrics {
     /// Compute provenance metrics, measuring document age at `now` (the
     /// scorer's `--as-of` instant) instead of the wall clock.
     #[must_use]
-    pub fn from_sbom_at(sbom: &NormalizedSbom, now: chrono::DateTime<chrono::Utc>) -> Self {
+    pub fn from_sbom_at(sbom: &NormalizedSbom, now: jiff::Timestamp) -> Self {
         Self::compute(sbom, now)
     }
 
@@ -1325,10 +1326,10 @@ impl ProvenanceMetrics {
     /// against the wall clock. Use [`Self::from_sbom_at`] to pin the instant.
     #[must_use]
     pub fn from_sbom(sbom: &NormalizedSbom) -> Self {
-        Self::compute(sbom, chrono::Utc::now())
+        Self::compute(sbom, jiff::Timestamp::now())
     }
 
-    fn compute(sbom: &NormalizedSbom, now: chrono::DateTime<chrono::Utc>) -> Self {
+    fn compute(sbom: &NormalizedSbom, now: jiff::Timestamp) -> Self {
         let doc = &sbom.document;
 
         let has_tool_creator = doc
@@ -1355,7 +1356,7 @@ impl ProvenanceMetrics {
 
         let timestamp_known = doc.has_known_timestamp();
         // Signed age: negative means the document is dated in the future.
-        let age_days_signed = (now - doc.created).num_days();
+        let age_days_signed = (now - doc.created).whole_days();
         let age_days = age_days_signed.max(0) as u32;
 
         Self {
@@ -1745,13 +1746,13 @@ impl CryptographyMetrics {
     /// against the wall clock. Use [`Self::from_sbom_at`] to pin the instant.
     #[must_use]
     pub fn from_sbom(sbom: &NormalizedSbom) -> Self {
-        Self::from_sbom_at(sbom, chrono::Utc::now())
+        Self::from_sbom_at(sbom, jiff::Timestamp::now())
     }
 
     /// Compute cryptography metrics, judging certificate expiry at `now`
     /// (the scorer's `--as-of` instant).
     #[must_use]
-    pub fn from_sbom_at(sbom: &NormalizedSbom, now: chrono::DateTime<chrono::Utc>) -> Self {
+    pub fn from_sbom_at(sbom: &NormalizedSbom, now: jiff::Timestamp) -> Self {
         let mut m = Self::default();
         // References only earn credit when they resolve inside the SBOM.
         let index = sbom.build_index();
@@ -2214,6 +2215,7 @@ fn is_restrictive_license(expr: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::time::TimestampExt as _;
 
     /// File inventory entries (SPDX files/snippets, CycloneDX type=file)
     /// must not dilute package completeness percentages: files structurally
@@ -3193,7 +3195,7 @@ mod tests {
 
     /// A document with no timestamp (epoch sentinel) must NOT be counted as
     /// fresh, and its age must report as unknown (0), not ~20000 days — the
-    /// old Utc::now() fallback silently granted freshness credit.
+    /// old Timestamp::now() fallback silently granted freshness credit.
     #[test]
     fn provenance_missing_timestamp_is_not_fresh() {
         let cdx = r#"{"bomFormat":"CycloneDX","specVersion":"1.5",
@@ -3212,7 +3214,7 @@ mod tests {
         );
 
         // A recently-timestamped document is fresh.
-        let now = chrono::Utc::now().to_rfc3339();
+        let now = jiff::Timestamp::now().to_rfc3339();
         let cdx_ts = format!(
             r#"{{"bomFormat":"CycloneDX","specVersion":"1.5",
             "metadata":{{"timestamp":"{now}"}},

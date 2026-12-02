@@ -1,7 +1,5 @@
 //! Tests for the JSON `view` reporter's structured vulnerability output
 //! and direct/transitive dependency classification (issue #178).
-
-use chrono::{TimeZone, Utc};
 use sbom_tools::model::{
     CompletenessDeclaration, Component, Creator, CreatorType, DependencyEdge, DependencyType,
     DocumentMetadata, KevInfo, NormalizedSbom, Remediation, RemediationType, SbomFormat, Severity,
@@ -16,7 +14,7 @@ fn base_document_metadata() -> DocumentMetadata {
         spec_version: "1.6".to_string(),
         serial_number: Some("urn:uuid:00000000-0000-0000-0000-000000000000".to_string()),
         doc_version: None,
-        created: Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(),
+        created: sbom_tools::utils::time::utc(2026, 1, 1, 0, 0, 0),
         created_unparsed: None,
         creators: vec![Creator {
             creator_type: CreatorType::Organization,
@@ -46,8 +44,8 @@ fn vulnerable_component(name: &str, version: &str, vuln_id: &str) -> Component {
     v.cwes = vec!["CWE-79".to_string()];
     v.is_kev = true;
     v.kev_info = Some(KevInfo::new(
-        Utc.with_ymd_and_hms(2025, 1, 1, 0, 0, 0).unwrap(),
-        Utc.with_ymd_and_hms(2025, 2, 1, 0, 0, 0).unwrap(),
+        sbom_tools::utils::time::utc(2025, 1, 1, 0, 0, 0),
+        sbom_tools::utils::time::utc(2025, 2, 1, 0, 0, 0),
         "Apply vendor patch".to_string(),
     ));
     v.remediation = Some(Remediation {

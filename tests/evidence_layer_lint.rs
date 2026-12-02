@@ -49,7 +49,7 @@ const FORBIDDEN_IDENTIFIERS: &[&str] = &["sbom", "NormalizedSbom"];
 
 /// Calls a checker that reads the evidence may not make: the clock (the
 /// evidence's instant is the run's).
-const FORBIDDEN_CALLS: &[&str] = &[".now()", "Utc::now"];
+const FORBIDDEN_CALLS: &[&str] = &[".now()", "Timestamp::now"];
 
 /// The predicates behind the evidence's facts, and the spec-version parse,
 /// which a checker may not call: it reads the fact instead (the package
@@ -155,7 +155,7 @@ fn the_lint_flags_only_code_that_reaches_past_the_evidence() {
     assert_eq!(flagged("fn f(x: &NormalizedSbom) {}"), [1]);
     assert_eq!(flagged("let x = ctx.sbom;"), [1]);
     assert_eq!(flagged("let t = self.now();"), [1]);
-    assert_eq!(flagged("let t = chrono::Utc::now();"), [1]);
+    assert_eq!(flagged("let t = jiff::Timestamp::now();"), [1]);
     // Comments, strings and longer identifiers do not count.
     assert!(flagged("// sbom.components\nlet s = \"sbom-tools\";").is_empty());
     assert!(flagged("let sbom_evidence = 1; let raw_sbom_count = 2;").is_empty());

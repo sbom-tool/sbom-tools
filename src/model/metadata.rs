@@ -1,6 +1,6 @@
 //! Metadata structures for SBOM documents and components.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// SBOM format type
@@ -37,7 +37,7 @@ pub struct DocumentMetadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doc_version: Option<u32>,
     /// Creation timestamp
-    pub created: DateTime<Utc>,
+    pub created: Timestamp,
     /// The creation timestamp as the document wrote it, kept when it does
     /// not parse as an RFC 3339 date-time. `created` then holds the epoch
     /// sentinel (see [`Self::has_known_timestamp`]), and the checks report
@@ -61,7 +61,7 @@ pub struct DocumentMetadata {
     /// URL for vulnerability disclosure policy/portal
     pub vulnerability_disclosure_url: Option<String>,
     /// Support/end-of-life date for security updates
-    pub support_end_date: Option<DateTime<Utc>>,
+    pub support_end_date: Option<Timestamp>,
     /// SBOM lifecycle phase (e.g., "build", "pre-build", "operations")
     pub lifecycle_phase: Option<String>,
     /// Self-declared completeness level (from CycloneDX compositions)
@@ -188,7 +188,7 @@ impl DocumentMetadata {
 
     /// Whether the document carries a real creation timestamp.
     ///
-    /// Parsers substitute [`DateTime::UNIX_EPOCH`] when the source document
+    /// Parsers substitute [`Timestamp::UNIX_EPOCH`] when the source document
     /// has no (or an unparseable) timestamp, so the content hash stays
     /// deterministic. Consumers that compute an AGE or gate on freshness
     /// must use this to distinguish "no timestamp" from a document that
@@ -196,7 +196,7 @@ impl DocumentMetadata {
     /// ~55-year-old SBOM.
     #[must_use]
     pub fn has_known_timestamp(&self) -> bool {
-        self.created.timestamp() > 0
+        self.created.as_second() > 0
     }
 
     /// Parse a document's creation timestamp as an RFC 3339 date-time.
@@ -207,13 +207,13 @@ impl DocumentMetadata {
     /// the document unique), and the value itself when it is not blank and
     /// does not parse (see [`Self::created_unparsed`]).
     #[must_use]
-    pub(crate) fn parse_created(raw: Option<&str>) -> (DateTime<Utc>, Option<String>) {
-        match raw.map(|value| (value, DateTime::parse_from_rfc3339(value))) {
-            Some((_, Ok(created))) => (created.with_timezone(&Utc), None),
+    pub(crate) fn parse_created(raw: Option<&str>) -> (Timestamp, Option<String>) {
+        match raw.map(|value| (value, crate::utils::time::parse_rfc3339(value))) {
+            Some((_, Ok(created))) => (created, None),
             Some((value, Err(_))) if !value.trim().is_empty() => {
-                (DateTime::UNIX_EPOCH, Some(value.to_string()))
+                (Timestamp::UNIX_EPOCH, Some(value.to_string()))
             }
-            _ => (DateTime::UNIX_EPOCH, None),
+            _ => (Timestamp::UNIX_EPOCH, None),
         }
     }
 }
@@ -226,7 +226,7 @@ impl Default for DocumentMetadata {
             spec_version: String::new(),
             serial_number: None,
             doc_version: None,
-            created: Utc::now(),
+            created: Timestamp::now(),
             created_unparsed: None,
             creators: Vec::new(),
             supplier: None,
@@ -745,7 +745,7 @@ pub struct Property {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Annotation {
     pub annotator: String,
-    pub annotation_date: DateTime<Utc>,
+    pub annotation_date: Timestamp,
     pub annotation_type: String,
     pub comment: String,
 }

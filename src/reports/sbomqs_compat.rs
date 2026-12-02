@@ -151,6 +151,7 @@ mod license_data;
 use crate::model::{
     CanonicalId, Component, ComponentType, CreatorType, NormalizedSbom, SbomFormat,
 };
+use crate::utils::time::TimestampExt as _;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -319,8 +320,7 @@ pub fn build_report(input: &SbomqsCompatInput<'_>) -> SbomqsReport {
         avg_score: avg,
         num_components: comps.len(),
         creation_time: if doc.has_known_timestamp() {
-            doc.created
-                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+            doc.created.to_rfc3339_secs()
         } else {
             String::new()
         },
@@ -331,7 +331,7 @@ pub fn build_report(input: &SbomqsCompatInput<'_>) -> SbomqsReport {
 
     SbomqsReport {
         run_id: uuid::Uuid::new_v4().to_string(),
-        timestamp: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        timestamp: jiff::Timestamp::now().to_rfc3339_secs(),
         creation_info: SbomqsCreationInfo {
             name: "sbom-tools".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
@@ -709,8 +709,7 @@ fn timestamp_check(sbom: &NormalizedSbom) -> SbomqsScoreEntry {
             10.0,
             format!(
                 "doc has creation timestamp {}",
-                doc.created
-                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+                doc.created.to_rfc3339_secs()
             ),
         )
     } else {

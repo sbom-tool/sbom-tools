@@ -7,6 +7,7 @@
 
 use super::DiffResult;
 use crate::model::{NormalizedSbom, VulnerabilityCounts};
+use crate::utils::time::TimestampExt as _;
 use serde::{Deserialize, Serialize};
 
 // ============================================================================

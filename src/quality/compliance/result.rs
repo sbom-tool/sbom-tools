@@ -189,7 +189,7 @@ struct ViolationPayload {
     #[serde(default)]
     counts: Option<ViolationCounts>,
     #[serde(default)]
-    deadline: Option<chrono::NaiveDate>,
+    deadline: Option<jiff::civil::Date>,
     #[serde(default)]
     deadline_source: Option<String>,
     #[serde(default)]

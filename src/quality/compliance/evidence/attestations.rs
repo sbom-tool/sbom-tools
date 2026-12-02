@@ -2,7 +2,7 @@
 //! attestations fully support at the evaluation instant, each with the rule
 //! family it counts for.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 use crate::model::{AttestationRuleFamily, NormalizedSbom, SupportedRequirement};
 
@@ -21,7 +21,7 @@ pub(super) struct Supported<'a> {
 /// (see `AttestationDeclarations::supported_requirements`), in that
 /// function's order, each classified once. Empty when the document carries
 /// no declarations.
-pub(super) fn collect(sbom: &NormalizedSbom, as_of: DateTime<Utc>) -> Box<[Supported<'_>]> {
+pub(super) fn collect(sbom: &NormalizedSbom, as_of: Timestamp) -> Box<[Supported<'_>]> {
     sbom.declarations()
         .map_or_else(Box::default, |declarations| {
             declarations

@@ -386,9 +386,8 @@ mod tests {
         let checker =
             crate::quality::ComplianceChecker::new(crate::quality::ComplianceLevel::NistPqc)
                 .with_as_of(
-                    chrono::DateTime::parse_from_rfc3339("2031-06-01T00:00:00Z")
-                        .expect("valid instant")
-                        .with_timezone(&chrono::Utc),
+                    crate::utils::time::parse_rfc3339("2031-06-01T00:00:00Z")
+                        .expect("valid instant"),
                 )
                 .with_pqc_mode(crate::quality::PqcMode::Deadline);
         let sbom = crate::parse_sbom_str(include_str!(

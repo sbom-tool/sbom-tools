@@ -36,6 +36,8 @@ use super::shared::{
 };
 use super::*;
 use crate::model::{CompletenessDeclaration, Severity};
+use crate::utils::time::TimestampExt as _;
+use crate::utils::time::WholeDays as _;
 
 /// Tool-policy staleness threshold for the Req. 6.3.2 "is maintained"
 /// advisory. PCI DSS text prescribes no regeneration cadence; this cutoff is
@@ -429,7 +431,7 @@ impl ComplianceChecker {
             violations.push(future);
             return;
         }
-        let age_days = (now - doc.created).num_days();
+        let age_days = (now - doc.created).whole_days();
         if age_days > PCI_STALE_AFTER_DAYS {
             violations.push(Violation {
                 severity: ViolationSeverity::Info,
@@ -452,10 +454,7 @@ impl ComplianceChecker {
                 severity_override: None,
                 deadline: None,
                 field: None,
-                observed: observed(
-                    &doc.created
-                        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                ),
+                observed: observed(&doc.created.to_rfc3339_secs()),
             });
         }
     }
@@ -604,10 +603,8 @@ mod tests {
         VulnerabilityRef, VulnerabilitySource,
     };
 
-    fn ts(s: &str) -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::parse_from_rfc3339(s)
-            .expect("test timestamp must parse")
-            .with_timezone(&chrono::Utc)
+    fn ts(s: &str) -> jiff::Timestamp {
+        crate::utils::time::parse_rfc3339(s).expect("test timestamp must parse")
     }
 
     /// Pinned to the shared test clock (tests/common/clock.rs).
@@ -946,7 +943,7 @@ mod tests {
     #[test]
     fn missing_timestamp_warns_and_stale_timestamp_is_tool_policy_info() {
         let mut sbom = conforming_sbom();
-        sbom.document.created = chrono::DateTime::UNIX_EPOCH; // parser sentinel
+        sbom.document.created = jiff::Timestamp::UNIX_EPOCH; // parser sentinel
         let violations = run(&sbom);
         assert!(
             violations

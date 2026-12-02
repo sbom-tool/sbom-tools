@@ -3,7 +3,6 @@ use super::{
     pipeline_receipt_paths::validate_relative_path,
     pipeline_receipt_policy::{compare_artifacts, validate_policy},
 };
-use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -418,9 +417,9 @@ fn validate_commit(value: &str) -> Result<(), ReceiptError> {
     Ok(())
 }
 fn validate_times(start: &str, end: &str) -> Result<(), ReceiptError> {
-    let a = DateTime::<FixedOffset>::parse_from_rfc3339(start)
+    let a = crate::utils::time::parse_rfc3339(start)
         .map_err(|_| ReceiptError::Contract("started_at must be RFC3339".into()))?;
-    let b = DateTime::<FixedOffset>::parse_from_rfc3339(end)
+    let b = crate::utils::time::parse_rfc3339(end)
         .map_err(|_| ReceiptError::Contract("completed_at must be RFC3339".into()))?;
     if b < a {
         return Err(ReceiptError::Contract(

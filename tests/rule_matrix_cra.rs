@@ -41,6 +41,7 @@ use sbom_tools::parsers::parse_sbom_str;
 use sbom_tools::quality::{
     ComplianceLevel, ViolationSeverity as Sev, all_rule_ids, generic_rule_id_for_level,
 };
+use sbom_tools::utils::time::TimestampExt as _;
 use std::collections::BTreeSet;
 
 const PHASE1: ComplianceLevel = ComplianceLevel::CraPhase1;
@@ -179,7 +180,7 @@ const STEWARD_RULE_UNIVERSE: &[&str] = &[
 
 /// RFC 3339 timestamp `days` before the pinned test clock.
 fn days_before_clock(days: i64) -> String {
-    (as_of() - chrono::Duration::days(days)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    (as_of() - sbom_tools::utils::time::days(days)).to_rfc3339_secs()
 }
 
 /// A component that also carries a licence (Art. 13(5) due diligence).
@@ -690,7 +691,8 @@ fn manufacturer_rows() -> Vec<RuleEntry> {
             broken(|s| s.primary_mut().support_end = None),
             broken(|s| {
                 s.primary_mut().support_end = None;
-                s.sidecar_mut().support_end_date = Some(as_of() + chrono::Duration::days(1800));
+                s.sidecar_mut().support_end_date =
+                    Some(as_of() + sbom_tools::utils::time::days(1800));
             }),
         ),
         RuleEntry::tested(
@@ -1500,7 +1502,7 @@ fn manufacturer_rows() -> Vec<RuleEntry> {
                 pin_class(s, CraProductClass::ImportantClass2, None);
                 let sidecar = s.sidecar_mut();
                 sidecar.eucc_protection_profile_id = Some("PP-CC-ROUTER-01".to_string());
-                sidecar.eucc_valid_until = Some(as_of() - chrono::Duration::days(1));
+                sidecar.eucc_valid_until = Some(as_of() - sbom_tools::utils::time::days(1));
             }),
         )
         .with_departing_firing(

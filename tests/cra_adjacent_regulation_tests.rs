@@ -88,9 +88,7 @@ fn high_risk_ai_renders_ai_act_guidance() {
 
 #[test]
 fn red_repealed_until_renders_red_guidance() {
-    let until = chrono::DateTime::parse_from_rfc3339("2025-08-01T00:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let until = sbom_tools::utils::time::parse_rfc3339("2025-08-01T00:00:00Z").unwrap();
     let tech = run_with_sidecar(CraSidecarMetadata {
         red_repealed_until: Some(until),
         ..Default::default()
@@ -102,9 +100,7 @@ fn red_repealed_until_renders_red_guidance() {
 
 #[test]
 fn all_flags_set_renders_all_four_sections() {
-    let until = chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let until = sbom_tools::utils::time::parse_rfc3339("2026-01-01T00:00:00Z").unwrap();
     let tech = run_with_sidecar(CraSidecarMetadata {
         is_nis2_essential_entity: true,
         processes_personal_data: true,
@@ -126,9 +122,7 @@ fn sidecar_flag_serde_roundtrip() {
         processes_personal_data: true,
         is_high_risk_ai: true,
         red_repealed_until: Some(
-            chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
-                .unwrap()
-                .with_timezone(&chrono::Utc),
+            sbom_tools::utils::time::parse_rfc3339("2026-01-01T00:00:00Z").unwrap(),
         ),
         ..Default::default()
     };

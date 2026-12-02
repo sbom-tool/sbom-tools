@@ -289,7 +289,7 @@ fn render_tech_doc(
     );
     let support_end = sidecar
         .and_then(|s| s.support_end_date)
-        .map(|d| d.format("%Y-%m-%d").to_string())
+        .map(|d| d.strftime("%Y-%m-%d").to_string())
         .unwrap_or_else(|| "_TBD: support end date (CRA Art. 13(8))_".to_string());
 
     let adjacent_regulation_md = render_adjacent_regulation_section(sidecar);
@@ -518,7 +518,7 @@ fn render_adjacent_regulation_section(sidecar: Option<&CraSidecarMetadata>) -> S
              - Once superseded by the CRA, RED references in the SBOM / \
              technical documentation should be retired and replaced with \
              the matching CRA Annex I requirement.\n\n",
-            until.format("%Y-%m-%d"),
+            until.strftime("%Y-%m-%d"),
         ));
     }
 
@@ -813,9 +813,8 @@ mod tests {
         let mut sbom = NormalizedSbom::default();
         sbom.add_component(Component::new("c".to_string(), "c".to_string()));
         // The shared test clock (tests/common/clock.rs).
-        let as_of = chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-            .expect("valid instant")
-            .with_timezone(&chrono::Utc);
+        let as_of =
+            crate::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant");
         let result = ComplianceChecker::new(ComplianceLevel::CraPhase2)
             .with_as_of(as_of)
             .check(&sbom);

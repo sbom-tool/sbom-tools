@@ -1796,8 +1796,8 @@ fn render_sbom_comparison(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     }
 
     // Timestamps
-    let old_date = old.document.created.format("%Y-%m-%d").to_string();
-    let new_date = new.document.created.format("%Y-%m-%d").to_string();
+    let old_date = old.document.created.strftime("%Y-%m-%d").to_string();
+    let new_date = new.document.created.strftime("%Y-%m-%d").to_string();
     lines.push(Line::from(vec![
         Span::styled(" Created      ", Style::default().fg(scheme.text)),
         Span::styled(format!("{old_date:>8}"), Style::default().fg(scheme.muted)),

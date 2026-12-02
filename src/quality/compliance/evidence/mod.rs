@@ -61,7 +61,7 @@ mod tests;
 
 use std::sync::OnceLock;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 use super::shared::{ValueState, known_component_name, value_state};
 use crate::model::{
@@ -149,7 +149,7 @@ pub(crate) struct ComponentIx(usize);
 /// by every level of a run (see the module docs).
 pub(crate) struct SbomEvidence<'a> {
     sbom: &'a NormalizedSbom,
-    as_of: DateTime<Utc>,
+    as_of: Timestamp,
     document: OnceLock<DocumentFacts<'a>>,
     versions: OnceLock<Box<[ValueState]>>,
     producers: OnceLock<Box<[ValueState]>>,
@@ -194,7 +194,7 @@ const _: fn() = || {
 impl<'a> SbomEvidence<'a> {
     /// The evidence of `sbom` judged at `as_of`. Derives nothing yet: each
     /// fact is derived the first time a check reads it.
-    pub(crate) const fn new(sbom: &'a NormalizedSbom, as_of: DateTime<Utc>) -> Self {
+    pub(crate) const fn new(sbom: &'a NormalizedSbom, as_of: Timestamp) -> Self {
         Self {
             sbom,
             as_of,
@@ -233,7 +233,7 @@ impl<'a> SbomEvidence<'a> {
     }
 
     /// The evaluation instant the facts are judged at.
-    pub(crate) const fn as_of(&self) -> DateTime<Utc> {
+    pub(crate) const fn as_of(&self) -> Timestamp {
         self.as_of
     }
 

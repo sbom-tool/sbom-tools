@@ -6,6 +6,8 @@ use super::{
     ExternalReference, FormatExtensions, Hash, LicenseInfo, Organization, RekeyIndex, VexStatus,
     VulnerabilityRef,
 };
+use crate::utils::time::TimestampExt as _;
+use crate::utils::time::WholeDays as _;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use xxhash_rust::xxh3::xxh3_64;
@@ -642,7 +644,7 @@ pub struct StalenessInfo {
     /// Staleness classification
     pub level: StalenessLevel,
     /// Last publish/release date
-    pub last_published: Option<chrono::DateTime<chrono::Utc>>,
+    pub last_published: Option<jiff::Timestamp>,
     /// Whether explicitly deprecated by maintainer
     pub is_deprecated: bool,
     /// Whether repository/package is archived
@@ -672,8 +674,10 @@ impl StalenessInfo {
 
     /// Create from last published date
     #[must_use]
-    pub fn from_date(last_published: chrono::DateTime<chrono::Utc>) -> Self {
-        let days = (chrono::Utc::now() - last_published).num_days().max(0) as u32;
+    pub fn from_date(last_published: jiff::Timestamp) -> Self {
+        let days = (jiff::Timestamp::now() - last_published)
+            .whole_days()
+            .max(0) as u32;
         let level = StalenessLevel::from_days(days);
         Self {
             level,
@@ -763,15 +767,15 @@ pub struct EolInfo {
     /// Matched release cycle (e.g., "3.11")
     pub cycle: String,
     /// EOL date if known
-    pub eol_date: Option<chrono::NaiveDate>,
+    pub eol_date: Option<jiff::civil::Date>,
     /// Active support end date
-    pub support_end_date: Option<chrono::NaiveDate>,
+    pub support_end_date: Option<jiff::civil::Date>,
     /// Whether this is an LTS release
     pub is_lts: bool,
     /// Latest patch version in this cycle
     pub latest_in_cycle: Option<String>,
     /// Latest release date in this cycle
-    pub latest_release_date: Option<chrono::NaiveDate>,
+    pub latest_release_date: Option<jiff::civil::Date>,
     /// Days until EOL (negative = past EOL)
     pub days_until_eol: Option<i64>,
 }

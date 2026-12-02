@@ -609,14 +609,14 @@ impl QualityScorer {
     /// Art. 14 readiness, SBOM age, EUCC certificate expiry) evaluate against
     /// this instant instead of the wall clock — reproducible CI gates.
     #[must_use]
-    pub fn with_as_of(mut self, as_of: chrono::DateTime<chrono::Utc>) -> Self {
+    pub fn with_as_of(mut self, as_of: jiff::Timestamp) -> Self {
         self.compliance = self.compliance.with_as_of(as_of);
         self
     }
 
     /// The evaluation instant: the pinned clock, or the wall clock.
-    fn now(&self) -> chrono::DateTime<chrono::Utc> {
-        self.compliance.as_of().unwrap_or_else(chrono::Utc::now)
+    fn now(&self) -> jiff::Timestamp {
+        self.compliance.as_of().unwrap_or_else(jiff::Timestamp::now)
     }
 
     /// Score an SBOM
@@ -1482,16 +1482,15 @@ mod tests {
         // scorer's clock on either side of the boundary must therefore change
         // the embedded compliance verdict — proving `--as-of` reaches the
         // checker instead of it silently using the wall clock.
-        use chrono::{TimeZone, Utc};
         let sbom = NormalizedSbom::default();
-        let score_at = |ts: chrono::DateTime<chrono::Utc>| {
+        let score_at = |ts: jiff::Timestamp| {
             QualityScorer::new(ScoringProfile::Cra)
                 .with_cra_product_class(crate::model::CraProductClass::ImportantClass2)
                 .with_as_of(ts)
                 .score(&sbom)
         };
-        let pre = score_at(Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap());
-        let post = score_at(Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap());
+        let pre = score_at(crate::utils::time::utc(2026, 1, 1, 0, 0, 0));
+        let post = score_at(crate::utils::time::utc(2027, 1, 1, 0, 0, 0));
         assert!(
             post.compliance.error_count > pre.compliance.error_count,
             "post-deadline run must escalate Art. 14 findings: pre={} post={}",
@@ -1499,7 +1498,7 @@ mod tests {
             post.compliance.error_count
         );
         // Determinism: the same pinned clock yields the same verdict.
-        let pre2 = score_at(Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap());
+        let pre2 = score_at(crate::utils::time::utc(2026, 1, 1, 0, 0, 0));
         assert_eq!(pre.compliance.error_count, pre2.compliance.error_count);
         assert_eq!(pre.compliance.is_compliant, pre2.compliance.is_compliant);
     }

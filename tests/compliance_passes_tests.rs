@@ -117,9 +117,8 @@ fn sboms() -> Vec<(String, NormalizedSbom, Option<CraSidecarMetadata>)> {
 
 /// Every checker configuration a fixture runs under, labelled.
 fn checkers(sidecar: Option<&CraSidecarMetadata>) -> Vec<(String, ComplianceChecker)> {
-    let before_art_14 = chrono::DateTime::parse_from_rfc3339(BEFORE_ART_14)
-        .expect("valid instant")
-        .with_timezone(&chrono::Utc);
+    let before_art_14 =
+        sbom_tools::utils::time::parse_rfc3339(BEFORE_ART_14).expect("valid instant");
     let mut out = Vec::new();
     for level in ComplianceLevel::all() {
         out.push((format!("{level:?}"), clock::checker(*level)));

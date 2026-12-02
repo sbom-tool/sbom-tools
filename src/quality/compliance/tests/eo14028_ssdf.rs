@@ -30,7 +30,7 @@ fn eo14028_gates_on_missing_supplier() {
 fn eo14028_gates_on_missing_timestamp() {
     use crate::model::{Component, DocumentMetadata, NormalizedSbom};
     let mut sbom = NormalizedSbom::new(DocumentMetadata::default());
-    sbom.document.created = chrono::DateTime::UNIX_EPOCH;
+    sbom.document.created = jiff::Timestamp::UNIX_EPOCH;
     sbom.add_component(
         Component::new("lib".to_string(), "lib@1".to_string())
             .with_version("1.0".to_string())

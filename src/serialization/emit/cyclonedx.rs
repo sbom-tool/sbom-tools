@@ -12,6 +12,7 @@
 //! `extensions.raw`) is preserved so converting an AI-BOM does not regress AI
 //! scoring.
 
+use crate::utils::time::TimestampExt as _;
 use serde_json::{Map, Value, json};
 
 use crate::model::{

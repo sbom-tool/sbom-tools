@@ -772,6 +772,7 @@ impl IncrementalDiffResult {
 mod tests {
     use super::*;
     use crate::model::DocumentMetadata;
+    use crate::utils::time::{TimestampExt as _, WholeDays as _};
 
     fn make_sbom(name: &str, components: &[&str]) -> NormalizedSbom {
         let mut sbom = NormalizedSbom::new(DocumentMetadata::default());
@@ -1603,12 +1604,10 @@ mod tests {
         detail.kev_due_date = Some("2030-01-01".to_string());
         detail.days_until_due = Some(9999); // stale
 
-        let today = chrono::Utc::now().date_naive();
+        let today = jiff::Timestamp::now().date_utc();
         assert!(detail.refresh_day_counts(today), "stale counts must change");
-        let expected_since =
-            (today - chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap()).num_days();
-        let expected_due =
-            (chrono::NaiveDate::from_ymd_opt(2030, 1, 1).unwrap() - today).num_days();
+        let expected_since = (today - jiff::civil::date(2020, 1, 1)).whole_days();
+        let expected_due = (jiff::civil::date(2030, 1, 1) - today).whole_days();
         assert_eq!(detail.days_since_published, Some(expected_since));
         assert_eq!(detail.days_until_due, Some(expected_due));
 
@@ -1617,15 +1616,15 @@ mod tests {
 
         // Producer/refresher parity: a FRESHLY computed KEV-bearing detail
         // must not read as stale (from_ref previously stored a
-        // DateTime-truncated due-day count, one lower than the refresher's
+        // timestamp-truncated due-day count, one lower than the refresher's
         // date-granular value for midnight-UTC due dates — so every KEV
         // cache hit deep-cloned and hit/miss disagreed).
         let mut kev_vuln =
             VulnerabilityRef::new("CVE-2024-2222".to_string(), VulnerabilitySource::Osv);
         kev_vuln.is_kev = true;
         kev_vuln.kev_info = Some(crate::model::KevInfo::new(
-            chrono::Utc::now(),
-            chrono::Utc::now() + chrono::Duration::days(30),
+            jiff::Timestamp::now(),
+            jiff::Timestamp::now() + crate::utils::time::days(30),
             "patch".to_string(),
         ));
         let mut fresh =
@@ -1644,8 +1643,8 @@ mod tests {
         let mut vuln = VulnerabilityRef::new("CVE-2024-3333".to_string(), VulnerabilitySource::Osv);
         vuln.is_kev = true;
         let mut kev = crate::model::KevInfo::new(
-            chrono::Utc::now(),
-            chrono::Utc::now() + chrono::Duration::days(30),
+            jiff::Timestamp::now(),
+            jiff::Timestamp::now() + crate::utils::time::days(30),
             "patch".to_string(),
         );
         kev.known_ransomware_use = true;
@@ -1662,8 +1661,8 @@ mod tests {
             VulnerabilityRef::new("CVE-2024-4444".to_string(), VulnerabilitySource::Osv);
         kev_only.is_kev = true;
         kev_only.kev_info = Some(crate::model::KevInfo::new(
-            chrono::Utc::now(),
-            chrono::Utc::now() + chrono::Duration::days(30),
+            jiff::Timestamp::now(),
+            jiff::Timestamp::now() + crate::utils::time::days(30),
             "patch".to_string(),
         ));
         let plain =

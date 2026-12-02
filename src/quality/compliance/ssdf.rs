@@ -62,7 +62,7 @@ fn cdxa_rejection_reason(
     declarations: &AttestationDeclarations,
     family: AttestationRuleFamily,
     matches: &dyn Fn(&DefinedStandard, &DefinedRequirement) -> bool,
-    as_of: chrono::DateTime<chrono::Utc>,
+    as_of: jiff::Timestamp,
 ) -> Option<String> {
     for attestation in &declarations.attestations {
         for entry in &attestation.map {
@@ -181,7 +181,7 @@ pub(super) fn cdxa_note(
     declarations: Option<&AttestationDeclarations>,
     family: AttestationRuleFamily,
     matches: &dyn Fn(&DefinedStandard, &DefinedRequirement) -> bool,
-    as_of: chrono::DateTime<chrono::Utc>,
+    as_of: jiff::Timestamp,
     subject: &str,
 ) -> Option<String> {
     let declarations = declarations?;

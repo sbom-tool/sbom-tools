@@ -105,10 +105,8 @@ fn vendored_schema_is_the_published_release_asset() {
 // The writer: every level on every SBOM fixture
 // ---------------------------------------------------------------------------
 
-fn as_of() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-        .expect("valid instant")
-        .with_timezone(&chrono::Utc)
+fn as_of() -> jiff::Timestamp {
+    sbom_tools::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant")
 }
 
 /// Files under the SBOM directories that are not SBOMs (sidecars, docs,
