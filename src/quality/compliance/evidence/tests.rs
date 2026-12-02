@@ -181,10 +181,8 @@ fn assert_context_package_rules_agree(sbom: &NormalizedSbom, at: &str) {
 }
 
 /// The pinned evaluation instant (tests/common/clock.rs).
-fn as_of() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-        .expect("valid instant")
-        .with_timezone(&chrono::Utc)
+fn as_of() -> jiff::Timestamp {
+    crate::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant")
 }
 
 fn component(name: &str) -> Component {
@@ -1208,10 +1206,10 @@ fn vulnerability_hook_references_count_on_any_component() {
 fn the_creation_timestamp_is_read_as_parsed() {
     // The parsers write the Unix epoch for a missing timestamp.
     let mut sbom = sbom_of(vec![]);
-    sbom.document.created = chrono::DateTime::UNIX_EPOCH;
+    sbom.document.created = jiff::Timestamp::UNIX_EPOCH;
     let ev = SbomEvidence::new(&sbom, as_of());
     assert!(!ev.document().has_known_timestamp);
-    assert_eq!(ev.document().created, chrono::DateTime::UNIX_EPOCH);
+    assert_eq!(ev.document().created, jiff::Timestamp::UNIX_EPOCH);
 
     sbom.document.created = as_of();
     let ev = SbomEvidence::new(&sbom, as_of());
@@ -1538,11 +1536,7 @@ fn declarations_supporting(requirements: &[(&str, &str)]) -> AttestationDeclarat
         raw: raw.to_string(),
         resolution,
     };
-    let at = |instant: &str| {
-        chrono::DateTime::parse_from_rfc3339(instant)
-            .expect("valid instant")
-            .with_timezone(&chrono::Utc)
-    };
+    let at = |instant: &str| crate::utils::time::parse_rfc3339(instant).expect("valid instant");
     AttestationDeclarations {
         claims: vec![DeclaredClaim {
             bom_ref: Some("claim".to_string()),
@@ -1627,9 +1621,7 @@ fn attestations_are_judged_once_and_read_by_family() {
     }
 
     // Evidence that has expired at the instant supports nothing.
-    let later = chrono::DateTime::parse_from_rfc3339("2027-06-01T00:00:00Z")
-        .expect("valid instant")
-        .with_timezone(&chrono::Utc);
+    let later = crate::utils::time::parse_rfc3339("2027-06-01T00:00:00Z").expect("valid instant");
     let expired = SbomEvidence::new(&sbom, later);
     assert!(supported_ids(&expired, AttestationRuleFamily::Ssdf).is_empty());
 

@@ -3,7 +3,7 @@
 //! primary component, signature, lifecycle phase, declared profiles, the
 //! kinds of creators.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 use super::super::shared::{
     creator_identified, document_signed, is_declared_unknown, is_spdx2, is_valid_email_format,
@@ -54,7 +54,7 @@ pub(crate) struct DocumentFacts<'a> {
     /// The creation timestamp as parsed: the Unix epoch when the document
     /// gives none or one that does not parse, so it means something only
     /// when [`Self::has_known_timestamp`].
-    pub(crate) created: DateTime<Utc>,
+    pub(crate) created: Timestamp,
     /// Whether the document carries an in-document signature with a value
     /// (see `shared::document_signed`).
     pub(crate) signed: bool,

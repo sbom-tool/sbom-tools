@@ -19,6 +19,7 @@
 //! declared here, as a name and a line in the function of each kind of
 //! finding or result that has it; SARIF and OSCAL then carry it too.
 
+use crate::utils::time::TimestampExt as _;
 use std::borrow::Cow;
 use std::path::Path;
 
@@ -28,7 +29,7 @@ use crate::quality::{
     RuleEvaluation, StandardRef, SuppressedRule, Violation, ViolationSeverity, finding_id,
     finding_key, standard_key,
 };
-use chrono::{DateTime, SecondsFormat, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -142,8 +143,8 @@ impl<'a> AssessedSbom<'a> {
 /// UTC, with a fraction of a second only when it has one
 /// (`2026-10-12T00:00:00Z`). The JSON envelope's `as_of` and the OSCAL
 /// timestamps read the same.
-pub(crate) fn instant_text(at: DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+pub(crate) fn instant_text(at: Timestamp) -> String {
+    at.to_rfc3339_z()
 }
 
 // ---------------------------------------------------------------------------
@@ -692,7 +693,7 @@ fn references(refs: &[StandardRef]) -> Option<AuditValue<'_>> {
 // ---------------------------------------------------------------------------
 
 /// The fields of a run judged at `as_of`, in [`RUN_FIELDS`] order.
-pub(crate) fn run_fields(as_of: DateTime<Utc>) -> Vec<AuditField<'static>> {
+pub(crate) fn run_fields(as_of: Timestamp) -> Vec<AuditField<'static>> {
     present(RUN_FIELDS, [(AS_OF, Some(text(instant_text(as_of))))])
 }
 
@@ -907,10 +908,8 @@ mod tests {
     /// findings themselves, and what the score is computed from.
     const JSON_ONLY_RESULT_FIELDS: &[&str] = &["score_basis", "violations", "passed"];
 
-    fn as_of() -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-            .expect("valid instant")
-            .with_timezone(&chrono::Utc)
+    fn as_of() -> jiff::Timestamp {
+        crate::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant")
     }
 
     /// A CycloneDX document that lists one component twice, with two

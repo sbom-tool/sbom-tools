@@ -49,9 +49,7 @@ fn eucc_substantial_with_complete_sidecar_only_warns() {
         eucc_target_of_evaluation: Some("https://example.com/toe".to_string()),
         eucc_itsef_identifier: Some("ITSEF-DE-001".to_string()),
         eucc_valid_until: Some(
-            chrono::DateTime::parse_from_rfc3339("2030-12-31T00:00:00Z")
-                .unwrap()
-                .with_timezone(&chrono::Utc),
+            sbom_tools::utils::time::parse_rfc3339("2030-12-31T00:00:00Z").unwrap(),
         ),
         ..Default::default()
     };
@@ -77,9 +75,7 @@ fn eucc_substantial_expired_certificate_is_error() {
         eucc_target_of_evaluation: Some("toe".to_string()),
         eucc_itsef_identifier: Some("itsef".to_string()),
         eucc_valid_until: Some(
-            chrono::DateTime::parse_from_rfc3339("2020-01-01T00:00:00Z")
-                .unwrap()
-                .with_timezone(&chrono::Utc),
+            sbom_tools::utils::time::parse_rfc3339("2020-01-01T00:00:00Z").unwrap(),
         ),
         ..Default::default()
     };
@@ -97,7 +93,7 @@ fn eucc_substantial_expired_certificate_is_error() {
 
 #[test]
 fn eucc_substantial_near_expiry_is_warning() {
-    let near = as_of() + chrono::Duration::days(60);
+    let near = as_of() + sbom_tools::utils::time::days(60);
     let sidecar = CraSidecarMetadata {
         eucc_protection_profile_id: Some("PP".to_string()),
         eucc_target_of_evaluation: Some("toe".to_string()),
@@ -148,9 +144,7 @@ fn eucc_validity_variants_share_the_validity_rule_id() {
         eucc_target_of_evaluation: Some("toe".to_string()),
         eucc_itsef_identifier: Some("itsef".to_string()),
         eucc_valid_until: Some(
-            chrono::DateTime::parse_from_rfc3339("2020-01-01T00:00:00Z")
-                .unwrap()
-                .with_timezone(&chrono::Utc),
+            sbom_tools::utils::time::parse_rfc3339("2020-01-01T00:00:00Z").unwrap(),
         ),
         ..Default::default()
     };
@@ -170,7 +164,7 @@ fn eucc_validity_variants_share_the_validity_rule_id() {
         eucc_protection_profile_id: Some("PP".to_string()),
         eucc_target_of_evaluation: Some("toe".to_string()),
         eucc_itsef_identifier: Some("itsef".to_string()),
-        eucc_valid_until: Some(as_of() + chrono::Duration::days(60)),
+        eucc_valid_until: Some(as_of() + sbom_tools::utils::time::days(60)),
         ..Default::default()
     };
     let result = checker(ComplianceLevel::EuccSubstantial)

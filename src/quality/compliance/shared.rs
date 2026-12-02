@@ -1,5 +1,6 @@
 //! Small shared helpers reused across the compliance checkers.
 
+use crate::utils::time::TimestampExt as _;
 use std::borrow::Cow;
 
 use super::{Violation, ViolationCategory, ViolationSeverity};
@@ -112,8 +113,8 @@ pub(crate) fn unparseable_timestamp_of(created_unparsed: Option<&str>) -> Option
 /// no skew tolerance, as for attestation evidence created after `as_of`.
 /// `citation` prefixes the message, e.g. `"[PCI DSS 6.3.2]"`.
 pub(crate) fn future_timestamp_violation_of(
-    created: Option<chrono::DateTime<chrono::Utc>>,
-    as_of: chrono::DateTime<chrono::Utc>,
+    created: Option<jiff::Timestamp>,
+    as_of: jiff::Timestamp,
     rule_id: &'static str,
     citation: &str,
     requirement: &str,
@@ -129,7 +130,7 @@ pub(crate) fn future_timestamp_violation_of(
             "{citation} SBOM creation timestamp {} is later than the evaluation instant; a \
              future-dated SBOM does not show when the inventory was last updated (check the \
              generator's clock and time zone)",
-            created.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+            created.to_rfc3339_secs()
         ),
         element: None,
         requirement: requirement.to_string(),
@@ -142,7 +143,7 @@ pub(crate) fn future_timestamp_violation_of(
         severity_override: None,
         deadline: None,
         field: None,
-        observed: observed(&created.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+        observed: observed(&created.to_rfc3339_secs()),
     })
 }
 
@@ -899,7 +900,7 @@ mod tests {
         // The evidence's manufacturer fact reads the references of this
         // scope.
         let advisories = |sbom: &NormalizedSbom| {
-            SbomEvidence::new(sbom, chrono::DateTime::UNIX_EPOCH)
+            SbomEvidence::new(sbom, jiff::Timestamp::UNIX_EPOCH)
                 .manufacturer()
                 .reference(|r| r.ref_type == ExternalRefType::Advisories)
         };
@@ -1093,13 +1094,9 @@ mod tests {
 
     #[test]
     fn only_a_timestamp_after_the_evaluation_instant_is_future_dated() {
-        let ts = |s: &str| {
-            chrono::DateTime::parse_from_rfc3339(s)
-                .expect("test timestamp must parse")
-                .with_timezone(&chrono::Utc)
-        };
+        let ts = |s: &str| crate::utils::time::parse_rfc3339(s).expect("test timestamp must parse");
         let as_of = ts("2026-10-12T00:00:00Z");
-        let dated = |created: Option<chrono::DateTime<chrono::Utc>>| {
+        let dated = |created: Option<jiff::Timestamp>| {
             future_timestamp_violation_of(
                 created,
                 as_of,
@@ -1131,7 +1128,7 @@ mod tests {
         // missing-timestamp branch instead.
         assert!(dated(Some(as_of)).is_none());
         assert!(dated(Some(ts("2026-01-01T00:00:00Z"))).is_none());
-        assert!(dated(Some(chrono::DateTime::UNIX_EPOCH)).is_none());
+        assert!(dated(Some(jiff::Timestamp::UNIX_EPOCH)).is_none());
         assert!(dated(None).is_none());
     }
 }

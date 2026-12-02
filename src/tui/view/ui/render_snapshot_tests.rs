@@ -47,9 +47,7 @@ fn render_tab(active_tab: ViewTab, width: u16, height: u16) -> String {
 /// (tests/common/clock.rs).
 fn pin_view_reports(app: &mut ViewApp) {
     use crate::quality::{ComplianceChecker, ComplianceLevel, QualityScorer};
-    let as_of = chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-        .expect("valid instant")
-        .with_timezone(&chrono::Utc);
+    let as_of = crate::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant");
     let profile = crate::tui::scoring_profile_for(app.bom_profile);
     app.quality_report = QualityScorer::new(profile)
         .with_as_of(as_of)
@@ -81,7 +79,7 @@ const VIEW_TABS: [(&str, ViewTab); 8] = [
 #[test]
 fn snapshot_all_view_tabs() {
     // The Overview tab renders the document's relative age (e.g. "1 year ago")
-    // next to its fixed creation timestamp. The age is derived from `Utc::now()`
+    // next to its fixed creation timestamp. The age is derived from `Timestamp::now()`
     // and drifts over time (and is truncated at narrow widths), so anchor on the
     // ISO timestamp and redact everything after it on that line.
     let mut settings = insta::Settings::clone_current();
@@ -982,9 +980,8 @@ fn view_overview_eol_compact_snapshot() {
 fn cbom_view_app(active_tab: ViewTab) -> ViewApp {
     pin_theme();
     let (mut sbom, profile) = crate::tui::test_support::cbom_single();
-    let far_future = chrono::DateTime::parse_from_rfc3339("2099-01-01T23:59:59Z")
-        .expect("valid instant")
-        .with_timezone(&chrono::Utc);
+    let far_future =
+        crate::utils::time::parse_rfc3339("2099-01-01T23:59:59Z").expect("valid instant");
     for comp in sbom.components.values_mut() {
         if let Some(cert) = comp
             .crypto_properties
@@ -1261,14 +1258,14 @@ fn crypto_header_surfaces_danger_counts_at_80_cols() {
         "expired-cert",
         CryptoProperties::new(CryptoAssetType::Certificate).with_certificate_properties(
             CertificateProperties::new()
-                .with_not_valid_after(chrono::Utc::now() - chrono::Duration::days(30)),
+                .with_not_valid_after(jiff::Timestamp::now() - crate::utils::time::days(30)),
         ),
     );
     add(
         "expiring-cert",
         CryptoProperties::new(CryptoAssetType::Certificate).with_certificate_properties(
             CertificateProperties::new()
-                .with_not_valid_after(chrono::Utc::now() + chrono::Duration::days(30)),
+                .with_not_valid_after(jiff::Timestamp::now() + crate::utils::time::days(30)),
         ),
     );
     add(

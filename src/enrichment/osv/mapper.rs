@@ -5,7 +5,7 @@ use crate::model::{
     CvssScore, CvssVersion, Remediation, RemediationType, Severity, VulnerabilityRef,
     VulnerabilitySource,
 };
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 /// Map an OSV vulnerability to our internal `VulnerabilityRef`.
 pub fn map_osv_to_vulnerability_ref(osv: &OsvVulnerability) -> VulnerabilityRef {
@@ -271,13 +271,11 @@ fn extract_cwes(database_specific: Option<&serde_json::Value>) -> Vec<String> {
     cwes
 }
 
-/// Parse a datetime string to `DateTime`<Utc>.
-fn parse_datetime(dt_str: Option<&String>) -> Option<DateTime<Utc>> {
+/// Parse an RFC 3339 datetime string to a `Timestamp`.
+fn parse_datetime(dt_str: Option<&String>) -> Option<Timestamp> {
     dt_str.map(String::as_str).and_then(|s| {
         // OSV uses RFC 3339 format
-        DateTime::parse_from_rfc3339(s)
-            .map(|dt| dt.with_timezone(&Utc))
-            .ok()
+        crate::utils::time::parse_rfc3339(s).ok()
     })
 }
 

@@ -24,10 +24,8 @@ pub const SBOM_DIRS: &[&str] = &[
 ];
 
 /// The pinned evaluation instant of the snapshot harnesses.
-pub fn as_of() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-        .expect("valid instant")
-        .with_timezone(&chrono::Utc)
+pub fn as_of() -> jiff::Timestamp {
+    sbom_tools::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant")
 }
 
 /// Files under the SBOM directories that are not SBOMs (sidecars, docs,

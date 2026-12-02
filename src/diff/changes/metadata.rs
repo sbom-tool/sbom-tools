@@ -11,6 +11,7 @@
 
 use crate::diff::MetadataChange;
 use crate::model::{Creator, CreatorType, NormalizedSbom, SignatureInfo};
+use crate::utils::time::TimestampExt as _;
 use std::collections::BTreeMap;
 
 /// Compute document-level metadata changes between two SBOMs.
@@ -211,7 +212,6 @@ mod tests {
     use super::*;
     use crate::diff::MetadataChangeKind;
     use crate::model::{DocumentMetadata, SbomFormat};
-    use chrono::{TimeZone, Utc};
 
     fn sbom_with(doc: DocumentMetadata) -> NormalizedSbom {
         NormalizedSbom::new(doc)
@@ -237,7 +237,7 @@ mod tests {
         let mut old_doc = DocumentMetadata::default();
         old_doc.name = Some("old".to_string());
         old_doc.spec_version = "1.5".to_string();
-        old_doc.created = Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap();
+        old_doc.created = crate::utils::time::utc(2024, 1, 1, 0, 0, 0);
         let mut new_doc = old_doc.clone();
         new_doc.name = Some("new".to_string());
         new_doc.spec_version = "1.7".to_string();

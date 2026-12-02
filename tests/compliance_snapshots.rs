@@ -59,10 +59,8 @@ const SBOM_DIRS: &[&str] = &[
     "spdx3",
 ];
 
-fn as_of() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339(AS_OF)
-        .expect("valid AS_OF")
-        .with_timezone(&chrono::Utc)
+fn as_of() -> jiff::Timestamp {
+    sbom_tools::utils::time::parse_rfc3339(AS_OF).expect("valid AS_OF")
 }
 
 /// The run a snapshot is judged with: the pinned clock, plus the fixture's
@@ -476,9 +474,7 @@ fn deadline_mode_snapshots_for_the_cbom_fixtures() {
         let mut out = format!("fixture: {rel}\n--pqc-mode deadline\n\n");
         for (label, level, profile, category) in DEADLINE_CONFIGS {
             for as_of in DEADLINE_DATES {
-                let instant = chrono::DateTime::parse_from_rfc3339(as_of)
-                    .expect("valid instant")
-                    .with_timezone(&chrono::Utc);
+                let instant = sbom_tools::utils::time::parse_rfc3339(as_of).expect("valid instant");
                 let mut run = ComplianceRunConfig::new()
                     .with_as_of(instant)
                     .with_pqc_mode(PqcMode::Deadline)

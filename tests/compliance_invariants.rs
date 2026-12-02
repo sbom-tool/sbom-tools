@@ -11,10 +11,8 @@ use sbom_tools::quality::{
 
 const FIXTURES_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
 
-fn as_of() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-        .expect("valid timestamp")
-        .with_timezone(&chrono::Utc)
+fn as_of() -> jiff::Timestamp {
+    sbom_tools::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid timestamp")
 }
 
 fn check(raw: &str, selector: StandardSelector) -> ComplianceResult {

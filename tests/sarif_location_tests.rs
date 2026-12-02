@@ -44,7 +44,7 @@ fn artifact(rel: &str, sbom: &NormalizedSbom, raw: &str) -> SarifArtifact {
     )
 }
 
-fn as_of() -> chrono::DateTime<chrono::Utc> {
+fn as_of() -> jiff::Timestamp {
     sbom_fixtures::as_of()
 }
 

@@ -150,7 +150,7 @@ impl ComplianceChecker {
             });
         }
 
-        // Timestamp present (MUST). DocumentMetadata::created is DateTime<Utc>,
+        // Timestamp present (MUST). DocumentMetadata::created is Timestamp,
         // always ISO-8601; the risk is the source SBOM not carrying one, which
         // parsers surface as the UNIX_EPOCH sentinel (see
         // DocumentMetadata::has_known_timestamp).
@@ -775,9 +775,8 @@ mod tests {
 
     /// Pinned to the shared test clock (tests/common/clock.rs).
     fn checker(level: ComplianceLevel) -> ComplianceChecker {
-        let as_of = chrono::DateTime::parse_from_rfc3339("2026-10-12T00:00:00Z")
-            .expect("valid instant")
-            .with_timezone(&chrono::Utc);
+        let as_of =
+            crate::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant");
         ComplianceChecker::new(level).with_as_of(as_of)
     }
 

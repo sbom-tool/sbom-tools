@@ -31,7 +31,7 @@ fn make_eol_info(
         status,
         product: product.to_string(),
         cycle: cycle.to_string(),
-        eol_date: eol_date.and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()),
+        eol_date: eol_date.and_then(|d| sbom_tools::utils::time::parse_date(d).ok()),
         support_end_date: None,
         is_lts: false,
         latest_in_cycle: None,
@@ -51,11 +51,11 @@ fn make_eol_sbom() -> NormalizedSbom {
         status: EolStatus::EndOfLife,
         product: "python".to_string(),
         cycle: "2.7".to_string(),
-        eol_date: chrono::NaiveDate::from_ymd_opt(2020, 1, 1),
-        support_end_date: chrono::NaiveDate::from_ymd_opt(2020, 1, 1),
+        eol_date: Some(jiff::civil::date(2020, 1, 1)),
+        support_end_date: Some(jiff::civil::date(2020, 1, 1)),
         is_lts: false,
         latest_in_cycle: Some("2.7.18".to_string()),
-        latest_release_date: chrono::NaiveDate::from_ymd_opt(2020, 4, 20),
+        latest_release_date: Some(jiff::civil::date(2020, 4, 20)),
         days_until_eol: Some(-2200),
     });
     sbom.add_component(python27);
@@ -66,11 +66,11 @@ fn make_eol_sbom() -> NormalizedSbom {
         status: EolStatus::ApproachingEol,
         product: "nodejs".to_string(),
         cycle: "18".to_string(),
-        eol_date: chrono::NaiveDate::from_ymd_opt(2025, 4, 30),
-        support_end_date: chrono::NaiveDate::from_ymd_opt(2023, 10, 18),
+        eol_date: Some(jiff::civil::date(2025, 4, 30)),
+        support_end_date: Some(jiff::civil::date(2023, 10, 18)),
         is_lts: true,
         latest_in_cycle: Some("18.20.1".to_string()),
-        latest_release_date: chrono::NaiveDate::from_ymd_opt(2024, 3, 26),
+        latest_release_date: Some(jiff::civil::date(2024, 3, 26)),
         days_until_eol: Some(90),
     });
     sbom.add_component(node18);
@@ -81,11 +81,11 @@ fn make_eol_sbom() -> NormalizedSbom {
         status: EolStatus::SecurityOnly,
         product: "django".to_string(),
         cycle: "4.2".to_string(),
-        eol_date: chrono::NaiveDate::from_ymd_opt(2026, 4, 1),
-        support_end_date: chrono::NaiveDate::from_ymd_opt(2023, 12, 1),
+        eol_date: Some(jiff::civil::date(2026, 4, 1)),
+        support_end_date: Some(jiff::civil::date(2023, 12, 1)),
         is_lts: true,
         latest_in_cycle: Some("4.2.11".to_string()),
-        latest_release_date: chrono::NaiveDate::from_ymd_opt(2024, 3, 4),
+        latest_release_date: Some(jiff::civil::date(2024, 3, 4)),
         days_until_eol: Some(500),
     });
     sbom.add_component(django42);
@@ -161,11 +161,11 @@ mod model_tests {
             status: EolStatus::ApproachingEol,
             product: "python".to_string(),
             cycle: "3.11".to_string(),
-            eol_date: chrono::NaiveDate::from_ymd_opt(2027, 10, 31),
-            support_end_date: chrono::NaiveDate::from_ymd_opt(2024, 4, 1),
+            eol_date: Some(jiff::civil::date(2027, 10, 31)),
+            support_end_date: Some(jiff::civil::date(2024, 4, 1)),
             is_lts: false,
             latest_in_cycle: Some("3.11.8".to_string()),
-            latest_release_date: chrono::NaiveDate::from_ymd_opt(2024, 2, 6),
+            latest_release_date: Some(jiff::civil::date(2024, 2, 6)),
             days_until_eol: Some(1200),
         };
 

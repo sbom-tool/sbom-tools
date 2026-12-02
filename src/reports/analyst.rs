@@ -3,7 +3,7 @@
 //! This module provides structures for generating comprehensive security
 //! analysis reports that can be exported to Markdown or JSON format.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 
@@ -28,7 +28,7 @@ pub struct AnalystReport {
     /// Recommended actions
     pub recommendations: Vec<Recommendation>,
     /// Report generation timestamp
-    pub generated_at: DateTime<Utc>,
+    pub generated_at: Timestamp,
 }
 
 impl AnalystReport {
@@ -44,7 +44,7 @@ impl AnalystReport {
             crypto_findings: None,
             analyst_notes: Vec::new(),
             recommendations: Vec::new(),
-            generated_at: Utc::now(),
+            generated_at: Timestamp::now(),
         }
     }
 
@@ -81,7 +81,7 @@ impl AnalystReport {
         let _ = writeln!(
             md,
             "**Generated:** {}",
-            self.generated_at.format("%Y-%m-%d %H:%M:%S UTC")
+            self.generated_at.strftime("%Y-%m-%d %H:%M:%S UTC")
         );
         if !self.metadata.sbom_paths.is_empty() {
             let _ = writeln!(
@@ -383,7 +383,7 @@ pub struct AnalystReportMetadata {
     /// SBOM file paths
     pub sbom_paths: Vec<String>,
     /// Analysis date
-    pub analysis_date: Option<DateTime<Utc>>,
+    pub analysis_date: Option<Timestamp>,
 }
 
 /// Executive summary with overall risk assessment
@@ -499,7 +499,7 @@ pub struct VulnFinding {
     /// Whether used in ransomware
     pub is_ransomware_related: bool,
     /// KEV due date if applicable
-    pub kev_due_date: Option<DateTime<Utc>>,
+    pub kev_due_date: Option<Timestamp>,
     /// Affected component name
     pub component_name: String,
     /// Component version
@@ -568,7 +568,7 @@ pub struct StaleComponentFinding {
     /// Days since last update
     pub days_since_update: u32,
     /// Last publish date
-    pub last_published: Option<DateTime<Utc>>,
+    pub last_published: Option<Timestamp>,
     /// Latest available version
     pub latest_version: Option<String>,
     /// Staleness level
@@ -762,7 +762,7 @@ pub struct AnalystNote {
     /// Severity override if applicable
     pub severity_override: Option<String>,
     /// Note creation timestamp
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// Analyst identifier
     pub analyst: Option<String>,
 }
@@ -777,7 +777,7 @@ impl AnalystNote {
             note,
             false_positive: false,
             severity_override: None,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             analyst: None,
         }
     }
@@ -791,7 +791,7 @@ impl AnalystNote {
             note,
             false_positive: false,
             severity_override: None,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             analyst: None,
         }
     }
@@ -805,7 +805,7 @@ impl AnalystNote {
             note,
             false_positive: false,
             severity_override: None,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             analyst: None,
         }
     }

@@ -46,14 +46,12 @@ fn sbom(rel: &str) -> NormalizedSbom {
     parse_sbom_str(&raw).unwrap_or_else(|e| panic!("{rel} must parse: {e}"))
 }
 
-fn instant(rfc3339: &str) -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339(rfc3339)
-        .expect("valid instant")
-        .with_timezone(&chrono::Utc)
+fn instant(rfc3339: &str) -> jiff::Timestamp {
+    sbom_tools::utils::time::parse_rfc3339(rfc3339).expect("valid instant")
 }
 
-fn date(ymd: &str) -> chrono::NaiveDate {
-    chrono::NaiveDate::parse_from_str(ymd, "%Y-%m-%d").expect("valid date")
+fn date(ymd: &str) -> jiff::civil::Date {
+    sbom_tools::utils::time::parse_date(ymd).expect("valid date")
 }
 
 /// Readiness mode, the default, at `as_of`.
@@ -125,7 +123,7 @@ fn finding<'a>(result: &'a ComplianceResult, rule_id: &str, component: &str) -> 
 }
 
 /// Severity, deadline date and source of a finding.
-fn dated(v: &Violation) -> (Sev, Option<chrono::NaiveDate>, Option<&str>) {
+fn dated(v: &Violation) -> (Sev, Option<jiff::civil::Date>, Option<&str>) {
     (
         v.severity,
         v.deadline.as_ref().map(|d| d.date),

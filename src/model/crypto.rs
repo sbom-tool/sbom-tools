@@ -4,7 +4,8 @@
 //! CycloneDX 1.6+ `cryptoProperties`. Supports four asset types:
 //! algorithms, certificates, key material, and protocols.
 
-use chrono::{DateTime, Utc};
+use crate::utils::time::WholeDays as _;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 // ── Top-level CryptoProperties ──────────────────────────────────────────
@@ -311,9 +312,9 @@ pub struct CertificateProperties {
     /// Certificate issuer distinguished name.
     pub issuer_name: Option<String>,
     /// Start of validity period.
-    pub not_valid_before: Option<DateTime<Utc>>,
+    pub not_valid_before: Option<Timestamp>,
     /// End of validity period.
-    pub not_valid_after: Option<DateTime<Utc>>,
+    pub not_valid_after: Option<Timestamp>,
     /// Bom-ref of the signature algorithm component.
     pub signature_algorithm_ref: Option<String>,
     /// Bom-ref of the subject public key component.
@@ -375,12 +376,12 @@ impl CertificateProperties {
     /// Use [`Self::is_expired_at`] to judge at a pinned instant.
     #[must_use]
     pub fn is_expired(&self) -> bool {
-        self.is_expired_at(Utc::now())
+        self.is_expired_at(Timestamp::now())
     }
 
     /// Returns `true` if the certificate had expired at `now`.
     #[must_use]
-    pub fn is_expired_at(&self, now: chrono::DateTime<Utc>) -> bool {
+    pub fn is_expired_at(&self, now: jiff::Timestamp) -> bool {
         self.not_valid_after.is_some_and(|expiry| expiry < now)
     }
 
@@ -388,15 +389,17 @@ impl CertificateProperties {
     /// days from now (wall clock).
     #[must_use]
     pub fn is_expiring_soon(&self, days: u32) -> bool {
-        self.is_expiring_soon_at(days, Utc::now())
+        self.is_expiring_soon_at(days, Timestamp::now())
     }
 
     /// Returns `true` if, at `now`, the certificate is still valid but
     /// expires within `days`.
     #[must_use]
-    pub fn is_expiring_soon_at(&self, days: u32, now: chrono::DateTime<Utc>) -> bool {
+    pub fn is_expiring_soon_at(&self, days: u32, now: jiff::Timestamp) -> bool {
         self.not_valid_after.is_some_and(|expiry| {
-            let threshold = now + chrono::Duration::days(i64::from(days));
+            let threshold = now
+                .checked_add(crate::utils::time::days(i64::from(days)))
+                .unwrap_or(Timestamp::MAX);
             expiry <= threshold && expiry > now
         })
     }
@@ -405,14 +408,15 @@ impl CertificateProperties {
     /// if no expiry date is set. Negative for already-expired certificates.
     #[must_use]
     pub fn validity_days(&self) -> Option<i64> {
-        self.validity_days_at(Utc::now())
+        self.validity_days_at(Timestamp::now())
     }
 
     /// Returns remaining days until expiry at `now`, or `None` if no expiry
     /// date is set. Negative for certificates already expired at `now`.
     #[must_use]
-    pub fn validity_days_at(&self, now: chrono::DateTime<Utc>) -> Option<i64> {
-        self.not_valid_after.map(|expiry| (expiry - now).num_days())
+    pub fn validity_days_at(&self, now: jiff::Timestamp) -> Option<i64> {
+        self.not_valid_after
+            .map(|expiry| (expiry - now).whole_days())
     }
 
     #[must_use]
@@ -428,13 +432,13 @@ impl CertificateProperties {
     }
 
     #[must_use]
-    pub fn with_not_valid_before(mut self, dt: DateTime<Utc>) -> Self {
+    pub fn with_not_valid_before(mut self, dt: Timestamp) -> Self {
         self.not_valid_before = Some(dt);
         self
     }
 
     #[must_use]
-    pub fn with_not_valid_after(mut self, dt: DateTime<Utc>) -> Self {
+    pub fn with_not_valid_after(mut self, dt: Timestamp) -> Self {
         self.not_valid_after = Some(dt);
         self
     }
@@ -491,13 +495,13 @@ pub struct RelatedCryptoMaterialProperties {
     /// Key encoding format (e.g., "PEM", "DER").
     pub format: Option<String>,
     /// When the material was created.
-    pub creation_date: Option<DateTime<Utc>>,
+    pub creation_date: Option<Timestamp>,
     /// When the material was activated.
-    pub activation_date: Option<DateTime<Utc>>,
+    pub activation_date: Option<Timestamp>,
     /// When the material was last updated.
-    pub update_date: Option<DateTime<Utc>>,
+    pub update_date: Option<Timestamp>,
     /// When the material expires.
-    pub expiration_date: Option<DateTime<Utc>>,
+    pub expiration_date: Option<Timestamp>,
     /// Typed references to related crypto assets (CycloneDX 1.7
     /// `relatedCryptographicAssets`, which supersedes `algorithmRef`).
     #[serde(default)]
@@ -560,19 +564,19 @@ impl RelatedCryptoMaterialProperties {
     }
 
     #[must_use]
-    pub fn with_creation_date(mut self, dt: DateTime<Utc>) -> Self {
+    pub fn with_creation_date(mut self, dt: Timestamp) -> Self {
         self.creation_date = Some(dt);
         self
     }
 
     #[must_use]
-    pub fn with_activation_date(mut self, dt: DateTime<Utc>) -> Self {
+    pub fn with_activation_date(mut self, dt: Timestamp) -> Self {
         self.activation_date = Some(dt);
         self
     }
 
     #[must_use]
-    pub fn with_expiration_date(mut self, dt: DateTime<Utc>) -> Self {
+    pub fn with_expiration_date(mut self, dt: Timestamp) -> Self {
         self.expiration_date = Some(dt);
         self
     }
@@ -3328,17 +3332,17 @@ mod tests {
     #[test]
     fn certificate_expiry() {
         let expired = CertificateProperties::new()
-            .with_not_valid_after(Utc::now() - chrono::Duration::days(1));
+            .with_not_valid_after(Timestamp::now() - crate::utils::time::days(1));
         assert!(expired.is_expired());
         assert!(!expired.is_expiring_soon(90));
 
         let valid = CertificateProperties::new()
-            .with_not_valid_after(Utc::now() + chrono::Duration::days(365));
+            .with_not_valid_after(Timestamp::now() + crate::utils::time::days(365));
         assert!(!valid.is_expired());
         assert!(!valid.is_expiring_soon(90));
 
         let expiring = CertificateProperties::new()
-            .with_not_valid_after(Utc::now() + chrono::Duration::days(30));
+            .with_not_valid_after(Timestamp::now() + crate::utils::time::days(30));
         assert!(!expiring.is_expired());
         assert!(expiring.is_expiring_soon(90));
     }
@@ -3349,11 +3353,11 @@ mod tests {
         assert!(no_expiry.validity_days().is_none());
 
         let expired = CertificateProperties::new()
-            .with_not_valid_after(Utc::now() - chrono::Duration::days(10));
+            .with_not_valid_after(Timestamp::now() - crate::utils::time::days(10));
         assert!(expired.validity_days().unwrap() < 0);
 
         let future = CertificateProperties::new()
-            .with_not_valid_after(Utc::now() + chrono::Duration::days(100));
+            .with_not_valid_after(Timestamp::now() + crate::utils::time::days(100));
         let days = future.validity_days().unwrap();
         assert!(days >= 99 && days <= 100);
     }

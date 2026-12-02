@@ -122,7 +122,7 @@ pub(crate) struct SbomMonitorState {
 /// A lightweight summary of a diff between two snapshots of the same SBOM.
 #[derive(Debug, Clone)]
 pub(crate) struct DiffSnapshot {
-    pub timestamp: chrono::DateTime<chrono::Utc>,
+    pub timestamp: jiff::Timestamp,
     pub components_added: usize,
     pub components_removed: usize,
     pub components_modified: usize,
@@ -227,7 +227,7 @@ mod tests {
             state.record_snapshot(
                 &path,
                 DiffSnapshot {
-                    timestamp: chrono::Utc::now(),
+                    timestamp: jiff::Timestamp::now(),
                     components_added: i,
                     components_removed: 0,
                     components_modified: 0,
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn test_diff_snapshot_has_changes() {
         let empty = DiffSnapshot {
-            timestamp: chrono::Utc::now(),
+            timestamp: jiff::Timestamp::now(),
             components_added: 0,
             components_removed: 0,
             components_modified: 0,
