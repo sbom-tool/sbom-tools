@@ -747,7 +747,7 @@ fn offered_tls_groups_and_signature_schemes_are_judged_one_by_one() {
         (
             &["ML-KEM-1024", "SecP384r1_MLKEM1024"],
             &["ML-DSA-87", "SLH-DSA-SHAKE-256s"],
-            &[CNSA_PROTO_002],
+            &[CNSA_PROTO_002, CNSA_PROTO_002],
             &[],
         ),
         (
