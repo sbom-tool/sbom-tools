@@ -990,13 +990,19 @@
       "id": "v7-tls13-codepoints",
       "review_id": "V7",
       "fixture": "v7-tls13-codepoints.cdx.json",
-      "note": "The same algorithms given by IANA codepoint: groups 514 (MLKEM1024, decimal) and 0x11ED (SecP384r1MLKEM1024, hex), signature scheme 0x0906 (mldsa87). Each resolves through the IANA registry and passes both profiles; an unresolved codepoint would be unverifiable.",
+      "note": "The same algorithms given by IANA codepoint: groups 514 (MLKEM1024, decimal) and 0x11ED (SecP384r1MLKEM1024, hex), signature scheme 0x0906 (mldsa87). Each resolves through the IANA registry, so none is unverifiable; an unresolved codepoint would be. NIST PQC passes all three. CNSA 2.0 fails the suite under PROTO-002 on SecP384r1MLKEM1024, which NIAP TD1069 lists as a non-CNSA compliant TLS group.",
       "checks": [
         {
           "standard": "cnsa2",
           "expect": {
-            "compliant": true,
-            "errors": 0,
+            "compliant": false,
+            "errors": 1,
+            "rules_present": [
+              {
+                "rule": "SBOM-CNSA2-PROTO-002",
+                "severity": "error"
+              }
+            ],
             "rules_absent": [
               "SBOM-CNSA2-PROTO-UNKNOWN"
             ]
