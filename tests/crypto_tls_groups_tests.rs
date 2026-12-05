@@ -620,7 +620,8 @@ const PQC_UNKNOWN: (&str, ViolationSeverity) =
 
 /// Every offered group and signature scheme is judged on its own, under
 /// PROTO-002: classical ones fail both profiles; CNSA 2.0 approves only
-/// MLKEM1024, SecP384r1MLKEM1024 (WP 2.4's hybrid verdict) and mldsa87,
+/// MLKEM1024 and mldsa87, and fails every hybrid group, SecP384r1MLKEM1024
+/// included (NIAP TD1069 lists the RFC 10024 groups as non-CNSA compliant),
 /// while NIST PQC accepts every ML-KEM and ML-DSA parameter set, SLH-DSA
 /// and the hybrids by their ML-KEM part. One classical alternative among
 /// approved ones fails. An entry the registry does not identify, and an
@@ -649,7 +650,7 @@ fn offered_tls_groups_and_signature_schemes_are_judged_one_by_one() {
         (&["MLKEM1024"], &[], &[], &[]),
         (&["MLKEM768"], &[], &[CNSA_PROTO_002], &[]),
         (&["MLKEM512"], &[], &[CNSA_PROTO_002], &[]),
-        (&["SecP384r1MLKEM1024"], &[], &[], &[]),
+        (&["SecP384r1MLKEM1024"], &[], &[CNSA_PROTO_002], &[]),
         (&["X25519MLKEM768"], &[], &[CNSA_PROTO_002], &[]),
         (&["SecP256r1MLKEM768"], &[], &[CNSA_PROTO_002], &[]),
         (&["curveSM2MLKEM768"], &[], &[CNSA_PROTO_002], &[]),
@@ -694,8 +695,19 @@ fn offered_tls_groups_and_signature_schemes_are_judged_one_by_one() {
             &[CNSA_PROTO_002, CNSA_PROTO_002],
             &[PQC_PROTO_002, PQC_PROTO_002],
         ),
-        (&["MLKEM1024", "SecP384r1MLKEM1024"], &["mldsa87"], &[], &[]),
-        (&["514", "0x11ED"], &["0x0906", "2310"], &[], &[]),
+        (
+            &["MLKEM1024", "SecP384r1MLKEM1024"],
+            &["mldsa87"],
+            &[CNSA_PROTO_002],
+            &[],
+        ),
+        (&["514"], &["0x0906", "2310"], &[], &[]),
+        (
+            &["514", "0x11ED"],
+            &["0x0906", "2310"],
+            &[CNSA_PROTO_002],
+            &[],
+        ),
         (
             &["29", "0x0017"],
             &["0x0403"],
@@ -735,7 +747,7 @@ fn offered_tls_groups_and_signature_schemes_are_judged_one_by_one() {
         (
             &["ML-KEM-1024", "SecP384r1_MLKEM1024"],
             &["ML-DSA-87", "SLH-DSA-SHAKE-256s"],
-            &[CNSA_PROTO_002],
+            &[CNSA_PROTO_002, CNSA_PROTO_002],
             &[],
         ),
         (

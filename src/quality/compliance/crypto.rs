@@ -1730,10 +1730,28 @@ impl ComplianceChecker {
                 offenders,
             );
             for (offered, detail_suffix, primitive, offers) in tls_offers(suite) {
+                let key_agree = primitive == CryptoPrimitive::KeyAgree;
                 let declared = Declared::used_for(primitive);
                 let mut offenders = Vec::new();
                 for offer in offers {
                     match offer {
+                        // NIAP TD1069 (2026-11-10) lists the RFC 10024 hybrid
+                        // groups as non-CNSA compliant TLS supported_groups:
+                        // only MLKEM1024 is CNSA 2.0 compliant. The CNSA 2.0
+                        // FAQ v2.2 counts a hybrid only where NSA identified
+                        // it, which is IKEv2 (RFC 9370), judged below.
+                        Ok(cls) if key_agree && cls.class == AlgorithmClass::Hybrid => {
+                            judged.set(judged.get() + 1);
+                            add_offender(&mut offenders, cls.label(), || {
+                                calendar.map(|_| {
+                                    CalendarVerdict::Undated(format!(
+                                        "no transition applies: {} is a hybrid TLS group, which \
+                                         NIAP TD1069 lists as non-CNSA compliant",
+                                        cls.label()
+                                    ))
+                                })
+                            });
+                        }
                         Ok(cls) => record(&cls, None, &declared, &mut offenders),
                         Err(label) => unverifiable.push(label),
                     }
