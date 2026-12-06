@@ -1193,13 +1193,19 @@
       "id": "v8-tls-secp384r1mlkem1024",
       "review_id": "V8",
       "fixture": "v8-tls-secp384r1mlkem1024.cdx.json",
-      "note": "SecP384r1MLKEM1024 pairs ML-KEM-1024 with ECDH P-384 and passes both profiles as an algorithm. NSA's CNSA 2.0 TLS profile negotiates ML-KEM-1024 alone; protocol-profile conformance is not judged here.",
+      "note": "SecP384r1MLKEM1024 pairs ML-KEM-1024 with ECDH P-384, as an algorithm asset a TLS 1.3 protocol references. NIST PQC passes it on its ML-KEM-1024 part. CNSA 2.0 keeps the algorithm asset on the hybrid rule and fails the TLS protocol under PROTO-002: NIAP TD1069 lists SecP384r1MLKEM1024 as a non-CNSA compliant TLS group, however the SBOM states it.",
       "checks": [
         {
           "standard": "cnsa2",
           "expect": {
-            "compliant": true,
-            "errors": 0
+            "compliant": false,
+            "errors": 1,
+            "rules_present": [
+              {
+                "rule": "SBOM-CNSA2-PROTO-002",
+                "severity": "error"
+              }
+            ]
           }
         },
         {

@@ -530,8 +530,9 @@ fn cnsa2_verdict(cls: &AlgorithmClassification, classical_bits: Option<u32>) -> 
 /// This judges algorithms, not conformance to a protocol profile: NSA's
 /// TLS 1.3 and SSH profiles negotiate ML-KEM-1024 alone
 /// (draft-becker-cnsa2-tls-profile-05 §7.2, draft-becker-cnsa2-ssh-profile-05
-/// §5.1), so SecP384r1MLKEM1024 passes here as an algorithm while a
-/// profile-conformant TLS server would not offer it.
+/// §5.1), so SecP384r1MLKEM1024 passes here as an algorithm. A TLS or DTLS
+/// protocol that uses it fails PROTO-002 instead (NIAP TD1069; see
+/// `check_cnsa2_protocol`).
 fn cnsa2_hybrid_verdict(cls: &AlgorithmClassification, parts: &HybridParts) -> CnsaVerdict {
     use AlgorithmClass as C;
     let (classical, pq) = (&parts.classical, &parts.post_quantum);
@@ -591,6 +592,14 @@ fn cnsa2_hybrid_pq_problem(pq: &AlgorithmClassification) -> String {
         Some(_) => format!("{} is not {required}", pq.label()),
         None => format!("{family} of an unspecified parameter set is not shown to be {required}"),
     }
+}
+
+/// Whether `cls` is a PQ/T hybrid key establishment whose post-quantum part
+/// is ML-KEM: what the RFC 10024 TLS groups are, under any name.
+fn is_ml_kem_hybrid(cls: &AlgorithmClassification) -> bool {
+    cls.hybrid.as_deref().is_some_and(|parts| {
+        parts.post_quantum.class == AlgorithmClass::PostQuantum(PqcKind::MlKem)
+    })
 }
 
 /// The rule a hybrid fails when its post-quantum part passes or cannot be
@@ -1699,6 +1708,36 @@ impl ComplianceChecker {
                 });
             }
         };
+        // NIAP TD1069 (2026-11-10) lists the RFC 10024 hybrid groups as
+        // non-CNSA compliant TLS supported_groups: only MLKEM1024 is CNSA 2.0
+        // compliant. The CNSA 2.0 FAQ v2.2 counts a hybrid only where NSA
+        // identified it, which is IKEv2 (RFC 9370). So an ML-KEM hybrid fails
+        // in a TLS or DTLS protocol however the SBOM states it: as an offered
+        // group, or as an algorithm the protocol or a cipher suite names or
+        // references. The algorithm asset itself keeps the hybrid rule.
+        let tls = matches!(proto.protocol_type, ProtocolType::Tls | ProtocolType::Dtls);
+        let record_tls_hybrid = |cls: &AlgorithmClassification, offenders: &mut Vec<Offender>| {
+            judged.set(judged.get() + 1);
+            add_offender(offenders, cls.label(), || {
+                calendar.map(|_| {
+                    CalendarVerdict::Undated(format!(
+                        "no transition applies: {} is a hybrid TLS group, which NIAP TD1069 \
+                         lists as non-CNSA compliant",
+                        cls.label()
+                    ))
+                })
+            });
+        };
+        let record_named = |cls: &AlgorithmClassification,
+                            bits: Option<u32>,
+                            declared: &Declared,
+                            offenders: &mut Vec<Offender>| {
+            if tls && is_ml_kem_hybrid(cls) {
+                record_tls_hybrid(cls, offenders);
+            } else {
+                record(cls, bits, declared, offenders);
+            }
+        };
 
         // PROTO-002: cipher suites — both the algorithm refs (resolved to
         // the components they name, with the referenced asset's declared
@@ -1713,12 +1752,12 @@ impl ComplianceChecker {
                     unverifiable.push(algo_ref.clone());
                 } else {
                     let declared = Declared::of_ref(algo_ref, ev);
-                    record(&cls, bits, &declared, &mut offenders);
+                    record_named(&cls, bits, &declared, &mut offenders);
                 }
             }
             if let Some(name) = &suite.name {
                 for cls in classify_algorithm_names(name) {
-                    record(&cls, None, &Declared::default(), &mut offenders);
+                    record_named(&cls, None, &Declared::default(), &mut offenders);
                 }
             }
             push_proto_violation(
@@ -1735,22 +1774,10 @@ impl ComplianceChecker {
                 let mut offenders = Vec::new();
                 for offer in offers {
                     match offer {
-                        // NIAP TD1069 (2026-11-10) lists the RFC 10024 hybrid
-                        // groups as non-CNSA compliant TLS supported_groups:
-                        // only MLKEM1024 is CNSA 2.0 compliant. The CNSA 2.0
-                        // FAQ v2.2 counts a hybrid only where NSA identified
-                        // it, which is IKEv2 (RFC 9370), judged below.
+                        // Every hybrid group the registry defines, judged as
+                        // a TLS group (NIAP TD1069, above).
                         Ok(cls) if key_agree && cls.class == AlgorithmClass::Hybrid => {
-                            judged.set(judged.get() + 1);
-                            add_offender(&mut offenders, cls.label(), || {
-                                calendar.map(|_| {
-                                    CalendarVerdict::Undated(format!(
-                                        "no transition applies: {} is a hybrid TLS group, which \
-                                         NIAP TD1069 lists as non-CNSA compliant",
-                                        cls.label()
-                                    ))
-                                })
-                            });
+                            record_tls_hybrid(&cls, &mut offenders);
                         }
                         Ok(cls) => record(&cls, None, &declared, &mut offenders),
                         Err(label) => unverifiable.push(label),
@@ -1796,7 +1823,7 @@ impl ComplianceChecker {
                         .crypto_properties()
                         .is_some_and(|c| c.asset_type == CryptoAssetType::Algorithm)
                     {
-                        record(
+                        record_named(
                             target.algorithm(),
                             target.classical_bits(),
                             target.algorithm_declared(),
@@ -1807,7 +1834,7 @@ impl ComplianceChecker {
                 None => {
                     if let Some(cls) = worst_classification(classify_algorithm_names_guarded(r)) {
                         let declared = Declared::of_ref(r, ev);
-                        record(&cls, None, &declared, &mut offenders);
+                        record_named(&cls, None, &declared, &mut offenders);
                     } else {
                         unverifiable.push(r.clone());
                     }
