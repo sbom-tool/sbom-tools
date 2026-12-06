@@ -30,6 +30,7 @@ fn target_cache(
                 sharing: Some(CacheSharingMode::Locked),
                 source: None,
                 owner: None,
+                inherit_owner: None,
                 expand: None,
             },
         )

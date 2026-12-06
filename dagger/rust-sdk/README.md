@@ -1,7 +1,7 @@
 # Dagger Rust SDK for SBOM Tools
 
 This Rust SDK client builds the Linux FFI library and runs ABI and Go checks. The
-locked SDK version is 0.21.12, which starts the matching Dagger CLI and engine
+locked SDK version is 1.0.0-beta.31, which starts the matching Dagger CLI and engine
 when no session is supplied.
 
 Supported commands:
