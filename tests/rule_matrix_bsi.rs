@@ -40,9 +40,30 @@ fn bsi_universe() -> Vec<&'static str> {
 /// licence, creator (supplier), a SHA-512 hash, and a PURL.
 fn comp(name: &str) -> ComponentFixture {
     let mut c = ComponentFixture::conforming(name);
+    // The hash of the deployable component (§5.2.2), where §8.2 maps it:
+    // on the distribution reference in CycloneDX, on the package in the
+    // SPDX renderings (which carry no hash on a reference).
     c.hashes = vec![("SHA-512".to_string(), SHA512_FILLER.to_string())];
+    c.hashed_external_refs = vec![distribution(name, "SHA-512", SHA512_FILLER)];
     c.licenses = vec!["Apache-2.0".to_string()];
     c
+}
+
+/// A distribution reference of `name` that carries one hash.
+fn distribution(name: &str, alg: &str, value: &str) -> (String, String, Vec<(String, String)>) {
+    (
+        "distribution".to_string(),
+        format!("https://downloads.acme.example/{name}-1.0.0.tar.gz"),
+        vec![(alg.to_string(), value.to_string())],
+    )
+}
+
+/// The hashes of `libalpha`, on the component and on no reference: the
+/// hash rules read them in every encoding.
+fn component_hashes(s: &mut SbomFixture, hashes: Vec<(String, String)>) {
+    let c = s.component_mut("libalpha");
+    c.hashes = hashes;
+    c.hashed_external_refs.clear();
 }
 
 /// A fixture that satisfies every TR-03183-2 element the engine checks:
@@ -211,26 +232,51 @@ fn bsi_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
             "SBOM-BSI-TR-03183-2-5-4",
             Sev::Error,
             broken(|s| {
-                s.component_mut("libalpha").hashes =
-                    vec![("SHA-256".to_string(), SHA256_FILLER.to_string())];
+                component_hashes(s, vec![("SHA-256".to_string(), SHA256_FILLER.to_string())]);
             }),
             base(),
+        )
+        // The distribution reference is where CycloneDX carries the field
+        // (§8.2): a SHA-256 there fails it, whatever the component carries.
+        .with_firing(
+            "SHA-256 on the distribution reference",
+            Sev::Error,
+            broken(|s| {
+                s.component_mut("libalpha").hashed_external_refs =
+                    vec![distribution("libalpha", "SHA-256", SHA256_FILLER)];
+            }),
+        )
+        .case_only(
+            "SHA-256 on the distribution reference",
+            Encoding::CYCLONEDX,
+            "the SPDX renderings carry no hash on a reference, and read the package's SHA-512",
         )
         // The SHA-512 must be a plausible digest: an empty, non-hex or
         // wrong-length value is a present field that fails, not an
         // omission (§3.2.1).
         .with_implausible_digests(Sev::Error, &IMPLAUSIBLE_SHA512_DIGESTS, |alg, value| {
-            broken(|s| {
-                s.component_mut("libalpha").hashes = vec![(alg.to_string(), value.to_string())];
-            })
+            broken(|s| component_hashes(s, vec![(alg.to_string(), value.to_string())]))
         }),
         // No hash at all is a Warning (§3.2.1 allows omission when the
         // information cannot exist for the component).
         RuleEntry::tested(
             "SBOM-BSI-TR-03183-2-5-4-MISSING",
             Sev::Warning,
-            broken(|s| s.component_mut("libalpha").hashes.clear()),
+            broken(|s| component_hashes(s, Vec::new())),
             base(),
+        ),
+        // §8.2: a SHA-512 on the component and none on a distribution
+        // reference is a Warning that names the place.
+        RuleEntry::tested(
+            "SBOM-BSI-TR-03183-2-5-4-LOCATION",
+            Sev::Warning,
+            broken(|s| s.component_mut("libalpha").hashed_external_refs.clear()),
+            base(),
+        )
+        .only(
+            Encoding::CYCLONEDX,
+            "the rule is about where CycloneDX carries the field; the SPDX renderings read the \
+             package's hash",
         ),
         RuleEntry::tested(
             "SBOM-BSI-TR-03183-2-5-5",

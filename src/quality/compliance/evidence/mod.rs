@@ -72,7 +72,8 @@ use crate::model::{
 
 pub(crate) use ai::AiFacts;
 pub(crate) use component::{
-    AuthoredHashFacts, AuthoredHashes, HashFacts, Hashes, IdKinds, Licenses, Placeholders, Producer,
+    AuthoredHashFacts, AuthoredHashes, DistributionHashes, HashFacts, Hashes, IdKinds, Licenses,
+    Placeholders, Producer,
 };
 use crypto::CryptoFacts;
 pub(crate) use document::DocumentFacts;
@@ -169,6 +170,7 @@ pub(crate) struct SbomEvidence<'a> {
     firmware_dependencies: OnceLock<Box<[bool]>>,
     non_spdx_licenses: OnceLock<Box<[Option<&'a str>]>>,
     authored_hashes: OnceLock<Box<[AuthoredHashFacts]>>,
+    distribution_hashes: OnceLock<Box<[AuthoredHashFacts]>>,
     bom_reference: OnceLock<bool>,
     version_ranges: OnceLock<Box<[ValueState]>>,
     groups: OnceLock<Box<[ValueState]>>,
@@ -215,6 +217,7 @@ impl<'a> SbomEvidence<'a> {
             firmware_dependencies: OnceLock::new(),
             non_spdx_licenses: OnceLock::new(),
             authored_hashes: OnceLock::new(),
+            distribution_hashes: OnceLock::new(),
             bom_reference: OnceLock::new(),
             version_ranges: OnceLock::new(),
             groups: OnceLock::new(),
@@ -452,6 +455,16 @@ impl<'a> SbomEvidence<'a> {
                 .components
                 .values()
                 .map(|c| AuthoredHashFacts::of(&c.hashes))
+                .collect()
+        })
+    }
+
+    fn distribution_hashes(&self) -> &[AuthoredHashFacts] {
+        self.distribution_hashes.get_or_init(|| {
+            self.sbom
+                .components
+                .values()
+                .map(component::distribution_hash_facts)
                 .collect()
         })
     }
@@ -757,6 +770,14 @@ impl<'a> ComponentView<'_, 'a> {
     /// those enrichment added.
     pub(crate) fn authored_hashes(&self) -> AuthoredHashes<'a> {
         AuthoredHashes::new(&self.component.hashes, self.ev.authored_hashes()[self.ix.0])
+    }
+
+    /// The hashes the document carries on the component's distribution
+    /// references (CycloneDX `externalReferences[]` of type
+    /// `distribution`): where BSI TR-03183-2 v2.1.0 §8.2 puts the hash
+    /// value of the deployable component.
+    pub(crate) fn distribution_hashes(&self) -> DistributionHashes<'a> {
+        DistributionHashes::new(self.component, self.ev.distribution_hashes()[self.ix.0])
     }
 
     /// Whether the component is the document's primary component: its id

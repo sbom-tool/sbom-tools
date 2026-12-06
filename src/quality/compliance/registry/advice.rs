@@ -116,11 +116,12 @@ pub(super) const ADVICE_HASH: FormatAdvice = FormatAdvice {
     },
 };
 
-/// SHA-512 component hash (BSI TR-03183-2 §5.2.2 names the algorithm).
+/// SHA-512 hash of the deployable component (BSI TR-03183-2 §5.2.2 names
+/// the algorithm, §8.2 the field: in CycloneDX, a distribution reference).
 pub(super) const ADVICE_HASH_SHA512: FormatAdvice = FormatAdvice {
     cyclonedx: FieldAdvice {
-        text: "add a components[].hashes[] entry with alg SHA-512.",
-        field: Some("components[].hashes[]"),
+        text: "add a components[].externalReferences[].hashes[] entry with alg SHA-512 on a reference of type distribution (under metadata.component for the primary component).",
+        field: Some("components[].externalReferences[].hashes[]"),
     },
     spdx2: FieldAdvice {
         text: "add a packages[].checksums[] entry with algorithm SHA512 (PackageChecksum: SHA512: <value>).",

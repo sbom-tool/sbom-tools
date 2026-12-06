@@ -300,8 +300,15 @@ pub(crate) struct AuthoredHashFacts {
 
 impl AuthoredHashFacts {
     pub(super) fn of(hashes: &[Hash]) -> Self {
+        Self::of_iter(hashes)
+    }
+
+    fn of_iter<'h>(hashes: impl IntoIterator<Item = &'h Hash>) -> Self {
         let mut facts = Self::default();
-        for hash in authored(hashes) {
+        for hash in hashes
+            .into_iter()
+            .filter(|h| h.provenance == HashProvenance::Authored)
+        {
             facts.present = true;
             let plausible = plausible_digest(&hash.algorithm, &hash.value);
             facts.plausible_sha512 |= hash.algorithm == HashAlgorithm::Sha512 && plausible;
@@ -315,6 +322,44 @@ impl AuthoredHashFacts {
                 );
         }
         facts
+    }
+}
+
+/// The hashes on `component`'s distribution references: CycloneDX
+/// `externalReferences[]` of type `distribution`, where BSI TR-03183-2
+/// v2.1.0 (§8.2) puts the hash value of the deployable component.
+fn distribution_reference_hashes(component: &Component) -> impl Iterator<Item = &Hash> {
+    component
+        .external_refs
+        .iter()
+        .filter(|r| r.ref_type == ExternalRefType::SourceDistribution)
+        .flat_map(|r| r.hashes.iter())
+}
+
+/// Which of the hashes on `component`'s distribution references count (see
+/// [`distribution_reference_hashes`]).
+pub(super) fn distribution_hash_facts(component: &Component) -> AuthoredHashFacts {
+    AuthoredHashFacts::of_iter(distribution_reference_hashes(component))
+}
+
+/// The hashes on a component's distribution references.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DistributionHashes<'a> {
+    /// Which of them count.
+    pub(crate) facts: AuthoredHashFacts,
+    component: &'a Component,
+}
+
+impl<'a> DistributionHashes<'a> {
+    pub(super) const fn new(component: &'a Component, facts: AuthoredHashFacts) -> Self {
+        Self { facts, component }
+    }
+
+    /// The authored hashes as read, in document order, for a finding's
+    /// message.
+    pub(crate) fn iter(self) -> impl Iterator<Item = &'a Hash> {
+        distribution_reference_hashes(self.component)
+            .filter(|h| h.provenance == HashProvenance::Authored)
     }
 }
 

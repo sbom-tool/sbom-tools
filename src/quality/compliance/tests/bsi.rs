@@ -87,13 +87,23 @@ fn bsi_tr_03183_2_requires_sha512_hash() {
         "SHA-256-only component must now FAIL the hash rule (§5.2.2 names SHA-512)"
     );
 
+    // A SHA-512 on the component, none on a distribution reference: the
+    // algorithm is right, the place is not (§8.2) — a Warning, and neither
+    // the wrong-algorithm Error nor the missing-hash Warning.
     let sha512 = check(Some(HashAlgorithm::Sha512), 128);
-    assert!(
-        !sha512
-            .violations
-            .iter()
-            .any(|v| v.rule_id.starts_with("SBOM-BSI-TR-03183-2-5-4")),
-        "SHA-512 component must satisfy the hash rule"
+    let hash_rules: Vec<_> = sha512
+        .violations
+        .iter()
+        .filter(|v| v.rule_id.starts_with("SBOM-BSI-TR-03183-2-5-4"))
+        .map(|v| (v.rule_id, v.severity))
+        .collect();
+    assert_eq!(
+        hash_rules,
+        [(
+            "SBOM-BSI-TR-03183-2-5-4-LOCATION",
+            ViolationSeverity::Warning
+        )],
+        "a component-level SHA-512 warns about its place only"
     );
 
     let none = check(None, 0);
@@ -346,13 +356,15 @@ fn bsi_tr_03183_2_sha512_counts_only_authored_hashes() {
         "an enriched SHA-512 must not mask a missing authored SHA-512"
     );
 
-    // Authored SHA-512: silent.
+    // Authored SHA-512 on the component: the algorithm is satisfied, and
+    // only its place is warned about (§8.2).
     let r = check(vec![Hash::new(HashAlgorithm::Sha512, "f".repeat(128))]);
     assert!(
-        !r.violations
+        r.violations
             .iter()
-            .any(|v| v.rule_id.starts_with("SBOM-BSI-TR-03183-2-5-4")),
-        "an authored SHA-512 satisfies §5.2.2"
+            .filter(|v| v.rule_id.starts_with("SBOM-BSI-TR-03183-2-5-4"))
+            .all(|v| v.rule_id == "SBOM-BSI-TR-03183-2-5-4-LOCATION"),
+        "an authored SHA-512 satisfies the algorithm of §5.2.2"
     );
 
     // Enriched hashes only: the component counts as hash-less
@@ -596,4 +608,82 @@ fn bsi_tr_03183_2_passes_for_complete_component() {
         errors.is_empty(),
         "Complete BSI-compliant SBOM should produce no Errors; got: {errors:?}"
     );
+}
+
+/// §8.2 maps the hash of the deployable component, in CycloneDX, to the
+/// hash of a `distribution` external reference: that is the hash the rule
+/// reads, and a hash on the component is an additional data field.
+#[test]
+fn bsi_tr_03183_2_reads_the_hash_of_the_distribution_reference() {
+    use crate::model::{
+        ExternalRefType, ExternalReference, Hash, HashAlgorithm, NormalizedSbom, SbomFormat,
+    };
+    let distribution = |alg: HashAlgorithm, hexlen: usize| ExternalReference {
+        ref_type: ExternalRefType::SourceDistribution,
+        url: "https://downloads.example.com/lib-1.0.nupkg".to_string(),
+        comment: None,
+        hashes: vec![Hash::new(alg, "a".repeat(hexlen))],
+    };
+    let hash_rules =
+        |component_hashes: Vec<Hash>, reference: Option<ExternalReference>, format: SbomFormat| {
+            let mut sbom = NormalizedSbom::default();
+            sbom.document.format = format;
+            let mut c = bsi_ok_component("lib");
+            c.hashes = component_hashes;
+            c.external_refs.extend(reference);
+            sbom.add_component(c);
+            checker(ComplianceLevel::BsiTr03183_2)
+                .check(&sbom)
+                .violations
+                .iter()
+                .filter(|v| v.rule_id.starts_with("SBOM-BSI-TR-03183-2-5-4"))
+                .map(|v| (v.rule_id, v.severity))
+                .collect::<Vec<_>>()
+        };
+    let sha512 = || Hash::new(HashAlgorithm::Sha512, "f".repeat(128));
+    let sha256 = || Hash::new(HashAlgorithm::Sha256, "0".repeat(64));
+    let cdx = || SbomFormat::CycloneDx;
+
+    // The field as mapped, with no hash on the component at all.
+    assert_eq!(
+        hash_rules(
+            Vec::new(),
+            Some(distribution(HashAlgorithm::Sha512, 128)),
+            cdx()
+        ),
+        [],
+        "a SHA-512 on the distribution reference satisfies the field alone"
+    );
+    // The package archive's SHA-256 on the component is an additional hash.
+    assert_eq!(
+        hash_rules(
+            vec![sha256()],
+            Some(distribution(HashAlgorithm::Sha512, 128)),
+            cdx()
+        ),
+        [],
+        "an additional component-level hash of another algorithm is allowed"
+    );
+    // A distribution reference whose hash is no SHA-512 fails the field,
+    // even beside a component-level SHA-512: that one may be of another
+    // artefact.
+    assert_eq!(
+        hash_rules(
+            vec![sha512()],
+            Some(distribution(HashAlgorithm::Sha256, 64)),
+            cdx()
+        ),
+        [("SBOM-BSI-TR-03183-2-5-4", ViolationSeverity::Error)],
+        "the distribution reference's hash must be a SHA-512"
+    );
+    // A SHA-512 on the component only: the place is warned about.
+    assert_eq!(
+        hash_rules(vec![sha512()], None, cdx()),
+        [(
+            "SBOM-BSI-TR-03183-2-5-4-LOCATION",
+            ViolationSeverity::Warning
+        )],
+    );
+    // SPDX carries the hash on the package or file: no place to warn about.
+    assert_eq!(hash_rules(vec![sha512()], None, SbomFormat::Spdx), []);
 }
