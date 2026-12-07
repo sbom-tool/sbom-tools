@@ -216,6 +216,8 @@ impl ComplianceChecker {
         let mut without_creator = 0usize;
         let mut sha512_missing: Vec<String> = Vec::new();
         let mut without_hash = 0usize;
+        let mut hash_misplaced: Vec<String> = Vec::new();
+        let cyclonedx = *doc.format == SbomFormat::CycloneDx;
         let mut without_identifier: Vec<String> = Vec::new();
         let mut with_vulnerabilities = 0usize;
 
@@ -261,8 +263,31 @@ impl ComplianceChecker {
             // a plausible digest (128 hex characters, see
             // `plausible_digest`): an empty or garbage value is a present
             // field that fails, named with the reason, not an omission.
+            //
+            // Where the hash is read (§8.2, "Mapping of the individual data
+            // fields"): in CycloneDX it is the hash of a `distribution`
+            // external reference, not `components[].hashes[]`, which may
+            // describe another artefact (a package archive, say, not the
+            // file as deployed). A component-level hash is an additional
+            // data field the TR allows (§8.2, notes), so a valid SHA-512
+            // there and none on a distribution reference is a Warning that
+            // names the place, not a missing or wrong-algorithm hash.
             let authored = comp.authored_hashes();
-            if !authored.facts.present {
+            if cyclonedx {
+                let distribution = comp.distribution_hashes();
+                if distribution.facts.plausible_sha512 {
+                    // The field as §8.2 maps it.
+                } else if distribution.facts.present {
+                    sha512_missing
+                        .push(name_with_digest_problems(comp.name(), distribution.iter()));
+                } else if authored.facts.plausible_sha512 {
+                    hash_misplaced.push(comp.name().to_string());
+                } else if authored.facts.present {
+                    sha512_missing.push(name_with_digest_problems(comp.name(), authored.iter()));
+                } else {
+                    without_hash += 1;
+                }
+            } else if !authored.facts.present {
                 without_hash += 1;
             } else if !authored.facts.plausible_sha512 {
                 sha512_missing.push(name_with_digest_problems(comp.name(), authored.iter()));
@@ -441,6 +466,40 @@ impl ComplianceChecker {
                 component_id: None,
                 counts: Some(ViolationCounts {
                     affected: sha512_missing.len(),
+                    total: package_total,
+                }),
+                standard_refs: Cow::Borrowed(&[]),
+                remediation: None,
+                finding_detail: None,
+                severity_override: None,
+                deadline: None,
+                field: None,
+                observed: None,
+            });
+        }
+        // §8.2 — a valid SHA-512, but on the component and not on a
+        // distribution reference (CycloneDX).
+        if !hash_misplaced.is_empty() {
+            violations.push(Violation {
+                severity: ViolationSeverity::Warning,
+                category: ViolationCategory::IntegrityInfo,
+                message: format!(
+                    "[BSI TR-03183-2 §8.2] {}/{package_total} component(s) give a SHA-512 hash in \
+                     components[].hashes[] and none on an externalReferences[] entry of type \
+                     \"distribution\", where the TR maps the hash of the deployable component; a \
+                     component-level hash may describe another artefact, such as a package \
+                     archive: {}",
+                    hash_misplaced.len(),
+                    truncate_list(&hash_misplaced, 5)
+                ),
+                element: None,
+                requirement: "BSI TR-03183-2 §8.2: Hash of the deployable component on the \
+                              distribution reference"
+                    .to_string(),
+                rule_id: "SBOM-BSI-TR-03183-2-5-4-LOCATION",
+                component_id: None,
+                counts: Some(ViolationCounts {
+                    affected: hash_misplaced.len(),
                     total: package_total,
                 }),
                 standard_refs: Cow::Borrowed(&[]),

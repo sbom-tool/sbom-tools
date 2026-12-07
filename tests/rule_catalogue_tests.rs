@@ -251,7 +251,7 @@ fn single_family_standards_list_only_their_own_rules() {
             assert!(id.starts_with(prefix), "{level:?} lists {id}");
         }
     }
-    assert_eq!(rules_for_level(ComplianceLevel::BsiTr03183_2).len(), 16);
+    assert_eq!(rules_for_level(ComplianceLevel::BsiTr03183_2).len(), 17);
 }
 
 /// SBOM-CRA-ART-24 cites CRA Art. 24, with the EUR-Lex URL of the other CRA
