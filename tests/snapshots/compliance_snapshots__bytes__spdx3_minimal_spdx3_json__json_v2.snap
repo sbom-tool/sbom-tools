@@ -137,7 +137,7 @@ source: tests/compliance_snapshots.rs
               "help_uri": "https://bsi.bund.de/dok/TR-03183-en"
             }
           ],
-          "remediation": "Provide the hash of the deployed/deployable component as SHA-512 — §5.2.2 names the algorithm, so SHA-256 or other algorithms alone do not satisfy the required field (additional hashes may coexist). SPDX 3.0: add a verifiedUsing[] Hash entry with algorithm sha512.",
+          "remediation": "Provide the hash of the deployed/deployable component as SHA-512 — §5.2.2 names the algorithm, so SHA-256 or other algorithms alone do not satisfy the required field (additional hashes may coexist). SPDX 3.0: add a verifiedUsing[] Hash entry with algorithm sha512 to a software_File and link the package to that file by a hasDistributionArtifact Relationship.",
           "help_uri": "https://bsi.bund.de/dok/TR-03183-en"
         },
         {
@@ -167,7 +167,7 @@ source: tests/compliance_snapshots.rs
               "help_uri": "https://bsi.bund.de/dok/TR-03183-en"
             }
           ],
-          "remediation": "Add a SHA-512 hash of the deployable component. §3.2.1 permits omission only when the information cannot exist due to the way the component is assembled (e.g. logical components). SPDX 3.0: add a verifiedUsing[] Hash entry with algorithm sha512.",
+          "remediation": "Add a SHA-512 hash of the deployable component. §3.2.1 permits omission only when the information cannot exist due to the way the component is assembled (e.g. logical components). SPDX 3.0: add a verifiedUsing[] Hash entry with algorithm sha512 to a software_File and link the package to that file by a hasDistributionArtifact Relationship.",
           "help_uri": "https://bsi.bund.de/dok/TR-03183-en"
         },
         {

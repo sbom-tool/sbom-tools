@@ -684,6 +684,86 @@ fn bsi_tr_03183_2_reads_the_hash_of_the_distribution_reference() {
             ViolationSeverity::Warning
         )],
     );
-    // SPDX carries the hash on the package or file: no place to warn about.
+    // SPDX 2 is no format §8.2 maps: the package's hash is read as it
+    // stands, with no place to warn about.
     assert_eq!(hash_rules(vec![sha512()], None, SbomFormat::Spdx), []);
+}
+
+/// SPDX 3 carries the field on the `software_File` a package links to by
+/// `hasDistributionArtifact` (§8.2), with the outcomes of the CycloneDX
+/// distribution reference.
+#[test]
+fn bsi_tr_03183_2_reads_the_hash_of_the_spdx3_distribution_artifact() {
+    use crate::model::{
+        Component, ComponentType, DependencyEdge, DependencyType, Hash, HashAlgorithm,
+        NormalizedSbom, SbomFormat,
+    };
+    let hash_rules = |package_hashes: Vec<Hash>, file_hashes: Option<Vec<Hash>>| {
+        let mut sbom = NormalizedSbom::default();
+        sbom.document.format = SbomFormat::Spdx;
+        sbom.document.spec_version = "3.0.1".to_string();
+        let mut package = bsi_ok_component("lib");
+        package.hashes = package_hashes;
+        let from = package.canonical_id.clone();
+        sbom.add_component(package);
+        if let Some(hashes) = file_hashes {
+            let mut file = Component::new("lib-1.0.tar.gz".to_string(), "file-1".to_string());
+            file.component_type = ComponentType::File;
+            file.hashes = hashes;
+            let to = file.canonical_id.clone();
+            sbom.add_component(file);
+            sbom.add_edge(DependencyEdge::new(
+                from,
+                to,
+                DependencyType::DistributionArtifact,
+            ));
+        }
+        checker(ComplianceLevel::BsiTr03183_2)
+            .check(&sbom)
+            .violations
+            .iter()
+            .filter(|v| v.rule_id.starts_with("SBOM-BSI-TR-03183-2-5-4"))
+            .map(|v| (v.rule_id, v.severity))
+            .collect::<Vec<_>>()
+    };
+    let sha512 = || Hash::new(HashAlgorithm::Sha512, "f".repeat(128));
+    let sha256 = || Hash::new(HashAlgorithm::Sha256, "0".repeat(64));
+
+    assert_eq!(
+        hash_rules(Vec::new(), Some(vec![sha512()])),
+        [],
+        "a SHA-512 on the distribution file satisfies the field alone"
+    );
+    assert_eq!(
+        hash_rules(vec![sha256()], Some(vec![sha512()])),
+        [],
+        "an additional package-level hash of another algorithm is allowed"
+    );
+    assert_eq!(
+        hash_rules(vec![sha512()], Some(vec![sha256()])),
+        [("SBOM-BSI-TR-03183-2-5-4", ViolationSeverity::Error)],
+        "the distribution file's hash must be a SHA-512"
+    );
+    assert_eq!(
+        hash_rules(vec![sha512()], None),
+        [(
+            "SBOM-BSI-TR-03183-2-5-4-LOCATION",
+            ViolationSeverity::Warning
+        )],
+    );
+    assert_eq!(
+        hash_rules(vec![sha512()], Some(Vec::new())),
+        [(
+            "SBOM-BSI-TR-03183-2-5-4-LOCATION",
+            ViolationSeverity::Warning
+        )],
+        "a distribution file without a hash carries no field"
+    );
+    assert_eq!(
+        hash_rules(Vec::new(), None),
+        [(
+            "SBOM-BSI-TR-03183-2-5-4-MISSING",
+            ViolationSeverity::Warning
+        )],
+    );
 }

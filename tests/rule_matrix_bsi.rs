@@ -41,8 +41,9 @@ fn bsi_universe() -> Vec<&'static str> {
 fn comp(name: &str) -> ComponentFixture {
     let mut c = ComponentFixture::conforming(name);
     // The hash of the deployable component (§5.2.2), where §8.2 maps it:
-    // on the distribution reference in CycloneDX, on the package in the
-    // SPDX renderings (which carry no hash on a reference).
+    // on the distribution reference in CycloneDX, on the
+    // hasDistributionArtifact file in SPDX 3 (rendered from the same
+    // reference), on the package in SPDX 2.3 (which the TR does not map).
     c.hashes = vec![("SHA-512".to_string(), SHA512_FILLER.to_string())];
     c.hashed_external_refs = vec![distribution(name, "SHA-512", SHA512_FILLER)];
     c.licenses = vec!["Apache-2.0".to_string()];
@@ -236,7 +237,7 @@ fn bsi_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
             }),
             base(),
         )
-        // The distribution reference is where CycloneDX carries the field
+        // The distribution is where CycloneDX and SPDX 3 carry the field
         // (§8.2): a SHA-256 there fails it, whatever the component carries.
         .with_firing(
             "SHA-256 on the distribution reference",
@@ -248,8 +249,9 @@ fn bsi_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
         )
         .case_only(
             "SHA-256 on the distribution reference",
-            Encoding::CYCLONEDX,
-            "the SPDX renderings carry no hash on a reference, and read the package's SHA-512",
+            Encoding::ALL_BUT_SPDX23,
+            "the SPDX 2.3 rendering carries no hash on a reference, and reads the package's \
+             SHA-512",
         )
         // The SHA-512 must be a plausible digest: an empty, non-hex or
         // wrong-length value is a present field that fails, not an
@@ -274,14 +276,22 @@ fn bsi_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
             base(),
         )
         .only(
-            Encoding::CYCLONEDX,
-            "the rule is about where CycloneDX carries the field; the SPDX renderings read the \
-             package's hash",
+            Encoding::ALL_BUT_SPDX23,
+            "the rule is about where the formats §8.2 maps carry the field; the SPDX 2.3 \
+             rendering reads the package's hash",
         ),
         RuleEntry::tested(
             "SBOM-BSI-TR-03183-2-5-5",
             Sev::Error,
-            broken(|s| s.dependencies.clear()),
+            // The rule reads "no relationship at all": the SPDX 3
+            // rendering states a distribution reference's hash as a
+            // hasDistributionArtifact relationship, so those go too.
+            broken(|s| {
+                s.dependencies.clear();
+                for c in &mut s.components {
+                    c.hashed_external_refs.clear();
+                }
+            }),
             base(),
         ),
         // Completeness of the dependency enumeration: undeclared and

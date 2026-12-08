@@ -1194,7 +1194,9 @@ impl Spdx3Parser {
             "VARIANT_OF" => {
                 self.add_dependency_edge(rel, id_map, sbom, DependencyType::VariantOf, false);
             }
-            "DISTRIBUTION_ARTIFACT" => {
+            // SPDX 3 names it `hasDistributionArtifact`; the bare form is
+            // the SPDX 2 spelling.
+            "HAS_DISTRIBUTION_ARTIFACT" | "DISTRIBUTION_ARTIFACT" => {
                 self.add_dependency_edge(
                     rel,
                     id_map,
@@ -2909,6 +2911,27 @@ mod tests {
             .values()
             .find(|c| c.name == name)
             .expect("component present")
+    }
+
+    /// SPDX 3 spells the relationship `hasDistributionArtifact`; it must
+    /// reach the distribution-artifact edge, not the untyped fallback.
+    #[test]
+    fn has_distribution_artifact_is_a_distribution_artifact_edge() {
+        let json = r#"{"@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld", "@graph": [
+            {"type": "software_Package", "spdxId": "urn:pkg", "name": "app"},
+            {"type": "software_File", "spdxId": "urn:file", "name": "app.tar.gz",
+             "verifiedUsing": [{"type": "Hash", "algorithm": "sha512", "hashValue": "ab"}]},
+            {"type": "Relationship", "spdxId": "urn:rel", "from": "urn:pkg",
+             "relationshipType": "hasDistributionArtifact", "to": ["urn:file"]}
+        ]}"#;
+        let sbom = Spdx3Parser::new().parse_str(json).expect("parses");
+        assert_eq!(sbom.edges.len(), 1);
+        assert_eq!(
+            sbom.edges[0].relationship,
+            DependencyType::DistributionArtifact
+        );
+        let file = sbom.components.get(&sbom.edges[0].to).expect("the file");
+        assert_eq!(file.hashes.len(), 1);
     }
 
     #[test]

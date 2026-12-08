@@ -170,7 +170,7 @@ pub(crate) struct SbomEvidence<'a> {
     firmware_dependencies: OnceLock<Box<[bool]>>,
     non_spdx_licenses: OnceLock<Box<[Option<&'a str>]>>,
     authored_hashes: OnceLock<Box<[AuthoredHashFacts]>>,
-    distribution_hashes: OnceLock<Box<[AuthoredHashFacts]>>,
+    distribution_hashes: OnceLock<Box<[Box<[&'a crate::model::Hash]>]>>,
     bom_reference: OnceLock<bool>,
     version_ranges: OnceLock<Box<[ValueState]>>,
     groups: OnceLock<Box<[ValueState]>>,
@@ -459,14 +459,9 @@ impl<'a> SbomEvidence<'a> {
         })
     }
 
-    fn distribution_hashes(&self) -> &[AuthoredHashFacts] {
-        self.distribution_hashes.get_or_init(|| {
-            self.sbom
-                .components
-                .values()
-                .map(component::distribution_hash_facts)
-                .collect()
-        })
+    fn distribution_hashes(&self) -> &[Box<[&'a crate::model::Hash]>] {
+        self.distribution_hashes
+            .get_or_init(|| component::distribution_hashes(self.sbom))
     }
 
     fn version_ranges(&self) -> &[ValueState] {
@@ -640,7 +635,7 @@ pub(crate) struct ComponentView<'e, 'a> {
     component: &'a Component,
 }
 
-impl<'a> ComponentView<'_, 'a> {
+impl<'e, 'a> ComponentView<'e, 'a> {
     /// The component's name, as read.
     pub(crate) fn name(&self) -> &'a str {
         &self.component.name
@@ -772,12 +767,14 @@ impl<'a> ComponentView<'_, 'a> {
         AuthoredHashes::new(&self.component.hashes, self.ev.authored_hashes()[self.ix.0])
     }
 
-    /// The hashes the document carries on the component's distribution
-    /// references (CycloneDX `externalReferences[]` of type
-    /// `distribution`): where BSI TR-03183-2 v2.1.0 §8.2 puts the hash
-    /// value of the deployable component.
-    pub(crate) fn distribution_hashes(&self) -> DistributionHashes<'a> {
-        DistributionHashes::new(self.component, self.ev.distribution_hashes()[self.ix.0])
+    /// The hashes the document carries for the component's distribution:
+    /// on its distribution references (CycloneDX `externalReferences[]` of
+    /// type `distribution`) and on the elements a distribution-artifact
+    /// relationship links it to (SPDX 3 `hasDistributionArtifact`). That
+    /// is where BSI TR-03183-2 v2.1.0 §8.2 puts the hash value of the
+    /// deployable component.
+    pub(crate) fn distribution_hashes(&self) -> DistributionHashes<'e, 'a> {
+        DistributionHashes::new(&self.ev.distribution_hashes()[self.ix.0])
     }
 
     /// Whether the component is the document's primary component: its id
