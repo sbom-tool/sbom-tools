@@ -7,8 +7,8 @@ use super::super::shared::{
     plausible_digest, value_state,
 };
 use crate::model::{
-    Component, ComponentIdentifiers, ExternalRefType, Hash, HashAlgorithm, HashProvenance,
-    LicenseInfo,
+    Component, ComponentIdentifiers, DependencyType, ExternalRefType, Hash, HashAlgorithm,
+    HashProvenance, LicenseInfo, NormalizedSbom,
 };
 
 /// Which identifier kinds a component declares: a PURL, a CPE, a SWHID, a
@@ -336,30 +336,57 @@ fn distribution_reference_hashes(component: &Component) -> impl Iterator<Item = 
         .flat_map(|r| r.hashes.iter())
 }
 
-/// Which of the hashes on `component`'s distribution references count (see
-/// [`distribution_reference_hashes`]).
-pub(super) fn distribution_hash_facts(component: &Component) -> AuthoredHashFacts {
-    AuthoredHashFacts::of_iter(distribution_reference_hashes(component))
+/// For each component of `sbom`, in inventory order, the authored hashes
+/// of its distribution: those on its distribution references (see
+/// [`distribution_reference_hashes`]), then those of every element a
+/// distribution-artifact relationship links it to (SPDX 3
+/// `hasDistributionArtifact`, where BSI TR-03183-2 v2.1.0 §8.2 maps the
+/// field to the `software_File` so linked). One pass over the edges.
+pub(super) fn distribution_hashes(sbom: &NormalizedSbom) -> Box<[Box<[&Hash]>]> {
+    let mut hashes: Vec<Vec<&Hash>> = sbom
+        .components
+        .values()
+        .map(|c| {
+            distribution_reference_hashes(c)
+                .filter(|h| h.provenance == HashProvenance::Authored)
+                .collect()
+        })
+        .collect();
+    for edge in &sbom.edges {
+        if edge.relationship != DependencyType::DistributionArtifact {
+            continue;
+        }
+        let Some(from) = sbom.components.get_index_of(&edge.from) else {
+            continue;
+        };
+        let Some(artifact) = sbom.components.get(&edge.to) else {
+            continue;
+        };
+        hashes[from].extend(authored(&artifact.hashes));
+    }
+    hashes.into_iter().map(Vec::into_boxed_slice).collect()
 }
 
-/// The hashes on a component's distribution references.
+/// The hashes of a component's distribution (see [`distribution_hashes`]).
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct DistributionHashes<'a> {
+pub(crate) struct DistributionHashes<'e, 'a> {
     /// Which of them count.
     pub(crate) facts: AuthoredHashFacts,
-    component: &'a Component,
+    hashes: &'e [&'a Hash],
 }
 
-impl<'a> DistributionHashes<'a> {
-    pub(super) const fn new(component: &'a Component, facts: AuthoredHashFacts) -> Self {
-        Self { facts, component }
+impl<'e, 'a> DistributionHashes<'e, 'a> {
+    pub(super) fn new(hashes: &'e [&'a Hash]) -> Self {
+        Self {
+            facts: AuthoredHashFacts::of_iter(hashes.iter().copied()),
+            hashes,
+        }
     }
 
     /// The authored hashes as read, in document order, for a finding's
     /// message.
-    pub(crate) fn iter(self) -> impl Iterator<Item = &'a Hash> {
-        distribution_reference_hashes(self.component)
-            .filter(|h| h.provenance == HashProvenance::Authored)
+    pub(crate) fn iter(self) -> impl Iterator<Item = &'a Hash> + 'e {
+        self.hashes.iter().copied()
     }
 }
 

@@ -117,7 +117,8 @@ pub(super) const ADVICE_HASH: FormatAdvice = FormatAdvice {
 };
 
 /// SHA-512 hash of the deployable component (BSI TR-03183-2 §5.2.2 names
-/// the algorithm, §8.2 the field: in CycloneDX, a distribution reference).
+/// the algorithm, §8.2 the field: in CycloneDX, a distribution reference; in
+/// SPDX 3, the file a `hasDistributionArtifact` relationship links).
 pub(super) const ADVICE_HASH_SHA512: FormatAdvice = FormatAdvice {
     cyclonedx: FieldAdvice {
         text: "add a components[].externalReferences[].hashes[] entry with alg SHA-512 on a reference of type distribution (under metadata.component for the primary component).",
@@ -128,7 +129,7 @@ pub(super) const ADVICE_HASH_SHA512: FormatAdvice = FormatAdvice {
         field: Some("packages[].checksums[]"),
     },
     spdx3: FieldAdvice {
-        text: "add a verifiedUsing[] Hash entry with algorithm sha512.",
+        text: "add a verifiedUsing[] Hash entry with algorithm sha512 to a software_File and link the package to that file by a hasDistributionArtifact Relationship.",
         field: Some("verifiedUsing[]"),
     },
 };

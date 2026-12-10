@@ -1,0 +1,55 @@
+{
+  "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+  "@graph": [
+    {
+      "type": "CreationInfo",
+      "@id": "_:creationinfo",
+      "specVersion": "3.0.1",
+      "created": "2026-01-15T10:00:00Z",
+      "createdBy": ["urn:example:i492:agent"]
+    },
+    {
+      "type": "Organization",
+      "spdxId": "urn:example:i492:agent",
+      "creationInfo": "_:creationinfo",
+      "name": "Acme Components Ltd"
+    },
+    {
+      "type": "SpdxDocument",
+      "spdxId": "urn:example:i492:document",
+      "creationInfo": "_:creationinfo",
+      "rootElement": ["urn:example:i492:package"]
+    },
+    {
+      "type": "software_Package",
+      "spdxId": "urn:example:i492:package",
+      "creationInfo": "_:creationinfo",
+      "name": "app",
+      "software_packageVersion": "1.0.0",
+      "software_packageUrl": "pkg:generic/app@1.0.0",
+      "suppliedBy": "urn:example:i492:agent"
+    },
+    {
+      "type": "software_File",
+      "spdxId": "urn:example:i492:file",
+      "creationInfo": "_:creationinfo",
+      "name": "app-1.0.0.tar.gz",
+      "verifiedUsing": [
+        {
+          "type": "Hash",
+          "algorithm": "sha512",
+          "hashValue": "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e"
+        }
+      ]
+    },
+    {
+      "type": "Relationship",
+      "spdxId": "urn:example:i492:relationship",
+      "creationInfo": "_:creationinfo",
+      "from": "urn:example:i492:package",
+      "relationshipType": "hasDistributionArtifact",
+      "to": ["urn:example:i492:file"],
+      "completeness": "complete"
+    }
+  ]
+}

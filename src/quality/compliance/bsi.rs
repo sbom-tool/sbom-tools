@@ -218,6 +218,10 @@ impl ComplianceChecker {
         let mut without_hash = 0usize;
         let mut hash_misplaced: Vec<String> = Vec::new();
         let cyclonedx = *doc.format == SbomFormat::CycloneDx;
+        let spdx3 =
+            *doc.format == SbomFormat::Spdx && doc.spec_version.is_some_and(|v| v.major == 3);
+        // The formats §8.2 maps the hash of the deployable component for.
+        let mapped_distribution = cyclonedx || spdx3;
         let mut without_identifier: Vec<String> = Vec::new();
         let mut with_vulnerabilities = 0usize;
 
@@ -266,14 +270,18 @@ impl ComplianceChecker {
             //
             // Where the hash is read (§8.2, "Mapping of the individual data
             // fields"): in CycloneDX it is the hash of a `distribution`
-            // external reference, not `components[].hashes[]`, which may
-            // describe another artefact (a package archive, say, not the
-            // file as deployed). A component-level hash is an additional
-            // data field the TR allows (§8.2, notes), so a valid SHA-512
-            // there and none on a distribution reference is a Warning that
-            // names the place, not a missing or wrong-algorithm hash.
+            // external reference, not `components[].hashes[]`; in SPDX 3
+            // it is the hash of the `software_File` the package links to
+            // by `hasDistributionArtifact`, not the package's own
+            // `verifiedUsing`. The component's own hash may describe
+            // another artefact (a package archive, say, not the file as
+            // deployed). It is an additional data field the TR allows
+            // (§8.2, notes), so a valid SHA-512 there and none on the
+            // distribution is a Warning that names the place, not a
+            // missing or wrong-algorithm hash. SPDX 2 is no format the TR
+            // maps (§4), so its package checksum is read as it stands.
             let authored = comp.authored_hashes();
-            if cyclonedx {
+            if mapped_distribution {
                 let distribution = comp.distribution_hashes();
                 if distribution.facts.plausible_sha512 {
                     // The field as §8.2 maps it.
@@ -477,24 +485,36 @@ impl ComplianceChecker {
                 observed: None,
             });
         }
-        // §8.2 — a valid SHA-512, but on the component and not on a
-        // distribution reference (CycloneDX).
+        // §8.2 — a valid SHA-512, but on the component and not on its
+        // distribution (CycloneDX: the distribution reference; SPDX 3: the
+        // distribution-artifact file).
         if !hash_misplaced.is_empty() {
+            let (given, mapped) = if cyclonedx {
+                (
+                    "components[].hashes[]",
+                    "an externalReferences[] entry of type \"distribution\"",
+                )
+            } else {
+                (
+                    "the package's verifiedUsing[]",
+                    "a software_File the package links to by a hasDistributionArtifact \
+                     Relationship",
+                )
+            };
             violations.push(Violation {
                 severity: ViolationSeverity::Warning,
                 category: ViolationCategory::IntegrityInfo,
                 message: format!(
                     "[BSI TR-03183-2 §8.2] {}/{package_total} component(s) give a SHA-512 hash in \
-                     components[].hashes[] and none on an externalReferences[] entry of type \
-                     \"distribution\", where the TR maps the hash of the deployable component; a \
-                     component-level hash may describe another artefact, such as a package \
-                     archive: {}",
+                     {given} and none on {mapped}, where the TR maps the hash of the deployable \
+                     component; a component-level hash may describe another artefact, such as a \
+                     package archive: {}",
                     hash_misplaced.len(),
                     truncate_list(&hash_misplaced, 5)
                 ),
                 element: None,
-                requirement: "BSI TR-03183-2 §8.2: Hash of the deployable component on the \
-                              distribution reference"
+                requirement: "BSI TR-03183-2 §8.2: Hash of the deployable component on its \
+                              distribution"
                     .to_string(),
                 rule_id: "SBOM-BSI-TR-03183-2-5-4-LOCATION",
                 component_id: None,

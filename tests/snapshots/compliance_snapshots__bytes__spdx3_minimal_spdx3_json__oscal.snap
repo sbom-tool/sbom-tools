@@ -232,7 +232,7 @@ source: tests/compliance_snapshots.rs
                 "observation-uuid": "bdada49a-5e4f-5c9c-973f-9945503cc495"
               }
             ],
-            "remarks": "Provide the hash of the deployed/deployable component as SHA-512 — §5.2.2 names the algorithm, so SHA-256 or other algorithms alone do not satisfy the required field (additional hashes may coexist). SPDX 3.0: add a verifiedUsing\\[\\] Hash entry with algorithm sha512.",
+            "remarks": "Provide the hash of the deployed/deployable component as SHA-512 — §5.2.2 names the algorithm, so SHA-256 or other algorithms alone do not satisfy the required field (additional hashes may coexist). SPDX 3.0: add a verifiedUsing\\[\\] Hash entry with algorithm sha512 to a software\\_File and link the package to that file by a hasDistributionArtifact Relationship.",
             "target": {
               "status": {
                 "state": "not-satisfied"
@@ -268,7 +268,7 @@ source: tests/compliance_snapshots.rs
                 "observation-uuid": "42f9753c-38c2-563d-95e5-a72afb2a0148"
               }
             ],
-            "remarks": "Add a SHA-512 hash of the deployable component. §3.2.1 permits omission only when the information cannot exist due to the way the component is assembled (e.g. logical components). SPDX 3.0: add a verifiedUsing\\[\\] Hash entry with algorithm sha512.",
+            "remarks": "Add a SHA-512 hash of the deployable component. §3.2.1 permits omission only when the information cannot exist due to the way the component is assembled (e.g. logical components). SPDX 3.0: add a verifiedUsing\\[\\] Hash entry with algorithm sha512 to a software\\_File and link the package to that file by a hasDistributionArtifact Relationship.",
             "target": {
               "status": {
                 "state": "not-satisfied"

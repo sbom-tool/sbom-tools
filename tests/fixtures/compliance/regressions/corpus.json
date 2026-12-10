@@ -1929,6 +1929,24 @@
           }
         }
       ]
+    },
+    {
+      "id": "i492-spdx3-distribution-artifact",
+      "review_id": "I492",
+      "fixture": "i492-spdx3-distribution-artifact.spdx3.json",
+      "note": "An SPDX 3.0.1 package whose SHA-512 is on the software_File it links to by hasDistributionArtifact, where BSI TR-03183-2 v2.1.0 §8.2 maps the hash of the deployable component. The relationship was kept untyped and the check read the package's own verifiedUsing only, so the mapped shape got the missing-hash warning (issue #492).",
+      "checks": [
+        {
+          "standard": "bsi",
+          "expect": {
+            "rules_absent": [
+              "SBOM-BSI-TR-03183-2-5-4",
+              "SBOM-BSI-TR-03183-2-5-4-MISSING",
+              "SBOM-BSI-TR-03183-2-5-4-LOCATION"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

@@ -154,7 +154,8 @@ const SPDX_PROPERTIES_GAP: (&str, &str) = (
 );
 const SPDX_REF_HASHES_GAP: (&str, &str) = (
     "component.hashed_external_refs.hashes",
-    "SPDX external references carry no hash of the referenced document",
+    "SPDX external references carry no hash of the referenced document (the SPDX 3 rendering \
+     carries a distribution reference's hash on a hasDistributionArtifact file)",
 );
 const SPDX_SUPPLIER_GAP: (&str, &str) = (
     "supplier",
@@ -405,10 +406,13 @@ impl SbomFixture {
             {
                 drops.drop_field("component.properties");
             }
+            // SPDX 3 carries the hash of a distribution reference on the
+            // file a hasDistributionArtifact relationship links.
+            let spdx3 = drops.encoding == Encoding::Spdx3JsonLd;
             if self.all_components().iter().any(|c| {
-                c.hashed_external_refs
-                    .iter()
-                    .any(|(_, _, hashes)| !hashes.is_empty())
+                c.hashed_external_refs.iter().any(|(kind, _, hashes)| {
+                    !hashes.is_empty() && !(spdx3 && kind == "distribution")
+                })
             }) {
                 drops.drop_field("component.hashed_external_refs.hashes");
             }
@@ -1996,6 +2000,7 @@ impl SbomFixture {
 
         // ── Packages ────────────────────────────────────────────────────
         let mut licenses = 0usize;
+        let mut files = 0usize;
         let mut uses_ai = false;
         let mut uses_dataset = false;
         for c in self.all_components() {
@@ -2004,6 +2009,39 @@ impl SbomFixture {
             uses_dataset |= kind == "dataset_DatasetPackage";
             g.element(node);
             let pkg = id(&c.bom_ref);
+            // A hashed distribution reference is the deployable form of
+            // the package: a file that carries the hash, linked by
+            // hasDistributionArtifact (BSI TR-03183-2 §8.2).
+            for (_, url, hashes) in c
+                .hashed_external_refs
+                .iter()
+                .filter(|(kind, _, hashes)| kind == "distribution" && !hashes.is_empty())
+            {
+                files += 1;
+                let file = format!("{SPDX3_NS}file/{files}");
+                let hashes: Vec<_> = hashes
+                    .iter()
+                    .map(|(alg, content)| {
+                        serde_json::json!({
+                            "type": "Hash",
+                            "algorithm": spdx3_hash_algorithm(alg),
+                            "hashValue": content,
+                        })
+                    })
+                    .collect();
+                g.element(serde_json::json!({
+                    "type": "software_File",
+                    "spdxId": file,
+                    "name": url.rsplit('/').next().unwrap_or(url),
+                    "verifiedUsing": hashes,
+                }));
+                g.relationship(
+                    &pkg,
+                    "hasDistributionArtifact",
+                    vec![file],
+                    Some("complete"),
+                );
+            }
             for (license, relationship) in
                 c.licenses.iter().map(|l| (l, "hasDeclaredLicense")).chain(
                     c.concluded_license

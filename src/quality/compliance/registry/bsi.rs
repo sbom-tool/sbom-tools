@@ -119,10 +119,10 @@ pub(super) fn declared_rule_meta(rule_id: &str) -> Option<RuleMeta> {
         "SBOM-BSI-TR-03183-2-5-4-LOCATION" => RuleMeta {
             sarif_id: "SBOM-BSI-TR-03183-2-5-4-LOCATION",
             name: "BsiTr03183ComponentHashLocation",
-            short_description: "BSI TR-03183-2 §8.2: Hash of the deployable component is not on the distribution reference",
+            short_description: "BSI TR-03183-2 §8.2: Hash of the deployable component is not on its distribution",
             default_severity: ViolationSeverity::Warning,
             refs: &[(K::BsiTr03183_2, "§8.2"), (K::BsiTr03183_2, "§5.2.2")],
-            remediation: "Give the SHA-512 hash of the deployable component where §8.2 maps the field: on the distribution reference. A hash on the component itself is an additional data field and may stay.",
+            remediation: "Give the SHA-512 hash of the deployable component where §8.2 maps the field: on the component's distribution, not on the component itself. A hash on the component itself is an additional data field and may stay.",
             advice: Some(&ADVICE_HASH_SHA512),
         },
         "SBOM-BSI-TR-03183-2-5-5" => RuleMeta {
