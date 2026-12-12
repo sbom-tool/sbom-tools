@@ -1047,7 +1047,7 @@ fn fsct_recommended_practice(
     // flag inventory entries that appear in no dependency edge. Gated on a
     // non-empty edge set so a fully unwired SBOM surfaces through the
     // Minimum-tier relationship rules instead of firing three rules at once.
-    if ev.has_edges() && !evidence.orphans.is_empty() {
+    if ev.has_dependency_edges() && !evidence.orphans.is_empty() {
         violations.push(Violation {
             severity: ViolationSeverity::Warning,
             category: ViolationCategory::DependencyInfo,
