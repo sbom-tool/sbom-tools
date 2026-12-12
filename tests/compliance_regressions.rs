@@ -286,7 +286,12 @@ fn every_corpus_fixture_is_listed_and_present() {
     }
     for dirent in std::fs::read_dir(CORPUS_DIR).expect("corpus dir") {
         let path = dirent.expect("dir entry").path();
-        if path.file_name().is_some_and(|n| n == "corpus.json") {
+        // osv-scanner.toml tells vulnerability scanners the fixtures are
+        // no dependencies of the project; it is no fixture itself.
+        if path
+            .file_name()
+            .is_some_and(|n| n == "corpus.json" || n == "osv-scanner.toml")
+        {
             continue;
         }
         let canonical = path.canonicalize().expect("fixture resolves");
