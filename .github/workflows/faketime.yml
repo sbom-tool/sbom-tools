@@ -69,16 +69,28 @@ jobs:
           # passed still works.
           offset=$(printf '%+d' $(( $(date -u -d "$FAKE_DATE" +%s) - $(date -u +%s) )))
           faketime -f "$offset" date -u
+          # Only the test binaries, and the CLI they start, see the fake
+          # clock: cargo runs them through the runner below and stays on
+          # the real clock itself. Wrapping cargo in faketime stalled it in
+          # its first rustc call, without a line of output, until the job
+          # timed out.
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          runner="CARGO_TARGET_$(printf '%s' "$host" | tr 'a-z-' 'A-Z_')_RUNNER"
+          export "$runner=faketime -f $offset"
+          # insta looks for the workspace root with `cargo metadata` when
+          # this is unset, which would run cargo under the fake clock.
+          export INSTA_WORKSPACE_ROOT="$GITHUB_WORKSPACE"
           # --offline: under the fake clock TLS certificates read as expired.
-          # --tests: no doc-tests. rustdoc compiles them at run time, under
-          # the fake clock, and stalls there until the job times out; they
-          # hold no dates anyway.
+          # --tests: no doc-tests. They hold no dates, and rustdoc would
+          # compile them at run time.
           # --skip: the enrichment cache TTL tests compare file mtimes with
           # the clock. libfaketime does not intercept statx, which Rust's std
           # uses for file metadata on Linux, so mtimes stay real while the
           # clock moves and every fresh entry reads as expired. That is an
           # artifact of the fake clock, not a date that passed.
-          faketime -f "$offset" cargo test --locked --offline --all-features --tests --no-fail-fast -- \
+          # timeout: a stall fails the step. Left to the job's
+          # timeout-minutes it ends as "cancelled", which nothing reports.
+          timeout 25m cargo test --locked --offline --all-features --tests --no-fail-fast -- \
             --skip enrichment::cache::tests --skip enrichment::source::tests \
             --skip cached_component_results_skip_network \
             --skip shared_vulnerability_details_fetched_once \
