@@ -1146,13 +1146,18 @@ impl Spdx3Parser {
 
         match normalized.as_str() {
             // Dependency relationships -> DependencyEdge
-            "DEPENDS_ON" | "DEPENDENCY_OF" => {
+            // Each arm takes the SPDX 3.0.1 `RelationshipType` name (camelCase
+            // in the document, UPPER_SNAKE here) beside the SPDX 2 spelling
+            // older documents carry. An SPDX 3 name whose `from`/`to` run
+            // the other way from the edge type is swapped: `hasVariant`
+            // runs original→variant, a `VariantOf` edge variant→original.
+            "DEPENDS_ON" | "DEPENDENCY_OF" | "HAS_PREREQUISITE" => {
                 self.add_dependency_edge(rel, id_map, sbom, DependencyType::DependsOn, swap);
             }
             "DEV_DEPENDENCY_OF" | "DEV_DEPENDS_ON" => {
                 self.add_dependency_edge(rel, id_map, sbom, DependencyType::DevDependsOn, swap);
             }
-            "BUILD_DEPENDENCY_OF" | "BUILD_DEPENDS_ON" | "BUILD_TOOL_OF" => {
+            "BUILD_DEPENDENCY_OF" | "BUILD_DEPENDS_ON" | "BUILD_TOOL_OF" | "USES_TOOL" => {
                 self.add_dependency_edge(rel, id_map, sbom, DependencyType::BuildDependsOn, swap);
             }
             "TEST_DEPENDENCY_OF" | "TEST_DEPENDS_ON" | "TEST_TOOL_OF" => {
@@ -1161,7 +1166,7 @@ impl Spdx3Parser {
             "RUNTIME_DEPENDENCY_OF" | "RUNTIME_DEPENDS_ON" => {
                 self.add_dependency_edge(rel, id_map, sbom, DependencyType::RuntimeDependsOn, swap);
             }
-            "OPTIONAL_DEPENDENCY_OF" | "OPTIONAL_DEPENDS_ON" => {
+            "OPTIONAL_DEPENDENCY_OF" | "OPTIONAL_DEPENDS_ON" | "HAS_OPTIONAL_DEPENDENCY" => {
                 self.add_dependency_edge(
                     rel,
                     id_map,
@@ -1170,7 +1175,7 @@ impl Spdx3Parser {
                     swap,
                 );
             }
-            "PROVIDED_DEPENDENCY_OF" => {
+            "PROVIDED_DEPENDENCY_OF" | "HAS_PROVIDED_DEPENDENCY" => {
                 self.add_dependency_edge(
                     rel,
                     id_map,
@@ -1191,8 +1196,14 @@ impl Spdx3Parser {
             "ANCESTOR_OF" => {
                 self.add_dependency_edge(rel, id_map, sbom, DependencyType::AncestorOf, false);
             }
+            "DESCENDANT_OF" => {
+                self.add_dependency_edge(rel, id_map, sbom, DependencyType::AncestorOf, true);
+            }
             "VARIANT_OF" => {
                 self.add_dependency_edge(rel, id_map, sbom, DependencyType::VariantOf, false);
+            }
+            "HAS_VARIANT" => {
+                self.add_dependency_edge(rel, id_map, sbom, DependencyType::VariantOf, true);
             }
             // SPDX 3 names it `hasDistributionArtifact`; the bare form is
             // the SPDX 2 spelling.
@@ -1209,14 +1220,30 @@ impl Spdx3Parser {
                 // Both have from=patch, to=target (same direction per spec).
                 self.add_dependency_edge(rel, id_map, sbom, DependencyType::PatchFor, false);
             }
+            // `patchedBy` runs element→patch.
+            "PATCHED_BY" => {
+                self.add_dependency_edge(rel, id_map, sbom, DependencyType::PatchFor, true);
+            }
             "COPY_OF" | "EXPANDED_FROM_ARCHIVE" => {
                 self.add_dependency_edge(rel, id_map, sbom, DependencyType::CopyOf, false);
             }
-            "DYNAMIC_LINK" => {
+            // `copiedTo` runs original→copy, `expandsTo` archive→content.
+            "COPIED_TO" | "EXPANDS_TO" => {
+                self.add_dependency_edge(rel, id_map, sbom, DependencyType::CopyOf, true);
+            }
+            "HAS_DYNAMIC_LINK" | "DYNAMIC_LINK" => {
                 self.add_dependency_edge(rel, id_map, sbom, DependencyType::DynamicLink, false);
             }
-            "STATIC_LINK" => {
+            "HAS_STATIC_LINK" | "STATIC_LINK" => {
                 self.add_dependency_edge(rel, id_map, sbom, DependencyType::StaticLink, false);
+            }
+            // `hasAddedFile` and `hasDeletedFile` run element→file; the
+            // edges run file→element, as SPDX 2 FILE_ADDED/FILE_DELETED.
+            "HAS_ADDED_FILE" => {
+                self.add_dependency_edge(rel, id_map, sbom, DependencyType::FileAdded, true);
+            }
+            "HAS_DELETED_FILE" => {
+                self.add_dependency_edge(rel, id_map, sbom, DependencyType::FileDeleted, true);
             }
 
             // License relationships -> populate Component.licenses
@@ -2932,6 +2959,53 @@ mod tests {
         );
         let file = sbom.components.get(&sbom.edges[0].to).expect("the file");
         assert_eq!(file.hashes.len(), 1);
+    }
+
+    /// Every SPDX 3.0.1 relationship name with a typed edge reaches it,
+    /// in the edge's direction (`a` is the relationship's `from`).
+    #[test]
+    fn spdx3_relationship_names_reach_their_typed_edges() {
+        use DependencyType as T;
+        // (relationshipType, edge type, whether the edge runs to→from)
+        let cases = [
+            ("dependsOn", T::DependsOn, false),
+            ("hasPrerequisite", T::DependsOn, false),
+            ("hasOptionalDependency", T::OptionalDependsOn, false),
+            ("hasProvidedDependency", T::ProvidedDependsOn, false),
+            ("usesTool", T::BuildDependsOn, false),
+            ("contains", T::Contains, false),
+            ("describes", T::Describes, false),
+            ("generates", T::Generates, false),
+            ("ancestorOf", T::AncestorOf, false),
+            ("descendantOf", T::AncestorOf, true),
+            ("hasVariant", T::VariantOf, true),
+            ("hasDistributionArtifact", T::DistributionArtifact, false),
+            ("patchedBy", T::PatchFor, true),
+            ("copiedTo", T::CopyOf, true),
+            ("expandsTo", T::CopyOf, true),
+            ("hasDynamicLink", T::DynamicLink, false),
+            ("hasStaticLink", T::StaticLink, false),
+            ("hasAddedFile", T::FileAdded, true),
+            ("hasDeletedFile", T::FileDeleted, true),
+        ];
+        for (name, expected, swapped) in cases {
+            let json = format!(
+                r#"{{"@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld", "@graph": [
+                    {{"type": "software_Package", "spdxId": "urn:a", "name": "a"}},
+                    {{"type": "software_Package", "spdxId": "urn:b", "name": "b"}},
+                    {{"type": "Relationship", "spdxId": "urn:rel", "from": "urn:a",
+                      "relationshipType": "{name}", "to": ["urn:b"]}}
+                ]}}"#
+            );
+            let sbom = Spdx3Parser::new().parse_str(&json).expect("parses");
+            assert_eq!(sbom.edges.len(), 1, "{name}");
+            let edge = &sbom.edges[0];
+            assert_eq!(edge.relationship, expected, "{name}");
+            let from = &sbom.components.get(&edge.from).expect("from").name;
+            let to = &sbom.components.get(&edge.to).expect("to").name;
+            let want = if swapped { ("b", "a") } else { ("a", "b") };
+            assert_eq!((from.as_str(), to.as_str()), want, "{name}");
+        }
     }
 
     #[test]

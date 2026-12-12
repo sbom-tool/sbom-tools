@@ -712,8 +712,8 @@ pub(super) const ADVICE_DYNAMIC_DEPS: FormatAdvice = FormatAdvice {
         field: Some("relationships[]"),
     },
     spdx3: FieldAdvice {
-        text: "hasDynamicLink and hasProvidedDependency relationships are not yet mapped to dynamic dependencies, so SPDX 3.0 input cannot clear this note.",
-        field: None,
+        text: "add a Relationship with relationshipType hasDynamicLink or hasProvidedDependency from the component to the dependency.",
+        field: Some("relationshipType"),
     },
 };
 

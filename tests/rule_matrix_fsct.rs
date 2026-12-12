@@ -185,14 +185,7 @@ fn fsct_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
                 s.dynamic_links = vec![("ref-acme-app".to_string(), "ref-libb".to_string())];
             }),
         )
-        .case_differs("firing", Encoding::CYCLONEDX, Outcome::Silent, SPDX_GATED)
-        .case_only(
-            "silent",
-            Encoding::ALL_BUT_SPDX3,
-            "open gap: the SPDX 3 parser maps no SPDX 3.0.1 hasDynamicLink or \
-             hasProvidedDependency relationship to a dynamic dependency, as the registry advice \
-             says, so no SPDX 3 document clears the note",
-        ),
+        .case_differs("firing", Encoding::CYCLONEDX, Outcome::Silent, SPDX_GATED),
         RuleEntry::tested(
             "SBOM-FSCT-COMPONENT-NAME",
             Sev::Error,
