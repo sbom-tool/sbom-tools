@@ -665,7 +665,7 @@ impl ComplianceChecker {
         // reference of BOM type is accepted as alternative evidence).
         // Dependency relationships between packages: crypto assets, files
         // and services need not join the graph.
-        if !ev.has_edges() && ctx.package_count() > 1 && !ev.has_bom_reference() {
+        if !ev.has_dependency_edges() && ctx.package_count() > 1 && !ev.has_bom_reference() {
             violations.push(Violation {
                 severity: ViolationSeverity::Error,
                 category: ViolationCategory::DependencyInfo,

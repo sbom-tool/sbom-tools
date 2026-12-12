@@ -247,7 +247,7 @@ impl ComplianceChecker {
 
         // Sec 4(e) — Dependency relationships (between packages: crypto
         // assets and files need not join the dependency graph)
-        if total > 1 && !ev.has_edges() {
+        if total > 1 && !ev.has_dependency_edges() {
             violations.push(Violation {
                 severity: ViolationSeverity::Error,
                 category: ViolationCategory::DependencyInfo,

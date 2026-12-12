@@ -399,7 +399,7 @@ impl ComplianceChecker {
         //   Error under CraPhase2, Warning otherwise.
         // - transitive missing supplier: Warning under CraPhase2 if >30%,
         //   Info otherwise.
-        if ev.has_edges() {
+        if ev.has_dependency_edges() {
             // Direct dependencies that are packages: a TLS protocol or an
             // algorithm the product uses is not a supplier-bearing
             // dependency.
