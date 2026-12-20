@@ -922,7 +922,7 @@ mod tests {
     use crate::model::{DocumentMetadata, Ecosystem};
 
     fn make_component(name: &str, purl: Option<&str>) -> Component {
-        let mut comp = Component::new(name.to_string(), format!("test-{}", name));
+        let mut comp = Component::new(name.to_string(), format!("test-{name}"));
         comp.version = Some("1.0.0".to_string());
         comp.identifiers.purl = purl.map(|s| s.to_string());
         // Convert extracted ecosystem string to Ecosystem enum
@@ -1083,8 +1083,7 @@ mod tests {
         // Jaccard = 4 / 7 ≈ 0.57
         assert!(
             similarity > 0.5 && similarity < 0.6,
-            "Expected ~0.57, got {}",
-            similarity
+            "Expected ~0.57, got {similarity}"
         );
 
         // Identical entries should have similarity 1.0
@@ -1104,8 +1103,7 @@ mod tests {
         let diff_similarity = ComponentIndex::trigram_similarity(&entry_a, &entry_c);
         assert!(
             diff_similarity < 0.1,
-            "Expected low similarity, got {}",
-            diff_similarity
+            "Expected low similarity, got {diff_similarity}"
         );
     }
 

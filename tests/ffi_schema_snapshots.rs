@@ -116,13 +116,22 @@ fn c_header_signatures_snapshot_is_enforced() {
     ))
     .expect("header should exist");
 
+    // Normalize line wraps and indentation so multi-line C prototypes match
+    // their full single-line signatures (return type, name, and every parameter).
+    let normalized = header
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace("( ", "(")
+        .replace(" )", ")");
+
     let expected = std::fs::read_to_string(fixture_path("abi/header_signatures.txt"))
         .expect("header signatures snapshot should exist");
 
     for signature in expected.lines().filter(|line| !line.trim().is_empty()) {
         assert!(
-            header.contains(signature),
-            "Header is missing expected signature: {signature}"
+            normalized.contains(signature),
+            "Header is missing expected full signature: {signature}"
         );
     }
 }

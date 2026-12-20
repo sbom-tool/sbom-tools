@@ -448,16 +448,14 @@ mod tests {
         let display = err.to_string();
         assert!(
             display.contains("parse") || display.contains("SBOM"),
-            "Error message should mention parsing or SBOM: {}",
-            display
+            "Error message should mention parsing or SBOM: {display}"
         );
 
         let err = SbomDiffError::missing_field("version", "component");
         let display = err.to_string();
         assert!(
             display.contains("Missing") || display.contains("field"),
-            "Error message should mention missing field: {}",
-            display
+            "Error message should mention missing field: {display}"
         );
     }
 
@@ -484,13 +482,11 @@ mod tests {
             Err(SbomDiffError::Parse { context, .. }) => {
                 assert!(
                     context.contains("outer context"),
-                    "Should contain outer context: {}",
-                    context
+                    "Should contain outer context: {context}"
                 );
                 assert!(
                     context.contains("initial context"),
-                    "Should contain initial context: {}",
-                    context
+                    "Should contain initial context: {context}"
                 );
             }
             _ => panic!("Expected Parse error"),
@@ -515,17 +511,12 @@ mod tests {
         match result {
             Err(SbomDiffError::Parse { context, .. }) => {
                 // Context should be chained: "outer layer: middle layer: base"
-                assert!(
-                    context.contains("outer layer"),
-                    "Missing outer: {}",
-                    context
-                );
+                assert!(context.contains("outer layer"), "Missing outer: {context}");
                 assert!(
                     context.contains("middle layer"),
-                    "Missing middle: {}",
-                    context
+                    "Missing middle: {context}"
                 );
-                assert!(context.contains("base"), "Missing base: {}", context);
+                assert!(context.contains("base"), "Missing base: {context}");
             }
             _ => panic!("Expected Parse error"),
         }

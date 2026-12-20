@@ -97,27 +97,45 @@ fn conformance_all_ten_abi_functions_callable() {
     // 10. sbom_tools_string_result_free(result) — already tested via consume_result
 }
 
-/// Conformance: all 6 scoring profiles return valid JSON with positive scores.
+/// Conformance: all 7 scoring profiles return valid JSON with positive scores
+/// on an applicable SBOM.
 #[test]
-fn conformance_all_six_scoring_profiles_return_valid_json() {
-    let fixture = fixture_path("demo-new.cdx.json");
-    let content = std::fs::read_to_string(&fixture).expect("fixture should exist");
-    let content_c = into_c_string(&content);
-    let parsed = consume_result(sbom_tools_parse_sbom_str_json(content_c.as_ptr()))
-        .expect("parse should succeed");
-    let parsed_c = into_c_string(&parsed);
+fn conformance_all_scoring_profiles_return_valid_json() {
+    let parse_fixture = |name: &str| {
+        let fixture = fixture_path(name);
+        let content = std::fs::read_to_string(&fixture).expect("fixture should exist");
+        let content_c = into_c_string(&content);
+        let parsed = consume_result(sbom_tools_parse_sbom_str_json(content_c.as_ptr()))
+            .expect("parse should succeed");
+        into_c_string(&parsed)
+    };
 
-    let profiles = vec![
+    let sbom_c = parse_fixture("demo-new.cdx.json");
+    let aibom_c = parse_fixture("cyclonedx/aibom-complete.cdx.json");
+
+    let profiles = [
         SbomToolsScoringProfile::Minimal,
         SbomToolsScoringProfile::Standard,
         SbomToolsScoringProfile::Security,
         SbomToolsScoringProfile::LicenseCompliance,
         SbomToolsScoringProfile::Cra,
         SbomToolsScoringProfile::Comprehensive,
+        SbomToolsScoringProfile::AiReadiness,
     ];
 
     for profile in profiles {
-        let score_json = consume_result(sbom_tools_score_sbom_json(parsed_c.as_ptr(), profile))
+        // Exhaustive match ensures newly added ABI profiles must be tested here.
+        let target = match profile {
+            SbomToolsScoringProfile::Minimal
+            | SbomToolsScoringProfile::Standard
+            | SbomToolsScoringProfile::Security
+            | SbomToolsScoringProfile::LicenseCompliance
+            | SbomToolsScoringProfile::Cra
+            | SbomToolsScoringProfile::Comprehensive => &sbom_c,
+            SbomToolsScoringProfile::AiReadiness => &aibom_c,
+        };
+
+        let score_json = consume_result(sbom_tools_score_sbom_json(target.as_ptr(), profile))
             .expect("each profile should score successfully");
 
         let value: serde_json::Value =
@@ -125,8 +143,7 @@ fn conformance_all_six_scoring_profiles_return_valid_json() {
 
         assert!(
             value["overall_score"].as_f64().unwrap_or(-1.0) > 0.0,
-            "score must be positive for profile {:?}",
-            profile
+            "score must be positive for profile {profile:?}"
         );
     }
 }
@@ -220,70 +237,102 @@ fn conformance_detect_format_returns_null_json_for_unknown_content() {
 /// Conformance: required keys are present in all ABI operation responses.
 #[test]
 fn conformance_required_keys_present_for_all_operations() {
-    // Load the ABI contract fixture if it exists
     let contract_path = fixture_path("abi/contract_required_keys.json");
-    if !contract_path.exists() {
-        eprintln!("Warning: contract_required_keys.json not found; skipping key validation");
-        return;
-    }
+    let contract_raw =
+        std::fs::read_to_string(&contract_path).expect("contract_required_keys.json must exist");
+    let contract: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&contract_raw).expect("contract must be a JSON object");
 
-    let contract = std::fs::read_to_string(&contract_path).expect("contract should load");
-    let contract: serde_json::Value =
-        serde_json::from_str(&contract).expect("contract should be valid JSON");
+    let old_content =
+        std::fs::read_to_string(fixture_path("demo-old.cdx.json")).expect("old fixture exists");
+    let new_content =
+        std::fs::read_to_string(fixture_path("demo-new.cdx.json")).expect("new fixture exists");
+    let old_c = into_c_string(&old_content);
+    let new_c = into_c_string(&new_content);
 
-    // Get a valid parsed SBOM for operation inputs
-    let fixture = fixture_path("demo-new.cdx.json");
-    let content = std::fs::read_to_string(&fixture).expect("fixture should exist");
-    let content_c = into_c_string(&content);
-    let parsed = consume_result(sbom_tools_parse_sbom_str_json(content_c.as_ptr()))
-        .expect("parse should succeed");
-    let _parsed_c = into_c_string(&parsed);
+    let abi_version = consume_result(sbom_tools_abi_version_json()).expect("abi_version ok");
+    let detected =
+        consume_result(sbom_tools_detect_format_json(new_c.as_ptr())).expect("detect_format ok");
+    let old_parsed =
+        consume_result(sbom_tools_parse_sbom_str_json(old_c.as_ptr())).expect("parse old ok");
+    let new_parsed =
+        consume_result(sbom_tools_parse_sbom_str_json(new_c.as_ptr())).expect("parse new ok");
+    let old_parsed_c = into_c_string(&old_parsed);
+    let new_parsed_c = into_c_string(&new_parsed);
+    let diff = consume_result(sbom_tools_diff_sboms_json(
+        old_parsed_c.as_ptr(),
+        new_parsed_c.as_ptr(),
+    ))
+    .expect("diff ok");
+    let quality = consume_result(sbom_tools_score_sbom_json(
+        new_parsed_c.as_ptr(),
+        SbomToolsScoringProfile::Standard,
+    ))
+    .expect("score ok");
+    let options_c = into_c_string(r#"{"as_of": "2027-01-01"}"#);
+    let envelope = consume_result(sbom_tools_validate_json(new_c.as_ptr(), options_c.as_ptr()))
+        .expect("validate ok");
+    let filter_c = into_c_string("{}");
+    let catalog =
+        consume_result(sbom_tools_rule_catalog_json(filter_c.as_ptr())).expect("rule_catalog ok");
+    let score_report = consume_result(sbom_tools_score_sbom_with_options_json(
+        new_c.as_ptr(),
+        options_c.as_ptr(),
+    ))
+    .expect("score_with_options ok");
 
-    // Check abi_version_json
-    if let Some(keys) = contract.get("abi_version_json").and_then(|v| v.as_array()) {
-        let result = consume_result(sbom_tools_abi_version_json()).expect("abi_version ok");
-        let value: serde_json::Value = serde_json::from_str(&result).expect("abi_version is JSON");
+    let payloads: [(&str, &str); 8] = [
+        ("abi_version_json", &abi_version),
+        ("detected_format_json", &detected),
+        ("normalized_sbom_json", &new_parsed),
+        ("diff_result_json", &diff),
+        ("quality_report_json", &quality),
+        ("compliance_envelope_json", &envelope),
+        ("rule_catalog_json", &catalog),
+        ("score_report_json", &score_report),
+    ];
+
+    assert_eq!(
+        payloads.len(),
+        contract.len(),
+        "conformance test must cover every operation in contract_required_keys.json"
+    );
+
+    for (op_name, payload) in payloads {
+        let entry = contract
+            .get(op_name)
+            .unwrap_or_else(|| panic!("missing '{op_name}' in contract_required_keys.json"));
+        let keys = entry
+            .get("required_keys")
+            .and_then(|v| v.as_array())
+            .unwrap_or_else(|| panic!("'{op_name}.required_keys' must be a JSON array"));
+        assert!(
+            !keys.is_empty(),
+            "'{op_name}.required_keys' must not be empty"
+        );
+
+        let value: serde_json::Value =
+            serde_json::from_str(payload).unwrap_or_else(|e| panic!("{op_name} invalid JSON: {e}"));
         for key in keys {
-            let key_str = key.as_str().expect("key should be string");
+            let key_str = key.as_str().expect("required key must be a string");
             assert!(
                 value.get(key_str).is_some(),
-                "abi_version must contain required key '{}'",
-                key_str
-            );
-        }
-    }
-
-    // Check parse_sbom_str_json and score_sbom_json (normalized SBOM structure)
-    if let Some(keys) = contract
-        .get("parse_sbom_str_json")
-        .and_then(|v| v.as_array())
-    {
-        let value: serde_json::Value = serde_json::from_str(&parsed).expect("parsed is JSON");
-        for key in keys {
-            let key_str = key.as_str().expect("key should be string");
-            assert!(
-                value.get(key_str).is_some(),
-                "parse_sbom_str must contain required key '{}'",
-                key_str
+                "{op_name} must contain required key '{key_str}'"
             );
         }
     }
 }
 
-/// Conformance: C header file contains all 10 function signatures.
+/// Conformance: C header declares all 10 ABI functions and matches Rust enum
+/// discriminants for every error code and scoring profile.
 #[test]
 fn conformance_c_header_contains_all_function_signatures() {
-    let header_path =
-        fixture_path("../../../bindings/swift/Sources/CSbomTools/include/sbom_tools.h");
-    if !header_path.exists() {
-        eprintln!("Warning: header file not found at {:?}", header_path);
-        return;
-    }
+    let header_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("bindings/swift/Sources/CSbomTools/include/sbom_tools.h");
+    let header = std::fs::read_to_string(&header_path)
+        .unwrap_or_else(|e| panic!("header file must exist at {header_path:?}: {e}"));
 
-    let header = std::fs::read_to_string(&header_path).expect("header should load");
-
-    // Check all 10 function signatures are present
-    let expected_sigs = vec![
+    let expected_sigs = [
         "sbom_tools_abi_version_json",
         "sbom_tools_detect_format_json",
         "sbom_tools_parse_sbom_path_json",
@@ -297,10 +346,83 @@ fn conformance_c_header_contains_all_function_signatures() {
     ];
 
     for sig in expected_sigs {
+        assert!(header.contains(sig), "header must declare function '{sig}'");
+    }
+
+    let error_codes = [
+        (SbomToolsErrorCode::Ok, "SBOM_TOOLS_ERROR_OK"),
+        (SbomToolsErrorCode::Parse, "SBOM_TOOLS_ERROR_PARSE"),
+        (SbomToolsErrorCode::Diff, "SBOM_TOOLS_ERROR_DIFF"),
+        (
+            SbomToolsErrorCode::Validation,
+            "SBOM_TOOLS_ERROR_VALIDATION",
+        ),
+        (SbomToolsErrorCode::Io, "SBOM_TOOLS_ERROR_IO"),
+        (
+            SbomToolsErrorCode::Unsupported,
+            "SBOM_TOOLS_ERROR_UNSUPPORTED",
+        ),
+        (SbomToolsErrorCode::Internal, "SBOM_TOOLS_ERROR_INTERNAL"),
+    ];
+    for (variant, c_name) in error_codes {
+        // Exhaustive check so a new Rust error code cannot drift from sbom_tools.h.
+        let value = match variant {
+            SbomToolsErrorCode::Ok
+            | SbomToolsErrorCode::Parse
+            | SbomToolsErrorCode::Diff
+            | SbomToolsErrorCode::Validation
+            | SbomToolsErrorCode::Io
+            | SbomToolsErrorCode::Unsupported
+            | SbomToolsErrorCode::Internal => variant as u32,
+        };
+        let expected = format!("{c_name} = {value}");
         assert!(
-            header.contains(sig),
-            "header must declare function '{}'",
-            sig
+            header.contains(&expected),
+            "header must declare '{expected}' matching Rust discriminant"
+        );
+    }
+
+    let profiles = [
+        (
+            SbomToolsScoringProfile::Minimal,
+            "SBOM_TOOLS_PROFILE_MINIMAL",
+        ),
+        (
+            SbomToolsScoringProfile::Standard,
+            "SBOM_TOOLS_PROFILE_STANDARD",
+        ),
+        (
+            SbomToolsScoringProfile::Security,
+            "SBOM_TOOLS_PROFILE_SECURITY",
+        ),
+        (
+            SbomToolsScoringProfile::LicenseCompliance,
+            "SBOM_TOOLS_PROFILE_LICENSE_COMPLIANCE",
+        ),
+        (SbomToolsScoringProfile::Cra, "SBOM_TOOLS_PROFILE_CRA"),
+        (
+            SbomToolsScoringProfile::Comprehensive,
+            "SBOM_TOOLS_PROFILE_COMPREHENSIVE",
+        ),
+        (
+            SbomToolsScoringProfile::AiReadiness,
+            "SBOM_TOOLS_PROFILE_AI_READINESS",
+        ),
+    ];
+    for (variant, c_name) in profiles {
+        let value = match variant {
+            SbomToolsScoringProfile::Minimal
+            | SbomToolsScoringProfile::Standard
+            | SbomToolsScoringProfile::Security
+            | SbomToolsScoringProfile::LicenseCompliance
+            | SbomToolsScoringProfile::Cra
+            | SbomToolsScoringProfile::Comprehensive
+            | SbomToolsScoringProfile::AiReadiness => variant as u32,
+        };
+        let expected = format!("{c_name} = {value}");
+        assert!(
+            header.contains(&expected),
+            "header must declare '{expected}' matching Rust discriminant"
         );
     }
 }

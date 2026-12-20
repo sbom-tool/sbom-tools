@@ -50,6 +50,7 @@ pub struct QualityConfig {
     /// Enrichment configuration (OSV / KEV / EOL / staleness / VEX). When any
     /// source is enabled the SBOM is enriched before scoring so the
     /// Lifecycle / `VulnDocs` categories reflect live data.
+    #[cfg_attr(not(feature = "enrichment"), allow(dead_code))]
     pub enrichment: EnrichmentConfig,
     /// Directory the SBOM path in `-o sarif` output is relative to
     /// (`--sarif-base`); the SBOM's repository root when `None`.

@@ -88,3 +88,41 @@ updates:
     labels:
       - "dependencies"
       - "go"
+
+  # ── Node.js bindings package ───────────────────────────────────
+  - package-ecosystem: "npm"
+    directory: "/bindings/nodejs"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "nodejs"
+    cooldown:
+      default-days: 5
+    groups:
+      nodejs-bindings:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # ── Python bindings package ────────────────────────────────────
+  - package-ecosystem: "pip"
+    directory: "/bindings/python"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "python"
+    cooldown:
+      default-days: 5
+    groups:
+      python-bindings:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"

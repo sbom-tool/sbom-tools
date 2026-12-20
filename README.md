@@ -92,7 +92,7 @@ Each pre-built archive is signed with [Sigstore](https://www.sigstore.dev/) and 
 # Verify Sigstore signature (requires cosign)
 cosign verify-blob \
   --bundle sbom-tools-macos-aarch64.tar.gz.bundle \
-  --certificate-identity 'https://github.com/sbom-tool/sbom-tools/.github/workflows/publish-crates.yml@refs/tags/v0.1.19' \
+  --certificate-identity 'https://github.com/sbom-tool/sbom-tools/.github/workflows/publish-crates.yml@refs/tags/v0.4.0' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   sbom-tools-macos-aarch64.tar.gz
 
@@ -101,7 +101,7 @@ gh attestation verify sbom-tools-macos-aarch64.tar.gz \
   --repo sbom-tool/sbom-tools
 ```
 
-Replace `v0.1.19` with the version you downloaded. Homebrew users do not need to verify manually — Homebrew validates the source tarball SHA256 automatically.
+Replace `v0.4.0` with the version you downloaded. Homebrew users do not need to verify manually — Homebrew validates the source tarball SHA256 automatically.
 
 ### From crates.io
 
@@ -121,8 +121,8 @@ Requires Rust 1.88+.
 # Release build (includes vulnerability enrichment by default)
 cargo build --release
 
-# Without enrichment (lightweight build)
-cargo build --release --no-default-features
+# Without enrichment (lightweight CLI binary; `--no-default-features` alone builds the library only)
+cargo build --release --no-default-features --features cli
 ```
 
 The binary is placed at `target/release/sbom-tools`.

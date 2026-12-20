@@ -18,9 +18,8 @@ fuzz_target!(|data: &[u8]| {
 
         // Also try wrapping in CycloneDX JSON envelope
         if s.len() < MAX_WRAPPED_INPUT_LEN {
-            let wrapped = format!(
-                r#"{{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{s}]}}"#,
-            );
+            let wrapped =
+                format!(r#"{{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{s}]}}"#,);
             let _ = parser.parse_str(&wrapped);
 
             // Wrap as a vulnerability so apply_vulnerability — the most

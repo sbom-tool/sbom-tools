@@ -276,6 +276,7 @@ fn render_header(frame: &mut Frame, area: Rect, app: &App) {
         AppMode::Matrix => ("matrix", "Matrix Comparison".to_string()),
     };
 
+    #[cfg_attr(not(feature = "enrichment"), allow(unused_mut))]
     let mut spans = vec![
         Span::styled("sbom-tools", Style::default().fg(colors().primary).bold()),
         Span::styled(" ", Style::default()),
