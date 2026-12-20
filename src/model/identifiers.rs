@@ -517,6 +517,20 @@ pub struct ComponentIdentifiers {
     pub aliases: Vec<String>,
 }
 
+/// The package a PURL names: the PURL without its version, qualifiers and
+/// subpath (`pkg:maven/junit/junit` for
+/// `pkg:maven/junit/junit@4.13.2?type=jar`).
+#[must_use]
+pub(crate) fn purl_package(purl: &str) -> &str {
+    let package = purl.split(['?', '#']).next().unwrap_or(purl);
+    match package.rfind('@') {
+        // An `@` right after a `/` begins an npm scope
+        // (`pkg:npm/@types/node`), not a version.
+        Some(at) if at > 0 && !package[..at].ends_with('/') => &package[..at],
+        _ => package,
+    }
+}
+
 /// Result of canonical ID generation, including stability information
 #[derive(Debug, Clone)]
 pub struct CanonicalIdResult {
@@ -922,6 +936,32 @@ impl VulnerabilityRef2 {
     #[must_use]
     pub fn component_name(&self) -> &str {
         self.component.name()
+    }
+}
+
+#[cfg(test)]
+mod purl_tests {
+    use super::*;
+
+    #[test]
+    fn a_purl_without_its_version_names_the_package() {
+        assert_eq!(
+            purl_package("pkg:maven/junit/junit@4.13.2?type=jar#lib"),
+            "pkg:maven/junit/junit"
+        );
+        assert_eq!(
+            purl_package("pkg:maven/junit/junit"),
+            "pkg:maven/junit/junit"
+        );
+        assert_eq!(
+            purl_package("pkg:npm/@types/node@20.11.0"),
+            "pkg:npm/@types/node"
+        );
+        assert_eq!(purl_package("pkg:npm/@types/node"), "pkg:npm/@types/node");
+        assert_eq!(
+            purl_package("pkg:npm/%40types/node@20.11.0"),
+            "pkg:npm/%40types/node"
+        );
     }
 }
 

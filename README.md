@@ -1227,6 +1227,8 @@ exclusions:
   - "pkg:maven/junit/junit"
 ```
 
+A PURL without a version, as above, names the package in every version; with a version (`pkg:maven/junit/junit@4.13.2`) it names that version only.
+
 ### Matching presets
 
 | Preset | Description |
