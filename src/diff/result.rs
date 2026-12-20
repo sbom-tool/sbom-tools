@@ -825,7 +825,10 @@ impl ComponentChange {
             component_ref: Some(ComponentRef::from_component(new)),
             old_canonical_id: Some(old.canonical_id.clone()),
             name: new.name.clone(),
-            renamed_from: (old.name != new.name).then(|| old.name.clone()),
+            renamed_from: field_changes
+                .iter()
+                .any(|change| change.field == "name")
+                .then(|| old.name.clone()),
             old_version: old.version.clone(),
             new_version: new.version.clone(),
             ecosystem: new.ecosystem.as_ref().map(std::string::ToString::to_string),
@@ -851,7 +854,10 @@ impl ComponentChange {
             component_ref: Some(ComponentRef::from_component(new)),
             old_canonical_id: Some(old.canonical_id.clone()),
             name: new.name.clone(),
-            renamed_from: (old.name != new.name).then(|| old.name.clone()),
+            renamed_from: field_changes
+                .iter()
+                .any(|change| change.field == "name")
+                .then(|| old.name.clone()),
             old_version: old.version.clone(),
             new_version: new.version.clone(),
             ecosystem: new.ecosystem.as_ref().map(std::string::ToString::to_string),

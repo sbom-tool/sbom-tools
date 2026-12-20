@@ -80,15 +80,25 @@ impl NormalizedSbomPayload {
     }
 
     /// Rebuild the normalized SBOM from the payload.
+    ///
+    /// The content hashes are worked out again from the content. The ones
+    /// the payload carries were right for the version that wrote it and for
+    /// the content it had then; a diff trusts the hashes, so a payload
+    /// written by an older version, or edited since, would otherwise hide
+    /// changes.
     #[must_use]
     pub fn into_sbom(self) -> NormalizedSbom {
         let components = self
             .components
             .into_iter()
-            .map(|entry| (entry.canonical_id, entry.component))
+            .map(|entry| {
+                let mut component = entry.component;
+                component.calculate_content_hash();
+                (entry.canonical_id, component)
+            })
             .collect::<IndexMap<_, _>>();
 
-        NormalizedSbom {
+        let mut sbom = NormalizedSbom {
             document: self.document,
             components,
             edges: self.edges,
@@ -104,7 +114,9 @@ impl NormalizedSbomPayload {
             collision_count: self.collision_count,
             // Derived while a document is read; the payload does not carry it.
             rekeyed: crate::model::RekeyIndex::default(),
-        }
+        };
+        sbom.calculate_content_hash();
+        sbom
     }
 
     /// Serialize with the exact settings the ABI uses (pretty-printed, two-space
@@ -134,9 +146,12 @@ mod tests {
     #[test]
     fn payload_round_trips_through_json() {
         let mut sbom = NormalizedSbom::default();
-        let c = Component::new("left-pad".to_string(), "pkg:npm/left-pad@1.3.0".to_string())
+        let mut c = Component::new("left-pad".to_string(), "pkg:npm/left-pad@1.3.0".to_string())
             .with_version("1.3.0".to_string());
+        // As a parser leaves it: with the hashes of its content.
+        c.calculate_content_hash();
         sbom.add_component(c);
+        sbom.calculate_content_hash();
         let json = normalized_sbom_json(&sbom).expect("serialize");
         let back: NormalizedSbomPayload = serde_json::from_str(&json).expect("deserialize");
         let rebuilt = back.into_sbom();
@@ -147,6 +162,36 @@ mod tests {
             json,
             "round trip must be byte-stable"
         );
+    }
+
+    /// The hashes a payload carries are not trusted: a diff decides from
+    /// them whether a component changed, and a payload may have been written
+    /// by another version, by hand, or edited since.
+    #[test]
+    fn the_content_hashes_are_worked_out_again_on_load() {
+        let mut sbom = NormalizedSbom::default();
+        let mut c = Component::new("left-pad".to_string(), "pkg:npm/left-pad@1.3.0".to_string())
+            .with_version("1.3.0".to_string());
+        c.calculate_content_hash();
+        sbom.add_component(c);
+        sbom.calculate_content_hash();
+
+        let mut payload = NormalizedSbomPayload::from_sbom(sbom.clone());
+        payload.components[0].component.description = Some("Pads on the left".to_string());
+        let edited = payload.clone().into_sbom();
+        let hash = |sbom: &NormalizedSbom| {
+            sbom.components
+                .values()
+                .next()
+                .expect("one component")
+                .content_hash
+        };
+        assert_ne!(hash(&edited), hash(&sbom), "the edit is in the hash");
+        assert_ne!(edited.content_hash, sbom.content_hash);
+
+        payload.components[0].component.content_hash = 0;
+        payload.content_hash = 0;
+        assert_eq!(hash(&payload.into_sbom()), hash(&edited));
     }
 
     /// A component the document lists twice reaches the payload once, with

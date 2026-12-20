@@ -3,11 +3,36 @@
 use crate::diff::traits::{ChangeComputer, ComponentChangeSet, ComponentMatches};
 use crate::diff::{ComponentChange, CostModel, FieldChange};
 use crate::model::{
-    Component, CryptoAssetType, CryptoProperties, DatasetInfo, DatasetRef, MlModelInfo,
-    NormalizedSbom,
+    ComparedField, Component, CryptoAssetType, CryptoProperties, DatasetInfo, DatasetRef,
+    MlModelInfo, NormalizedSbom, Organization, describe_contact, describe_reference, digests,
+    purl_package,
 };
 use crate::utils::time::TimestampExt as _;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+/// Whether the two components are one package, whatever each calls it.
+///
+/// Producers put the namespace of a package in different places: a Maven
+/// artifact is `commons-lang3` in the group `org.apache.commons` in one SBOM
+/// and `org.apache.commons:commons-lang3` in another. Their PURLs name one
+/// package, or without PURLs their qualified names are equal.
+fn same_package(old: &Component, new: &Component) -> bool {
+    if old.name == new.name && old.group == new.group {
+        return true;
+    }
+    if let (Some(old_purl), Some(new_purl)) = (&old.identifiers.purl, &new.identifiers.purl)
+        && purl_package(old_purl) == purl_package(new_purl)
+    {
+        return true;
+    }
+    old.qualified_name() == new.qualified_name()
+}
+
+/// The values of a list as the reports show them, or `None` for an empty
+/// list.
+fn joined(values: &[String]) -> Option<String> {
+    (!values.is_empty()).then(|| values.join(", "))
+}
 
 /// Computes component-level changes between SBOMs.
 pub struct ComponentChangeComputer {
@@ -34,132 +59,411 @@ impl ComponentChangeComputer {
     }
 
     /// Compute individual field changes between two components.
+    ///
+    /// Walks [`ComparedField::ALL`], the list the content hash is taken
+    /// over, and reports each field the two components disagree on. A
+    /// component whose hash changed therefore has a change to show, except
+    /// where its vulnerabilities alone changed: those have their own section.
     fn compute_field_changes(&self, old: &Component, new: &Component) -> (Vec<FieldChange>, u32) {
         let mut changes = Vec::new();
         let mut total_cost = 0u32;
+        let mut old_value = Vec::new();
+        let mut new_value = Vec::new();
 
-        // Name change (pair was matched via fuzzy/alias/cross-ecosystem, so
-        // differing names mean a rename/migration). Without this a matched
-        // pair whose only differences are name/ecosystem produced an empty
-        // field-change list and vanished from the modified section entirely.
-        if old.name != new.name {
-            changes.push(FieldChange {
-                field: "name".to_string(),
-                old_value: Some(old.name.clone()),
-                new_value: Some(new.name.clone()),
-            });
-            total_cost += self.cost_model.supplier_changed;
-        }
-
-        // Ecosystem migration (e.g. a curated cross-ecosystem match) — a
-        // supply-chain-relevant change that must be visible in reports.
-        if old.ecosystem != new.ecosystem {
-            changes.push(FieldChange {
-                field: "ecosystem".to_string(),
-                old_value: old.ecosystem.as_ref().map(std::string::ToString::to_string),
-                new_value: new.ecosystem.as_ref().map(std::string::ToString::to_string),
-            });
-            total_cost += self.cost_model.supplier_changed;
-        }
-
-        // Version change
-        if old.version != new.version {
-            changes.push(FieldChange {
-                field: "version".to_string(),
-                old_value: old.version.clone(),
-                new_value: new.version.clone(),
-            });
-            total_cost += self
-                .cost_model
-                .version_change_cost(&old.semver, &new.semver);
-        }
-
-        // License change
-        let old_licenses: HashSet<_> = old
-            .licenses
-            .declared
-            .iter()
-            .map(|l| &l.expression)
-            .collect();
-        let new_licenses: HashSet<_> = new
-            .licenses
-            .declared
-            .iter()
-            .map(|l| &l.expression)
-            .collect();
-        if old_licenses != new_licenses {
-            changes.push(FieldChange {
-                field: "licenses".to_string(),
-                old_value: Some(
-                    old.licenses
-                        .declared
-                        .iter()
-                        .map(|l| l.expression.clone())
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                ),
-                new_value: Some(
-                    new.licenses
-                        .declared
-                        .iter()
-                        .map(|l| l.expression.clone())
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                ),
-            });
-            total_cost += self.cost_model.license_changed;
-        }
-
-        // Supplier change
-        if old.supplier != new.supplier {
-            changes.push(FieldChange {
-                field: "supplier".to_string(),
-                old_value: old.supplier.as_ref().map(|s| s.name.clone()),
-                new_value: new.supplier.as_ref().map(|s| s.name.clone()),
-            });
-            total_cost += self.cost_model.supplier_changed;
-        }
-
-        // Hash change (same version but different hash = integrity concern)
-        if old.version == new.version && !old.hashes.is_empty() && !new.hashes.is_empty() {
-            let old_hashes: HashSet<_> = old.hashes.iter().map(|h| &h.value).collect();
-            let new_hashes: HashSet<_> = new.hashes.iter().map(|h| &h.value).collect();
-            if old_hashes.is_disjoint(&new_hashes) {
-                changes.push(FieldChange {
-                    field: "hashes".to_string(),
-                    old_value: Some(
-                        old.hashes
-                            .first()
-                            .map(|h| h.value.clone())
-                            .unwrap_or_default(),
-                    ),
-                    new_value: Some(
-                        new.hashes
-                            .first()
-                            .map(|h| h.value.clone())
-                            .unwrap_or_default(),
-                    ),
-                });
-                total_cost += self.cost_model.hash_mismatch;
+        for &field in ComparedField::ALL {
+            let differs = match field {
+                // The reports on these records go into more detail than
+                // their part of the hash, so they run whenever the records
+                // differ at all.
+                ComparedField::MlModel => old.ml_model != new.ml_model,
+                ComparedField::Dataset => old.dataset != new.dataset,
+                ComparedField::CryptoProperties => old.crypto_properties != new.crypto_properties,
+                _ => {
+                    old_value.clear();
+                    new_value.clear();
+                    old.write_fingerprint(field, &mut old_value);
+                    new.write_fingerprint(field, &mut new_value);
+                    old_value != new_value
+                }
+            };
+            if differs {
+                total_cost += self.report_field(field, old, new, &mut changes);
             }
         }
 
-        // ML model metadata changes (granular, prefixed per-field)
-        if old.ml_model != new.ml_model {
-            total_cost += Self::compute_ml_changes(&self.cost_model, old, new, &mut changes);
-        }
-
-        // Dataset metadata changes (granular, prefixed per-field)
-        if old.dataset != new.dataset {
-            total_cost += Self::compute_dataset_changes(&self.cost_model, old, new, &mut changes);
-        }
-
-        // Cryptographic property changes
-        if old.crypto_properties != new.crypto_properties {
-            total_cost += Self::compute_crypto_changes(&self.cost_model, old, new, &mut changes);
-        }
-
         (changes, total_cost)
+    }
+
+    /// Report what changed in `field`, and return the cost of the change.
+    fn report_field(
+        &self,
+        field: ComparedField,
+        old: &Component,
+        new: &Component,
+        changes: &mut Vec<FieldChange>,
+    ) -> u32 {
+        let costs = &self.cost_model;
+        // A new release has a new PURL, CPE, digest and download address,
+        // and a renamed or moved package has new identifiers. The change to
+        // the version or the name is the news, and that one is reported.
+        let version_changed = old.version != new.version;
+        // One package, whatever each SBOM calls it: the name and the group
+        // are then two spellings, not a rename and a move.
+        let same_package = same_package(old, new);
+        // An ecosystem one of the two does not state is not a migration.
+        let migrated = matches!((&old.ecosystem, &new.ecosystem), (Some(a), Some(b)) if a != b);
+        let identity_changed = version_changed || migrated || !same_package;
+        let mut push = |field: &str, old_value: Option<String>, new_value: Option<String>| {
+            changes.push(FieldChange {
+                field: field.to_string(),
+                old_value,
+                new_value,
+            });
+        };
+
+        match field {
+            // The pair was matched through fuzzy, alias or cross-ecosystem
+            // rules, so differing names mean a rename or a migration.
+            ComparedField::Name => {
+                if same_package {
+                    return 0;
+                }
+                push("name", Some(old.name.clone()), Some(new.name.clone()));
+                costs.supplier_changed
+            }
+            // An ecosystem migration (a curated cross-ecosystem match) is a
+            // supply-chain-relevant change.
+            ComparedField::Ecosystem => {
+                push(
+                    "ecosystem",
+                    old.ecosystem.as_ref().map(ToString::to_string),
+                    new.ecosystem.as_ref().map(ToString::to_string),
+                );
+                costs.supplier_changed
+            }
+            ComparedField::Group => {
+                if same_package {
+                    return 0;
+                }
+                push("group", old.group.clone(), new.group.clone());
+                costs.supplier_changed
+            }
+            ComparedField::Version => {
+                push("version", old.version.clone(), new.version.clone());
+                costs.version_change_cost(&old.semver, &new.semver)
+            }
+            ComparedField::VersionRange => {
+                push(
+                    "version_range",
+                    old.version_range.clone(),
+                    new.version_range.clone(),
+                );
+                costs.metadata_changed
+            }
+            ComparedField::Purl => {
+                if identity_changed {
+                    return 0;
+                }
+                push(
+                    "purl",
+                    old.identifiers.purl.clone(),
+                    new.identifiers.purl.clone(),
+                );
+                costs.metadata_changed
+            }
+            ComparedField::Cpe => {
+                if identity_changed {
+                    return 0;
+                }
+                push(
+                    "cpe",
+                    joined(&old.identifiers.cpe),
+                    joined(&new.identifiers.cpe),
+                );
+                costs.metadata_changed
+            }
+            // A SWHID names content, as a digest does.
+            ComparedField::Swhid => {
+                if version_changed {
+                    return 0;
+                }
+                let swhids = |component: &Component| {
+                    let swhids: Vec<String> = component
+                        .identifiers
+                        .swhid
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect();
+                    joined(&swhids)
+                };
+                push("swhid", swhids(old), swhids(new));
+                costs.metadata_changed
+            }
+            ComparedField::Swid => {
+                if identity_changed {
+                    return 0;
+                }
+                push(
+                    "swid",
+                    old.identifiers.swid.clone(),
+                    new.identifiers.swid.clone(),
+                );
+                costs.metadata_changed
+            }
+            ComparedField::ComponentType => {
+                push(
+                    "type",
+                    Some(old.component_type.to_string()),
+                    Some(new.component_type.to_string()),
+                );
+                costs.metadata_changed
+            }
+            ComparedField::Scope => {
+                push(
+                    "scope",
+                    old.scope.as_ref().map(ToString::to_string),
+                    new.scope.as_ref().map(ToString::to_string),
+                );
+                costs.metadata_changed
+            }
+            ComparedField::External => {
+                push(
+                    "external",
+                    Some(old.is_external.to_string()),
+                    Some(new.is_external.to_string()),
+                );
+                costs.metadata_changed
+            }
+            ComparedField::DeclaredLicenses => {
+                let declared = |component: &Component| {
+                    component
+                        .licenses
+                        .declared
+                        .iter()
+                        .map(|license| license.expression.clone())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                push("licenses", Some(declared(old)), Some(declared(new)));
+                costs.license_changed
+            }
+            ComparedField::ConcludedLicense => {
+                let concluded = |component: &Component| {
+                    component
+                        .licenses
+                        .concluded
+                        .as_ref()
+                        .map(|license| license.expression.clone())
+                };
+                push("concluded_license", concluded(old), concluded(new));
+                costs.license_changed
+            }
+            ComparedField::Supplier => Self::report_organization(
+                "supplier",
+                old.supplier.as_ref(),
+                new.supplier.as_ref(),
+                costs,
+                changes,
+            ),
+            ComparedField::Manufacturer => Self::report_organization(
+                "manufacturer",
+                old.manufacturer.as_ref(),
+                new.manufacturer.as_ref(),
+                costs,
+                changes,
+            ),
+            ComparedField::Author => {
+                push("author", old.author.clone(), new.author.clone());
+                costs.metadata_changed
+            }
+            ComparedField::Hashes => Self::report_hashes(costs, old, new, changes),
+            ComparedField::ExternalReferences => Self::report_references(costs, old, new, changes),
+            ComparedField::Description => {
+                push(
+                    "description",
+                    old.description.clone(),
+                    new.description.clone(),
+                );
+                costs.metadata_changed
+            }
+            ComparedField::Copyright => {
+                push("copyright", old.copyright.clone(), new.copyright.clone());
+                costs.metadata_changed
+            }
+            // The vulnerability section of the diff reports these.
+            ComparedField::Vulnerabilities | ComparedField::VexStatus => 0,
+            // Granular, prefixed per-field changes.
+            ComparedField::MlModel => Self::compute_ml_changes(costs, old, new, changes),
+            ComparedField::Dataset => Self::compute_dataset_changes(costs, old, new, changes),
+            ComparedField::CryptoProperties => {
+                Self::compute_crypto_changes(costs, old, new, changes)
+            }
+        }
+    }
+
+    /// Report a change to a supplier or a manufacturer: its name as
+    /// `prefix`, and for one that stays, its URLs as `{prefix}_url` and its
+    /// contacts as `{prefix}_contact`.
+    fn report_organization(
+        prefix: &str,
+        old: Option<&Organization>,
+        new: Option<&Organization>,
+        costs: &CostModel,
+        changes: &mut Vec<FieldChange>,
+    ) -> u32 {
+        let mut cost = 0;
+        let name = |organization: Option<&Organization>| organization.map(|o| o.name.clone());
+        if name(old) != name(new) {
+            changes.push(FieldChange {
+                field: prefix.to_string(),
+                old_value: name(old),
+                new_value: name(new),
+            });
+            cost += costs.supplier_changed;
+        }
+        // An organization that appears or goes is one change, not three.
+        let (Some(old), Some(new)) = (old, new) else {
+            return cost;
+        };
+
+        let contacts = |organization: &Organization| -> Vec<String> {
+            organization.contacts.iter().map(describe_contact).collect()
+        };
+        for (detail, old_values, new_values) in [
+            ("url", old.urls.clone(), new.urls.clone()),
+            ("contact", contacts(old), contacts(new)),
+        ] {
+            let old_set: BTreeSet<&String> = old_values.iter().collect();
+            let new_set: BTreeSet<&String> = new_values.iter().collect();
+            if old_set != new_set {
+                changes.push(FieldChange {
+                    field: format!("{prefix}_{detail}"),
+                    old_value: joined(&old_values),
+                    new_value: joined(&new_values),
+                });
+                cost += costs.metadata_changed;
+            }
+        }
+        cost
+    }
+
+    /// Report a change to the digests of one version of a component.
+    ///
+    /// Two digests can be compared only under one algorithm. A different
+    /// digest under an algorithm both SBOMs give is an integrity concern
+    /// (`hashes`): the same version, different content. A different set of
+    /// algorithms (`hash_algorithms`) says nothing about the content.
+    fn report_hashes(
+        costs: &CostModel,
+        old: &Component,
+        new: &Component,
+        changes: &mut Vec<FieldChange>,
+    ) -> u32 {
+        // A new version has new content.
+        if old.version != new.version {
+            return 0;
+        }
+        let by_algorithm = |component: &Component| {
+            let mut by_algorithm: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+            for (algorithm, value) in digests(&component.hashes) {
+                by_algorithm.entry(algorithm).or_default().insert(value);
+            }
+            by_algorithm
+        };
+        let (old_digests, new_digests) = (by_algorithm(old), by_algorithm(new));
+        let mut cost = 0;
+
+        let mismatched: Vec<&String> = old_digests
+            .iter()
+            .filter(|(algorithm, values)| {
+                new_digests
+                    .get(*algorithm)
+                    .is_some_and(|new_values| new_values != *values)
+            })
+            .map(|(algorithm, _)| algorithm)
+            .collect();
+        if !mismatched.is_empty() {
+            let describe = |digests: &BTreeMap<String, BTreeSet<String>>| {
+                let digests: Vec<String> = mismatched
+                    .iter()
+                    .flat_map(|algorithm| {
+                        digests[*algorithm]
+                            .iter()
+                            .map(move |value| format!("{algorithm} {value}"))
+                    })
+                    .collect();
+                joined(&digests)
+            };
+            changes.push(FieldChange {
+                field: "hashes".to_string(),
+                old_value: describe(&old_digests),
+                new_value: describe(&new_digests),
+            });
+            cost += costs.hash_mismatch;
+        }
+
+        if !old_digests.keys().eq(new_digests.keys()) {
+            let algorithms = |digests: &BTreeMap<String, BTreeSet<String>>| {
+                joined(&digests.keys().cloned().collect::<Vec<_>>())
+            };
+            changes.push(FieldChange {
+                field: "hash_algorithms".to_string(),
+                old_value: algorithms(&old_digests),
+                new_value: algorithms(&new_digests),
+            });
+            cost += costs.metadata_changed;
+        }
+        cost
+    }
+
+    /// Report the external references that one SBOM has and the other does
+    /// not, as `vcs: https://…`.
+    fn report_references(
+        costs: &CostModel,
+        old: &Component,
+        new: &Component,
+        changes: &mut Vec<FieldChange>,
+    ) -> u32 {
+        let version_changed = old.version != new.version;
+        // What a reference is compared by, and what the report shows for it.
+        // Across two versions the address of a download differs in the
+        // version it carries, and its digest differs with the content:
+        // neither is a change to the reference.
+        let references = |component: &Component| -> BTreeMap<String, String> {
+            component
+                .external_refs
+                .iter()
+                .map(|reference| {
+                    let shown = describe_reference(reference, !version_changed);
+                    let key = match &component.version {
+                        Some(version) if version_changed && !version.is_empty() => {
+                            shown.replace(version.as_str(), "{version}")
+                        }
+                        _ => shown.clone(),
+                    };
+                    (key, shown)
+                })
+                .collect()
+        };
+        let (old_refs, new_refs) = (references(old), references(new));
+        let only_in = |refs: &BTreeMap<String, String>, other: &BTreeMap<String, String>| {
+            let only: Vec<String> = refs
+                .iter()
+                .filter(|(key, _)| !other.contains_key(*key))
+                .map(|(_, shown)| shown.clone())
+                .collect();
+            joined(&only)
+        };
+        let (removed, added) = (only_in(&old_refs, &new_refs), only_in(&new_refs, &old_refs));
+        if removed.is_none() && added.is_none() {
+            return 0;
+        }
+        changes.push(FieldChange {
+            field: "external_references".to_string(),
+            old_value: removed,
+            new_value: added,
+        });
+        costs.metadata_changed
     }
 
     /// Push a scalar `Option<String>` field change when the values differ.
@@ -752,6 +1056,227 @@ mod tests {
 
         let result = computer.compute(&old, &new, &matches);
         assert!(result.is_empty());
+    }
+
+    /// The hash and the report are taken from one list of fields, so they
+    /// agree: a change to any compared field changes the content hash, and
+    /// has a change to show (the vulnerabilities apart, which the diff
+    /// reports in a section of their own).
+    ///
+    /// The `match` is exhaustive: a field added to the list does not compile
+    /// until it has a row here.
+    #[test]
+    fn a_change_to_any_compared_field_changes_the_hash_and_is_reported() {
+        use crate::model::{
+            Contact, DependencyScope, Ecosystem, ExternalRefType, ExternalReference, Hash,
+            HashAlgorithm, LicenseExpression, SwhidObject, VexState, VexStatus, VulnerabilityRef,
+            VulnerabilitySource,
+        };
+
+        let base = || {
+            let mut component = Component::new("widget".to_string(), "widget-ref".to_string());
+            component.version = Some("1.0.0".to_string());
+            component.ecosystem = Some(Ecosystem::Npm);
+            component.supplier = Some(Organization::new("Acme".to_string()));
+            component.manufacturer = Some(Organization::new("Acme Works".to_string()));
+            component
+                .hashes
+                .push(Hash::new(HashAlgorithm::Sha256, "aa".repeat(32)));
+            component
+        };
+        let swhid = "swh:1:cnt:94a9ed024d3859793618152ea559a168bbcbb5e2";
+
+        for &field in ComparedField::ALL {
+            let mut changed = base();
+            // What the report calls the change; none where another section
+            // of the diff reports it.
+            let reported: &[&str] = match field {
+                ComparedField::Name => {
+                    changed.name = "gadget".to_string();
+                    &["name"]
+                }
+                ComparedField::Ecosystem => {
+                    changed.ecosystem = Some(Ecosystem::PyPi);
+                    &["ecosystem"]
+                }
+                ComparedField::Group => {
+                    changed.group = Some("org.acme".to_string());
+                    &["group"]
+                }
+                ComparedField::Version => {
+                    changed.version = Some("1.0.1".to_string());
+                    &["version"]
+                }
+                ComparedField::VersionRange => {
+                    changed.version_range = Some("vers:npm/>=1.0.0".to_string());
+                    &["version_range"]
+                }
+                ComparedField::Purl => {
+                    changed.identifiers.purl = Some("pkg:npm/widget@1.0.0".to_string());
+                    &["purl"]
+                }
+                ComparedField::Cpe => {
+                    changed
+                        .identifiers
+                        .cpe
+                        .push("cpe:2.3:a:acme:widget:1.0.0:*:*:*:*:*:*:*".to_string());
+                    &["cpe"]
+                }
+                ComparedField::Swhid => {
+                    changed
+                        .identifiers
+                        .swhid
+                        .push(SwhidObject::parse(swhid).expect("a SWHID"));
+                    &["swhid"]
+                }
+                ComparedField::Swid => {
+                    changed.identifiers.swid = Some("acme-widget-1".to_string());
+                    &["swid"]
+                }
+                ComparedField::ComponentType => {
+                    changed.component_type = crate::model::ComponentType::Framework;
+                    &["type"]
+                }
+                ComparedField::Scope => {
+                    changed.scope = Some(DependencyScope::Optional);
+                    &["scope"]
+                }
+                ComparedField::External => {
+                    changed.is_external = true;
+                    &["external"]
+                }
+                ComparedField::DeclaredLicenses => {
+                    changed
+                        .licenses
+                        .add_declared(LicenseExpression::new("MIT".to_string()));
+                    &["licenses"]
+                }
+                ComparedField::ConcludedLicense => {
+                    changed.licenses.concluded = Some(LicenseExpression::new("MIT".to_string()));
+                    &["concluded_license"]
+                }
+                ComparedField::Supplier => {
+                    let supplier = changed.supplier.as_mut().expect("a supplier");
+                    supplier.urls.push("https://acme.example".to_string());
+                    supplier.contacts.push(Contact {
+                        name: Some("Jane Roe".to_string()),
+                        email: Some("jane@acme.example".to_string()),
+                        phone: None,
+                    });
+                    &["supplier_url", "supplier_contact"]
+                }
+                ComparedField::Manufacturer => {
+                    changed.manufacturer = Some(Organization::new("Other Works".to_string()));
+                    &["manufacturer"]
+                }
+                ComparedField::Author => {
+                    changed.author = Some("Jane Roe".to_string());
+                    &["author"]
+                }
+                ComparedField::Hashes => {
+                    changed.hashes[0] = Hash::new(HashAlgorithm::Sha256, "bb".repeat(32));
+                    &["hashes"]
+                }
+                ComparedField::ExternalReferences => {
+                    changed.external_refs.push(ExternalReference {
+                        ref_type: ExternalRefType::Vcs,
+                        url: "https://git.example/acme/widget".to_string(),
+                        comment: None,
+                        hashes: Vec::new(),
+                    });
+                    &["external_references"]
+                }
+                ComparedField::Description => {
+                    changed.description = Some("Draws widgets".to_string());
+                    &["description"]
+                }
+                ComparedField::Copyright => {
+                    changed.copyright = Some("Copyright Acme".to_string());
+                    &["copyright"]
+                }
+                ComparedField::Vulnerabilities => {
+                    changed.vulnerabilities.push(VulnerabilityRef::new(
+                        "CVE-2024-0001".to_string(),
+                        VulnerabilitySource::Osv,
+                    ));
+                    &[]
+                }
+                ComparedField::VexStatus => {
+                    changed.vex_status = Some(VexStatus::new(VexState::NotAffected));
+                    &[]
+                }
+                ComparedField::MlModel => {
+                    changed.ml_model = Some(MlModelInfo::default());
+                    &["ml_model"]
+                }
+                ComparedField::Dataset => {
+                    changed.dataset = Some(DatasetInfo::default());
+                    &["dataset"]
+                }
+                ComparedField::CryptoProperties => {
+                    changed.crypto_properties =
+                        Some(CryptoProperties::new(CryptoAssetType::Algorithm));
+                    &["crypto_properties"]
+                }
+            };
+
+            let mut old = base();
+            old.calculate_content_hash();
+            changed.calculate_content_hash();
+            assert_ne!(
+                old.content_hash, changed.content_hash,
+                "{field:?} is not in the content hash"
+            );
+
+            let (changes, _) =
+                ComponentChangeComputer::default().compute_field_changes(&old, &changed);
+            let fields: Vec<&str> = changes.iter().map(|change| change.field.as_str()).collect();
+            assert_eq!(fields, reported, "the report of a change to {field:?}");
+        }
+
+        let (mut one, mut other) = (base(), base());
+        one.calculate_content_hash();
+        other.calculate_content_hash();
+        assert_eq!(one.content_hash, other.content_hash);
+    }
+
+    /// A field that only carries the version or the name is not a second
+    /// change when the version or the name changed.
+    #[test]
+    fn a_new_version_or_name_explains_the_identifiers_that_carry_it() {
+        use crate::model::{Hash, HashAlgorithm};
+
+        let component = |name: &str, version: &str, digest: &str| {
+            let mut component = Component::new(name.to_string(), format!("{name}-ref"));
+            component.version = Some(version.to_string());
+            component.identifiers.purl = Some(format!("pkg:npm/{name}@{version}"));
+            component.identifiers.cpe =
+                vec![format!("cpe:2.3:a:acme:{name}:{version}:*:*:*:*:*:*:*")];
+            component
+                .hashes
+                .push(Hash::new(HashAlgorithm::Sha256, digest.repeat(32)));
+            component
+        };
+        let fields = |old: &Component, new: &Component| -> Vec<String> {
+            ComponentChangeComputer::default()
+                .compute_field_changes(old, new)
+                .0
+                .into_iter()
+                .map(|change| change.field)
+                .collect()
+        };
+
+        let old = component("widget", "1.0.0", "aa");
+        assert_eq!(
+            fields(&old, &component("widget", "1.0.1", "bb")),
+            ["version"]
+        );
+        // A rename keeps the version, so its digest is still compared.
+        assert_eq!(
+            fields(&old, &component("gadget", "1.0.0", "bb")),
+            ["name", "hashes"]
+        );
+        assert_eq!(fields(&old, &component("gadget", "1.0.0", "aa")), ["name"]);
     }
 
     /// Locate the single field change with the given field name, asserting it exists.

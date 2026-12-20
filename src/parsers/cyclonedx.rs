@@ -672,14 +672,7 @@ impl CycloneDxParser {
         // Set supplier. organizationalEntity has no required fields, so a
         // supplier may carry only a URL — fall back to it as the name
         // rather than failing or dropping the organization.
-        if let Some(supplier) = &cdx.supplier
-            && let Some(name) = supplier
-                .name
-                .clone()
-                .or_else(|| supplier.url.as_ref().and_then(|u| u.first().cloned()))
-        {
-            comp.supplier = Some(Organization::new(name));
-        }
+        comp.supplier = cdx.supplier.as_ref().and_then(organization);
 
         // Set hashes
         comp.hashes
@@ -725,15 +718,7 @@ impl CycloneDxParser {
             (!names.is_empty()).then(|| names.join("; "))
         });
         // As for the supplier, a manufacturer may carry only a URL.
-        comp.manufacturer = cdx
-            .manufacturer
-            .as_ref()
-            .and_then(|m| {
-                m.name
-                    .clone()
-                    .or_else(|| m.url.as_ref().and_then(|u| u.first().cloned()))
-            })
-            .map(Organization::new);
+        comp.manufacturer = cdx.manufacturer.as_ref().and_then(organization);
         comp.copyright.clone_from(&cdx.copyright);
 
         // Set 1.7+ fields
@@ -1266,14 +1251,7 @@ impl CycloneDxParser {
         comp.description.clone_from(&svc.description);
         comp.group.clone_from(&svc.group);
 
-        if let Some(provider) = &svc.provider
-            && let Some(name) = provider
-                .name
-                .clone()
-                .or_else(|| provider.url.as_ref().and_then(|u| u.first().cloned()))
-        {
-            comp.supplier = Some(Organization::new(name));
-        }
+        comp.supplier = svc.provider.as_ref().and_then(organization);
 
         // Declared service licenses (same licenseChoice shape as components)
         if let Some(licenses) = &svc.licenses {
@@ -2742,6 +2720,39 @@ struct CdxSupplier {
     /// fields — a supplier may carry only a URL or contact.
     name: Option<String>,
     url: Option<Vec<String>>,
+    contact: Option<Vec<CdxOrgContact>>,
+}
+
+/// The organization a component names as its supplier, manufacturer or
+/// provider, with its URLs and contacts.
+///
+/// An organizationalEntity has no required fields. One that carries only a
+/// URL is named by it, rather than dropped; one with neither a name nor a
+/// URL is not an organization.
+fn organization(entity: &CdxSupplier) -> Option<Organization> {
+    let name = entity
+        .name
+        .clone()
+        .or_else(|| entity.url.as_ref().and_then(|urls| urls.first().cloned()))?;
+    let mut organization = Organization::new(name);
+    organization.urls = entity
+        .url
+        .iter()
+        .flatten()
+        .filter(|url| !url.trim().is_empty())
+        .cloned()
+        .collect();
+    organization.contacts = entity
+        .contact
+        .iter()
+        .flatten()
+        .map(|contact| Contact {
+            name: contact.name.clone(),
+            email: contact.email.clone(),
+            phone: contact.phone.clone(),
+        })
+        .collect();
+    Some(organization)
 }
 
 #[derive(Debug, Deserialize)]

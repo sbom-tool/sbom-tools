@@ -1,10 +1,10 @@
 //! Core SBOM and Component data structures.
 
 use super::{
-    CanonicalId, ComponentExtensions, ComponentIdentifiers, ComponentType, CryptoProperties,
-    DependencyScope, DependencyType, DocumentMetadata, DuplicateComponent, Ecosystem,
-    ExternalReference, FormatExtensions, Hash, LicenseInfo, Organization, RekeyIndex, VexStatus,
-    VulnerabilityRef,
+    CanonicalId, ComparedField, ComponentExtensions, ComponentIdentifiers, ComponentType,
+    CryptoProperties, DependencyScope, DependencyType, DocumentMetadata, DuplicateComponent,
+    Ecosystem, ExternalReference, FormatExtensions, Hash, LicenseInfo, Organization, RekeyIndex,
+    VexStatus, VulnerabilityRef,
 };
 use crate::utils::time::TimestampExt as _;
 use crate::utils::time::WholeDays as _;
@@ -1071,7 +1071,7 @@ impl Component {
         }
     }
 
-    fn extend_with_ml_model(
+    pub(super) fn extend_with_ml_model(
         hasher_input: &mut Vec<u8>,
         ml_model: &Option<crate::model::MlModelInfo>,
     ) {
@@ -1104,7 +1104,7 @@ impl Component {
         }
     }
 
-    fn extend_with_dataset(
+    pub(super) fn extend_with_dataset(
         hasher_input: &mut Vec<u8>,
         dataset: &Option<crate::model::DatasetInfo>,
     ) {
@@ -1114,41 +1114,12 @@ impl Component {
             Self::extend_with_string_list(hasher_input, &dataset.governance_owners);
         }
     }
-    /// Calculate and update content hash.
-    ///
-    /// Every field is tagged and length-prefixed (see `extend_tagged`) so a
-    /// value moving between fields always changes the hash. Coverage matters:
-    /// the diff's modified-component gate and the incremental cache key both
-    /// trust this hash, so any semantic field left out produces silently
-    /// empty or stale diffs (vulnerability severity and VEX status were
-    /// previously invisible here).
-    pub fn calculate_content_hash(&mut self) {
-        let mut hasher_input = Vec::new();
-
-        Self::extend_tagged(&mut hasher_input, 1, self.name.as_bytes());
-        hasher_input.push(2);
-        Self::extend_with_optional_str(&mut hasher_input, &self.version);
-        hasher_input.push(3);
-        Self::extend_with_optional_str(&mut hasher_input, &self.identifiers.purl);
-        if let Some(ecosystem) = &self.ecosystem {
-            Self::extend_tagged(&mut hasher_input, 4, ecosystem.to_string().as_bytes());
-        }
-        if let Some(group) = &self.group {
-            // Group/namespace is a fuzzy-matcher scoring input; leaving it
-            // out lets a group-only change slip past the identical-SBOM
-            // short-circuit and the incremental cache key.
-            Self::extend_tagged(&mut hasher_input, 15, group.as_bytes());
-        }
-        for license in &self.licenses.declared {
-            Self::extend_tagged(&mut hasher_input, 5, license.expression.as_bytes());
-        }
-        if let Some(supplier) = &self.supplier {
-            Self::extend_tagged(&mut hasher_input, 6, supplier.name.as_bytes());
-        }
-        for hash in &self.hashes {
-            Self::extend_tagged(&mut hasher_input, 7, hash.value.as_bytes());
-        }
-        for vuln in &self.vulnerabilities {
+    /// The vulnerabilities, as the content hash covers them.
+    pub(super) fn extend_with_vulnerabilities(
+        hasher_input: &mut Vec<u8>,
+        vulnerabilities: &[VulnerabilityRef],
+    ) {
+        for vuln in vulnerabilities {
             // Cover every VulnerabilityRef field that VulnerabilityDetail
             // serializes: a field change invisible here short-circuits
             // DiffEngine::diff as "identical" and collides incremental cache
@@ -1195,30 +1166,17 @@ impl Component {
                 vuln_buf.push(0xA1);
                 Self::extend_with_string_list(&mut vuln_buf, &vuln.aliases);
             }
-            Self::extend_tagged(&mut hasher_input, 8, &vuln_buf);
+            Self::extend_tagged(hasher_input, 8, &vuln_buf);
         }
-        if let Some(vex) = &self.vex_status {
-            Self::extend_tagged(&mut hasher_input, 9, format!("{vex:?}").as_bytes());
-        }
-        if self.is_external {
-            hasher_input.push(10);
-        }
-        if let Some(vr) = &self.version_range {
-            Self::extend_tagged(&mut hasher_input, 11, vr.as_bytes());
-        }
-        let mut ml_buf = Vec::new();
-        Self::extend_with_ml_model(&mut ml_buf, &self.ml_model);
-        if !ml_buf.is_empty() {
-            Self::extend_tagged(&mut hasher_input, 12, &ml_buf);
-        }
-        let mut dataset_buf = Vec::new();
-        Self::extend_with_dataset(&mut dataset_buf, &self.dataset);
-        if !dataset_buf.is_empty() {
-            Self::extend_tagged(&mut hasher_input, 13, &dataset_buf);
-        }
+    }
 
-        // Crypto properties: include fields that affect security semantics
-        if let Some(cp) = &self.crypto_properties {
+    /// The cryptographic properties, as the content hash covers them: the
+    /// fields that affect security semantics.
+    pub(super) fn extend_with_crypto(
+        hasher_input: &mut Vec<u8>,
+        crypto_properties: &Option<CryptoProperties>,
+    ) {
+        if let Some(cp) = crypto_properties {
             let mut crypto_buf = Vec::new();
             Self::extend_with_optional_str(&mut crypto_buf, &Some(cp.asset_type.to_string()));
             Self::extend_with_optional_str(&mut crypto_buf, &cp.oid);
@@ -1268,10 +1226,79 @@ impl Component {
                     .as_ref()
                     .and_then(|c| c.not_valid_after.as_ref().map(|e| e.to_rfc3339())),
             );
-            Self::extend_tagged(&mut hasher_input, 14, &crypto_buf);
+            hasher_input.extend(crypto_buf);
         }
+    }
 
+    /// Calculate and update content hash.
+    ///
+    /// The hash covers the fields of [`ComparedField`], which is also the
+    /// list the component differ reports changes from: a component whose hash
+    /// changed has a change to show, and a change the differ can show changes
+    /// the hash. The diff's modified-component gate and the incremental cache
+    /// key both trust this hash.
+    ///
+    /// Each field is tagged and length-prefixed (see `extend_tagged`), so a
+    /// value moving between fields always changes the hash.
+    pub fn calculate_content_hash(&mut self) {
+        let mut hasher_input = Vec::new();
+        let mut value = Vec::new();
+        for &field in ComparedField::ALL {
+            value.clear();
+            self.write_fingerprint(field, &mut value);
+            Self::extend_tagged(&mut hasher_input, field as u8, &value);
+        }
         self.content_hash = xxh3_64(&hasher_input);
+    }
+
+    /// The name with its namespace in front, as one `/`-separated path:
+    /// `org.apache.commons/commons-lang3`, `github.com/gin-gonic/gin`,
+    /// `@babel/core`.
+    ///
+    /// Producers disagree on where the namespace of a package goes: in the
+    /// `group` beside the name, in the name itself
+    /// (`org.apache.commons:commons-lang3`), or in the PURL alone. This is
+    /// the one form all three come to, so that two components can be
+    /// compared by it.
+    #[must_use]
+    pub fn qualified_name(&self) -> String {
+        let name = self.name.replace(':', "/");
+        let namespace = self
+            .group
+            .as_deref()
+            .filter(|group| !group.is_empty())
+            .map(|group| group.replace(':', "/"))
+            .or_else(|| self.namespace_from_purl());
+        let Some(namespace) = namespace else {
+            return name;
+        };
+        // The name may have the namespace in front already.
+        let prefixed = name.len() > namespace.len()
+            && name.is_char_boundary(namespace.len())
+            && name[..namespace.len()].eq_ignore_ascii_case(&namespace)
+            && name[namespace.len()..].starts_with('/');
+        if prefixed || name.eq_ignore_ascii_case(&namespace) {
+            name
+        } else {
+            format!("{namespace}/{name}")
+        }
+    }
+
+    /// The namespace of the PURL, in the ecosystems where it is part of the
+    /// package's name. Elsewhere it is something else: the distribution of
+    /// a Debian package, say.
+    fn namespace_from_purl(&self) -> Option<String> {
+        matches!(
+            self.ecosystem,
+            Some(Ecosystem::Maven | Ecosystem::Golang | Ecosystem::Npm | Ecosystem::Composer)
+        )
+        .then(|| {
+            self.identifiers
+                .purl
+                .as_deref()
+                .and_then(super::purl_namespace)
+        })
+        .flatten()
     }
 
     /// Check if this is an OSS (open source) component
@@ -1340,6 +1367,64 @@ impl DependencyEdge {
 mod tests {
     use super::*;
     use crate::model::MlModelInfo;
+
+    /// The namespace of a package in the group, in the name, or in the PURL
+    /// alone comes to one qualified name.
+    #[test]
+    fn the_qualified_name_puts_the_namespace_in_front() {
+        let component = |name: &str, group: Option<&str>, purl: Option<&str>| {
+            let mut component = Component::new(name.to_string(), name.to_string());
+            component.group = group.map(ToString::to_string);
+            if let Some(purl) = purl {
+                component = component.with_purl(purl.to_string());
+            }
+            component.qualified_name()
+        };
+        let lang3 = "pkg:maven/org.apache.commons/commons-lang3@3.12.0";
+        for spelling in [
+            component("commons-lang3", Some("org.apache.commons"), None),
+            component("org.apache.commons:commons-lang3", None, None),
+            component("commons-lang3", None, Some(lang3)),
+            component("org.apache.commons:commons-lang3", None, Some(lang3)),
+            component("commons-lang3", Some("org.apache.commons"), Some(lang3)),
+        ] {
+            assert_eq!(spelling, "org.apache.commons/commons-lang3");
+        }
+
+        let gin = "pkg:golang/github.com/gin-gonic/gin@v1.9.1";
+        for spelling in [
+            component("github.com/gin-gonic/gin", None, Some(gin)),
+            component("gin", Some("github.com/gin-gonic"), None),
+            component("gin", None, Some(gin)),
+        ] {
+            assert_eq!(spelling, "github.com/gin-gonic/gin");
+        }
+
+        assert_eq!(
+            component("core", None, Some("pkg:npm/%40babel/core@7.24.0")),
+            "@babel/core"
+        );
+        assert_eq!(
+            component("@babel/core", None, Some("pkg:npm/%40babel/core@7.24.0")),
+            "@babel/core"
+        );
+
+        // No namespace, or one that is not part of the name.
+        assert_eq!(
+            component("lodash", None, Some("pkg:npm/lodash@4.17.21")),
+            "lodash"
+        );
+        assert_eq!(
+            component("curl", None, Some("pkg:deb/debian/curl@8.5.0")),
+            "curl",
+            "the distribution is not part of a Debian package's name"
+        );
+        // A name that only begins like the namespace is not prefixed by it.
+        assert_eq!(
+            component("org.apache.commonsense", Some("org.apache.commons"), None),
+            "org.apache.commons/org.apache.commonsense"
+        );
+    }
 
     #[test]
     fn test_content_hash_normalizes_ml_energy_zero_and_nan() {
