@@ -9,6 +9,9 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
+# The JSON/XML twin generator (tests/common/cdx_twin.rs) writes its JSON
+# with it.
+serde_json = "1"
 
 # Fuzz targets only exercise the parsers, the quality scorer and the
 # compliance engine with its report writers, so drop the default
@@ -67,4 +70,14 @@ doc = false
 [[bin]]
 name = "fuzz_compliance"
 path = "fuzz_targets/fuzz_compliance.rs"
+doc = false
+
+[[bin]]
+name = "fuzz_reader_vs_string"
+path = "fuzz_targets/fuzz_reader_vs_string.rs"
+doc = false
+
+[[bin]]
+name = "fuzz_cyclonedx_json_vs_xml"
+path = "fuzz_targets/fuzz_cyclonedx_json_vs_xml.rs"
 doc = false
