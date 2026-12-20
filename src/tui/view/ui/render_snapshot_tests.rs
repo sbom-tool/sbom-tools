@@ -2306,3 +2306,111 @@ fn source_search_for_a_non_ascii_character_keeps_the_tui_open() {
         }
     }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The two apps answer the shared keys alike
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// `diff` and `view` are two apps by design. The keys that are not about a
+// tab (help, export, legend, search, Esc, quit) must still do the same in
+// both, or a user learns the tool twice. Each app is driven with the same
+// keys and the two are compared on what a user can see of the result.
+
+/// What a key sequence leaves behind, in terms both apps have.
+#[derive(Debug, PartialEq, Eq)]
+struct SharedState {
+    help: bool,
+    export: bool,
+    legend: bool,
+    search: bool,
+    quit: bool,
+}
+
+fn diff_after(keys: &[KeyCode]) -> SharedState {
+    use crate::tui::test_support::{DEMO_OLD, demo_diff};
+
+    pin_theme();
+    let (diff, old, new) = demo_diff();
+    let mut app = crate::tui::App::new_diff(diff, old, new, DEMO_OLD, DEMO_NEW);
+    app.active_tab = crate::tui::app::TabKind::Summary;
+    for code in keys {
+        crate::tui::events::handle_key_event(&mut app, key(*code));
+    }
+    SharedState {
+        help: app.overlays.shortcuts.visible,
+        export: app.overlays.show_export,
+        legend: app.overlays.show_legend,
+        search: app.overlays.search.active,
+        quit: app.should_quit,
+    }
+}
+
+fn view_after(keys: &[KeyCode]) -> SharedState {
+    let mut app = demo_view_app(ViewTab::Overview);
+    for code in keys {
+        handle_key_event(&mut app, key(*code));
+    }
+    SharedState {
+        help: app.show_help,
+        export: app.show_export,
+        legend: app.show_legend,
+        search: app.search_state.active,
+        quit: app.should_quit,
+    }
+}
+
+#[test]
+fn the_two_apps_answer_the_shared_keys_alike() {
+    use KeyCode::{Char, Esc};
+
+    let sequences: &[&[KeyCode]] = &[
+        // One key from a fresh app.
+        &[Char('?')],
+        &[Char('e')],
+        &[Char('l')],
+        &[Char('/')],
+        &[Esc],
+        &[Char('q')],
+        // An overlay, then the key that closes it.
+        &[Char('?'), Esc],
+        &[Char('e'), Esc],
+        &[Char('l'), Esc],
+        &[Char('/'), Esc],
+        &[Char('?'), Char('?')],
+        &[Char('e'), Char('e')],
+        &[Char('l'), Char('l')],
+        // `q` under an overlay closes the overlay, not the app.
+        &[Char('?'), Char('q')],
+        &[Char('e'), Char('q')],
+        &[Char('l'), Char('q')],
+        // In the search box a letter is text.
+        &[Char('/'), Char('q')],
+        &[Char('/'), Char('e')],
+        // One overlay at a time.
+        &[Char('e'), Char('l')],
+        &[Char('l'), Char('e')],
+        &[Char('?'), Char('e')],
+        // Esc twice never quits.
+        &[Esc, Esc],
+    ];
+
+    let mut differences = Vec::new();
+    for keys in sequences {
+        let (diff, view) = (diff_after(keys), view_after(keys));
+        if diff != view {
+            differences.push(format!("{keys:?}\n  diff: {diff:?}\n  view: {view:?}"));
+        }
+    }
+    assert!(
+        differences.is_empty(),
+        "{} of {} key sequences leave the two apps in different states:\n{}",
+        differences.len(),
+        sequences.len(),
+        differences.join("\n")
+    );
+
+    // The comparison sees the keys: each overlay opens in both.
+    assert!(diff_after(&[Char('?')]).help && diff_after(&[Char('e')]).export);
+    assert!(diff_after(&[Char('l')]).legend && diff_after(&[Char('/')]).search);
+    assert!(diff_after(&[Char('q')]).quit && !diff_after(&[Esc]).quit);
+}
