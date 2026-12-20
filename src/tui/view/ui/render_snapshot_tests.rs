@@ -2463,3 +2463,39 @@ fn a_frame_with_a_large_group_selected_takes_time_in_proportion_to_it() {
         "one frame with a group of 20,000 components selected took {took:?}"
     );
 }
+
+/// The scroll step of the Source tree kept the cursor inside a window one
+/// row taller than the one drawn (it did not count the path line), so at
+/// the bottom of a scrolled list the cursor row was shown nowhere.
+#[test]
+fn the_source_tree_keeps_its_cursor_row_on_screen() {
+    let mut app = demo_view_app(ViewTab::Source);
+    app.source_state.expand_all();
+    let selection = crate::tui::theme::colors().selection;
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 24))
+        .expect("TestBackend terminal");
+    let mut scrolled = false;
+    for step in 0..40 {
+        if step > 0 {
+            handle_key_event(&mut app, key(KeyCode::Down));
+        }
+        let frame = terminal
+            .draw(|frame| render(frame, &mut app))
+            .expect("the frame draws");
+        // The source panel is the left 70 % of the tab.
+        let rows: Vec<u16> = (0..24u16)
+            .filter(|&y| (0..80u16).any(|x| frame.buffer[(x, y)].bg == selection))
+            .collect();
+        scrolled |= app.source_state.scroll_offset > 0;
+        assert_eq!(
+            rows.len(),
+            1,
+            "after {step} presses of Down the cursor (row {} of {}, list scrolled by {}) \
+             is on screen rows {rows:?}",
+            app.source_state.selected,
+            app.source_state.cached_flat_items.len(),
+            app.source_state.scroll_offset
+        );
+    }
+    assert!(scrolled, "the test needs a list longer than the panel");
+}

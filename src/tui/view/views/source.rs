@@ -2,7 +2,7 @@
 
 use crate::model::{Component, CreatorType, NormalizedSbom};
 use crate::tui::app_states::source::{JsonTreeNode, SourceViewMode};
-use crate::tui::shared::source::{render_source_panel, render_str};
+use crate::tui::shared::source::{prepare_source_panel, render_source_panel, render_str};
 use crate::tui::theme::colors;
 use crate::tui::view::app::{FocusPanel, SbomStats, ViewApp, ViewTab};
 use ratatui::{
@@ -126,12 +126,11 @@ pub fn render_source(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
 
     let is_source_focused = app.focus_panel == FocusPanel::Left;
     // Pre-compute render state to avoid mutations inside the render path
-    app.source_state
-        .prepare_source_render(chunks[0].height.saturating_sub(2) as usize);
+    prepare_source_panel(&mut app.source_state, chunks[0]);
     render_source_panel(
         frame,
         chunks[0],
-        &mut app.source_state,
+        &app.source_state,
         "SBOM Source",
         is_source_focused,
     );

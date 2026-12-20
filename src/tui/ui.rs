@@ -151,42 +151,37 @@ fn render(frame: &mut Frame, app: &mut App) {
     // Render tabs with shortcuts
     render_tabs(frame, chunks[1], app);
 
-    // Record the side-by-side panel viewport height before the read-only
-    // RenderContext is built: content area minus context bar (2) and panel
-    // borders (2). The scroll clamp keeps the selected row inside this window.
-    if app.active_tab == TabKind::SideBySide {
-        let rows = chunks[2].height.saturating_sub(4) as usize;
-        app.side_by_side_state_mut().set_viewport_rows(rows);
+    // What depends on the size of the content area is brought up to date
+    // before the read-only RenderContext is built.
+    match app.active_tab {
+        // The side-by-side panel viewport height: content area minus context
+        // bar (2) and panel borders (2). The scroll clamp keeps the selected
+        // row inside this window.
+        TabKind::SideBySide => {
+            let rows = chunks[2].height.saturating_sub(4) as usize;
+            app.side_by_side_state_mut().set_viewport_rows(rows);
+        }
+        // The Source panels' row lists, selections and scroll positions.
+        TabKind::Source => views::prepare_source(chunks[2], app.source_state_mut()),
+        _ => {}
     }
 
-    // Render content based on active tab.
-    // Migrated tabs use RenderContext (read-only); unmigrated tabs still use &mut App.
-    match app.active_tab {
-        // --- Migrated to RenderContext ---
-        TabKind::Summary
-        | TabKind::Quality
-        | TabKind::GraphChanges
-        | TabKind::Compliance
-        | TabKind::Components
-        | TabKind::Licenses
-        | TabKind::SideBySide
-        | TabKind::Dependencies
-        | TabKind::Vulnerabilities => {
-            let ctx = super::render_context::RenderContext::from_app(app);
-            match app.active_tab {
-                TabKind::Summary => views::render_summary(frame, chunks[2], &ctx),
-                TabKind::Quality => views::render_quality(frame, chunks[2], &ctx),
-                TabKind::GraphChanges => views::render_graph_changes(frame, chunks[2], &ctx),
-                TabKind::Compliance => views::render_diff_compliance(frame, chunks[2], &ctx),
-                TabKind::Components => views::render_components(frame, chunks[2], &ctx),
-                TabKind::Licenses => views::render_licenses(frame, chunks[2], &ctx),
-                TabKind::SideBySide => views::render_sidebyside(frame, chunks[2], &ctx),
-                TabKind::Dependencies => views::render_dependencies(frame, chunks[2], &ctx),
-                TabKind::Vulnerabilities => views::render_vulnerabilities(frame, chunks[2], &ctx),
-                _ => unreachable!(),
-            }
+    // Render content based on active tab. Every tab draws from the
+    // read-only RenderContext.
+    {
+        let ctx = super::render_context::RenderContext::from_app(app);
+        match app.active_tab {
+            TabKind::Summary => views::render_summary(frame, chunks[2], &ctx),
+            TabKind::Quality => views::render_quality(frame, chunks[2], &ctx),
+            TabKind::GraphChanges => views::render_graph_changes(frame, chunks[2], &ctx),
+            TabKind::Compliance => views::render_diff_compliance(frame, chunks[2], &ctx),
+            TabKind::Components => views::render_components(frame, chunks[2], &ctx),
+            TabKind::Licenses => views::render_licenses(frame, chunks[2], &ctx),
+            TabKind::SideBySide => views::render_sidebyside(frame, chunks[2], &ctx),
+            TabKind::Dependencies => views::render_dependencies(frame, chunks[2], &ctx),
+            TabKind::Vulnerabilities => views::render_vulnerabilities(frame, chunks[2], &ctx),
+            TabKind::Source => views::render_source(frame, chunks[2], ctx.source),
         }
-        TabKind::Source => views::render_source(frame, chunks[2], app.source_state_mut()),
     }
 
     // Render status bar

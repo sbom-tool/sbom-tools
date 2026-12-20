@@ -5907,3 +5907,241 @@ fn the_dependency_tree_has_its_rows_on_the_first_frame() {
     );
     assert_eq!(app.dependencies_state().total, nodes.len());
 }
+
+/// The screen rows of the left half of the buffer that show the Source
+/// cursor: the selection background, or reversed video on a placeholder row.
+fn source_cursor_rows(buffer: &ratatui::buffer::Buffer) -> Vec<u16> {
+    let selection = crate::tui::theme::colors().selection;
+    let area = buffer.area;
+    (area.y..area.y + area.height)
+        .filter(|&y| {
+            (area.x..area.x + area.width / 2).any(|x| {
+                let cell = &buffer[(x, y)];
+                cell.bg == selection || cell.modifier.contains(ratatui::style::Modifier::REVERSED)
+            })
+        })
+        .collect()
+}
+
+/// Draw one frame of the Source tab and return the rows that show the
+/// cursor, with whether the selected row is an alignment gap.
+fn source_frame(
+    app: &mut App,
+    terminal: &mut ratatui::Terminal<ratatui::backend::TestBackend>,
+) -> (Vec<u16>, bool) {
+    let frame = terminal
+        .draw(|frame| {
+            app.prepare_render();
+            render(frame, app);
+        })
+        .expect("the frame draws");
+    let rows = source_cursor_rows(frame.buffer);
+    let panel = &app.source_state().old_panel;
+    let on_gap = panel
+        .cached_flat_items
+        .get(panel.selected)
+        .is_some_and(|item| item.node_id.starts_with("__gap_"));
+    (rows, on_gap)
+}
+
+/// The scroll step kept the cursor inside a window two rows taller than the
+/// one the tree draws (it did not count the change summary line and the
+/// path line), so once the list scrolled the cursor row was below the last
+/// drawn row and was shown nowhere.
+#[test]
+fn the_source_tree_keeps_its_cursor_row_on_screen() {
+    pin_theme();
+    let mut app = demo_app(TabKind::Source);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 26))
+        .expect("TestBackend terminal");
+    let mut scrolled = false;
+    for step in 0..30 {
+        if step > 0 {
+            handle_key_event(&mut app, key(KeyCode::Down));
+        }
+        let (rows, on_gap) = source_frame(&mut app, &mut terminal);
+        let panel = &app.source_state().old_panel;
+        scrolled |= panel.scroll_offset > 0;
+        if !on_gap {
+            assert_eq!(
+                rows.len(),
+                1,
+                "after {step} presses of Down the cursor (row {} of {}, list scrolled by {}) \
+                 is on screen rows {rows:?}",
+                panel.selected,
+                panel.cached_flat_items.len(),
+                panel.scroll_offset
+            );
+        }
+    }
+    assert!(scrolled, "the test needs a list longer than the panel");
+}
+
+/// A gap row (drawn where the other SBOM has a component this one lacks)
+/// can be selected, and drew no cursor when it was.
+#[test]
+fn the_source_tree_shows_its_cursor_on_a_gap_row() {
+    pin_theme();
+    let mut app = demo_app(TabKind::Source);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 50))
+        .expect("TestBackend terminal");
+    let mut gaps = 0;
+    for step in 0..30 {
+        if step > 0 {
+            handle_key_event(&mut app, key(KeyCode::Down));
+        }
+        let (rows, on_gap) = source_frame(&mut app, &mut terminal);
+        if on_gap {
+            gaps += 1;
+            assert_eq!(rows.len(), 1, "the cursor on a gap row is on rows {rows:?}");
+        }
+    }
+    assert!(gaps > 0, "the test needs a gap row to select");
+}
+
+/// The gap rows of the old and the new Source panel.
+fn source_gap_rows(app: &App) -> [usize; 2] {
+    let source = app.source_state();
+    [&source.old_panel, &source.new_panel].map(|panel| {
+        panel
+            .cached_flat_items
+            .iter()
+            .filter(|item| item.node_id.starts_with("__gap_"))
+            .count()
+    })
+}
+
+/// Close and reopen a top-level node other than the components, in the
+/// active Source panel alone, and return the gap rows of both panels before
+/// and after each of the two steps. The components and the gaps between
+/// them are not touched, so the three counts should be equal.
+fn toggle_a_node_in_one_source_panel(detail_strip_open: bool) -> [[usize; 2]; 3] {
+    pin_theme();
+    let mut app = demo_app(TabKind::Source);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 50))
+        .expect("TestBackend terminal");
+    if detail_strip_open {
+        handle_key_event(&mut app, key(KeyCode::Char('d')));
+    }
+    source_frame(&mut app, &mut terminal);
+    assert_eq!(app.source_state().show_detail, detail_strip_open);
+    let before = source_gap_rows(&app);
+    assert!(
+        before.iter().all(|&gaps| gaps > 0),
+        "the test needs gap rows in both panels, not {before:?}"
+    );
+
+    let node_id = app
+        .source_state()
+        .active_panel()
+        .cached_flat_items
+        .iter()
+        .rfind(|item| item.is_expandable && item.depth == 1)
+        .expect("an expandable top-level node")
+        .node_id
+        .clone();
+    assert_ne!(node_id, "root.components", "the node is not the components");
+
+    let mut counts = [before; 3];
+    for count in &mut counts[1..] {
+        app.source_state_mut()
+            .active_panel_mut()
+            .toggle_expand(&node_id);
+        source_frame(&mut app, &mut terminal);
+        *count = source_gap_rows(&app);
+    }
+    counts
+}
+
+/// When the row list of one panel alone was rebuilt, the panels were
+/// aligned again on top of the gap rows the other panel still had: that
+/// panel got its gap rows a second time, and the rebuilt one got gaps as
+/// tall as the other's components and gaps together.
+#[test]
+fn the_source_panels_stay_aligned_when_one_of_them_changes() {
+    let [before, closed, reopened] = toggle_a_node_in_one_source_panel(false);
+    assert_eq!(closed, before, "gap rows [old, new] after a node is closed");
+    assert_eq!(reopened, before, "gap rows [old, new] after it is reopened");
+}
+
+/// With the detail strip open, drawing it brought the active panel's row
+/// list up to date before the frame looked at whether a list had changed,
+/// so a node opened or closed in that panel alone dropped the panel's gap
+/// rows and nothing put them back: the two panels no longer lined up.
+#[test]
+fn the_source_panels_stay_aligned_with_the_detail_strip_open() {
+    let [before, closed, reopened] = toggle_a_node_in_one_source_panel(true);
+    assert_eq!(closed, before, "gap rows [old, new] after a node is closed");
+    assert_eq!(reopened, before, "gap rows [old, new] after it is reopened");
+}
+
+/// The rows of the old and the new Source panel, a gap row as `GAP`.
+fn source_rows(app: &App) -> [Vec<String>; 2] {
+    let source = app.source_state();
+    [&source.old_panel, &source.new_panel].map(|panel| {
+        panel
+            .cached_flat_items
+            .iter()
+            .map(|item| {
+                if item.node_id.starts_with("__gap_") {
+                    "GAP".to_string()
+                } else {
+                    item.node_id.clone()
+                }
+            })
+            .collect()
+    })
+}
+
+/// After any key, the rows of the two Source panels are those that
+/// rebuilding both lists gives. `f` (filter), `S` (sort), and a node opened
+/// with the sync off rebuild one panel only, and each left the other panel
+/// with every gap row twice.
+#[test]
+fn the_source_rows_after_a_key_are_those_of_a_full_rebuild() {
+    use KeyCode::{Char, Down, Enter, Right};
+    pin_theme();
+    let sequences: [&[KeyCode]; 20] = [
+        &[Enter],
+        &[Down, Down, Down, Enter],
+        &[Down, Down, Down, Down, Right],
+        &[Char('s'), Down, Down, Down, Down, Right],
+        &[Char('w'), Down, Down, Down, Down, Right],
+        &[Char('d'), Down, Down, Down, Down, Right],
+        &[Char('n'), Char('n'), Char('N')],
+        &[Char('u'), Char('n')],
+        &[Char('a')],
+        &[Char('f'), Char('f')],
+        &[Char('S')],
+        &[Char('v'), Char('v')],
+        &[Char('H')],
+        &[Char('L')],
+        &[Char('z')],
+        &[Char('Z')],
+        &[Char('!')],
+        &[Char('@')],
+        &[Char('#')],
+        &[Char('/'), Char('l'), Char('o'), Enter],
+    ];
+    for sequence in sequences {
+        let mut app = demo_app(TabKind::Source);
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40))
+            .expect("TestBackend terminal");
+        source_frame(&mut app, &mut terminal);
+        for (step, code) in sequence.iter().enumerate() {
+            handle_key_event(&mut app, key(*code));
+            source_frame(&mut app, &mut terminal);
+            let shown = source_rows(&app);
+
+            let source = app.source_state_mut();
+            source.old_panel.invalidate_flat_cache();
+            source.new_panel.invalidate_flat_cache();
+            source_frame(&mut app, &mut terminal);
+            assert_eq!(
+                shown,
+                source_rows(&app),
+                "rows [old, new] after key {step} of {sequence:?}"
+            );
+        }
+    }
+}

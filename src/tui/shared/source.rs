@@ -134,10 +134,13 @@ pub fn flatten_json_tree(
 }
 
 /// Render a source panel (dispatches to tree or raw based on view mode).
+///
+/// It reads the state and changes none of it: [`prepare_source_panel`] must
+/// have run for the same `area` since the state last changed.
 pub fn render_source_panel(
     frame: &mut Frame,
     area: Rect,
-    state: &mut SourcePanelState,
+    state: &SourcePanelState,
     title: &str,
     is_focused: bool,
 ) {
@@ -147,11 +150,156 @@ pub fn render_source_panel(
     }
 }
 
+/// Where a source panel drawn in some area puts its parts.
+///
+/// [`prepare_source_panel`] and the two renderers all lay the panel out
+/// through [`panel_layout`], so the rows the scroll step keeps the cursor in
+/// are the rows that are drawn. They used to differ by the summary line and
+/// the path line, and the cursor of a scrolled tree was drawn nowhere.
+struct PanelLayout {
+    /// The change summary line: diff mode only, when there is room.
+    summary: Option<Rect>,
+    /// The line that shows the path of the selected node.
+    path: Option<Rect>,
+    /// The rows that show the tree or the text.
+    rows: Rect,
+}
+
+/// The first row of `area`, and the rest of it.
+const fn split_first_row(area: Rect) -> (Rect, Rect) {
+    (
+        Rect {
+            x: area.x,
+            y: area.y,
+            width: area.width,
+            height: 1,
+        },
+        Rect {
+            x: area.x,
+            y: area.y + 1,
+            width: area.width,
+            height: area.height.saturating_sub(1),
+        },
+    )
+}
+
+/// The path of the selected node, as the path line shows it (empty when the
+/// selection has none).
+fn selected_path(state: &SourcePanelState) -> String {
+    match state.view_mode {
+        SourceViewMode::Tree => state
+            .cached_flat_items
+            .get(state.selected)
+            .map_or_else(String::new, |item| breadcrumb_from_node_id(&item.node_id)),
+        SourceViewMode::Raw => state
+            .raw_line_node_ids
+            .get(state.selected)
+            .filter(|node_id| !node_id.is_empty())
+            .map_or_else(String::new, |node_id| breadcrumb_from_node_id(node_id)),
+    }
+}
+
+/// Lay out the panel that is drawn at `area` (its border included).
+fn panel_layout(state: &SourcePanelState, area: Rect) -> PanelLayout {
+    let inner = Block::default().borders(Borders::ALL).inner(area);
+
+    // Change summary line (only in diff mode with sufficient height)
+    let (summary, inner) = if !state.change_annotations.is_empty() && inner.height > 5 {
+        let (summary, rest) = split_first_row(inner);
+        (Some(summary), rest)
+    } else {
+        (None, inner)
+    };
+
+    // The tree view keeps the path line even when the selection has no
+    // path; the raw view has one only for a line that belongs to a node.
+    let has_path = inner.height > 3
+        && match state.view_mode {
+            SourceViewMode::Tree => true,
+            SourceViewMode::Raw => state.json_tree.is_some() && !selected_path(state).is_empty(),
+        };
+    let (path, rows) = if has_path {
+        let (path, rest) = split_first_row(inner);
+        (Some(path), rest)
+    } else {
+        (None, inner)
+    };
+
+    PanelLayout {
+        summary,
+        path,
+        rows,
+    }
+}
+
+/// Bring a panel's state up to date for a frame that draws it at `area`:
+/// the row list, the selection, the change positions the summary line
+/// shows, and the scroll position, which keeps the selection among the rows
+/// the panel has room for.
+pub fn prepare_source_panel(state: &mut SourcePanelState, area: Rect) {
+    // The selection first: the raw view's layout depends on it.
+    state.clamp_selection_to_rows();
+    let layout = panel_layout(state, area);
+    if layout.summary.is_some()
+        && state.change_indices.is_empty()
+        && !state.change_annotations.is_empty()
+    {
+        // Built lazily on the first n/N press otherwise, but the summary
+        // line needs them at once.
+        state.build_change_indices();
+    }
+    state.scroll_to_selection(layout.rows.height as usize);
+}
+
+/// Draw the path line: the end of the path when it is too long.
+fn render_path_line(
+    frame: &mut Frame,
+    area: Rect,
+    path: String,
+    scheme: &crate::tui::theme::ColorScheme,
+) {
+    if path.is_empty() {
+        return;
+    }
+    let width = area.width as usize;
+    let shown = if UnicodeWidthStr::width(path.as_str()) > width {
+        // Take chars from the end, measured by display width
+        let target = width.saturating_sub(3);
+        let mut taken = 0;
+        let trimmed: String = path
+            .chars()
+            .rev()
+            .take_while(|ch| {
+                let w = UnicodeWidthChar::width(*ch).unwrap_or(1);
+                if taken + w > target {
+                    return false;
+                }
+                taken += w;
+                true
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        format!("...{trimmed}")
+    } else {
+        path
+    };
+    render_str(
+        frame.buffer_mut(),
+        area.x,
+        area.y,
+        &shown,
+        area.width,
+        Style::default().fg(scheme.text_muted).italic(),
+    );
+}
+
 /// Render the JSON tree view.
 fn render_source_tree(
     frame: &mut Frame,
     area: Rect,
-    state: &mut SourcePanelState,
+    state: &SourcePanelState,
     title: &str,
     is_focused: bool,
 ) {
@@ -190,8 +338,8 @@ fn render_source_tree(
     let preliminary_inner = preliminary_block.inner(area);
     drop(preliminary_block);
 
-    // Pre-compute item count for status bar
-    state.ensure_flat_cache();
+    // Item count for status bar (the row list is brought up to date by
+    // prepare_source_panel)
     let pre_item_count = state.cached_flat_items.len();
     let percent = ((state.selected + 1) * 100)
         .checked_div(pre_item_count)
@@ -247,92 +395,20 @@ fn render_source_tree(
         return;
     }
 
-    // State should be pre-computed via prepare_source_render() before frame render
+    // State is pre-computed by prepare_source_panel() before the frame
     let item_count = state.cached_flat_items.len();
 
-    // Change summary bar (only in diff mode with sufficient height)
-    let (summary_area, inner) = if !state.change_annotations.is_empty() && inner.height > 5 {
-        (
-            Some(Rect {
-                x: inner.x,
-                y: inner.y,
-                width: inner.width,
-                height: 1,
-            }),
-            Rect {
-                x: inner.x,
-                y: inner.y + 1,
-                width: inner.width,
-                height: inner.height.saturating_sub(1),
-            },
-        )
-    } else {
-        (None, inner)
-    };
-
-    if let Some(sa) = summary_area {
-        // Ensure change_indices is populated (lazily built on first n/N press,
-        // but the summary bar needs it immediately)
-        if state.change_indices.is_empty() && !state.change_annotations.is_empty() {
-            state.build_change_indices();
-        }
-        render_change_summary_bar(frame, sa, state, item_count, &scheme);
+    let layout = panel_layout(state, area);
+    if let Some(summary_area) = layout.summary {
+        render_change_summary_bar(frame, summary_area, state, item_count, &scheme);
     }
+    if let Some(path_area) = layout.path {
+        render_path_line(frame, path_area, selected_path(state), &scheme);
+    }
+    let inner = layout.rows;
 
-    // Render JSON path breadcrumb
-    let inner = if inner.height > 3 {
-        let breadcrumb = state
-            .cached_flat_items
-            .get(state.selected)
-            .map_or_else(String::new, |selected_item| {
-                breadcrumb_from_node_id(&selected_item.node_id)
-            });
-        if !breadcrumb.is_empty() {
-            let bc_style = Style::default().fg(scheme.text_muted).italic();
-            let bc_width = inner.width as usize;
-            let bc_display = if UnicodeWidthStr::width(breadcrumb.as_str()) > bc_width {
-                // Take chars from the end, measured by display width
-                let target = bc_width.saturating_sub(3);
-                let mut width = 0;
-                let trimmed: String = breadcrumb
-                    .chars()
-                    .rev()
-                    .take_while(|ch| {
-                        let w = UnicodeWidthChar::width(*ch).unwrap_or(1);
-                        if width + w > target {
-                            return false;
-                        }
-                        width += w;
-                        true
-                    })
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                    .collect();
-                format!("...{trimmed}")
-            } else {
-                breadcrumb
-            };
-            render_str(
-                frame.buffer_mut(),
-                inner.x,
-                inner.y,
-                &bc_display,
-                inner.width,
-                bc_style,
-            );
-        }
-        Rect {
-            x: inner.x,
-            y: inner.y + 1,
-            width: inner.width,
-            height: inner.height - 1,
-        }
-    } else {
-        inner
-    };
-
-    // Scroll/viewport already adjusted by prepare_source_render()
+    // Scroll/viewport already adjusted by prepare_source_panel(), for
+    // these same rows
     let visible_height = inner.height as usize;
 
     // When the scrollbar will render it overdraws the last column AFTER the
@@ -377,6 +453,13 @@ fn render_source_tree(
             let style = Style::default()
                 .fg(scheme.muted)
                 .add_modifier(Modifier::DIM);
+            // A gap row can be selected: show the cursor on it, as on a
+            // collapsed placeholder.
+            let style = if is_selected {
+                style.add_modifier(Modifier::REVERSED)
+            } else {
+                style
+            };
             // Gutter space + indent to align with component depth
             let indent = "      ";
             let display = format!("{indent}{}", item.display_key);
@@ -769,7 +852,7 @@ fn render_source_tree(
 fn render_source_raw(
     frame: &mut Frame,
     area: Rect,
-    state: &mut SourcePanelState,
+    state: &SourcePanelState,
     title: &str,
     is_focused: bool,
 ) {
@@ -834,87 +917,16 @@ fn render_source_raw(
         return;
     }
 
-    // State should be pre-computed via prepare_source_render() before frame render
-
-    // Change summary bar (only in diff mode with sufficient height)
-    let (summary_area, inner) = if !state.change_annotations.is_empty() && inner.height > 5 {
-        (
-            Some(Rect {
-                x: inner.x,
-                y: inner.y,
-                width: inner.width,
-                height: 1,
-            }),
-            Rect {
-                x: inner.x,
-                y: inner.y + 1,
-                width: inner.width,
-                height: inner.height.saturating_sub(1),
-            },
-        )
-    } else {
-        (None, inner)
-    };
-
-    if let Some(sa) = summary_area {
-        if state.change_indices.is_empty() && !state.change_annotations.is_empty() {
-            state.build_change_indices();
-        }
-        render_change_summary_bar(frame, sa, state, total_lines, &scheme);
+    // State is pre-computed by prepare_source_panel() before the frame
+    let layout = panel_layout(state, area);
+    if let Some(summary_area) = layout.summary {
+        render_change_summary_bar(frame, summary_area, state, total_lines, &scheme);
     }
-
-    // Breadcrumb bar for raw mode (like tree view has)
-    let inner = if inner.height > 3 && has_json_tree {
-        let breadcrumb = state
-            .raw_line_node_ids
-            .get(state.selected)
-            .filter(|nid| !nid.is_empty())
-            .map_or_else(String::new, |nid| breadcrumb_from_node_id(nid));
-        if !breadcrumb.is_empty() {
-            let bc_style = Style::default().fg(scheme.text_muted).italic();
-            let bc_width = inner.width as usize;
-            let bc_display = if UnicodeWidthStr::width(breadcrumb.as_str()) > bc_width {
-                let target = bc_width.saturating_sub(3);
-                let mut width = 0;
-                let trimmed: String = breadcrumb
-                    .chars()
-                    .rev()
-                    .take_while(|ch| {
-                        let w = UnicodeWidthChar::width(*ch).unwrap_or(1);
-                        if width + w > target {
-                            return false;
-                        }
-                        width += w;
-                        true
-                    })
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                    .collect();
-                format!("...{trimmed}")
-            } else {
-                breadcrumb
-            };
-            render_str(
-                frame.buffer_mut(),
-                inner.x,
-                inner.y,
-                &bc_display,
-                inner.width,
-                bc_style,
-            );
-            Rect {
-                x: inner.x,
-                y: inner.y + 1,
-                width: inner.width,
-                height: inner.height - 1,
-            }
-        } else {
-            inner
-        }
-    } else {
-        inner
-    };
+    // Path line for raw mode (like tree view has)
+    if let Some(path_area) = layout.path {
+        render_path_line(frame, path_area, selected_path(state), &scheme);
+    }
+    let inner = layout.rows;
 
     let visible_height = inner.height as usize;
 
@@ -1333,17 +1345,21 @@ fn shorten_path_label(label: &str, max_len: usize) -> String {
 /// Build the list of visible raw line indices, skipping folded interiors.
 /// Starts from the scroll region around `state.selected` and returns up to
 /// `visible_height` line indices.
-fn build_visible_lines(state: &mut SourcePanelState, visible_height: usize) -> Vec<usize> {
+fn build_visible_lines(state: &SourcePanelState, visible_height: usize) -> Vec<usize> {
     if state.folded_lines.is_empty() {
-        // Fast path: no folds, use simple range
+        // Fast path: no folds, use simple range. prepare_source_panel() has
+        // scrolled the state for this height; the same rule is applied here
+        // without storing it, so the selection is drawn whatever it was
+        // prepared for.
+        let mut scroll_offset = state.scroll_offset;
         if visible_height > 0 {
-            if state.selected >= state.scroll_offset + visible_height {
-                state.scroll_offset = state.selected.saturating_sub(visible_height - 1);
-            } else if state.selected < state.scroll_offset {
-                state.scroll_offset = state.selected;
+            if state.selected >= scroll_offset + visible_height {
+                scroll_offset = state.selected.saturating_sub(visible_height - 1);
+            } else if state.selected < scroll_offset {
+                scroll_offset = state.selected;
             }
         }
-        return (state.scroll_offset..)
+        return (scroll_offset..)
             .take(visible_height)
             .take_while(|&i| i < state.raw_lines.len())
             .collect();

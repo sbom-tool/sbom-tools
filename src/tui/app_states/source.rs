@@ -1130,53 +1130,41 @@ impl SourcePanelState {
         self.compact_mode = !self.compact_mode;
     }
 
-    /// Pre-compute render state before frame render to avoid mutations during rendering.
-    /// Call this before `render_source_panel()` to fix flickering caused by
-    /// state mutations inside the render path.
-    pub fn prepare_source_render(&mut self, viewport_height: usize) {
+    /// Bring the row list up to date and keep the selection on a row that
+    /// exists.
+    pub(crate) fn clamp_selection_to_rows(&mut self) {
         self.ensure_flat_cache();
 
-        match self.view_mode {
-            SourceViewMode::Tree => {
-                let item_count = self.cached_flat_items.len();
-                self.visible_count = item_count;
+        let rows = match self.view_mode {
+            SourceViewMode::Tree => self.cached_flat_items.len(),
+            SourceViewMode::Raw => self.raw_lines.len(),
+        };
+        self.visible_count = rows;
+        if self.selected >= rows && rows > 0 {
+            self.selected = rows - 1;
+        }
+    }
 
-                // Clamp selection
-                if self.selected >= item_count && item_count > 0 {
-                    self.selected = item_count - 1;
-                }
-
-                // Scroll adjustment
-                if viewport_height > 0 {
-                    if self.selected >= self.scroll_offset + viewport_height {
-                        self.scroll_offset = self.selected.saturating_sub(viewport_height - 1);
-                    } else if self.selected < self.scroll_offset {
-                        self.scroll_offset = self.selected;
-                    }
-                }
-
-                self.viewport_height = viewport_height;
-            }
-            SourceViewMode::Raw => {
-                self.visible_count = self.raw_lines.len();
-
-                // Clamp selection
-                if self.selected >= self.raw_lines.len() && !self.raw_lines.is_empty() {
-                    self.selected = self.raw_lines.len() - 1;
-                }
-
-                // Scroll adjustment (for non-folded fast path)
-                if self.folded_lines.is_empty() && viewport_height > 0 {
-                    if self.selected >= self.scroll_offset + viewport_height {
-                        self.scroll_offset = self.selected.saturating_sub(viewport_height - 1);
-                    } else if self.selected < self.scroll_offset {
-                        self.scroll_offset = self.selected;
-                    }
-                }
-
-                self.viewport_height = viewport_height;
+    /// Scroll so that the selection is among the `viewport_height` rows
+    /// shown, and remember that height for the page keys. The height is
+    /// what the panel has room for (`prepare_source_panel` works it out from
+    /// the panel's area), not the height of the panel.
+    ///
+    /// The raw view with folded regions is not scrolled by an offset: its
+    /// renderer windows the lines that are left around the selection.
+    pub(crate) fn scroll_to_selection(&mut self, viewport_height: usize) {
+        let by_offset = match self.view_mode {
+            SourceViewMode::Tree => true,
+            SourceViewMode::Raw => self.folded_lines.is_empty(),
+        };
+        if by_offset && viewport_height > 0 {
+            if self.selected >= self.scroll_offset + viewport_height {
+                self.scroll_offset = self.selected.saturating_sub(viewport_height - 1);
+            } else if self.selected < self.scroll_offset {
+                self.scroll_offset = self.selected;
             }
         }
+        self.viewport_height = viewport_height;
     }
 
     pub fn toggle_view_mode(&mut self) {
@@ -2266,10 +2254,11 @@ impl SourceDiffState {
         self.detail_scroll = 0;
     }
 
-    /// Get details for the currently selected item in the active panel.
-    pub fn get_selected_detail(&mut self) -> Option<String> {
-        let panel = self.active_panel_mut();
-        panel.ensure_flat_cache();
+    /// The details of the selected item of the active panel, read from the
+    /// row list as it stands (a frame's prepare step brings it up to date).
+    #[must_use]
+    pub fn selected_detail(&self) -> Option<String> {
+        let panel = self.active_panel();
         let item = panel.cached_flat_items.get(panel.selected)?;
         let mut lines = Vec::new();
         lines.push(format!("Path: {}", item.node_id));
@@ -2316,6 +2305,17 @@ impl SourceDiffState {
         self.old_panel.ensure_flat_cache();
         self.new_panel.ensure_flat_cache();
 
+        // Align lists that have no gap rows. A panel whose list was not
+        // rebuilt still has those of the last alignment; aligning on top of
+        // them gave it its gap rows twice, and counted them into the gaps of
+        // the other panel.
+        let gaps_before = [&self.old_panel, &self.new_panel].map(gap_row_positions);
+        for panel in [&mut self.old_panel, &mut self.new_panel] {
+            panel
+                .cached_flat_items
+                .retain(|item| !item.node_id.starts_with("__gap_"));
+        }
+
         // Collect component-level entries from each panel (depth 2, under root.components)
         // Each entry is (flat_index, node_id, component_status)
         let old_comp_entries: Vec<(usize, String, Option<SourceChangeStatus>)> = self
@@ -2349,10 +2349,6 @@ impl SourceDiffState {
                 (i, item.node_id.clone(), status)
             })
             .collect();
-
-        if old_comp_entries.is_empty() && new_comp_entries.is_empty() {
-            return;
-        }
 
         // Count how many visible rows each component occupies (component item + expanded children)
         let old_comp_spans =
@@ -2430,8 +2426,31 @@ impl SourceDiffState {
         self.old_panel.visible_count = self.old_panel.cached_flat_items.len();
         self.new_panel.visible_count = self.new_panel.cached_flat_items.len();
 
+        // The change positions are row numbers: they hold for a panel whose
+        // gap rows are where they were, and are built again for the other.
+        for (panel, before) in [&mut self.old_panel, &mut self.new_panel]
+            .into_iter()
+            .zip(gaps_before)
+        {
+            if gap_row_positions(panel) != before {
+                panel.change_indices.clear();
+                panel.current_change_idx = None;
+            }
+        }
+
         self.alignment_applied = true;
     }
+}
+
+/// The row numbers of a panel's gap rows.
+fn gap_row_positions(panel: &SourcePanelState) -> Vec<usize> {
+    panel
+        .cached_flat_items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item.node_id.starts_with("__gap_"))
+        .map(|(row, _)| row)
+        .collect()
 }
 
 /// Compute how many flat items each component occupies (1 if collapsed, more if expanded).
