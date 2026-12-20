@@ -1361,6 +1361,10 @@ impl CycloneDxParser {
             }
         }
         vuln_ref.description = super::capped_description(&vuln.description);
+        // `created` is when the record entered its database, not when it
+        // was published: it is not taken for the publication date.
+        vuln_ref.published = vuln.published.as_deref().and_then(vulnerability_date);
+        vuln_ref.modified = vuln.updated.as_deref().and_then(vulnerability_date);
 
         // Parse CVSS scores
         if let Some(ratings) = &vuln.ratings {
@@ -3550,6 +3554,11 @@ struct CdxVulnerability {
     workaround: Option<String>,
     ratings: Option<Vec<CdxRating>>,
     cwes: Option<Vec<u32>>,
+    /// When the record was first published (CycloneDX 1.4+): the day the
+    /// remediation deadline counts from.
+    published: Option<String>,
+    /// When the record was last updated (CycloneDX 1.4+).
+    updated: Option<String>,
     affects: Option<Vec<CdxAffects>>,
     analysis: Option<CdxAnalysis>,
 }
@@ -4628,6 +4637,8 @@ struct CdxVulnerabilityXml {
     workaround: Option<String>,
     ratings: Option<CdxRatingsXml>,
     cwes: Option<CdxCwesXml>,
+    published: Option<String>,
+    updated: Option<String>,
     affects: Option<CdxAffectsXml>,
     analysis: Option<CdxAnalysisXml>,
 }
@@ -4702,6 +4713,8 @@ impl From<CdxVulnerabilityXml> for CdxVulnerability {
             workaround: xml.workaround,
             ratings: xml.ratings.map(|r| r.rating),
             cwes: xml.cwes.map(|c| c.cwe),
+            published: xml.published,
+            updated: xml.updated,
             affects: xml.affects.map(|a| {
                 a.target
                     .into_iter()
@@ -4719,6 +4732,18 @@ impl From<CdxVulnerabilityXml> for CdxVulnerability {
             }),
         }
     }
+}
+
+/// A date of a vulnerability record: an RFC 3339 timestamp, or a date
+/// without a time (some producers write one), read as the start of that day
+/// in UTC. Anything else is no date.
+fn vulnerability_date(text: &str) -> Option<jiff::Timestamp> {
+    let text = text.trim();
+    crate::utils::time::parse_rfc3339(text).ok().or_else(|| {
+        crate::utils::time::parse_date(text)
+            .ok()
+            .map(crate::utils::time::midnight_utc)
+    })
 }
 
 /// Services wrapper element for XML format
