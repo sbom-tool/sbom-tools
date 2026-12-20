@@ -252,18 +252,18 @@ fn the_json_report_written_to_a_writer_is_the_report_returned_as_a_string() {
             .expect("the report to a writer");
         let written = String::from_utf8(written).expect("UTF-8");
 
-        // `generated_at` is read from the clock in each call.
-        let parse = |report: &str| -> serde_json::Value {
-            let mut value: serde_json::Value =
+        // `generated_at` is read from the clock in each call, and its text
+        // gets longer or shorter as the fractional seconds change. Replace
+        // that one value, then require the bytes to match.
+        let redact = |report: &str| -> String {
+            let value: serde_json::Value =
                 serde_json::from_str(report).expect("the report is valid JSON");
-            value["metadata"]
-                .as_object_mut()
-                .expect("metadata")
-                .remove("generated_at");
-            value
+            let stamp = value["metadata"]["generated_at"]
+                .as_str()
+                .expect("generated_at");
+            report.replacen(stamp, "TIMESTAMP", 1)
         };
-        assert_eq!(parse(&written), parse(&returned));
-        assert_eq!(written.len(), returned.len());
+        assert_eq!(redact(&written), redact(&returned));
     }
 }
 
