@@ -313,23 +313,30 @@ pub(crate) fn build_unified_entries(result: &DiffResult) -> Vec<UnifiedEntry> {
         });
     }
 
-    // 2. Match removed+added by name to find upgrades/downgrades
-    let mut matched_added: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    // 2. Match removed+added by name to find upgrades/downgrades: each
+    // removed component takes the first added component of its name (case
+    // ignored) that no earlier one took. The added components wait in a
+    // queue per name, so a removed component finds its match without
+    // scanning the others.
+    let added = &result.components.added;
+    let mut waiting: std::collections::HashMap<String, std::collections::VecDeque<usize>> =
+        std::collections::HashMap::new();
+    for (idx, added_comp) in added.iter().enumerate() {
+        waiting
+            .entry(added_comp.name.to_lowercase())
+            .or_default()
+            .push_back(idx);
+    }
+    let mut matched_added = vec![false; added.len()];
 
     for removed_comp in &result.components.removed {
-        let removed_name_lower = removed_comp.name.to_lowercase();
-        // Find matching added component by name (case-insensitive)
-        let matched = result
-            .components
-            .added
-            .iter()
-            .enumerate()
-            .find(|(idx, added_comp)| {
-                !matched_added.contains(idx) && added_comp.name.to_lowercase() == removed_name_lower
-            });
+        let matched = waiting
+            .get_mut(&removed_comp.name.to_lowercase())
+            .and_then(std::collections::VecDeque::pop_front);
 
-        if let Some((idx, added_comp)) = matched {
-            matched_added.insert(idx);
+        if let Some(idx) = matched {
+            matched_added[idx] = true;
+            let added_comp = &added[idx];
             let change_type = match (
                 removed_comp.old_version.as_deref(),
                 added_comp.new_version.as_deref(),
@@ -358,8 +365,8 @@ pub(crate) fn build_unified_entries(result: &DiffResult) -> Vec<UnifiedEntry> {
     }
 
     // 3. Remaining unmatched added
-    for (idx, comp) in result.components.added.iter().enumerate() {
-        if !matched_added.contains(&idx) {
+    for (idx, comp) in added.iter().enumerate() {
+        if !matched_added[idx] {
             entries.push(UnifiedEntry {
                 name: comp.name.clone(),
                 old_version: None,
@@ -370,11 +377,8 @@ pub(crate) fn build_unified_entries(result: &DiffResult) -> Vec<UnifiedEntry> {
     }
 
     // 4. Sort: upgrades with MAJOR first, then minor, patch, downgrades, modified, removed, added
-    entries.sort_by(|a, b| {
-        let priority_a = unified_sort_key(a);
-        let priority_b = unified_sort_key(b);
-        priority_a.cmp(&priority_b)
-    });
+    // The key is built once for each entry, not at every comparison.
+    entries.sort_by_cached_key(unified_sort_key);
 
     entries
 }
@@ -1699,5 +1703,234 @@ mod context_bar_tests {
         let fitted = fit_segments(segments, 120);
         let text: String = Line::from(fitted).to_string();
         assert!(text.contains('S') && text.contains('F'));
+    }
+}
+
+#[cfg(test)]
+mod unified_entries_tests {
+    use super::*;
+    use crate::diff::ComponentChange;
+    use crate::model::Component;
+
+    fn component(name: &str, version: &str, index: usize) -> Component {
+        Component::new(name.to_string(), format!("ref-{index}")).with_version(version.to_string())
+    }
+
+    /// A diff with these removed and added components, `(name, version)`.
+    fn diff_of(removed: &[(&str, &str)], added: &[(&str, &str)]) -> DiffResult {
+        let mut result = DiffResult::new();
+        for (index, (name, version)) in removed.iter().enumerate() {
+            result.components.removed.push(ComponentChange::removed(
+                &component(name, version, index),
+                1,
+            ));
+        }
+        for (index, (name, version)) in added.iter().enumerate() {
+            result
+                .components
+                .added
+                .push(ComponentChange::added(&component(name, version, index), 1));
+        }
+        result
+    }
+
+    type Row = (String, Option<String>, Option<String>, UnifiedChangeType);
+
+    fn rows(entries: &[UnifiedEntry]) -> Vec<Row> {
+        entries
+            .iter()
+            .map(|entry| {
+                (
+                    entry.name.clone(),
+                    entry.old_version.clone(),
+                    entry.new_version.clone(),
+                    entry.change_type,
+                )
+            })
+            .collect()
+    }
+
+    /// The rows by the rule itself, written out the slow way: each removed
+    /// component, in order, takes the first added component of its name
+    /// (case ignored) that no earlier one took.
+    fn rows_by_scanning(result: &DiffResult) -> Vec<Row> {
+        let mut rows: Vec<Row> = Vec::new();
+        let mut taken = vec![false; result.components.added.len()];
+        for removed in &result.components.removed {
+            let found = result
+                .components
+                .added
+                .iter()
+                .enumerate()
+                .find(|(index, added)| {
+                    !taken[*index] && added.name.to_lowercase() == removed.name.to_lowercase()
+                });
+            match found {
+                Some((index, added)) => {
+                    taken[index] = true;
+                    let change =
+                        match (removed.old_version.as_deref(), added.new_version.as_deref()) {
+                            (Some(old), Some(new))
+                                if detect_version_downgrade(old, new)
+                                    == VersionChange::Downgrade =>
+                            {
+                                UnifiedChangeType::Downgrade
+                            }
+                            _ => UnifiedChangeType::Upgrade,
+                        };
+                    rows.push((
+                        removed.name.clone(),
+                        removed.old_version.clone(),
+                        added.new_version.clone(),
+                        change,
+                    ));
+                }
+                None => rows.push((
+                    removed.name.clone(),
+                    removed.old_version.clone(),
+                    None,
+                    UnifiedChangeType::Removed,
+                )),
+            }
+        }
+        for (index, added) in result.components.added.iter().enumerate() {
+            if !taken[index] {
+                rows.push((
+                    added.name.clone(),
+                    None,
+                    added.new_version.clone(),
+                    UnifiedChangeType::Added,
+                ));
+            }
+        }
+        // The builder's order, by the same key, with a stable sort.
+        let mut entries: Vec<UnifiedEntry> = rows
+            .into_iter()
+            .map(
+                |(name, old_version, new_version, change_type)| UnifiedEntry {
+                    name,
+                    old_version,
+                    new_version,
+                    change_type,
+                },
+            )
+            .collect();
+        entries.sort_by(|a, b| unified_sort_key(a).cmp(&unified_sort_key(b)));
+        self::rows(&entries)
+    }
+
+    #[test]
+    fn a_removed_component_takes_the_first_added_one_of_its_name() {
+        let result = diff_of(
+            &[
+                ("lodash", "4.17.20"),
+                ("Left-Pad", "1.0.0"),
+                ("gone", "1.0.0"),
+            ],
+            &[
+                ("new", "0.1.0"),
+                ("left-pad", "1.3.0"),
+                ("lodash", "4.17.21"),
+                ("lodash", "5.0.0"),
+            ],
+        );
+
+        let entries = build_unified_entries(&result);
+
+        let some = |text: &str| Some(text.to_string());
+        assert_eq!(
+            rows(&entries),
+            [
+                // Upgrades first, the larger bump first.
+                (
+                    "Left-Pad".to_string(),
+                    some("1.0.0"),
+                    some("1.3.0"),
+                    UnifiedChangeType::Upgrade
+                ),
+                (
+                    "lodash".to_string(),
+                    some("4.17.20"),
+                    some("4.17.21"),
+                    UnifiedChangeType::Upgrade
+                ),
+                (
+                    "gone".to_string(),
+                    some("1.0.0"),
+                    None,
+                    UnifiedChangeType::Removed
+                ),
+                // The second `lodash` was taken by no removed component.
+                (
+                    "lodash".to_string(),
+                    None,
+                    some("5.0.0"),
+                    UnifiedChangeType::Added
+                ),
+                (
+                    "new".to_string(),
+                    None,
+                    some("0.1.0"),
+                    UnifiedChangeType::Added
+                ),
+            ]
+        );
+    }
+
+    /// Names that repeat, in several spellings, on both sides: the rows are
+    /// those the rule gives when it is applied by scanning.
+    #[test]
+    fn the_rows_are_those_of_a_scan_for_each_removed_component() {
+        let names = ["alpha", "Alpha", "ALPHA", "beta", "Beta", "gamma", "delta"];
+        let pick = |seed: usize| -> (&str, String) {
+            let name = names[(seed * 7 + seed / 3) % names.len()];
+            (
+                name,
+                format!("{}.{}.{}", seed % 3, (seed * 5) % 4, seed % 7),
+            )
+        };
+        let removed: Vec<(&str, String)> = (0..60).map(pick).collect();
+        let added: Vec<(&str, String)> = (100..175).map(pick).collect();
+        let removed: Vec<(&str, &str)> = removed.iter().map(|(n, v)| (*n, v.as_str())).collect();
+        let added: Vec<(&str, &str)> = added.iter().map(|(n, v)| (*n, v.as_str())).collect();
+        let result = diff_of(&removed, &added);
+
+        assert_eq!(
+            rows(&build_unified_entries(&result)),
+            rows_by_scanning(&result)
+        );
+    }
+
+    /// Two SBOMs with little in common give a diff of thousands of removed
+    /// and added components. Pairing them took a scan of every added
+    /// component for each removed one, and it ran for every frame: 0.15 s
+    /// a frame at 2,000 of each, a hundred times that at 20,000.
+    #[test]
+    fn twenty_thousand_removed_and_added_components_are_paired_at_once() {
+        let removed: Vec<(String, String)> = (0..20_000)
+            .map(|i| (format!("removed-package-{i}"), format!("1.{i}.0")))
+            .collect();
+        let added: Vec<(String, String)> = (0..20_000)
+            .map(|i| (format!("added-package-{i}"), format!("2.{i}.0")))
+            .collect();
+        let removed: Vec<(&str, &str)> = removed
+            .iter()
+            .map(|(n, v)| (n.as_str(), v.as_str()))
+            .collect();
+        let added: Vec<(&str, &str)> = added
+            .iter()
+            .map(|(n, v)| (n.as_str(), v.as_str()))
+            .collect();
+        let result = diff_of(&removed, &added);
+
+        let started = std::time::Instant::now();
+        let entries = build_unified_entries(&result);
+        let took = started.elapsed();
+
+        assert_eq!(entries.len(), 40_000);
+        assert!(
+            took < std::time::Duration::from_secs(5),
+            "pairing 20,000 removed with 20,000 added components took {took:?}"
+        );
     }
 }

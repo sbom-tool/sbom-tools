@@ -425,6 +425,56 @@ fn shortcuts_overlay_scrolls_when_clipped() {
     assert_eq!(app.overlays.shortcuts.scroll, 0);
 }
 
+/// The side-by-side rows come from the diff, which never changes while the
+/// app runs, and from the change-type filter. A frame is prepared for every
+/// key press and every tick, whichever tab is shown: it builds the rows when
+/// the filter changes, not each time.
+#[test]
+fn a_frame_does_not_rebuild_the_side_by_side_rows() {
+    use crate::diff::ChangeType;
+
+    let mut app = demo_app(TabKind::Summary);
+    app.prepare_render();
+    let aligned = app.side_by_side_state().aligned_rows.as_ptr();
+    let unified = app.side_by_side_state().unified_entries.as_ptr();
+    let rows = app.side_by_side_state().aligned_rows.len();
+    assert!(rows > 0 && !app.side_by_side_state().unified_entries.is_empty());
+
+    for _ in 0..3 {
+        app.prepare_render();
+    }
+    // A list that was built again is another allocation: the one it
+    // replaces is still alive while it is built.
+    let state = app.side_by_side_state();
+    assert_eq!(
+        state.aligned_rows.as_ptr(),
+        aligned,
+        "the aligned rows were rebuilt"
+    );
+    assert_eq!(
+        state.unified_entries.as_ptr(),
+        unified,
+        "the unified rows were rebuilt"
+    );
+
+    // The filter is the one thing the aligned rows depend on.
+    app.side_by_side_state_mut().filter.toggle_added();
+    app.prepare_render();
+    let state = app.side_by_side_state();
+    assert!(state.aligned_rows.len() < rows, "the filter left every row");
+    assert!(
+        state
+            .aligned_rows
+            .iter()
+            .all(|row| row.change_type != ChangeType::Added)
+    );
+    assert_eq!(state.total_rows, state.aligned_rows.len());
+
+    app.side_by_side_state_mut().filter.toggle_added();
+    app.prepare_render();
+    assert_eq!(app.side_by_side_state().aligned_rows.len(), rows);
+}
+
 #[test]
 fn sidebyside_aligned_navigation_wired_via_prepare_render() {
     use crate::tui::app_states::AlignmentMode;

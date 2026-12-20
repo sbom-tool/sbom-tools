@@ -106,7 +106,7 @@ impl ScrollSyncMode {
 }
 
 /// Filter for visible change types
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChangeTypeFilter {
     pub show_added: bool,
     pub show_removed: bool,
@@ -210,10 +210,18 @@ pub struct SideBySideState {
     pub detail_component_left: Option<String>,
     /// Selected component for detail modal (right side)
     pub detail_component_right: Option<String>,
-    /// Cached aligned rows (rebuilt each frame in `App::prepare_render`)
+    /// Cached aligned rows, built by `App::prepare_render` for
+    /// [`Self::aligned_rows_filter`]
     pub aligned_rows: Vec<AlignedRow>,
-    /// Cached unified entries (rebuilt each frame in `App::prepare_render`)
+    /// The filter [`Self::aligned_rows`] were built for; `None` until they
+    /// are built. `App::prepare_render` builds them again when the filter
+    /// is another one, not for every frame.
+    pub aligned_rows_filter: Option<ChangeTypeFilter>,
+    /// Cached unified entries, built by `App::prepare_render` once: they
+    /// come from the diff alone, which does not change while the app runs
     pub unified_entries: Vec<UnifiedEntry>,
+    /// Whether [`Self::unified_entries`] are built
+    pub unified_entries_built: bool,
     /// Visible row count of the aligned panels (content height minus context
     /// bar and borders; Unified subtracts 2 more for its header + separator).
     /// Set by the render path each frame; defaults to 20 before first render.
@@ -243,7 +251,9 @@ impl SideBySideState {
             detail_component_left: None,
             detail_component_right: None,
             aligned_rows: Vec::new(),
+            aligned_rows_filter: None,
             unified_entries: Vec::new(),
+            unified_entries_built: false,
             viewport_rows: 20,
         }
     }
