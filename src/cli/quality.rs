@@ -149,19 +149,18 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
         "the profile's compliance checks",
     );
 
-    #[cfg_attr(not(feature = "enrichment"), allow(unused_mut))]
     let mut parsed = parse_sbom_with_context(&config.sbom_path, false)?;
 
     // Enrich before scoring so Lifecycle (staleness/EOL) and VulnDocs (OSV/KEV)
     // categories reflect live data rather than only the static SBOM contents.
-    #[cfg(feature = "enrichment")]
-    {
-        if config.enrichment.any_source() {
-            let stats =
-                crate::pipeline::enrich_sbom_full(parsed.sbom_mut(), &config.enrichment, false);
-            for warning in &stats.warnings {
-                tracing::warn!("{warning}");
-            }
+    // A build without the `enrichment` feature runs no source and says so:
+    // the score is then of the SBOM as it was read.
+    if config.enrichment.any_source() {
+        let stats = crate::pipeline::enrich_sbom_full(parsed.sbom_mut(), &config.enrichment, false);
+        super::warn_enrichment_unavailable(&stats);
+        #[cfg(feature = "enrichment")]
+        for warning in &stats.warnings {
+            tracing::warn!("{warning}");
         }
     }
 

@@ -35,6 +35,16 @@ pub fn run_watch_loop(config: &WatchConfig) -> anyhow::Result<i32> {
 
     refuse_network_options_offline(config)?;
 
+    // A build without the `enrichment` feature runs no source. Say so before
+    // the first scan, as every command does: a watch that went on in silence
+    // would look as if its lookups had found nothing.
+    #[cfg(not(feature = "enrichment"))]
+    crate::cli::warn_enrichment_unavailable(&crate::pipeline::enrich_sbom_full(
+        &mut NormalizedSbom::default(),
+        &config.enrichment,
+        true,
+    ));
+
     let mut monitor = FileMonitor::new(config.watch_dirs.clone());
     let mut state = WatchState::new(config.max_snapshots);
     let mut sinks = build_alert_sinks(config)?;
