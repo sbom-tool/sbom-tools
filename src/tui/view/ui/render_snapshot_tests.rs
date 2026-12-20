@@ -2209,3 +2209,49 @@ fn model_detail_resolves_dataset_refs_and_scrolls() {
     let after = render_to_text(80, 24, |frame| render(frame, &mut app));
     assert_ne!(before, after, "J must scroll the model detail pane");
 }
+
+/// A component that states one licence twice (tools that list a licence per
+/// file do) was counted twice for it, so a licence could have more
+/// components than the SBOM has. The Overview drew a bar longer than its
+/// track for it and took the difference of the two lengths: a panic, on the
+/// first screen of `view`.
+#[test]
+fn overview_draws_a_license_stated_twice_by_one_component() {
+    use crate::model::{
+        CanonicalId, Component, DocumentMetadata, LicenseExpression, NormalizedSbom,
+    };
+
+    pin_theme();
+    let mut sbom = NormalizedSbom::new(DocumentMetadata::default());
+    let mut twice = Component::new("alpha".to_string(), "alpha".to_string());
+    for _ in 0..3 {
+        twice
+            .licenses
+            .add_declared(LicenseExpression::new("MIT".to_string()));
+    }
+    sbom.components
+        .insert(CanonicalId::from_name_version("alpha", None), twice);
+    sbom.components.insert(
+        CanonicalId::from_name_version("beta", None),
+        Component::new("beta".to_string(), "beta".to_string()),
+    );
+
+    let mut app = ViewApp::new(sbom, "", crate::model::BomProfile::Sbom);
+    app.active_tab = ViewTab::Overview;
+    for (width, height) in [(80, 24), (120, 40), (200, 60)] {
+        let text = render_to_text(width, height, |frame| render(frame, &mut app));
+        assert!(text.contains("MIT"), "{width}x{height}:\n{text}");
+    }
+    assert_eq!(
+        app.stats.license_counts.get("MIT"),
+        Some(&1),
+        "one component has the licence"
+    );
+
+    // A bar is never longer than its track, whatever the counts say.
+    app.stats.license_counts.insert("MIT".to_string(), 9);
+    for (width, height) in [(80, 24), (120, 40)] {
+        let text = render_to_text(width, height, |frame| render(frame, &mut app));
+        assert!(text.contains("MIT"), "{width}x{height}:\n{text}");
+    }
+}

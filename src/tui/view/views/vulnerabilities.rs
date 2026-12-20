@@ -354,7 +354,8 @@ fn render_severity_card(
     let bar_width = (area.width.saturating_sub(4)) as usize;
     let filled = (count * bar_width)
         .checked_div(total)
-        .map_or(0, |v| v.max(usize::from(count > 0)));
+        .map_or(0, |v| v.max(usize::from(count > 0)))
+        .min(bar_width);
 
     let mut lines = vec![Line::from(vec![Span::styled(
         format!(" {label} "),
