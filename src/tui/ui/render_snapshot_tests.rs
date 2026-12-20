@@ -5781,9 +5781,6 @@ fn dependencies_yank_copies_the_row_under_the_cursor() {
             render(frame, app);
         })
     };
-    // The row list is rebuilt before the graph it is built from, so it
-    // has the components from the second frame on.
-    let _ = draw(&mut app);
     let _ = draw(&mut app);
     // Open every component, so that its changed dependencies are rows too.
     let roots: Vec<String> = app
@@ -5829,4 +5826,34 @@ fn dependencies_yank_copies_the_row_under_the_cursor() {
         nodes.len(),
         wrong.join("\n")
     );
+}
+
+/// The Dependencies tree has its rows from the first frame. The row list
+/// was rebuilt before the graph it reads, so on the first frame it held
+/// the two header rows only: the cursor had no component to stand on and
+/// the detail panel nothing to show until something redrew the screen.
+#[test]
+fn the_dependency_tree_has_its_rows_on_the_first_frame() {
+    pin_theme();
+    let (mut diff, old_sbom, new_sbom) = demo_diff();
+    diff.dependencies.added = vec![crate::diff::DependencyChange {
+        from: "pkg-a".to_string(),
+        to: "lib-y".to_string(),
+        relationship: "depends-on".to_string(),
+        scope: None,
+        change_type: crate::diff::ChangeType::Added,
+    }];
+    let mut app = App::new_diff(diff, old_sbom, new_sbom, DEMO_OLD, DEMO_NEW);
+    app.active_tab = TabKind::Dependencies;
+
+    let _ = render_to_text(140, 40, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    let nodes = &app.dependencies_state().visible_nodes;
+    assert!(
+        nodes.iter().any(|node| node == "pkg-a"),
+        "after one frame the rows are {nodes:?}"
+    );
+    assert_eq!(app.dependencies_state().total, nodes.len());
 }
