@@ -368,6 +368,184 @@ fn seed_vex_enrichment(
     config
 }
 
+/// The SARIF options of the commands that write `-o sarif` (`diff`, `view`,
+/// `validate`, `quality`), defined once.
+#[derive(Args, Debug)]
+struct SarifArgs {
+    /// Directory the SBOM path in `-o sarif` output is relative to. Defaults
+    /// to the repository the SBOM file is in (the nearest ancestor holding a
+    /// `.git`), else the current directory. Only `-o sarif` reads it
+    #[arg(long, value_name = "DIR")]
+    sarif_base: Option<PathBuf>,
+
+    /// Code-scanning category of `-o sarif` output (its
+    /// `automationDetails.id`). Defaults to one per command and standard set
+    /// or profile, such as `sbom-tools/cra+ntia/`; give each SBOM its own
+    /// when one workflow uploads results for several SBOMs checked the same
+    /// way. Only `-o sarif` reads it
+    #[arg(long, value_name = "CATEGORY")]
+    sarif_category: Option<String>,
+
+    /// The most results one `-o sarif` run keeps (default 25000, the most
+    /// GitHub code scanning accepts; 0 keeps every result). Beyond it the
+    /// least severe are omitted, with a warning in the run and on stderr.
+    /// Only `-o sarif` reads it
+    #[arg(long, value_name = "N")]
+    sarif_max_results: Option<usize>,
+}
+
+impl SarifArgs {
+    /// `--sarif-base`, else the config file's.
+    fn base(&self, app: &AppConfig) -> Option<PathBuf> {
+        self.sarif_base
+            .clone()
+            .or_else(|| app.output.sarif_base.clone())
+    }
+
+    /// `--sarif-category`, else the config file's.
+    fn category(&self, app: &AppConfig) -> Option<String> {
+        self.sarif_category
+            .clone()
+            .or_else(|| app.output.sarif_category.clone())
+    }
+
+    /// `--sarif-max-results`, else the config file's.
+    fn max_results(&self, app: &AppConfig) -> Option<usize> {
+        self.sarif_max_results.or(app.output.sarif_max_results)
+    }
+}
+
+/// The matching preset and the vulnerability filters and gates `diff`,
+/// `diff-multi`, `timeline` and `matrix` take, defined once so the four
+/// accept them, and read them over the config file, identically.
+#[derive(Args, Debug)]
+struct ComparisonArgs {
+    /// Fuzzy matching preset
+    #[arg(long, value_enum, default_value_t = FuzzyPreset::Strict)]
+    fuzzy_preset: FuzzyPreset,
+
+    /// Exit with code 2 if new vulnerabilities are introduced
+    #[arg(long)]
+    fail_on_vuln: bool,
+
+    /// Exit with code 1 if any changes detected (without this flag, changes
+    /// still exit 0)
+    #[arg(long)]
+    fail_on_change: bool,
+
+    /// Filter by minimum severity (critical, high, medium, low)
+    #[arg(long)]
+    severity: Option<String>,
+
+    /// Exclude vulnerabilities with VEX status `not_affected` or fixed
+    #[arg(long, alias = "exclude-vex-not-affected")]
+    exclude_vex_resolved: bool,
+
+    /// Exit with code 4 if introduced vulnerabilities lack VEX statements (CI gate)
+    #[arg(long)]
+    fail_on_vex_gap: bool,
+}
+
+impl ComparisonArgs {
+    /// The matching preset: the flag when it was given, else the config
+    /// file's.
+    fn fuzzy_preset(&self, sub: Option<&ArgMatches>, app: &AppConfig) -> FuzzyPreset {
+        resolve(
+            self.fuzzy_preset.clone(),
+            arg_was_set_sub(sub, "fuzzy_preset"),
+            Some(app.matching.fuzzy_preset.clone()),
+        )
+    }
+
+    /// The filters and the VEX gate, each flag over the config file's
+    /// setting. The settings only `diff` has are left at their defaults.
+    fn filtering(&self, app: &AppConfig) -> FilterConfig {
+        FilterConfig {
+            min_severity: self
+                .severity
+                .clone()
+                .or_else(|| app.filtering.min_severity.clone()),
+            exclude_vex_resolved: resolve_bool(
+                self.exclude_vex_resolved,
+                app.filtering.exclude_vex_resolved,
+            ),
+            fail_on_vex_gap: resolve_bool(self.fail_on_vex_gap, app.filtering.fail_on_vex_gap),
+            ..Default::default()
+        }
+    }
+
+    /// The gates on changes and on vulnerabilities, and `--quiet`, each over
+    /// the config file's setting. The settings only `diff` has are left at
+    /// their defaults.
+    fn behavior(&self, quiet: bool, app: &AppConfig) -> BehaviorConfig {
+        BehaviorConfig {
+            fail_on_vuln: resolve_bool(self.fail_on_vuln, app.behavior.fail_on_vuln),
+            fail_on_change: resolve_bool(self.fail_on_change, app.behavior.fail_on_change),
+            quiet: resolve_bool(quiet, app.behavior.quiet),
+            ..Default::default()
+        }
+    }
+}
+
+/// The graph-diff options `diff`, `diff-multi`, `timeline` and `matrix`
+/// take, defined once so the four accept them, and combine them with the
+/// config file, identically.
+#[derive(Args, Debug)]
+struct GraphDiffArgs {
+    /// Enable graph-aware diffing (detect reparenting, depth changes)
+    #[arg(long)]
+    graph_diff: bool,
+
+    /// Maximum depth for graph analysis (0 = unlimited). Applies to a graph
+    /// diff switched on by --graph-diff or by the config file
+    #[arg(long, default_value = "0")]
+    graph_max_depth: u32,
+
+    /// Minimum impact level to include in graph diff output (low, medium, high, critical)
+    #[arg(long, default_value = "low", value_parser = ["low", "medium", "high", "critical"])]
+    graph_impact_threshold: String,
+
+    /// Comma-separated list of relationship types to include in graph diff
+    /// (e.g., "DependsOn,DevDependsOn"). Empty = all types.
+    #[arg(long)]
+    graph_relations: Option<String>,
+}
+
+impl GraphDiffArgs {
+    /// The graph options of a run: the config file's `graph_diff:` block,
+    /// with each flag given on the command line over its own setting.
+    ///
+    /// `--graph-diff` switches the analysis on with both detections, as its
+    /// help says. It does not reset the limits the file sets, and a limit
+    /// given as a flag applies whichever of the two switched the analysis
+    /// on.
+    fn config(
+        &self,
+        sub: Option<&ArgMatches>,
+        file: &GraphAwareDiffConfig,
+    ) -> GraphAwareDiffConfig {
+        let mut config = file.clone();
+        if self.graph_diff {
+            config.enabled = true;
+            config.detect_reparenting = true;
+            config.detect_depth_changes = true;
+        }
+        if arg_was_set_sub(sub, "graph_max_depth") {
+            config.max_depth = self.graph_max_depth;
+        }
+        if arg_was_set_sub(sub, "graph_impact_threshold") {
+            config.impact_threshold = Some(self.graph_impact_threshold.clone());
+        }
+        if let Some(relations) = &self.graph_relations {
+            config.relation_filter = relations
+                .split(',')
+                .map(|relation| relation.trim().to_string())
+                .collect();
+        }
+        config
+    }
+}
+
 /// The compliance inputs every compliance-checking command takes (`validate`,
 /// `quality`, `view`, `diff`, `cra-docs`, and `timeline` for its compliance
 /// trend), defined once so the commands accept them identically and judge an
@@ -520,80 +698,34 @@ struct DiffArgs {
     #[arg(short = 'O', long)]
     output_file: Option<PathBuf>,
 
-    /// Directory the SBOM path in `-o sarif` output is relative to. Defaults
-    /// to the repository the SBOM file is in (the nearest ancestor holding a
-    /// `.git`), else the current directory. Only `-o sarif` reads it
-    #[arg(long, value_name = "DIR")]
-    sarif_base: Option<PathBuf>,
-
-    /// Code-scanning category of `-o sarif` output (its
-    /// `automationDetails.id`). Defaults to one per command and standard set
-    /// or profile, such as `sbom-tools/cra+ntia/`; give each SBOM its own
-    /// when one workflow uploads results for several SBOMs checked the same
-    /// way. Only `-o sarif` reads it
-    #[arg(long, value_name = "CATEGORY")]
-    sarif_category: Option<String>,
-
-    /// The most results one `-o sarif` run keeps (default 25000, the most
-    /// GitHub code scanning accepts; 0 keeps every result). Beyond it the
-    /// least severe are omitted, with a warning in the run and on stderr.
-    /// Only `-o sarif` reads it
-    #[arg(long, value_name = "N")]
-    sarif_max_results: Option<usize>,
+    #[command(flatten)]
+    sarif: SarifArgs,
 
     /// Report types to include
     #[arg(long, default_value = "all")]
     reports: ReportType,
 
-    /// Fuzzy matching preset
-    #[arg(long, value_enum, default_value_t = FuzzyPreset::Strict)]
-    fuzzy_preset: FuzzyPreset,
-
     /// Include unchanged components in output
     #[arg(long)]
     include_unchanged: bool,
-
-    /// Exit with code 2 if new vulnerabilities are introduced
-    #[arg(long)]
-    fail_on_vuln: bool,
 
     /// Exit with code 6 if any introduced vulnerability is in CISA's KEV catalog
     /// (implies --kev enrichment)
     #[arg(long)]
     fail_on_kev: bool,
 
-    /// Exit with code 1 if any changes detected (without this flag, changes
-    /// still exit 0)
-    #[arg(long)]
-    fail_on_change: bool,
-
     /// Only show items with changes (hide unchanged)
     #[arg(long)]
     only_changes: bool,
 
-    /// Filter by minimum severity (critical, high, medium, low)
-    #[arg(long)]
-    severity: Option<String>,
-
     #[command(flatten)]
     enrichment: SharedEnrichmentArgs,
 
-    /// Enable graph-aware diffing (detect reparenting, depth changes)
-    #[arg(long)]
-    graph_diff: bool,
+    #[command(flatten)]
+    comparison: ComparisonArgs,
 
-    /// Maximum depth for graph analysis (0 = unlimited, requires --graph-diff)
-    #[arg(long, default_value = "0")]
-    graph_max_depth: u32,
-
-    /// Minimum impact level to include in graph diff output (low, medium, high, critical)
-    #[arg(long, default_value = "low", value_parser = ["low", "medium", "high", "critical"])]
-    graph_impact_threshold: String,
-
-    /// Comma-separated list of relationship types to include in graph diff
-    /// (e.g., "DependsOn,DevDependsOn"). Empty = all types.
-    #[arg(long)]
-    graph_relations: Option<String>,
+    #[command(flatten)]
+    graph: GraphDiffArgs,
 
     /// Dry-run matching rules (show what would match without applying)
     #[arg(long)]
@@ -606,14 +738,6 @@ struct DiffArgs {
     /// Disable ecosystem-specific name normalization
     #[arg(long)]
     no_ecosystem_rules: bool,
-
-    /// Exclude vulnerabilities with VEX status `not_affected` or fixed
-    #[arg(long, alias = "exclude-vex-not-affected")]
-    exclude_vex_resolved: bool,
-
-    /// Exit with code 4 if introduced vulnerabilities lack VEX statements (CI gate)
-    #[arg(long)]
-    fail_on_vex_gap: bool,
 
     /// Exit with code 7 if a supported ML performance metric regresses.
     ///
@@ -686,26 +810,8 @@ struct ViewArgs {
     #[arg(short = 'O', long)]
     output_file: Option<PathBuf>,
 
-    /// Directory the SBOM path in `-o sarif` output is relative to. Defaults
-    /// to the repository the SBOM file is in (the nearest ancestor holding a
-    /// `.git`), else the current directory. Only `-o sarif` reads it
-    #[arg(long, value_name = "DIR")]
-    sarif_base: Option<PathBuf>,
-
-    /// Code-scanning category of `-o sarif` output (its
-    /// `automationDetails.id`). Defaults to one per command and standard set
-    /// or profile, such as `sbom-tools/cra+ntia/`; give each SBOM its own
-    /// when one workflow uploads results for several SBOMs checked the same
-    /// way. Only `-o sarif` reads it
-    #[arg(long, value_name = "CATEGORY")]
-    sarif_category: Option<String>,
-
-    /// The most results one `-o sarif` run keeps (default 25000, the most
-    /// GitHub code scanning accepts; 0 keeps every result). Beyond it the
-    /// least severe are omitted, with a warning in the run and on stderr.
-    /// Only `-o sarif` reads it
-    #[arg(long, value_name = "N")]
-    sarif_max_results: Option<usize>,
+    #[command(flatten)]
+    sarif: SarifArgs,
 
     /// Validate against NTIA minimum elements
     #[arg(long)]
@@ -820,26 +926,8 @@ struct ValidateArgs {
     #[arg(short = 'O', long)]
     output_file: Option<PathBuf>,
 
-    /// Directory the SBOM path in `-o sarif` output is relative to. Defaults
-    /// to the repository the SBOM file is in (the nearest ancestor holding a
-    /// `.git`), else the current directory. Only `-o sarif` reads it
-    #[arg(long, value_name = "DIR")]
-    sarif_base: Option<PathBuf>,
-
-    /// Code-scanning category of `-o sarif` output (its
-    /// `automationDetails.id`). Defaults to one per command and standard set
-    /// or profile, such as `sbom-tools/cra+ntia/`; give each SBOM its own
-    /// when one workflow uploads results for several SBOMs checked the same
-    /// way. Only `-o sarif` reads it
-    #[arg(long, value_name = "CATEGORY")]
-    sarif_category: Option<String>,
-
-    /// The most results one `-o sarif` run keeps (default 25000, the most
-    /// GitHub code scanning accepts; 0 keeps every result). Beyond it the
-    /// least severe are omitted, with a warning in the run and on stderr.
-    /// Only `-o sarif` reads it
-    #[arg(long, value_name = "N")]
-    sarif_max_results: Option<usize>,
+    #[command(flatten)]
+    sarif: SarifArgs,
 
     /// Exit 2 when warnings are found (not just errors). Errors, and the
     /// findings of a --fail-on rule, still exit 1
@@ -1039,49 +1127,15 @@ struct DiffMultiArgs {
     #[arg(short = 'O', long)]
     output_file: Option<PathBuf>,
 
-    /// Fuzzy matching preset
-    #[arg(long, value_enum, default_value_t = FuzzyPreset::Strict)]
-    fuzzy_preset: FuzzyPreset,
-
     /// Include unchanged components in output
     #[arg(long)]
     include_unchanged: bool,
 
-    /// Enable graph-aware diffing for multi-comparisons
-    #[arg(long)]
-    graph_diff: bool,
+    #[command(flatten)]
+    comparison: ComparisonArgs,
 
-    /// Maximum depth for graph analysis (0 = unlimited, requires --graph-diff)
-    #[arg(long, default_value = "0")]
-    graph_max_depth: u32,
-
-    /// Minimum impact level for graph diff output (low, medium, high, critical)
-    #[arg(long, default_value = "low", value_parser = ["low", "medium", "high", "critical"])]
-    graph_impact_threshold: String,
-
-    /// Relationship types to include in graph diff (comma-separated, e.g., "DependsOn,DevDependsOn")
-    #[arg(long)]
-    graph_relations: Option<String>,
-
-    /// Filter by minimum severity (critical, high, medium, low)
-    #[arg(long)]
-    severity: Option<String>,
-
-    /// Exit with code 2 if new vulnerabilities are introduced
-    #[arg(long)]
-    fail_on_vuln: bool,
-
-    /// Exit with code 1 if any changes detected
-    #[arg(long)]
-    fail_on_change: bool,
-
-    /// Exclude vulnerabilities with VEX status `not_affected` or fixed
-    #[arg(long)]
-    exclude_vex_resolved: bool,
-
-    /// Exit with code 4 if introduced vulnerabilities lack VEX statements
-    #[arg(long)]
-    fail_on_vex_gap: bool,
+    #[command(flatten)]
+    graph: GraphDiffArgs,
 
     #[command(flatten)]
     enrichment: SharedEnrichmentArgs,
@@ -1111,45 +1165,11 @@ struct TimelineArgs {
     #[arg(short = 'O', long)]
     output_file: Option<PathBuf>,
 
-    /// Fuzzy matching preset
-    #[arg(long, value_enum, default_value_t = FuzzyPreset::Strict)]
-    fuzzy_preset: FuzzyPreset,
+    #[command(flatten)]
+    comparison: ComparisonArgs,
 
-    /// Enable graph-aware diffing for timeline analysis
-    #[arg(long)]
-    graph_diff: bool,
-
-    /// Maximum depth for graph analysis (0 = unlimited, requires --graph-diff)
-    #[arg(long, default_value = "0")]
-    graph_max_depth: u32,
-
-    /// Minimum impact level for graph diff output (low, medium, high, critical)
-    #[arg(long, default_value = "low", value_parser = ["low", "medium", "high", "critical"])]
-    graph_impact_threshold: String,
-
-    /// Relationship types to include in graph diff (comma-separated, e.g., "DependsOn,DevDependsOn")
-    #[arg(long)]
-    graph_relations: Option<String>,
-
-    /// Filter by minimum severity (critical, high, medium, low)
-    #[arg(long)]
-    severity: Option<String>,
-
-    /// Exit with code 2 if new vulnerabilities are introduced
-    #[arg(long)]
-    fail_on_vuln: bool,
-
-    /// Exit with code 1 if any changes detected
-    #[arg(long)]
-    fail_on_change: bool,
-
-    /// Exclude vulnerabilities with VEX status `not_affected` or fixed
-    #[arg(long)]
-    exclude_vex_resolved: bool,
-
-    /// Exit with code 4 if introduced vulnerabilities lack VEX statements
-    #[arg(long)]
-    fail_on_vex_gap: bool,
+    #[command(flatten)]
+    graph: GraphDiffArgs,
 
     #[command(flatten)]
     compliance: ComplianceRunArgs,
@@ -1181,49 +1201,15 @@ struct MatrixArgs {
     #[arg(short = 'O', long)]
     output_file: Option<PathBuf>,
 
-    /// Fuzzy matching preset
-    #[arg(long, value_enum, default_value_t = FuzzyPreset::Strict)]
-    fuzzy_preset: FuzzyPreset,
-
     /// Similarity threshold for clustering (finite, 0.0-1.0)
     #[arg(long, default_value = "0.8", value_parser = parse_cluster_threshold)]
     cluster_threshold: f64,
 
-    /// Enable graph-aware diffing for matrix comparison
-    #[arg(long)]
-    graph_diff: bool,
+    #[command(flatten)]
+    comparison: ComparisonArgs,
 
-    /// Maximum depth for graph analysis (0 = unlimited, requires --graph-diff)
-    #[arg(long, default_value = "0")]
-    graph_max_depth: u32,
-
-    /// Minimum impact level for graph diff output (low, medium, high, critical)
-    #[arg(long, default_value = "low", value_parser = ["low", "medium", "high", "critical"])]
-    graph_impact_threshold: String,
-
-    /// Relationship types to include in graph diff (comma-separated, e.g., "DependsOn,DevDependsOn")
-    #[arg(long)]
-    graph_relations: Option<String>,
-
-    /// Filter by minimum severity (critical, high, medium, low)
-    #[arg(long)]
-    severity: Option<String>,
-
-    /// Exit with code 2 if new vulnerabilities are introduced
-    #[arg(long)]
-    fail_on_vuln: bool,
-
-    /// Exit with code 1 if any changes detected
-    #[arg(long)]
-    fail_on_change: bool,
-
-    /// Exclude vulnerabilities with VEX status `not_affected` or fixed
-    #[arg(long)]
-    exclude_vex_resolved: bool,
-
-    /// Exit with code 4 if introduced vulnerabilities lack VEX statements
-    #[arg(long)]
-    fail_on_vex_gap: bool,
+    #[command(flatten)]
+    graph: GraphDiffArgs,
 
     #[command(flatten)]
     enrichment: SharedEnrichmentArgs,
@@ -1273,26 +1259,8 @@ struct QualityArgs {
     #[arg(short = 'O', long)]
     output_file: Option<PathBuf>,
 
-    /// Directory the SBOM path in `-o sarif` output is relative to. Defaults
-    /// to the repository the SBOM file is in (the nearest ancestor holding a
-    /// `.git`), else the current directory. Only `-o sarif` reads it
-    #[arg(long, value_name = "DIR")]
-    sarif_base: Option<PathBuf>,
-
-    /// Code-scanning category of `-o sarif` output (its
-    /// `automationDetails.id`). Defaults to one per command and standard set
-    /// or profile, such as `sbom-tools/cra+ntia/`; give each SBOM its own
-    /// when one workflow uploads results for several SBOMs checked the same
-    /// way. Only `-o sarif` reads it
-    #[arg(long, value_name = "CATEGORY")]
-    sarif_category: Option<String>,
-
-    /// The most results one `-o sarif` run keeps (default 25000, the most
-    /// GitHub code scanning accepts; 0 keeps every result). Beyond it the
-    /// least severe are omitted, with a warning in the run and on stderr.
-    /// Only `-o sarif` reads it
-    #[arg(long, value_name = "N")]
-    sarif_max_results: Option<usize>,
+    #[command(flatten)]
+    sarif: SarifArgs,
 
     /// Show detailed recommendations
     #[arg(long)]
@@ -2393,19 +2361,13 @@ fn run() -> Result<i32> {
                     no_color: resolve_bool(cli.no_color, app.output.no_color),
                     streaming: None,
                     export_template: cli.export_template.clone(),
-                    sarif_base: args.sarif_base.or_else(|| app.output.sarif_base.clone()),
-                    sarif_category: args
-                        .sarif_category
-                        .or_else(|| app.output.sarif_category.clone()),
-                    sarif_max_results: args.sarif_max_results.or(app.output.sarif_max_results),
+                    sarif_base: args.sarif.base(&app),
+                    sarif_category: args.sarif.category(&app),
+                    sarif_max_results: args.sarif.max_results(&app),
                     cra_violations: resolve_bool(args.cra_violations, app.output.cra_violations),
                 },
                 matching: MatchingConfig {
-                    fuzzy_preset: resolve(
-                        args.fuzzy_preset.clone(),
-                        arg_was_set_sub(sm, "fuzzy_preset"),
-                        Some(app.matching.fuzzy_preset.clone()),
-                    ),
+                    fuzzy_preset: args.comparison.fuzzy_preset(sm, &app),
                     threshold: app.matching.threshold,
                     include_unchanged: resolve_bool(
                         args.include_unchanged,
@@ -2414,25 +2376,14 @@ fn run() -> Result<i32> {
                 },
                 filtering: FilterConfig {
                     only_changes: resolve_bool(args.only_changes, app.filtering.only_changes),
-                    min_severity: args.severity.or_else(|| app.filtering.min_severity.clone()),
-                    exclude_vex_resolved: resolve_bool(
-                        args.exclude_vex_resolved,
-                        app.filtering.exclude_vex_resolved,
-                    ),
-                    fail_on_vex_gap: resolve_bool(
-                        args.fail_on_vex_gap,
-                        app.filtering.fail_on_vex_gap,
-                    ),
                     fail_on_ml_regression: resolve_bool(
                         args.fail_on_ml_regression,
                         app.filtering.fail_on_ml_regression,
                     ),
+                    ..args.comparison.filtering(&app)
                 },
                 behavior: BehaviorConfig {
-                    fail_on_vuln: resolve_bool(args.fail_on_vuln, app.behavior.fail_on_vuln),
                     fail_on_kev,
-                    fail_on_change: resolve_bool(args.fail_on_change, app.behavior.fail_on_change),
-                    quiet: resolve_bool(cli.quiet, app.behavior.quiet),
                     explain_matches: resolve_bool(
                         args.explain_matches,
                         app.behavior.explain_matches,
@@ -2442,21 +2393,9 @@ fn run() -> Result<i32> {
                         app.behavior.recommend_threshold,
                     ),
                     warn_lookalikes: args.warn_lookalikes || args.detect_typosquats,
+                    ..args.comparison.behavior(cli.quiet, &app)
                 },
-                graph_diff: if args.graph_diff {
-                    let mut gdc = GraphAwareDiffConfig::enabled();
-                    gdc.max_depth = args.graph_max_depth;
-                    if args.graph_impact_threshold != "low" {
-                        gdc.impact_threshold = Some(args.graph_impact_threshold.clone());
-                    }
-                    if let Some(ref rels) = args.graph_relations {
-                        gdc.relation_filter =
-                            rels.split(',').map(|s| s.trim().to_string()).collect();
-                    }
-                    gdc
-                } else {
-                    app.graph_diff.clone()
-                },
+                graph_diff: args.graph.config(sm, &app.graph_diff),
                 rules: MatchingRulesPathConfig {
                     rules_file: args
                         .enrichment
@@ -2497,11 +2436,9 @@ fn run() -> Result<i32> {
                     no_color: resolve_bool(cli.no_color, app.output.no_color),
                     streaming: None,
                     export_template: cli.export_template.clone(),
-                    sarif_base: args.sarif_base.or_else(|| app.output.sarif_base.clone()),
-                    sarif_category: args
-                        .sarif_category
-                        .or_else(|| app.output.sarif_category.clone()),
-                    sarif_max_results: args.sarif_max_results.or(app.output.sarif_max_results),
+                    sarif_base: args.sarif.base(&app),
+                    sarif_category: args.sarif.category(&app),
+                    sarif_max_results: args.sarif.max_results(&app),
                     cra_violations: false,
                 },
                 validate_ntia: args.validate_ntia,
@@ -2593,12 +2530,11 @@ fn run() -> Result<i32> {
                 args.compliance.as_of.as_deref(),
                 args.require_applicable,
                 args.json_schema,
-                args.sarif_base.or_else(|| app.output.sarif_base.clone()),
-                args.sarif_category
-                    .or_else(|| app.output.sarif_category.clone()),
+                args.sarif.base(&app),
+                args.sarif.category(&app),
                 args.sarif_include_passes,
-                args.sarif_max_results
-                    .or(app.output.sarif_max_results)
+                args.sarif
+                    .max_results(&app)
                     .unwrap_or(sbom_tools::reports::DEFAULT_SARIF_MAX_RESULTS),
                 pqc,
                 &rules,
@@ -2627,49 +2563,16 @@ fn run() -> Result<i32> {
                     ..Default::default()
                 },
                 matching: MatchingConfig {
-                    fuzzy_preset: resolve(
-                        args.fuzzy_preset.clone(),
-                        arg_was_set_sub(sm, "fuzzy_preset"),
-                        Some(app.matching.fuzzy_preset.clone()),
-                    ),
+                    fuzzy_preset: args.comparison.fuzzy_preset(sm, &app),
                     include_unchanged: resolve_bool(
                         args.include_unchanged,
                         app.matching.include_unchanged,
                     ),
                     threshold: app.matching.threshold,
                 },
-                filtering: FilterConfig {
-                    min_severity: args.severity.or_else(|| app.filtering.min_severity.clone()),
-                    exclude_vex_resolved: resolve_bool(
-                        args.exclude_vex_resolved,
-                        app.filtering.exclude_vex_resolved,
-                    ),
-                    fail_on_vex_gap: resolve_bool(
-                        args.fail_on_vex_gap,
-                        app.filtering.fail_on_vex_gap,
-                    ),
-                    ..Default::default()
-                },
-                behavior: BehaviorConfig {
-                    fail_on_vuln: resolve_bool(args.fail_on_vuln, app.behavior.fail_on_vuln),
-                    fail_on_change: resolve_bool(args.fail_on_change, app.behavior.fail_on_change),
-                    quiet: resolve_bool(cli.quiet, app.behavior.quiet),
-                    ..Default::default()
-                },
-                graph_diff: if args.graph_diff {
-                    let mut gdc = GraphAwareDiffConfig::enabled();
-                    gdc.max_depth = args.graph_max_depth;
-                    if args.graph_impact_threshold != "low" {
-                        gdc.impact_threshold = Some(args.graph_impact_threshold.clone());
-                    }
-                    if let Some(ref rels) = args.graph_relations {
-                        gdc.relation_filter =
-                            rels.split(',').map(|s| s.trim().to_string()).collect();
-                    }
-                    gdc
-                } else {
-                    app.graph_diff.clone()
-                },
+                filtering: args.comparison.filtering(&app),
+                behavior: args.comparison.behavior(cli.quiet, &app),
+                graph_diff: args.graph.config(sm, &app.graph_diff),
                 rules: MatchingRulesPathConfig {
                     rules_file: args
                         .enrichment
@@ -2706,46 +2609,13 @@ fn run() -> Result<i32> {
                     ..Default::default()
                 },
                 matching: MatchingConfig {
-                    fuzzy_preset: resolve(
-                        args.fuzzy_preset.clone(),
-                        arg_was_set_sub(sm, "fuzzy_preset"),
-                        Some(app.matching.fuzzy_preset.clone()),
-                    ),
+                    fuzzy_preset: args.comparison.fuzzy_preset(sm, &app),
                     threshold: app.matching.threshold,
                     ..Default::default()
                 },
-                filtering: FilterConfig {
-                    min_severity: args.severity.or_else(|| app.filtering.min_severity.clone()),
-                    exclude_vex_resolved: resolve_bool(
-                        args.exclude_vex_resolved,
-                        app.filtering.exclude_vex_resolved,
-                    ),
-                    fail_on_vex_gap: resolve_bool(
-                        args.fail_on_vex_gap,
-                        app.filtering.fail_on_vex_gap,
-                    ),
-                    ..Default::default()
-                },
-                behavior: BehaviorConfig {
-                    fail_on_vuln: resolve_bool(args.fail_on_vuln, app.behavior.fail_on_vuln),
-                    fail_on_change: resolve_bool(args.fail_on_change, app.behavior.fail_on_change),
-                    quiet: resolve_bool(cli.quiet, app.behavior.quiet),
-                    ..Default::default()
-                },
-                graph_diff: if args.graph_diff {
-                    let mut gdc = GraphAwareDiffConfig::enabled();
-                    gdc.max_depth = args.graph_max_depth;
-                    if args.graph_impact_threshold != "low" {
-                        gdc.impact_threshold = Some(args.graph_impact_threshold.clone());
-                    }
-                    if let Some(ref rels) = args.graph_relations {
-                        gdc.relation_filter =
-                            rels.split(',').map(|s| s.trim().to_string()).collect();
-                    }
-                    gdc
-                } else {
-                    app.graph_diff.clone()
-                },
+                filtering: args.comparison.filtering(&app),
+                behavior: args.comparison.behavior(cli.quiet, &app),
+                graph_diff: args.graph.config(sm, &app.graph_diff),
                 rules: MatchingRulesPathConfig {
                     rules_file: args
                         .enrichment
@@ -2780,47 +2650,14 @@ fn run() -> Result<i32> {
                     ..Default::default()
                 },
                 matching: MatchingConfig {
-                    fuzzy_preset: resolve(
-                        args.fuzzy_preset.clone(),
-                        arg_was_set_sub(sm, "fuzzy_preset"),
-                        Some(app.matching.fuzzy_preset.clone()),
-                    ),
+                    fuzzy_preset: args.comparison.fuzzy_preset(sm, &app),
                     threshold: app.matching.threshold,
                     ..Default::default()
                 },
                 cluster_threshold: args.cluster_threshold,
-                filtering: FilterConfig {
-                    min_severity: args.severity.or_else(|| app.filtering.min_severity.clone()),
-                    exclude_vex_resolved: resolve_bool(
-                        args.exclude_vex_resolved,
-                        app.filtering.exclude_vex_resolved,
-                    ),
-                    fail_on_vex_gap: resolve_bool(
-                        args.fail_on_vex_gap,
-                        app.filtering.fail_on_vex_gap,
-                    ),
-                    ..Default::default()
-                },
-                behavior: BehaviorConfig {
-                    fail_on_vuln: resolve_bool(args.fail_on_vuln, app.behavior.fail_on_vuln),
-                    fail_on_change: resolve_bool(args.fail_on_change, app.behavior.fail_on_change),
-                    quiet: resolve_bool(cli.quiet, app.behavior.quiet),
-                    ..Default::default()
-                },
-                graph_diff: if args.graph_diff {
-                    let mut gdc = GraphAwareDiffConfig::enabled();
-                    gdc.max_depth = args.graph_max_depth;
-                    if args.graph_impact_threshold != "low" {
-                        gdc.impact_threshold = Some(args.graph_impact_threshold.clone());
-                    }
-                    if let Some(ref rels) = args.graph_relations {
-                        gdc.relation_filter =
-                            rels.split(',').map(|s| s.trim().to_string()).collect();
-                    }
-                    gdc
-                } else {
-                    app.graph_diff.clone()
-                },
+                filtering: args.comparison.filtering(&app),
+                behavior: args.comparison.behavior(cli.quiet, &app),
+                graph_diff: args.graph.config(sm, &app.graph_diff),
                 rules: MatchingRulesPathConfig {
                     rules_file: args
                         .enrichment
@@ -2882,11 +2719,10 @@ fn run() -> Result<i32> {
                     .or_else(|| app.compliance.cra_product_class.clone()),
                 args.compliance.as_of,
                 enrichment,
-                args.sarif_base.or_else(|| app.output.sarif_base.clone()),
-                args.sarif_category
-                    .or_else(|| app.output.sarif_category.clone()),
-                args.sarif_max_results
-                    .or(app.output.sarif_max_results)
+                args.sarif.base(&app),
+                args.sarif.category(&app),
+                args.sarif
+                    .max_results(&app)
                     .unwrap_or(sbom_tools::reports::DEFAULT_SARIF_MAX_RESULTS),
                 pqc,
                 rules,
