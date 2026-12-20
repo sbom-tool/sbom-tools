@@ -153,10 +153,17 @@ def detect_format(content: str) -> DetectedFormat | None:
         return None
     payload = _mapping(value, "detect_format")
     warnings = payload.get("warnings")
-    if not isinstance(warnings, list) or not all(isinstance(item, str) for item in warnings):
+    if not isinstance(warnings, list):
         raise SbomToolsNativeError(
             "detect_format returned invalid warnings", ErrorCode.INTERNAL
         )
+    warning_items: list[str] = []
+    for item in warnings:
+        if not isinstance(item, str):
+            raise SbomToolsNativeError(
+                "detect_format returned invalid warnings", ErrorCode.INTERNAL
+            )
+        warning_items.append(item)
     confidence = payload.get("confidence")
     if not isinstance(confidence, (int, float)):
         raise SbomToolsNativeError(
@@ -173,7 +180,7 @@ def detect_format(content: str) -> DetectedFormat | None:
         confidence=float(confidence),
         variant=variant,
         version=detected_version,
-        warnings=tuple(warnings),
+        warnings=tuple(warning_items),
     )
 
 

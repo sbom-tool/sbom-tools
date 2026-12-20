@@ -99,8 +99,8 @@ fn offline_run_serves_warm_cache_without_network() {
     let mut sbom = lodash_sbom();
     let stats = enrich_sbom_full(&mut sbom, &online, true);
     assert!(stats.osv.is_some(), "online enrichment should run");
-    batch_mock.assert_hits(1);
-    vuln_mock.assert_hits(1);
+    batch_mock.assert_calls(1);
+    vuln_mock.assert_calls(1);
 
     // 2. Offline run is served entirely from the warm cache: ZERO new requests.
     let offline = EnrichmentConfig::osv()
@@ -111,8 +111,8 @@ fn offline_run_serves_warm_cache_without_network() {
     let stats2 = enrich_sbom_full(&mut sbom2, &offline, true);
 
     // The mocks must not have been hit again.
-    batch_mock.assert_hits(1);
-    vuln_mock.assert_hits(1);
+    batch_mock.assert_calls(1);
+    vuln_mock.assert_calls(1);
 
     let osv = stats2.osv.expect("offline OSV stats present");
     assert_eq!(osv.api_calls, 0, "offline mode must make no API calls");
@@ -193,7 +193,7 @@ fn offline_cache_miss_makes_no_request() {
     let _stats = enrich_sbom_full(&mut sbom, &offline, true);
 
     // The offline guard refused the fetch: the OSV mock saw no request at all.
-    batch_mock.assert_hits(0);
+    batch_mock.assert_calls(0);
     assert!(
         is_offline(),
         "enrich_sbom_full sets the process-wide offline flag"
@@ -226,7 +226,7 @@ fn write_sbom(dir: &Path, name: &str, components: &str) -> PathBuf {
   {components}
 }}"#
     );
-    std::fs::write(&path, body).unwrap();
+    std::fs::write(&path, body).expect("write test SBOM");
     path
 }
 
@@ -234,7 +234,7 @@ fn write_sbom(dir: &Path, name: &str, components: &str) -> PathBuf {
 /// have something to report without any network access.
 fn seed_osv_cache(sbom_tools_root: &Path) -> CacheKey {
     let osv_dir = sbom_tools_root.join("osv");
-    let cache = FileCache::new(osv_dir, Duration::from_secs(3600)).unwrap();
+    let cache = FileCache::new(osv_dir, Duration::from_secs(3600)).expect("open OSV cache");
     let key = CacheKey::new(
         Some("pkg:npm/lodash@4.17.20".to_string()),
         "lodash".to_string(),
@@ -243,7 +243,9 @@ fn seed_osv_cache(sbom_tools_root: &Path) -> CacheKey {
     );
     let mut vuln = VulnerabilityRef::new(VULN_ID.to_string(), VulnerabilitySource::Osv);
     vuln.severity = Some(Severity::Critical);
-    cache.set(&key, std::slice::from_ref(&vuln)).unwrap();
+    cache
+        .set(&key, std::slice::from_ref(&vuln))
+        .expect("seed OSV cache entry");
     key
 }
 
@@ -462,7 +464,7 @@ fn cli_offline_kev_served_from_warm_cache() {
         "warm stderr: {}",
         String::from_utf8_lossy(&warm.stderr)
     );
-    kev_mock.assert_hits(1);
+    kev_mock.assert_calls(1);
 
     // 2. Offline run: KEV is served from the warm cache, no new request.
     let offline = Command::new(bin_path())
@@ -481,7 +483,7 @@ fn cli_offline_kev_served_from_warm_cache() {
         String::from_utf8_lossy(&offline.stderr)
     );
     // The KEV mock must NOT have been hit a second time.
-    kev_mock.assert_hits(1);
+    kev_mock.assert_calls(1);
 }
 
 /// Set the platform cache-dir env var so `root_cache_dir()` resolves under

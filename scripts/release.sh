@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Release script for sbom-tools
-# Usage: scripts/release.sh <version>
+# Usage: scripts/release.sh [--allow-generated-notes] <version>
 # Example: scripts/release.sh 0.1.11
 #          scripts/release.sh 0.4.0-rc.1   (a pre-release)
 #
@@ -8,11 +8,37 @@
 # waits for CI, then merges (with --admin if needed), tags, and releases.
 set -euo pipefail
 
-VERSION="${1:-}"
+ALLOW_GENERATED_NOTES=false
+VERSION=""
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --allow-generated-notes)
+            ALLOW_GENERATED_NOTES=true
+            shift
+            ;;
+        -h|--help)
+            echo "Usage: scripts/release.sh [--allow-generated-notes] <version>"
+            exit 0
+            ;;
+        -*)
+            echo "Error: Unknown option '$1'" >&2
+            exit 1
+            ;;
+        *)
+            if [[ -n "$VERSION" ]]; then
+                echo "Error: Unexpected extra argument '$1'" >&2
+                exit 1
+            fi
+            VERSION="$1"
+            shift
+            ;;
+    esac
+done
 
 # ── Validate arguments ───────────────────────────────────────────
 if [[ -z "$VERSION" ]]; then
-    echo "Usage: scripts/release.sh <version>"
+    echo "Usage: scripts/release.sh [--allow-generated-notes] <version>"
     echo "Example: scripts/release.sh 0.1.11"
     echo "         scripts/release.sh 0.4.0-rc.1   (a pre-release)"
     exit 1
@@ -81,12 +107,41 @@ if [[ "$CURRENT" == "$VERSION" ]]; then
     exit 1
 fi
 
-if git tag -l "v$VERSION" | grep -q "v$VERSION"; then
+VERSION_ESCAPED="$(printf '%s' "$VERSION" | sed 's/\./\\./g')"
+
+if git tag -l "v$VERSION" | grep -q "^v${VERSION_ESCAPED}$"; then
     echo "Error: Tag v$VERSION already exists"
     exit 1
 fi
 
+# ── Check release documentation ─────────────────────────────────
+if [[ "$PRERELEASE" == "false" ]]; then
+    if ! grep -qE "^## \[?v?${VERSION_ESCAPED}\]?([[:space:]]|$)" CHANGELOG.md; then
+        echo "Error: CHANGELOG.md has no section for v$VERSION" >&2
+        echo "Add a '## v$VERSION — YYYY-MM-DD' section to CHANGELOG.md before releasing." >&2
+        exit 1
+    fi
+    NOTES_FILE="RELEASE_NOTES_v$VERSION.md"
+    if [[ ! -s "$NOTES_FILE" ]]; then
+        if [[ "$ALLOW_GENERATED_NOTES" == "true" ]]; then
+            echo "    Warning: $NOTES_FILE missing or empty; GitHub will generate release notes."
+        else
+            echo "Error: $NOTES_FILE is missing or empty." >&2
+            echo "Create $NOTES_FILE or pass --allow-generated-notes to fall back to GitHub generated notes." >&2
+            exit 1
+        fi
+    fi
+fi
+
 # ── Run local checks ────────────────────────────────────────────
+echo "==> Checking formatting..."
+cargo fmt --all -- --check
+cargo fmt --manifest-path fuzz/Cargo.toml -- --check
+cargo fmt --manifest-path dagger/rust-sdk/Cargo.toml -- --check
+
+echo "==> Checking binding constant parity..."
+./scripts/check-binding-constants.sh
+
 echo "==> Running cargo deny check..."
 if command -v cargo-deny &>/dev/null; then
     cargo deny check advisories bans licenses sources
@@ -98,7 +153,7 @@ echo "==> Running tests..."
 cargo test --locked --all-features --quiet
 
 echo "==> Running clippy..."
-cargo clippy --all-features -- -D warnings 2>&1 | tail -1
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings 2>&1 | tail -1
 
 echo "==> Dry-run publish..."
 cargo publish --dry-run --locked 2>&1 | tail -3
@@ -108,8 +163,10 @@ RELEASE_BRANCH="release/v$VERSION"
 echo "==> Creating release branch '$RELEASE_BRANCH'..."
 git checkout -b "$RELEASE_BRANCH"
 
+CURRENT_ESCAPED="$(printf '%s' "$CURRENT" | sed 's/\./\\./g')"
+
 echo "==> Bumping Cargo.toml to $VERSION"
-sed -i.bak "s/^version = \"$CURRENT\"/version = \"$VERSION\"/" Cargo.toml
+sed -i.bak "s/^version = \"$CURRENT_ESCAPED\"/version = \"$VERSION\"/" Cargo.toml
 rm -f Cargo.toml.bak
 
 # The FFI crate version and its `=$CURRENT` path-dep pin on the root crate must
@@ -117,8 +174,8 @@ rm -f Cargo.toml.bak
 FFI_MANIFEST="crates/sbom-tools-ffi/Cargo.toml"
 echo "==> Bumping $FFI_MANIFEST to $VERSION"
 sed -i.bak \
-    -e "s/^version = \"$CURRENT\"/version = \"$VERSION\"/" \
-    -e "s/version = \"=$CURRENT\"/version = \"=$VERSION\"/" \
+    -e "s/^version = \"$CURRENT_ESCAPED\"/version = \"$VERSION\"/" \
+    -e "s/version = \"=$CURRENT_ESCAPED\"/version = \"=$VERSION\"/" \
     "$FFI_MANIFEST"
 rm -f "$FFI_MANIFEST.bak"
 
@@ -140,7 +197,7 @@ PR_NUMBER="$(echo "$PR_URL" | grep -oE '[0-9]+$')"
 echo "    PR #$PR_NUMBER: $PR_URL"
 
 echo "==> Waiting for CI checks to start..."
-for i in $(seq 1 30); do
+for _ in $(seq 1 30); do
     if gh pr checks "$PR_NUMBER" --json name --jq '.[0].name' &>/dev/null; then
         break
     fi

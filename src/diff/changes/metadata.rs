@@ -234,10 +234,12 @@ mod tests {
 
     #[test]
     fn name_and_spec_version_changes_are_emitted() {
-        let mut old_doc = DocumentMetadata::default();
-        old_doc.name = Some("old".to_string());
-        old_doc.spec_version = "1.5".to_string();
-        old_doc.created = crate::utils::time::utc(2024, 1, 1, 0, 0, 0);
+        let old_doc = DocumentMetadata {
+            name: Some("old".to_string()),
+            spec_version: "1.5".to_string(),
+            created: crate::utils::time::utc(2024, 1, 1, 0, 0, 0),
+            ..Default::default()
+        };
         let mut new_doc = old_doc.clone();
         new_doc.name = Some("new".to_string());
         new_doc.spec_version = "1.7".to_string();
@@ -256,8 +258,10 @@ mod tests {
 
     #[test]
     fn format_change_is_emitted() {
-        let mut old_doc = DocumentMetadata::default();
-        old_doc.format = SbomFormat::CycloneDx;
+        let old_doc = DocumentMetadata {
+            format: SbomFormat::CycloneDx,
+            ..Default::default()
+        };
         let mut new_doc = old_doc.clone();
         new_doc.format = SbomFormat::Spdx;
 
@@ -269,12 +273,14 @@ mod tests {
 
     #[test]
     fn tool_version_bump_is_a_single_modified_change() {
-        let mut old_doc = DocumentMetadata::default();
-        old_doc.creators = vec![Creator {
-            creator_type: CreatorType::Tool,
-            name: "syft".to_string(),
-            email: None,
-        }];
+        let old_doc = DocumentMetadata {
+            creators: vec![Creator {
+                creator_type: CreatorType::Tool,
+                name: "syft".to_string(),
+                email: None,
+            }],
+            ..Default::default()
+        };
         let mut new_doc = old_doc.clone();
         // Same tool name, but represented with an email-style version marker to
         // force a label difference (a real bump would change the label too).
@@ -293,18 +299,22 @@ mod tests {
 
     #[test]
     fn author_add_and_remove_are_emitted() {
-        let mut old_doc = DocumentMetadata::default();
-        old_doc.creators = vec![Creator {
-            creator_type: CreatorType::Person,
-            name: "alice".to_string(),
-            email: None,
-        }];
-        let mut new_doc = DocumentMetadata::default();
-        new_doc.creators = vec![Creator {
-            creator_type: CreatorType::Person,
-            name: "bob".to_string(),
-            email: None,
-        }];
+        let old_doc = DocumentMetadata {
+            creators: vec![Creator {
+                creator_type: CreatorType::Person,
+                name: "alice".to_string(),
+                email: None,
+            }],
+            ..Default::default()
+        };
+        let new_doc = DocumentMetadata {
+            creators: vec![Creator {
+                creator_type: CreatorType::Person,
+                name: "bob".to_string(),
+                email: None,
+            }],
+            ..Default::default()
+        };
 
         let changes = compute_metadata_changes(&sbom_with(old_doc), &sbom_with(new_doc));
         let authors: Vec<&MetadataChange> = changes
@@ -326,8 +336,10 @@ mod tests {
 
     #[test]
     fn doc_version_bump_is_a_modified_change() {
-        let mut old_doc = DocumentMetadata::default();
-        old_doc.doc_version = Some(1);
+        let old_doc = DocumentMetadata {
+            doc_version: Some(1),
+            ..Default::default()
+        };
         let mut new_doc = old_doc.clone();
         new_doc.doc_version = Some(2);
 
@@ -345,8 +357,10 @@ mod tests {
         assert!(compute_metadata_changes(&sbom_with(doc.clone()), &sbom_with(doc)).is_empty());
 
         // Equal counters — no change.
-        let mut doc = DocumentMetadata::default();
-        doc.doc_version = Some(3);
+        let doc = DocumentMetadata {
+            doc_version: Some(3),
+            ..Default::default()
+        };
         assert!(
             compute_metadata_changes(&sbom_with(doc.clone()), &sbom_with(doc))
                 .iter()
@@ -357,11 +371,13 @@ mod tests {
     #[test]
     fn newly_signed_sbom_reports_added_signature() {
         let old_doc = DocumentMetadata::default();
-        let mut new_doc = DocumentMetadata::default();
-        new_doc.signature = Some(SignatureInfo {
-            algorithm: "Ed25519".to_string(),
-            has_value: true,
-        });
+        let new_doc = DocumentMetadata {
+            signature: Some(SignatureInfo {
+                algorithm: "Ed25519".to_string(),
+                has_value: true,
+            }),
+            ..Default::default()
+        };
 
         let changes = compute_metadata_changes(&sbom_with(old_doc), &sbom_with(new_doc));
         let sig = find(&changes, "signature.algorithm");

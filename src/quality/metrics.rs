@@ -2973,7 +2973,7 @@ mod tests {
         // When graph_analysis_skipped, DependencyMetrics should have None complexity fields.
         // We test compute_complexity separately; the from_sbom integration handles the None case.
         let (simplicity, _, _) = compute_complexity(100, 50, 5, 10, 2, 5, 3);
-        assert!(simplicity >= 0.0 && simplicity <= 100.0);
+        assert!((0.0..=100.0).contains(&simplicity));
     }
 
     #[test]
