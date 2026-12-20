@@ -1302,16 +1302,17 @@ fn render_group_stats_panel(
     ]));
     lines.push(Line::from(""));
 
-    // Collect group components
+    // Collect group components. One pass over the SBOM for the whole group:
+    // a scan per child made a frame take the square of the group's size.
+    let by_id: std::collections::HashMap<&str, &Component> = app
+        .sbom
+        .components
+        .iter()
+        .map(|(id, comp)| (id.value(), comp))
+        .collect();
     let group_comps: Vec<&Component> = child_ids
         .iter()
-        .filter_map(|id| {
-            app.sbom
-                .components
-                .iter()
-                .find(|(cid, _)| cid.value() == id)
-                .map(|(_, c)| c)
-        })
+        .filter_map(|id| by_id.get(id.as_str()).copied())
         .collect();
 
     // Vulnerability breakdown by severity

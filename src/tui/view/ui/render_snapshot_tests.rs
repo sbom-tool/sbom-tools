@@ -2414,3 +2414,52 @@ fn the_two_apps_answer_the_shared_keys_alike() {
     assert!(diff_after(&[Char('l')]).legend && diff_after(&[Char('/')]).search);
     assert!(diff_after(&[Char('q')]).quit && !diff_after(&[Esc]).quit);
 }
+
+/// `view` opens on the Tree tab with the first group selected, and the
+/// panel beside the tree shows that group's statistics. It found each of
+/// the group's components by scanning every component of the SBOM, on
+/// every frame: 0.3 s a frame for a group of 6,000, the square of that for
+/// more (measured in a debug build).
+#[test]
+fn a_frame_with_a_large_group_selected_takes_time_in_proportion_to_it() {
+    let components: Vec<String> = (0..20_000)
+        .map(|i| {
+            format!(
+                r#"{{"type":"library","bom-ref":"ref-{i}","name":"package-{i}","version":"1.{i}.0","purl":"pkg:npm/package-{i}@1.{i}.0"}}"#
+            )
+        })
+        .collect();
+    let raw = format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":[{}]}}"#,
+        components.join(",")
+    );
+    let sbom = crate::parsers::parse_sbom_str(&raw).expect("the document parses");
+    let profile = crate::model::BomProfile::detect(&sbom);
+    pin_theme();
+    let mut app = ViewApp::new(sbom, &raw, profile);
+    app.active_tab = ViewTab::Tree;
+
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50))
+        .expect("TestBackend terminal");
+    terminal
+        .draw(|frame| render(frame, &mut app))
+        .expect("the first frame draws");
+    let selected = app
+        .get_selected_group_info()
+        .map(|(label, children)| (label, children.len()));
+    assert_eq!(
+        selected.as_ref().map(|(_, children)| *children),
+        Some(20_000),
+        "the test needs the group of all components selected, not {selected:?}"
+    );
+    let started = std::time::Instant::now();
+    terminal
+        .draw(|frame| render(frame, &mut app))
+        .expect("the second frame draws");
+    let took = started.elapsed();
+
+    assert!(
+        took < std::time::Duration::from_secs(2),
+        "one frame with a group of 20,000 components selected took {took:?}"
+    );
+}
