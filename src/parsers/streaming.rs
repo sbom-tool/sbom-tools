@@ -1,14 +1,20 @@
-//! Streaming SBOM parser for large files.
+//! An event interface over a parsed SBOM.
 //!
-//! This module provides memory-efficient parsing for very large SBOMs by:
-//! - Using streaming JSON/XML parsing (`serde_json::from_reader`)
-//! - Not buffering the entire file into memory as a string
-//! - Yielding results via an iterator interface
-//! - Supporting progress callbacks
+//! What this is: an iterator that yields a document's metadata, then its
+//! components, then its dependency edges. What it is not: a parser that
+//! bounds memory. The document is read and parsed in full, by the same
+//! parsers as [`parse_sbom`](super::parse_sbom), before the first event;
+//! the events are then replayed from the finished model. Peak memory is
+//! that of the whole model.
 //!
-//! Supports CycloneDX 1.4–1.7 (JSON/XML), SPDX 2.2–2.3 (JSON/tag-value/RDF),
-//! and SPDX 3.0 (JSON-LD). Note: SPDX 3.0 requires full document loading due
-//! to its graph-based element model with cross-references.
+//! Against `parse_sbom` it saves one thing: the text of a JSON file is not
+//! held as well, because JSON is deserialized straight from the reader.
+//! XML, tag-value and SPDX 3.0 documents are read to a string first. The
+//! progress callback is called once, when the parse is over.
+//!
+//! Reads what the other entry points read: CycloneDX 1.4–1.7 (JSON/XML),
+//! SPDX 2.2–2.3 (JSON/tag-value) and SPDX 3.0 (JSON-LD). A document is read
+//! the same by every entry point (`tests/parser_paths_tests.rs`).
 //!
 //! # Usage
 //!
