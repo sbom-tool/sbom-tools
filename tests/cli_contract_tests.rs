@@ -2268,6 +2268,35 @@ fn view_fail_on_vuln_does_not_pass_when_osv_is_unreachable() {
     assert_vuln_gate_refused(&gated);
 }
 
+/// A command-line enrichment flag overrides its own setting. It used to
+/// discard the config file's whole `enrichment:` block, so a job whose file
+/// said `enabled: true` lost OSV enrichment the moment it added `--refresh`,
+/// and `--fail-on-vuln` judged a list nobody had looked up.
+#[cfg(feature = "enrichment")]
+#[test]
+fn an_enrichment_flag_keeps_the_enrichment_the_config_file_enabled() {
+    let old = fixture_path("demo-old.cdx.json");
+    let new = fixture_path("demo-new.cdx.json");
+    let (old, new) = (old.to_str().unwrap(), new.to_str().unwrap());
+    let cases: [&[&str]; 3] = [
+        &["--refresh"],
+        &["--api-timeout", "5"],
+        &["--cache-ttl", "1"],
+    ];
+    for extra in cases {
+        let mut args = vec!["diff", old, new, "--fail-on-vuln", "-o", "json"];
+        args.extend_from_slice(extra);
+        // OSV is unreachable: exit 3 shows it was still asked.
+        let gated = run_with_unreachable_osv(&args);
+        assert_eq!(
+            gated.status.code(),
+            Some(3),
+            "{extra:?} must not turn off the enrichment the config file enabled\nstderr: {}",
+            stderr(&gated)
+        );
+    }
+}
+
 #[cfg(feature = "enrichment")]
 #[test]
 fn multi_sbom_fail_on_vuln_does_not_pass_when_osv_is_unreachable() {
