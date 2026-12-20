@@ -138,6 +138,45 @@ fn the_config_file_key_switches_the_normalisation_off() {
     assert_eq!((added, removed), (1, 1), "methods: {methods:?}");
 }
 
+/// `diff-multi`, `timeline` and `matrix` read the same config key.
+#[test]
+fn the_config_file_key_reaches_the_multi_sbom_commands() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (old, new) = write_go_major_version_pair(dir.path());
+    let config = dir.path().join("config.yaml");
+    std::fs::write(&config, "ecosystem_rules:\n  disabled: true\n").expect("write config");
+
+    let run = |extra: &[&str]| {
+        let output = sbom_tools()
+            .args(extra)
+            .arg("diff-multi")
+            .arg(&old)
+            .arg(&new)
+            .args(["-o", "json"])
+            .output()
+            .expect("run sbom-tools");
+        assert!(
+            matches!(output.status.code(), Some(0 | 1)),
+            "diff-multi failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).expect("JSON report");
+        let components = &report["comparisons"][0]["diff"]["components"];
+        (
+            components["modified"].as_array().expect("modified").len(),
+            components["added"].as_array().expect("added").len(),
+            components["removed"].as_array().expect("removed").len(),
+        )
+    };
+
+    assert_eq!(run(&["--no-config"]), (1, 0, 0), "rules on: one package");
+    assert_eq!(
+        run(&["--config", config.to_str().unwrap()]),
+        (0, 1, 1),
+        "rules off: two packages"
+    );
+}
+
 /// A rules file that switches off Go's major-version rule and nothing else.
 const GO_SUFFIX_OFF: &str =
     "ecosystems:\n  golang:\n    normalization:\n      strip_version_suffix: false\n";
@@ -187,6 +226,43 @@ fn the_environment_variable_names_the_rules_file() {
         .output()
         .expect("run sbom-tools");
     assert_eq!(counts(&report(&output)), TWO_PACKAGES);
+}
+
+/// `ecosystem_rules.config_file` in the config file, for `diff` and for the
+/// multi-SBOM commands.
+#[test]
+fn the_config_file_names_the_rules_file() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (old, new) = write_go_major_version_pair(dir.path());
+    let rules = dir.path().join("rules.yaml");
+    std::fs::write(&rules, GO_SUFFIX_OFF).expect("write rules");
+    let config = dir.path().join("config.yaml");
+    std::fs::write(
+        &config,
+        format!("ecosystem_rules:\n  config_file: {}\n", rules.display()),
+    )
+    .expect("write config");
+    let config = config.to_str().unwrap();
+
+    assert_eq!(
+        counts(&report(&diff(&old, &new, &["--config", config]))),
+        TWO_PACKAGES
+    );
+
+    let output = sbom_tools()
+        .args(["--config", config, "diff-multi"])
+        .arg(&old)
+        .arg(&new)
+        .args(["-o", "json"])
+        .output()
+        .expect("run sbom-tools");
+    let multi = report(&output);
+    let components = &multi["comparisons"][0]["diff"]["components"];
+    let len = |key: &str| components[key].as_array().expect("array").len();
+    assert_eq!(
+        (len("modified"), len("added"), len("removed")),
+        TWO_PACKAGES
+    );
 }
 
 /// The README used to promise that `.sbom-tools/ecosystem-rules.yaml` in the

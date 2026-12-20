@@ -1209,6 +1209,7 @@ Ecosystem rules decide when two spellings are one package name: `python_dateutil
 
 1. `--ecosystem-rules <path>` (`diff`)
 2. the `SBOM_TOOLS_ECOSYSTEM_RULES` environment variable (`diff`)
+3. `ecosystem_rules.config_file` in the config file (`diff`, `diff-multi`, `timeline`, `matrix`)
 
 No other location is searched. Each setting in the file replaces the built-in value of that setting, and everything the file leaves out keeps it. The file sets name normalisation only; an unknown key, or a section the format does not have, is an error. [`examples/ecosystem-rules.yaml`](examples/ecosystem-rules.yaml) spells out the built-in rules.
 
