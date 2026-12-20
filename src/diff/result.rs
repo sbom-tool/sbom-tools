@@ -1245,6 +1245,17 @@ pub struct VexCoverageSummary {
     pub persistent_without_vex: usize,
 }
 
+/// Whole days from the date of `then` to `today`: date-granular, so the
+/// count is the same all day.
+fn days_since(then: jiff::Timestamp, today: jiff::civil::Date) -> i64 {
+    (today - then.date_utc()).whole_days()
+}
+
+/// Whole days from `today` to the date of `then`; negative once it is past.
+fn days_until(then: jiff::Timestamp, today: jiff::civil::Date) -> i64 {
+    (then.date_utc() - today).whole_days()
+}
+
 /// SLA status for vulnerability remediation tracking
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SlaStatus {
@@ -1259,6 +1270,64 @@ pub enum SlaStatus {
 }
 
 impl SlaStatus {
+    /// The remediation deadline of a vulnerability: the one policy every
+    /// report shows.
+    ///
+    /// 1. A KEV due date, the deadline CISA set, comes first.
+    /// 2. Otherwise a number of days after publication, by severity:
+    ///    critical 1, high 7, medium 30, low 90. Any other severity, and a
+    ///    vulnerability without a publication date, has no deadline.
+    ///
+    /// Three days or fewer left is [`SlaStatus::DueSoon`].
+    #[must_use]
+    pub fn from_days(
+        severity: &str,
+        days_since_published: Option<i64>,
+        days_until_due: Option<i64>,
+    ) -> Self {
+        let remaining = if let Some(days) = days_until_due {
+            days
+        } else if let Some(age_days) = days_since_published {
+            let sla_days = match severity.to_lowercase().as_str() {
+                "critical" => 1,
+                "high" => 7,
+                "medium" => 30,
+                "low" => 90,
+                _ => return Self::NoDueDate,
+            };
+            sla_days - age_days
+        } else {
+            return Self::NoDueDate;
+        };
+
+        if remaining < 0 {
+            Self::Overdue(-remaining)
+        } else if remaining <= 3 {
+            Self::DueSoon(remaining)
+        } else {
+            Self::OnTrack(remaining)
+        }
+    }
+
+    /// The status of a vulnerability as an SBOM records it, with its age in
+    /// days: what [`VulnerabilityDetail::sla_status`] gives the same
+    /// vulnerability in a diff. For a report on one SBOM, which has no
+    /// [`VulnerabilityDetail`].
+    #[must_use]
+    pub fn of_vulnerability(vuln: &VulnerabilityRef) -> (Self, Option<i64>) {
+        let today = jiff::Timestamp::now().date_utc();
+        let age = vuln.published.map(|published| days_since(published, today));
+        let until_due = vuln
+            .kev_info
+            .as_ref()
+            .map(|kev| days_until(kev.due_date, today));
+        let severity = vuln
+            .severity
+            .as_ref()
+            .map_or_else(|| "Unknown".to_string(), ToString::to_string);
+        (Self::from_days(&severity, age, until_due), age)
+    }
+
     /// Format for display (e.g., "3d late", "2d left", "45d old")
     #[must_use]
     pub fn display(&self, days_since_published: Option<i64>) -> String {
@@ -1378,10 +1447,8 @@ impl VulnerabilityDetail {
     /// Create from a vulnerability reference and component
     pub fn from_ref(vuln: &VulnerabilityRef, component: &Component) -> Self {
         // Calculate days since published (published is Timestamp)
-        let days_since_published = vuln.published.map(|dt| {
-            let today = jiff::Timestamp::now().date_utc();
-            (today - dt.date_utc()).whole_days()
-        });
+        let today = jiff::Timestamp::now().date_utc();
+        let days_since_published = vuln.published.map(|dt| days_since(dt, today));
 
         // Format published date as string for serialization
         let published_date = vuln.published.map(|dt| dt.strftime("%Y-%m-%d").to_string());
@@ -1393,10 +1460,9 @@ impl VulnerabilityDetail {
         // fresh value the refresher would immediately "correct", defeating
         // the cache's no-clone fast path and making hit/miss disagree.
         let (kev_due_date, days_until_due) = vuln.kev_info.as_ref().map_or((None, None), |kev| {
-            let today = jiff::Timestamp::now().date_utc();
             (
                 Some(kev.due_date.strftime("%Y-%m-%d").to_string()),
-                Some((kev.due_date.date_utc() - today).whole_days()),
+                Some(days_until(kev.due_date, today)),
             )
         });
 
@@ -1498,35 +1564,11 @@ impl VulnerabilityDetail {
     /// 2. Severity-based SLA (Critical=1d, High=7d, Medium=30d, Low=90d)
     #[must_use]
     pub fn sla_status(&self) -> SlaStatus {
-        // KEV due date takes priority
-        if let Some(days) = self.days_until_due {
-            if days < 0 {
-                return SlaStatus::Overdue(-days);
-            } else if days <= 3 {
-                return SlaStatus::DueSoon(days);
-            }
-            return SlaStatus::OnTrack(days);
-        }
-
-        // Fall back to severity-based SLA
-        if let Some(age_days) = self.days_since_published {
-            let sla_days = match self.severity.to_lowercase().as_str() {
-                "critical" => 1,
-                "high" => 7,
-                "medium" => 30,
-                "low" => 90,
-                _ => return SlaStatus::NoDueDate,
-            };
-            let remaining = sla_days - age_days;
-            if remaining < 0 {
-                return SlaStatus::Overdue(-remaining);
-            } else if remaining <= 3 {
-                return SlaStatus::DueSoon(remaining);
-            }
-            return SlaStatus::OnTrack(remaining);
-        }
-
-        SlaStatus::NoDueDate
+        SlaStatus::from_days(
+            &self.severity,
+            self.days_since_published,
+            self.days_until_due,
+        )
     }
 
     /// Get the typed component canonical ID

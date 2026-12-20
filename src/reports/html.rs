@@ -5,7 +5,6 @@ use super::{ReportConfig, ReportError, ReportFormat, ReportGenerator, ReportType
 use crate::diff::{DiffResult, SlaStatus, VulnerabilityDetail};
 use crate::model::NormalizedSbom;
 use crate::quality::{ComplianceResult, ViolationSeverity};
-use crate::utils::time::WholeDays as _;
 use std::fmt::Write;
 
 /// HTML report generator
@@ -570,52 +569,27 @@ fn write_view_vuln_table(html: &mut String, sbom: &NormalizedSbom) -> std::fmt::
     writeln!(html, "</div>")
 }
 
-/// Compute SLA display for a vulnerability in view mode (from published date).
+/// The SLA cell of a vulnerability in a view report: the status a diff
+/// report gives the same vulnerability (see [`SlaStatus::from_days`]).
 fn compute_view_sla(vuln: &crate::model::VulnerabilityRef) -> (String, &'static str) {
-    if let Some(published) = vuln.published {
-        let delta: jiff::SignedDuration = jiff::Timestamp::now() - published;
-        let days = delta.whole_days();
-        if days < 0 {
-            return ("-".to_string(), "sla-unknown");
-        }
-        let days = days as u64;
-        // Use standard SLA thresholds based on severity
-        let sla_days: Option<u64> = match &vuln.severity {
-            Some(crate::model::Severity::Critical) => Some(15),
-            Some(crate::model::Severity::High) => Some(30),
-            Some(crate::model::Severity::Medium) => Some(90),
-            Some(crate::model::Severity::Low) => Some(180),
-            _ => None,
-        };
-        if let Some(sla) = sla_days {
-            if days > sla {
-                (format!("{}d late", days - sla), "sla-overdue")
-            } else if sla - days <= 7 {
-                (format!("{}d left", sla - days), "sla-due-soon")
-            } else {
-                (format!("{}d left", sla - days), "sla-on-track")
-            }
-        } else {
-            (format!("{days}d old"), "sla-unknown")
-        }
-    } else {
-        ("-".to_string(), "sla-unknown")
-    }
+    let (status, age) = SlaStatus::of_vulnerability(vuln);
+    sla_cell(status, age)
 }
 
 /// Format SLA status for HTML display.
 fn format_sla_html(vuln: &VulnerabilityDetail) -> (String, &'static str) {
-    match vuln.sla_status() {
-        SlaStatus::Overdue(days) => (format!("{days}d late"), "sla-overdue"),
-        SlaStatus::DueSoon(days) => (format!("{days}d left"), "sla-due-soon"),
-        SlaStatus::OnTrack(days) => (format!("{days}d left"), "sla-on-track"),
-        SlaStatus::NoDueDate => {
-            let text = vuln
-                .days_since_published
-                .map_or_else(|| "-".to_string(), |d| format!("{d}d old"));
-            (text, "sla-unknown")
-        }
-    }
+    sla_cell(vuln.sla_status(), vuln.days_since_published)
+}
+
+/// The text and class of an SLA cell.
+fn sla_cell(status: SlaStatus, age: Option<i64>) -> (String, &'static str) {
+    let class = match status {
+        SlaStatus::Overdue(_) => "sla-overdue",
+        SlaStatus::DueSoon(_) => "sla-due-soon",
+        SlaStatus::OnTrack(_) => "sla-on-track",
+        SlaStatus::NoDueDate => "sla-unknown",
+    };
+    (status.display(age), class)
 }
 
 /// Format VEX state as an HTML badge string.
