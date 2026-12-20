@@ -37,6 +37,20 @@ pub struct CompletenessMetrics {
     pub has_serial_number: bool,
     /// Total component count
     pub total_components: usize,
+    /// How many components the percentages are of: the package-scoped
+    /// ones. File and snippet entries, cryptographic assets and services
+    /// have no version, supplier or hash to ask for, and are left out.
+    #[serde(default)]
+    pub package_components: usize,
+    /// Package-scoped components without a version.
+    #[serde(default)]
+    pub missing_version: usize,
+    /// Package-scoped components without a supplier.
+    #[serde(default)]
+    pub missing_supplier: usize,
+    /// Package-scoped components without a hash.
+    #[serde(default)]
+    pub missing_hashes: usize,
 }
 
 impl CompletenessMetrics {
@@ -128,6 +142,10 @@ impl CompletenessMetrics {
             has_timestamp: sbom.document.has_known_timestamp(),
             has_serial_number: sbom.document.serial_number.is_some(),
             total_components: total,
+            package_components: countable,
+            missing_version: countable - with_version,
+            missing_supplier: countable - with_supplier,
+            missing_hashes: countable - with_hashes,
         }
     }
 
@@ -146,6 +164,10 @@ impl CompletenessMetrics {
             has_timestamp: false,
             has_serial_number: false,
             total_components: 0,
+            package_components: 0,
+            missing_version: 0,
+            missing_supplier: 0,
+            missing_hashes: 0,
         }
     }
 
