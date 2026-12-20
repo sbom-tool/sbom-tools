@@ -111,11 +111,28 @@ pub fn apply_post_diff_filters(
 ///
 /// This builds the diff engine with the configured options, runs the diff,
 /// and applies any post-processing filters (severity, VEX).
+///
+/// The diagnostics the configuration asks for (`explain_matches`,
+/// `warn_lookalikes`, `recommend_threshold`) are printed to stderr, as the
+/// command line shows them. [`compute_diff_with_diagnostics`] returns them
+/// instead.
 pub fn compute_diff(
     config: &DiffConfig,
     old_sbom: &NormalizedSbom,
     new_sbom: &NormalizedSbom,
 ) -> Result<DiffResult> {
+    let (result, diagnostics) = compute_diff_with_diagnostics(config, old_sbom, new_sbom)?;
+    diagnostics.print();
+    Ok(result)
+}
+
+/// [`compute_diff`] for a program that uses the library: nothing is printed.
+/// The diagnostics the configuration asks for come back beside the result.
+pub fn compute_diff_with_diagnostics(
+    config: &DiffConfig,
+    old_sbom: &NormalizedSbom,
+    new_sbom: &NormalizedSbom,
+) -> Result<(DiffResult, DiffDiagnostics)> {
     let quiet = config.behavior.quiet;
     let fuzzy_config = crate::config::matcher_config(&config.matching, &config.ecosystem_rules);
 
@@ -198,19 +215,21 @@ pub fn compute_diff(
         );
     }
 
-    // Print match explanations if requested
-    if config.behavior.explain_matches {
-        print_match_explanations(&result);
-    }
-
-    if config.behavior.warn_lookalikes {
-        print_lookalikes(old_sbom, new_sbom, &result, lookalike_rules.as_ref());
-    }
-
-    // Recommend optimal threshold if requested (consumes fuzzy_config)
-    if config.behavior.recommend_threshold {
-        print_threshold_recommendation(old_sbom, new_sbom, fuzzy_config);
-    }
+    let diagnostics = DiffDiagnostics {
+        match_explanations: config
+            .behavior
+            .explain_matches
+            .then(|| match_explanations(&result)),
+        lookalikes: config
+            .behavior
+            .warn_lookalikes
+            .then(|| lookalikes(old_sbom, new_sbom, &result, lookalike_rules.as_ref())),
+        // Recommend the optimal threshold if requested (consumes fuzzy_config)
+        threshold: config
+            .behavior
+            .recommend_threshold
+            .then(|| recommend_threshold(old_sbom, new_sbom, fuzzy_config)),
+    };
 
     // Compute quality delta. Profile-aware: a CBOM side is scored by the CBOM
     // engine so the delta's categories are the crypto categories the scorer
@@ -241,7 +260,7 @@ pub fn compute_diff(
         ));
     }
 
-    Ok(result)
+    Ok((result, diagnostics))
 }
 
 /// Load matching rules from file if specified.
@@ -300,17 +319,134 @@ pub(crate) fn load_ecosystem_rules(
     Ok(Some(rules))
 }
 
-/// Print the look-alike package names of a diff to STDERR
-/// (`--warn-lookalikes`).
+/// What a diff can say besides its result: the diagnostics behind
+/// `--explain-matches`, `--warn-lookalikes` and `--recommend-threshold`.
 ///
-/// Like the match explanations this is a diagnostic for a person: the report
-/// on stdout and the exit code are the same with and without it.
-fn print_lookalikes(
+/// Each is `None` unless the configuration asked for it. They are for a
+/// person: the report and the exit code are the same with and without them.
+/// `Display` writes them as the command line prints them.
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct DiffDiagnostics {
+    /// Why each modified component was paired with its old self
+    /// (`explain_matches`).
+    pub match_explanations: Option<Vec<MatchExplanation>>,
+    /// Added or renamed packages one edit from a name the old SBOM had
+    /// (`warn_lookalikes`).
+    pub lookalikes: Option<Vec<crate::diff::Lookalike>>,
+    /// The matching threshold these two SBOMs suggest
+    /// (`recommend_threshold`).
+    pub threshold: Option<crate::matching::AdaptiveThresholdResult>,
+}
+
+/// Why one modified component was paired with its old self.
+#[derive(Debug, Clone)]
+pub struct MatchExplanation {
+    /// The component's name
+    pub component: String,
+    /// The match: score, method, reason, score breakdown, normalizations
+    pub info: crate::diff::MatchInfo,
+}
+
+impl DiffDiagnostics {
+    /// Print the diagnostics to stderr.
+    ///
+    /// Stderr, because the report itself (including `-o json`, `sarif` and
+    /// `csv`) is written to stdout, and these blocks among it would corrupt
+    /// machine-parseable output.
+    pub fn print(&self) {
+        eprint!("{self}");
+    }
+}
+
+impl std::fmt::Display for DiffDiagnostics {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(explanations) = &self.match_explanations {
+            writeln!(f, "\n=== Match Explanations ===\n")?;
+            for MatchExplanation { component, info } in explanations {
+                writeln!(f, "Component: {component}")?;
+                writeln!(f, "  Score: {:.2} ({})", info.score, info.method)?;
+                writeln!(f, "  Reason: {}", info.reason)?;
+                if !info.score_breakdown.is_empty() {
+                    writeln!(f, "  Score breakdown:")?;
+                    for part in &info.score_breakdown {
+                        writeln!(
+                            f,
+                            "    - {}: {:.2} x {:.2} = {:.2}",
+                            part.name, part.raw_score, part.weight, part.weighted_score
+                        )?;
+                    }
+                }
+                if !info.normalizations.is_empty() {
+                    writeln!(f, "  Normalizations: {}", info.normalizations.join(", "))?;
+                }
+                writeln!(f)?;
+            }
+        }
+
+        // A diff without look-alikes says nothing about them.
+        if let Some(lookalikes) = self.lookalikes.as_ref().filter(|found| !found.is_empty()) {
+            writeln!(f, "\nLook-alike package names: {}", lookalikes.len())?;
+            for lookalike in lookalikes {
+                writeln!(f, "  {lookalike}")?;
+            }
+            writeln!(
+                f,
+                "A name one edit from a package the old SBOM had can be a typosquat, a slip, or \
+                 an unrelated package. Check each one; this does not change the exit code."
+            )?;
+        }
+
+        if let Some(recommendation) = &self.threshold {
+            writeln!(f, "\n=== Threshold Recommendation ===\n")?;
+            writeln!(f, "Recommended threshold: {:.2}", recommendation.threshold)?;
+            writeln!(f, "Confidence: {:.0}%", recommendation.confidence * 100.0)?;
+            writeln!(f, "Method used: {:?}", recommendation.method)?;
+            writeln!(f, "Samples analyzed: {}", recommendation.samples)?;
+            writeln!(
+                f,
+                "Match ratio at threshold: {:.1}%",
+                recommendation.match_ratio * 100.0
+            )?;
+            writeln!(f, "\nScore distribution:")?;
+            writeln!(f, "  Mean: {:.3}", recommendation.score_stats.mean)?;
+            writeln!(f, "  Std dev: {:.3}", recommendation.score_stats.std_dev)?;
+            writeln!(f, "  Median: {:.3}", recommendation.score_stats.median)?;
+            writeln!(
+                f,
+                "  Min: {:.3}, Max: {:.3}",
+                recommendation.score_stats.min, recommendation.score_stats.max
+            )?;
+            writeln!(f)?;
+        }
+
+        Ok(())
+    }
+}
+
+/// The match behind each modified component of `result` that has one.
+fn match_explanations(result: &DiffResult) -> Vec<MatchExplanation> {
+    result
+        .components
+        .modified
+        .iter()
+        .filter_map(|change| {
+            change.match_info.as_ref().map(|info| MatchExplanation {
+                component: change.name.clone(),
+                info: info.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The look-alike package names of a diff, judged under `rules`, or under
+/// the built-in rules when the diff matched with those.
+fn lookalikes(
     old_sbom: &NormalizedSbom,
     new_sbom: &NormalizedSbom,
     result: &DiffResult,
     rules: Option<&crate::matching::EcosystemRules>,
-) {
+) -> Vec<crate::diff::Lookalike> {
     let builtin;
     let rules = match rules {
         Some(rules) => rules,
@@ -319,88 +455,20 @@ fn print_lookalikes(
             &builtin
         }
     };
-    let lookalikes = crate::diff::find_lookalikes(old_sbom, new_sbom, result, rules);
-    if lookalikes.is_empty() {
-        return;
-    }
-    eprintln!("\nLook-alike package names: {}", lookalikes.len());
-    for lookalike in &lookalikes {
-        eprintln!("  {lookalike}");
-    }
-    eprintln!(
-        "A name one edit from a package the old SBOM had can be a typosquat, a slip, or an \
-         unrelated package. Check each one; this does not change the exit code."
-    );
+    crate::diff::find_lookalikes(old_sbom, new_sbom, result, rules)
 }
 
-/// Print match explanations for modified components to STDERR.
-///
-/// This is user-facing CLI diagnostic output triggered by `--explain-matches`.
-/// It must go to stderr: the report itself (including `-o json`/`sarif`/`csv`)
-/// is written to stdout, and interleaving these blocks there corrupts
-/// machine-parseable output.
-fn print_match_explanations(result: &DiffResult) {
-    eprintln!("\n=== Match Explanations ===\n");
-    for change in &result.components.modified {
-        if let Some(ref match_info) = change.match_info {
-            eprintln!("Component: {}", change.name);
-            eprintln!("  Score: {:.2} ({})", match_info.score, match_info.method);
-            eprintln!("  Reason: {}", match_info.reason);
-            if !match_info.score_breakdown.is_empty() {
-                eprintln!("  Score breakdown:");
-                for component in &match_info.score_breakdown {
-                    eprintln!(
-                        "    - {}: {:.2} x {:.2} = {:.2}",
-                        component.name,
-                        component.raw_score,
-                        component.weight,
-                        component.weighted_score
-                    );
-                }
-            }
-            if !match_info.normalizations.is_empty() {
-                eprintln!("  Normalizations: {}", match_info.normalizations.join(", "));
-            }
-            eprintln!();
-        }
-    }
-}
-
-/// Print threshold recommendation based on SBOMs to STDERR.
-///
-/// This is user-facing CLI diagnostic output triggered by
-/// `--recommend-threshold`. It must go to stderr: the report itself (including
-/// `-o json`/`sarif`/`csv`) is written to stdout, and interleaving this block
-/// there corrupts machine-parseable output.
-fn print_threshold_recommendation(
+/// The matching threshold the two SBOMs suggest.
+fn recommend_threshold(
     old_sbom: &NormalizedSbom,
     new_sbom: &NormalizedSbom,
     fuzzy_config: FuzzyMatchConfig,
-) {
+) -> crate::matching::AdaptiveThresholdResult {
     use crate::matching::{AdaptiveThreshold, AdaptiveThresholdConfig, FuzzyMatcher};
 
     let adaptive = AdaptiveThreshold::new(AdaptiveThresholdConfig::default());
     let matcher = FuzzyMatcher::new(fuzzy_config);
-
-    let recommendation = adaptive.compute_threshold(old_sbom, new_sbom, &matcher);
-    eprintln!("\n=== Threshold Recommendation ===\n");
-    eprintln!("Recommended threshold: {:.2}", recommendation.threshold);
-    eprintln!("Confidence: {:.0}%", recommendation.confidence * 100.0);
-    eprintln!("Method used: {:?}", recommendation.method);
-    eprintln!("Samples analyzed: {}", recommendation.samples);
-    eprintln!(
-        "Match ratio at threshold: {:.1}%",
-        recommendation.match_ratio * 100.0
-    );
-    eprintln!("\nScore distribution:");
-    eprintln!("  Mean: {:.3}", recommendation.score_stats.mean);
-    eprintln!("  Std dev: {:.3}", recommendation.score_stats.std_dev);
-    eprintln!("  Median: {:.3}", recommendation.score_stats.median);
-    eprintln!(
-        "  Min: {:.3}, Max: {:.3}",
-        recommendation.score_stats.min, recommendation.score_stats.max
-    );
-    eprintln!();
+    adaptive.compute_threshold(old_sbom, new_sbom, &matcher)
 }
 
 #[cfg(test)]

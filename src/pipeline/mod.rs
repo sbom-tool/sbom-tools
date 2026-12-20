@@ -13,7 +13,8 @@ mod report_stage;
 #[cfg(feature = "cli")]
 pub(crate) use diff_stage::load_ecosystem_rules;
 pub use diff_stage::{
-    apply_post_diff_filters, compute_diff, graph_diff_config_from, validate_post_diff_filters,
+    DiffDiagnostics, MatchExplanation, apply_post_diff_filters, compute_diff,
+    compute_diff_with_diagnostics, graph_diff_config_from, validate_post_diff_filters,
 };
 #[cfg(feature = "enrichment")]
 pub use enrich::enrich_sbom_full_with;

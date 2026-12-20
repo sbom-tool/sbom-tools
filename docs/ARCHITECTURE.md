@@ -128,6 +128,24 @@ through `pipeline::apply_vex()`, where an unreadable document is an error.
 A new source, client setting or gate goes into that module, so every command
 gets it.
 
+### What the library prints
+
+The stages of the pipeline do not write to the terminal on their own. Where a
+command shows something beside its report, the stage has two forms: one that
+returns or hands over the data, for a program that uses the library, and one
+that prints it, which the commands call.
+
+- Enrichment progress and warnings: `enrich_sbom_full_with()` gives each line
+  to a listener as an `EnrichmentEvent`; `enrich_sbom_full()` prints them to
+  stderr (`EnrichmentEvent::print`).
+- The diagnostics of `--explain-matches`, `--warn-lookalikes` and
+  `--recommend-threshold`: `compute_diff_with_diagnostics()` returns a
+  `DiffDiagnostics`; `compute_diff()` prints it to stderr.
+
+The report itself goes through `pipeline::output_report()` / `write_output()`,
+to a file or stdout as the configuration says. The watch loop is a command
+body and prints its own status lines.
+
 ## TUI Architecture
 
 The TUI has two independent app types:

@@ -9,8 +9,8 @@ use sbom_tools::config::{
     TimelineConfig,
 };
 use sbom_tools::pipeline::{
-    OutputTarget, PipelineError, auto_detect_format, compute_diff, output_report,
-    parse_sbom_with_context, write_output,
+    OutputTarget, PipelineError, auto_detect_format, compute_diff, compute_diff_with_diagnostics,
+    output_report, parse_sbom_with_context, write_output,
 };
 use sbom_tools::reports::ReportFormat;
 use std::path::{Path, PathBuf};
@@ -313,6 +313,82 @@ mod diff_stage {
             result.summary.total_changes, 0,
             "Identical SBOMs should have 0 changes even with include_unchanged"
         );
+    }
+
+    /// A program that uses the library gets the diagnostics as data: what
+    /// `--explain-matches`, `--warn-lookalikes` and `--recommend-threshold`
+    /// print on the command line, each only when asked for.
+    #[test]
+    fn a_diff_returns_the_diagnostics_it_was_asked_for() {
+        let document = |packages: &[(&str, &str)]| {
+            let components: Vec<String> = packages
+                .iter()
+                .map(|(name, version)| {
+                    format!(
+                        r#"{{"type":"library","bom-ref":"{name}","name":"{name}","version":"{version}","purl":"pkg:npm/{name}@{version}"}}"#
+                    )
+                })
+                .collect();
+            sbom_tools::parsers::parse_sbom_str(&format!(
+                r#"{{"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":[{}]}}"#,
+                components.join(",")
+            ))
+            .expect("the document parses")
+        };
+        let old = document(&[("cross-env", "7.0.3"), ("express", "4.18.2")]);
+        let new = document(&[
+            ("cross-env", "7.0.3"),
+            ("express", "4.18.3"),
+            ("crossenv", "7.0.3"),
+        ]);
+
+        let asked = DiffConfigBuilder::new()
+            .old_path(fixture_path("demo-old.cdx.json"))
+            .new_path(fixture_path("demo-new.cdx.json"))
+            .explain_matches(true)
+            .warn_lookalikes(true)
+            .recommend_threshold(true)
+            .build()
+            .expect("valid config");
+        let (result, diagnostics) =
+            compute_diff_with_diagnostics(&asked, &old, &new).expect("diff should succeed");
+
+        let explanations = diagnostics.match_explanations.as_ref().expect("asked for");
+        assert_eq!(explanations.len(), result.components.modified.len());
+        assert_eq!(explanations[0].component, "express");
+        let lookalikes = diagnostics.lookalikes.as_ref().expect("asked for");
+        assert_eq!(lookalikes.len(), 1, "{lookalikes:?}");
+        assert_eq!(lookalikes[0].name, "crossenv");
+        assert_eq!(lookalikes[0].resembles, "cross-env");
+        assert!(diagnostics.threshold.is_some());
+
+        // What the command line prints is this data, written out.
+        let printed = diagnostics.to_string();
+        for line in [
+            "=== Match Explanations ===",
+            "Component: express",
+            "Look-alike package names: 1",
+            "=== Threshold Recommendation ===",
+        ] {
+            assert!(
+                printed.lines().any(|l| l == line),
+                "no {line:?} in:\n{printed}"
+            );
+        }
+
+        let not_asked = DiffConfigBuilder::new()
+            .old_path(fixture_path("demo-old.cdx.json"))
+            .new_path(fixture_path("demo-new.cdx.json"))
+            .build()
+            .expect("valid config");
+        let (plain, diagnostics) =
+            compute_diff_with_diagnostics(&not_asked, &old, &new).expect("diff should succeed");
+        assert!(diagnostics.match_explanations.is_none());
+        assert!(diagnostics.lookalikes.is_none());
+        assert!(diagnostics.threshold.is_none());
+        assert_eq!(diagnostics.to_string(), "");
+        // The diagnostics are beside the result, not part of it.
+        assert_eq!(plain.summary.total_changes, result.summary.total_changes);
     }
 }
 
