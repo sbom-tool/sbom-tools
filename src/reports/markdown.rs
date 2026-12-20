@@ -440,8 +440,19 @@ impl ReportGenerator for MarkdownReporter {
                     vex_summary.coverage_pct, vex_summary.with_vex, vex_summary.total_vulns
                 )?;
                 writeln!(md, "| Actionable | {} |", vex_summary.actionable)?;
-                for (state, count) in &vex_summary.by_state {
-                    writeln!(md, "| {state} | {count} |")?;
+                // A row per state that occurs, most pressing first, as the
+                // TUI lists them. The counts sit in a hash map, whose own
+                // order differs from run to run.
+                use crate::model::VexState;
+                for state in [
+                    VexState::Affected,
+                    VexState::UnderInvestigation,
+                    VexState::NotAffected,
+                    VexState::Fixed,
+                ] {
+                    if let Some(count) = vex_summary.by_state.get(&state) {
+                        writeln!(md, "| {state} | {count} |")?;
+                    }
                 }
                 writeln!(md)?;
             }
