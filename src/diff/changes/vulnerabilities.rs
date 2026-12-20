@@ -3,7 +3,7 @@
 use crate::diff::VulnerabilityDetail;
 use crate::diff::result::VexStatusChange;
 use crate::diff::traits::{ChangeComputer, ComponentMatches, VulnerabilityChangeSet};
-use crate::model::{CanonicalId, Component, NormalizedSbom, VexState, VulnerabilityRef};
+use crate::model::{CanonicalId, NormalizedSbom, VexState, VulnerabilityRef};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Computes vulnerability-level changes between SBOMs.
@@ -129,13 +129,11 @@ fn distinct_by_id(vulnerabilities: &[VulnerabilityRef]) -> Vec<&VulnerabilityRef
         .collect()
 }
 
-/// The VEX state a report shows for `vulnerability` on `component`: the
-/// vulnerability's own statement, else the component's.
-fn vex_state(vulnerability: &VulnerabilityRef, component: &Component) -> Option<VexState> {
+/// The VEX state a report shows for `vulnerability`: its own statement's.
+fn vex_state(vulnerability: &VulnerabilityRef) -> Option<VexState> {
     vulnerability
         .vex_status
         .as_ref()
-        .or(component.vex_status.as_ref())
         .map(|vex| vex.status.clone())
 }
 
@@ -208,15 +206,12 @@ impl ChangeComputer for VulnerabilityChangeComputer {
             for vulnerability in distinct_by_id(&component.vulnerabilities) {
                 let mut detail =
                     VulnerabilityDetail::from_ref_with_depth(vulnerability, component, depth);
-                let before =
-                    counterpart
-                        .zip(counterpart_index.as_ref())
-                        .and_then(|(counterpart, index)| {
-                            index.find(vulnerability).map(|old| (old, counterpart))
-                        });
+                let before = counterpart_index
+                    .as_ref()
+                    .and_then(|index| index.find(vulnerability));
                 match before {
-                    Some((old_vulnerability, counterpart)) => {
-                        let old_state = vex_state(old_vulnerability, counterpart);
+                    Some(old_vulnerability) => {
+                        let old_state = vex_state(old_vulnerability);
                         if old_state != detail.vex_state {
                             vex_changes.push(VexStatusChange {
                                 vuln_id: detail.id.clone(),

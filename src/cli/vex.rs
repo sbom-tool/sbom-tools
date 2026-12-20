@@ -391,7 +391,9 @@ fn collect_all_vulns(sbom: &NormalizedSbom) -> Vec<VulnEntry> {
     let mut entries = Vec::new();
     for comp in sbom.components.values() {
         for vuln in &comp.vulnerabilities {
-            let vex_source = vuln.vex_status.as_ref().or(comp.vex_status.as_ref());
+            // The vulnerability's own statement only: one analysed
+            // vulnerability does not cover the others on its component.
+            let vex_source = vuln.vex_status.as_ref();
             entries.push(VulnEntry {
                 id: vuln.id.clone(),
                 severity: vuln

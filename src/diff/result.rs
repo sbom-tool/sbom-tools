@@ -1427,18 +1427,19 @@ impl VulnerabilityDetail {
             kev_due_date,
             days_since_published,
             days_until_due,
-            vex_state: {
-                let vex_source = vuln.vex_status.as_ref().or(component.vex_status.as_ref());
-                vex_source.map(|v| v.status.clone())
-            },
-            vex_justification: {
-                let vex_source = vuln.vex_status.as_ref().or(component.vex_status.as_ref());
-                vex_source.and_then(|v| v.justification.clone())
-            },
-            vex_impact_statement: {
-                let vex_source = vuln.vex_status.as_ref().or(component.vex_status.as_ref());
-                vex_source.and_then(|v| v.impact_statement.clone())
-            },
+            // The vulnerability's own statement only. The component carries
+            // a copy of one of its vulnerabilities' statements; falling back
+            // to it gave every unanalysed vulnerability on the component
+            // that other vulnerability's state, and hid the VEX gap.
+            vex_state: vuln.vex_status.as_ref().map(|v| v.status.clone()),
+            vex_justification: vuln
+                .vex_status
+                .as_ref()
+                .and_then(|v| v.justification.clone()),
+            vex_impact_statement: vuln
+                .vex_status
+                .as_ref()
+                .and_then(|v| v.impact_statement.clone()),
         }
     }
 
