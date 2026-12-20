@@ -146,6 +146,18 @@ The report itself goes through `pipeline::output_report()` / `write_output()`,
 to a file or stdout as the configuration says. The watch loop is a command
 body and prints its own status lines.
 
+### The argument parser and the library
+
+`clap` is a dependency of the `cli` feature only. The enums that are both
+library types and command-line values (`ScoringProfile`, `PqcMode`,
+`StandardSelector` and the like) implement `clap::ValueEnum` under
+`cfg(feature = "cli")`. The config file, `FromStr` and the C ABI read the same
+names through `utils::NamedValue`, the library's own table of names and
+aliases; a unit test (`the_command_line_and_the_library_agree_on_every_name`)
+fails when the two tables differ. CI builds the library without the feature
+(`cargo check --no-default-features --features ffi`), so a use of `clap`
+outside `cfg(feature = "cli")` does not compile there.
+
 ## TUI Architecture
 
 The TUI has two independent app types:

@@ -189,8 +189,16 @@
 //! ## Feature Flags
 //!
 //! `sbom-tools` uses feature flags to manage optional functionality and dependencies.
+//! All three below are on by default; a library that needs only parsing,
+//! diffing, scoring and reports can turn them off (`default-features = false`).
 //! - `enrichment`: Enables all data enrichment modules, such as OSV and EOL lookups.
 //!   This adds network dependencies like `reqwest`.
+//! - `tui`: The interactive terminal UI (the `tui` module), with `ratatui` and `crossterm`.
+//! - `cli`: The command functions (the `cli` module) and the watch loop, with the argument
+//!   parser `clap`. The enums that are command-line values implement
+//!   `clap::ValueEnum` only with this feature; without it their names are read
+//!   through [`utils::NamedValue`]. The binary needs this feature.
+//! - `ffi`: The C ABI (the `ffi` module). Off by default.
 //!
 //! ## Command-Line Interface (CLI)
 //!

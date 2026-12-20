@@ -262,7 +262,8 @@ pub fn create_reporter_with_options(
     }
 }
 
-#[cfg(test)]
+// The demo diff these tests render is the TUI's.
+#[cfg(all(test, feature = "tui"))]
 mod factory_tests {
     use super::{ReportConfig, ReportFormat, create_reporter_with_options};
     use crate::diff::{DiffEngine, DiffResult};

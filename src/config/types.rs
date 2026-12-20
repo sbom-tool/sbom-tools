@@ -224,8 +224,9 @@ impl std::str::FromStr for ThemeName {
 }
 
 /// Fuzzy matching preset
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
 #[serde(rename_all = "kebab-case")]
 pub enum FuzzyPreset {
     /// Strict matching (default; fewer false pairings)
@@ -236,13 +237,13 @@ pub enum FuzzyPreset {
     /// Permissive matching (fewer false negatives)
     Permissive,
     /// Strict matching optimized for multi-SBOM comparison
-    #[value(alias = "strict_multi")]
+    #[cfg_attr(feature = "cli", value(alias = "strict_multi"))]
     StrictMulti,
     /// Balanced matching optimized for multi-SBOM comparison
-    #[value(alias = "balanced_multi")]
+    #[cfg_attr(feature = "cli", value(alias = "balanced_multi"))]
     BalancedMulti,
     /// Security-focused matching
-    #[value(alias = "security_focused")]
+    #[cfg_attr(feature = "cli", value(alias = "security_focused"))]
     SecurityFocused,
 }
 

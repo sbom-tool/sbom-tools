@@ -10,8 +10,7 @@
 //! standards table (`standards.rs`).
 
 use super::ComplianceLevel;
-use clap::ValueEnum;
-use clap::builder::PossibleValue;
+use crate::utils::NamedValue;
 
 /// A compliance standard as selected on the command line or in the config
 /// file. Each variant corresponds to one canonical `--standard` value, the
@@ -90,11 +89,7 @@ impl StandardSelector {
     /// Comma-separated list of every canonical value, for error messages.
     #[must_use]
     pub fn valid_values() -> String {
-        Self::value_variants()
-            .iter()
-            .map(|v| v.canonical_name())
-            .collect::<Vec<_>>()
-            .join(", ")
+        Self::valid_names()
     }
 
     /// `selectors` split into the ones to check, one per level in the order
@@ -116,35 +111,54 @@ impl StandardSelector {
     }
 }
 
-impl ValueEnum for StandardSelector {
+impl NamedValue for StandardSelector {
+    const ALL: &'static [Self] = &[
+        Self::Ntia,
+        Self::Fda,
+        Self::Cra,
+        Self::CraPhase1,
+        Self::Ssdf,
+        Self::Eo14028,
+        Self::Cnsa2,
+        Self::Pqc,
+        Self::Bsi,
+        Self::OssSteward,
+        Self::Eucc,
+        Self::AiAct,
+        Self::BsiAi,
+        Self::Cisa2026,
+        Self::PciDss,
+        Self::Fsct,
+    ];
+
+    /// The key of the selected level.
+    fn name(&self) -> &'static str {
+        self.canonical_name()
+    }
+
+    /// The aliases of the selected level's entry in the standards table.
+    fn aliases(&self) -> &'static [&'static str] {
+        self.level()
+            .descriptor()
+            .cli
+            .as_ref()
+            .map_or(&[], |cli| cli.aliases)
+    }
+}
+
+#[cfg(feature = "cli")]
+impl clap::ValueEnum for StandardSelector {
     fn value_variants<'a>() -> &'a [Self] {
-        &[
-            Self::Ntia,
-            Self::Fda,
-            Self::Cra,
-            Self::CraPhase1,
-            Self::Ssdf,
-            Self::Eo14028,
-            Self::Cnsa2,
-            Self::Pqc,
-            Self::Bsi,
-            Self::OssSteward,
-            Self::Eucc,
-            Self::AiAct,
-            Self::BsiAi,
-            Self::Cisa2026,
-            Self::PciDss,
-            Self::Fsct,
-        ]
+        Self::ALL
     }
 
     /// The canonical value, the aliases and the help line of the selected
     /// level's entry in the standards table.
-    fn to_possible_value(&self) -> Option<PossibleValue> {
+    fn to_possible_value(&self) -> Option<clap::builder::PossibleValue> {
         let descriptor = self.level().descriptor();
         let cli = descriptor.cli.as_ref()?;
         Some(
-            PossibleValue::new(descriptor.key)
+            clap::builder::PossibleValue::new(descriptor.key)
                 .help(cli.help)
                 .aliases(cli.aliases.iter().copied()),
         )
@@ -160,23 +174,17 @@ impl std::fmt::Display for StandardSelector {
 impl std::str::FromStr for StandardSelector {
     type Err = String;
 
-    /// Case-insensitive parse through the same name/alias table clap uses.
+    /// Case-insensitive parse through the name and alias table.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let s = s.trim();
-        for variant in Self::value_variants() {
-            if variant
-                .to_possible_value()
-                .is_some_and(|pv| pv.matches(s, true))
-            {
-                return Ok(*variant);
-            }
-        }
-        Err(format!(
-            "unknown compliance standard '{s}'. Valid values: {} \
-             (aliases such as nist-ssdf, tr-03183, cra-art24 are also accepted; \
-             see `sbom-tools validate --help`)",
-            Self::valid_values()
-        ))
+        Self::from_name(s).ok_or_else(|| {
+            format!(
+                "unknown compliance standard '{s}'. Valid values: {} \
+                 (aliases such as nist-ssdf, tr-03183, cra-art24 are also accepted; \
+                 see `sbom-tools validate --help`)",
+                Self::valid_values()
+            )
+        })
     }
 }
 
@@ -299,7 +307,7 @@ mod tests {
 
     #[test]
     fn every_variant_has_a_level_and_canonical_name_roundtrip() {
-        for variant in StandardSelector::value_variants() {
+        for variant in StandardSelector::ALL {
             let name = variant.canonical_name();
             let reparsed: StandardSelector = name.parse().unwrap();
             assert_eq!(reparsed, *variant, "canonical '{name}' must round-trip");

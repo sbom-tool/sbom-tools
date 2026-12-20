@@ -243,32 +243,26 @@ impl Validatable for ComplianceConfig {
     }
 }
 
-/// Parse `value` as a `ValueEnum` flag value (any case), recording an error
-/// for `field` when it names none. Returns the parsed value.
-fn check_value_enum<T: clap::ValueEnum>(
+/// Parse `value` as the flag of the same name reads it (any case),
+/// recording an error for `field` when it names none. Returns the parsed
+/// value.
+fn check_value_enum<T: crate::utils::NamedValue>(
     errors: &mut Vec<ConfigError>,
     field: &str,
     value: Option<&str>,
 ) -> Option<T> {
     let value = value?;
-    match T::from_str(value, true) {
-        Ok(parsed) => Some(parsed),
-        Err(_) => {
-            let valid: Vec<String> = T::value_variants()
-                .iter()
-                .filter_map(|v| v.to_possible_value())
-                .map(|v| v.get_name().to_string())
-                .collect();
-            errors.push(ConfigError {
-                field: field.to_string(),
-                message: format!(
-                    "invalid value '{value}'; valid values: {}",
-                    valid.join(", ")
-                ),
-            });
-            None
-        }
+    let parsed = T::from_name(value);
+    if parsed.is_none() {
+        errors.push(ConfigError {
+            field: field.to_string(),
+            message: format!(
+                "invalid value '{value}'; valid values: {}",
+                T::valid_names()
+            ),
+        });
     }
+    parsed
 }
 
 impl Validatable for TuiConfig {

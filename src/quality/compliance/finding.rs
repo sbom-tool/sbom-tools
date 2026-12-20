@@ -284,7 +284,7 @@ mod tests {
     use super::*;
     use crate::model::{Component, DocumentMetadata, NormalizedSbom};
     use crate::quality::{ComplianceChecker, StandardSelector, ViolationSeverity};
-    use clap::ValueEnum as _;
+    use crate::utils::NamedValue as _;
 
     fn as_of() -> jiff::Timestamp {
         crate::utils::time::parse_rfc3339("2026-10-12T00:00:00Z").expect("valid instant")
@@ -674,7 +674,7 @@ mod tests {
 
     #[test]
     fn standard_key_is_the_canonical_selector_name() {
-        for selector in StandardSelector::value_variants() {
+        for selector in StandardSelector::ALL {
             assert_eq!(
                 standard_key(selector.level()),
                 selector.canonical_name(),

@@ -77,6 +77,7 @@ pub(crate) struct CliNames {
     /// them.
     pub(crate) aliases: &'static [&'static str],
     /// The line `validate --help` shows for the value.
+    #[cfg_attr(not(feature = "cli"), allow(dead_code))]
     pub(crate) help: &'static str,
 }
 
@@ -540,9 +541,10 @@ impl ComplianceLevel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::quality::{
-        RuleCatalogFilter, StandardSelector, all_rule_ids, rule_catalog, rule_meta,
-    };
+    #[cfg(feature = "cli")]
+    use crate::quality::StandardSelector;
+    use crate::quality::{RuleCatalogFilter, all_rule_ids, rule_catalog, rule_meta};
+    #[cfg(feature = "cli")]
     use clap::ValueEnum;
     use std::collections::{BTreeMap, BTreeSet};
 
@@ -697,6 +699,7 @@ mod tests {
     /// parser the CLI and the config file use (`FromStr`, which the
     /// `--standard` value parser calls) and through clap's own `ValueEnum`
     /// parser.
+    #[cfg(feature = "cli")]
     #[test]
     fn every_cli_name_parses_back_to_its_level() {
         for d in STANDARDS {
@@ -717,6 +720,7 @@ mod tests {
 
     /// `--standard` offers exactly the entries with CLI names, once each,
     /// under the entry's key, aliases and help line.
+    #[cfg(feature = "cli")]
     #[test]
     fn the_selectors_are_the_entries_with_cli_names() {
         let selectable: Vec<ComplianceLevel> = STANDARDS

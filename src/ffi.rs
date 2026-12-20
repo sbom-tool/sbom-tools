@@ -451,17 +451,13 @@ impl Options {
 
     /// Option `key` parsed as the CLI flag of the same name parses its
     /// value, in any case (as the config file reads it).
-    fn value_enum<T: clap::ValueEnum>(&self, key: &str) -> Result<Option<T>, FfiError> {
+    fn value_enum<T: crate::utils::NamedValue>(&self, key: &str) -> Result<Option<T>, FfiError> {
         self.string(key)?
             .map(|value| {
-                T::from_str(value, true).map_err(|_| {
-                    let valid: Vec<String> = T::value_variants()
-                        .iter()
-                        .filter_map(|v| v.to_possible_value().map(|pv| pv.get_name().to_string()))
-                        .collect();
+                T::from_name(value).ok_or_else(|| {
                     invalid(format!(
                         "invalid {key} {value:?}; valid values: {}",
-                        valid.join(", ")
+                        T::valid_names()
                     ))
                 })
             })
