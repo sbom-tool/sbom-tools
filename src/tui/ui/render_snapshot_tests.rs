@@ -3383,18 +3383,18 @@ fn footer_drops_yank_preview_before_global_tail_overflows() {
 
     let mut app = App::new_diff(diff, old, new, DEMO_OLD, DEMO_NEW);
     app.active_tab = TabKind::Vulnerabilities;
-    // Point the selection at the injected long-id vuln (the demo fixture now
-    // carries its own shorter introduced CVEs at the front of the list).
-    let long_idx = app
-        .data
-        .diff_result
-        .as_ref()
-        .unwrap()
-        .vulnerabilities
-        .introduced
-        .len()
-        - 1;
+    // Point the selection at the injected long-id vuln: at its row in the
+    // table, which is sorted, not at its place in the diff's own list.
+    let long_idx = shown_vulnerability_ids(&mut app)
+        .iter()
+        .position(|id| id == "CVE-2024-99999-EXTREMELY-LONG-IDENT")
+        .expect("the injected vulnerability is in the table");
     app.vulnerabilities_state_mut().selected = long_idx;
+    assert_eq!(
+        crate::tui::events::get_yank_text(&app).as_deref(),
+        Some("CVE-2024-99999-EXTREMELY-LONG-IDENT"),
+        "the long id is what the footer would offer to copy"
+    );
 
     let narrow = render_to_text(80, 24, |frame| {
         app.prepare_render();
@@ -5551,4 +5551,282 @@ mod polish_residuals {
         assert!(!app.tabs.matrix.show_pair_diff);
         assert_eq!(crate::tui::events::pair_diff_scroll(), 0);
     }
+}
+
+/// The ids of the Vulnerabilities tab's rows, in the order the table shows
+/// them.
+fn shown_vulnerability_ids(app: &mut App) -> Vec<String> {
+    app.ensure_vulnerability_cache();
+    app.diff_vulnerability_items_from_cache()
+        .iter()
+        .map(|item| item.vuln.id.clone())
+        .collect()
+}
+
+/// `y` on the Vulnerabilities tab copies the id of the row the cursor is
+/// on. The copy text was looked up in the diff's own lists (introduced,
+/// then resolved), by the cursor's position in the table: the table is
+/// sorted by severity, filtered and also lists the vulnerabilities that
+/// stay, so the footer offered, and `y` copied, the id of another row.
+#[test]
+fn vulnerabilities_yank_copies_the_row_under_the_cursor() {
+    let mut app = demo_app(TabKind::Vulnerabilities);
+    let _ = render_to_text(140, 40, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    let shown = shown_vulnerability_ids(&mut app);
+    assert!(
+        shown.len() >= 2,
+        "the demo diff has vulnerabilities: {shown:?}"
+    );
+
+    let mut wrong = Vec::new();
+    for (row, id) in shown.iter().enumerate() {
+        app.vulnerabilities_state_mut().selected = row;
+        let copied = crate::tui::events::get_yank_text(&app);
+        if copied.as_deref() != Some(id.as_str()) {
+            wrong.push(format!("row {row} shows {id}, copies {copied:?}"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} rows copy another id:\n{}",
+        wrong.len(),
+        shown.len(),
+        wrong.join("\n")
+    );
+}
+
+/// The same after the list is narrowed and re-sorted.
+#[test]
+fn vulnerabilities_yank_follows_the_filter_and_the_sort() {
+    let mut app = demo_app(TabKind::Vulnerabilities);
+    for _ in 0..6 {
+        // Each press of `f` moves to the next filter, each `s` to the next
+        // sort; whatever the two are, the row under the cursor is copied.
+        handle_key_event(&mut app, key(KeyCode::Char('f')));
+        handle_key_event(&mut app, key(KeyCode::Char('s')));
+        let _ = render_to_text(140, 40, |frame| {
+            app.prepare_render();
+            render(frame, &mut app);
+        });
+        let shown = shown_vulnerability_ids(&mut app);
+        for (row, id) in shown.iter().enumerate() {
+            app.vulnerabilities_state_mut().selected = row;
+            assert_eq!(
+                crate::tui::events::get_yank_text(&app).as_deref(),
+                Some(id.as_str()),
+                "filter {:?}, sort {:?}, row {row} of {shown:?}",
+                app.vulnerabilities_state().filter,
+                app.vulnerabilities_state().sort_by
+            );
+        }
+    }
+}
+
+/// Grouped by component, the table interleaves header rows with the
+/// vulnerabilities of the open groups. `y` copies what the cursor is on: a
+/// component's name on its header, a vulnerability's id below it. Enter and
+/// copy resolve the row by the same walk.
+#[test]
+fn vulnerabilities_yank_copies_the_row_under_the_cursor_when_grouped() {
+    use crate::tui::app_impl_items::{GroupedVulnRow, grouped_vulnerability_row};
+
+    let mut app = demo_app(TabKind::Vulnerabilities);
+    app.vulnerabilities_state_mut().toggle_grouped_mode();
+    app.ensure_vulnerability_cache();
+    let names: Vec<String> = {
+        let mut seen = Vec::new();
+        for item in app.diff_vulnerability_items_from_cache() {
+            if !seen.contains(&item.vuln.component_name) {
+                seen.push(item.vuln.component_name.clone());
+            }
+        }
+        seen
+    };
+    assert!(
+        names.len() >= 2,
+        "the demo diff has several components: {names:?}"
+    );
+    // Open every group but the last, so that both kinds of row and a closed
+    // group are in the table.
+    for name in &names[..names.len() - 1] {
+        app.vulnerabilities_state_mut().toggle_group(name);
+    }
+    let text = render_to_text(140, 40, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+
+    let (mut headers, mut ids) = (0, 0);
+    for row in 0.. {
+        app.vulnerabilities_state_mut().selected = row;
+        let expected = {
+            let items = app.vulnerability_rows();
+            let state = app.vulnerabilities_state();
+            match grouped_vulnerability_row(&items, |n| state.is_group_expanded(n), row) {
+                Some(GroupedVulnRow::Header(name)) => {
+                    headers += 1;
+                    name
+                }
+                Some(GroupedVulnRow::Item(idx)) => {
+                    ids += 1;
+                    items[idx].vuln.id.clone()
+                }
+                None => break,
+            }
+        };
+        // The table cuts an id short; what it shows of it is on screen.
+        let visible: String = expected.chars().take(12).collect();
+        assert!(
+            text.contains(&visible),
+            "row {row} ({expected}) is on screen:\n{text}"
+        );
+        assert_eq!(
+            crate::tui::events::get_yank_text(&app).as_deref(),
+            Some(expected.as_str()),
+            "row {row}"
+        );
+    }
+    assert_eq!(headers, names.len(), "one header a component");
+    assert!(ids >= 1, "an open group shows its vulnerabilities");
+}
+
+/// `y` on the Licenses tab copies the licence of the row the cursor is on,
+/// in the pane that has the focus. The copy text was looked up in the
+/// diff's own lists (new, then removed) by the cursor's position: the panes
+/// are sorted, and the cursor counts within its pane, so on the removed
+/// pane `y` copied a new licence.
+#[test]
+fn licenses_yank_copies_the_row_under_the_cursor_in_the_focused_pane() {
+    pin_theme();
+    let (mut diff, old_sbom, new_sbom) = demo_diff();
+    // The demo pair changes no licence: give the diff two new and two
+    // removed ones, in an order the table's sort by name changes.
+    let change = |license: &str, component: &str| crate::diff::LicenseChange {
+        license: license.to_string(),
+        components: vec![component.to_string()],
+        family: "Permissive".to_string(),
+    };
+    diff.licenses.new_licenses = vec![change("MIT", "liba"), change("Apache-2.0", "libb")];
+    diff.licenses.removed_licenses = vec![change("ISC", "libc"), change("BSD-3-Clause", "libd")];
+    let mut app = App::new_diff(diff, old_sbom, new_sbom, DEMO_OLD, DEMO_NEW);
+    app.active_tab = TabKind::Licenses;
+    let (new, removed) = {
+        let diff = app.data.diff_result.as_ref().expect("diff");
+        let sorted = |changes: &[crate::diff::LicenseChange]| {
+            let mut names: Vec<String> = changes.iter().map(|c| c.license.clone()).collect();
+            names.sort();
+            names
+        };
+        (
+            sorted(&diff.licenses.new_licenses),
+            sorted(&diff.licenses.removed_licenses),
+        )
+    };
+    assert!(
+        !new.is_empty() && !removed.is_empty() && new != removed,
+        "the demo diff adds and removes licences: {new:?} {removed:?}"
+    );
+    let text = render_to_text(140, 40, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+
+    // The tab opens on the new licences, sorted by name.
+    assert!(app.licenses_state().focus_left);
+    for (pane, names) in [("new", &new), ("removed", &removed)] {
+        for (row, name) in names.iter().enumerate() {
+            assert!(text.contains(name.as_str()), "{name} is on screen:\n{text}");
+            app.licenses_state_mut().selected = row;
+            assert_eq!(
+                crate::tui::events::get_yank_text(&app).as_deref(),
+                Some(name.as_str()),
+                "{pane} pane, row {row}"
+            );
+        }
+        app.licenses_state_mut().toggle_focus();
+    }
+}
+
+/// `y` on the Dependencies tab copies the row the cursor is on: a
+/// component's id on its own row, `from → to` on a changed dependency
+/// below it. The copy text was looked up in the diff's own lists (added,
+/// then removed) by the cursor's position in the tree, which also counts
+/// the header rows and the components: it copied some other dependency.
+#[test]
+fn dependencies_yank_copies_the_row_under_the_cursor() {
+    pin_theme();
+    let (mut diff, old_sbom, new_sbom) = demo_diff();
+    // The demo pair changes no dependency: give the diff three, under two
+    // components, in an order the tree does not keep.
+    let change = |from: &str, to: &str, change_type| crate::diff::DependencyChange {
+        from: from.to_string(),
+        to: to.to_string(),
+        relationship: "depends-on".to_string(),
+        scope: None,
+        change_type,
+    };
+    diff.dependencies.added = vec![
+        change("pkg-b", "lib-x", crate::diff::ChangeType::Added),
+        change("pkg-a", "lib-y", crate::diff::ChangeType::Added),
+    ];
+    diff.dependencies.removed = vec![change("pkg-a", "lib-z", crate::diff::ChangeType::Removed)];
+    let mut app = App::new_diff(diff, old_sbom, new_sbom, DEMO_OLD, DEMO_NEW);
+    app.active_tab = TabKind::Dependencies;
+    let draw = |app: &mut App| {
+        render_to_text(140, 60, |frame| {
+            app.prepare_render();
+            render(frame, app);
+        })
+    };
+    // The row list is rebuilt before the graph it is built from, so it
+    // has the components from the second frame on.
+    let _ = draw(&mut app);
+    let _ = draw(&mut app);
+    // Open every component, so that its changed dependencies are rows too.
+    let roots: Vec<String> = app
+        .dependencies_state()
+        .visible_nodes
+        .iter()
+        .filter(|id| !id.starts_with("__") && !id.contains(":+:") && !id.contains(":-:"))
+        .cloned()
+        .collect();
+    assert!(!roots.is_empty(), "the demo diff changes dependencies");
+    for root in &roots {
+        app.dependencies_state_mut()
+            .expanded_nodes
+            .insert(root.clone());
+    }
+    let _ = draw(&mut app);
+
+    let nodes = app.dependencies_state().visible_nodes.clone();
+    let (mut components, mut edges, mut wrong) = (0, 0, Vec::new());
+    for (row, node) in nodes.iter().enumerate() {
+        let expected = if node.starts_with("__") {
+            None
+        } else if let Some((from, to)) = node.split_once(":+:").or_else(|| node.split_once(":-:")) {
+            edges += 1;
+            Some(format!("{from} → {to}"))
+        } else {
+            components += 1;
+            Some(node.clone())
+        };
+        app.dependencies_state_mut().selected = row;
+        let copied = crate::tui::events::get_yank_text(&app);
+        if copied != expected {
+            wrong.push(format!(
+                "row {row} is {node:?}: copies {copied:?}, not {expected:?}"
+            ));
+        }
+    }
+    assert!(components >= 1 && edges >= 2, "{nodes:?}");
+    assert!(
+        wrong.is_empty(),
+        "{} of {} rows copy something else:\n{}",
+        wrong.len(),
+        nodes.len(),
+        wrong.join("\n")
+    );
 }

@@ -57,6 +57,64 @@ const fn vuln_category_includes(filter: VulnFilter) -> (bool, bool, bool) {
     (introduced, resolved, persistent)
 }
 
+/// A row of the Vulnerabilities table when it is grouped by component.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum GroupedVulnRow {
+    /// A component's header row, by the component's name.
+    Header(String),
+    /// A vulnerability, by its index in the table's flat list.
+    Item(usize),
+}
+
+/// The row at `selected` in the grouped Vulnerabilities table.
+///
+/// The one walk of that table for everything that resolves a cursor
+/// position (enter, navigation to the component, copy): components in the
+/// order they first appear in `items`, sorted by their worst severity, each
+/// header followed by its vulnerabilities when the group is expanded.
+pub(crate) fn grouped_vulnerability_row(
+    items: &[DiffVulnItem<'_>],
+    is_expanded: impl Fn(&str) -> bool,
+    selected: usize,
+) -> Option<GroupedVulnRow> {
+    use crate::tui::shared::vulnerabilities::severity_rank;
+
+    let mut groups: Vec<(&str, Vec<usize>)> = Vec::new();
+    let mut group_of: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for (idx, item) in items.iter().enumerate() {
+        let name = item.vuln.component_name.as_str();
+        if let Some(&group) = group_of.get(name) {
+            groups[group].1.push(idx);
+        } else {
+            group_of.insert(name, groups.len());
+            groups.push((name, vec![idx]));
+        }
+    }
+    groups.sort_by_key(|(_, members)| {
+        members
+            .iter()
+            .filter_map(|&i| items.get(i))
+            .map(|item| severity_rank(&item.vuln.severity))
+            .min()
+            .unwrap_or(99)
+    });
+
+    let mut pos = 0;
+    for (name, members) in &groups {
+        if pos == selected {
+            return Some(GroupedVulnRow::Header((*name).to_string()));
+        }
+        pos += 1;
+        if is_expanded(name) {
+            if let Some(&idx) = members.get(selected - pos) {
+                return Some(GroupedVulnRow::Item(idx));
+            }
+            pos += members.len();
+        }
+    }
+    None
+}
+
 impl App {
     /// Find component index in diff mode using the same ordering as the components view
     pub(super) fn find_component_index_all(
@@ -135,6 +193,22 @@ impl App {
             ComponentFilter::Added => diff.components.added.len(),
             ComponentFilter::Removed => diff.components.removed.len(),
             ComponentFilter::Modified => diff.components.modified.len(),
+        }
+    }
+
+    /// The Vulnerabilities table's rows without mutable access: from the
+    /// row cache when it was built for the current filter and sort, else
+    /// built here. For readers that only hold `&App` (the footer's copy
+    /// hint is drawn from one).
+    #[must_use]
+    pub(crate) fn vulnerability_rows(&self) -> Vec<DiffVulnItem<'_>> {
+        let state = self.vulnerabilities_state();
+        if state.cached_key == Some((state.filter, state.sort_by))
+            && !state.cached_indices.is_empty()
+        {
+            self.diff_vulnerability_items_from_cache()
+        } else {
+            self.diff_vulnerability_items()
         }
     }
 

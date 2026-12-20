@@ -728,6 +728,25 @@ fn render_compatibility_panel(frame: &mut Frame, area: Rect, ctx: &RenderContext
     frame.render_widget(paragraph, area);
 }
 
+/// The licence of the row the cursor is on: in the pane that has the
+/// focus, in the order and with the filter the table shows it in.
+///
+/// The cursor counts rows within its pane, and the panes are sorted, so it
+/// is not an index into the diff's own lists. Copy and enter both ask here.
+pub(crate) fn selected_license(app: &crate::tui::App) -> Option<String> {
+    let result = app.data.diff_result.as_ref()?;
+    let state = app.licenses_state();
+    let pane = if state.focus_left {
+        &result.licenses.new_licenses
+    } else {
+        &result.licenses.removed_licenses
+    };
+    build_license_list(pane, state.sort_by, state.group_by, state.risk_filter)
+        .into_iter()
+        .nth(state.selected)
+        .map(|entry| entry.license)
+}
+
 /// Enhanced license entry with additional metadata
 struct LicenseEntry {
     license: String,

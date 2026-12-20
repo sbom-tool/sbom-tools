@@ -488,15 +488,24 @@ pub fn get_yank_text(app: &super::App) -> Option<String> {
             }
         }
         super::TabKind::Vulnerabilities => {
-            let idx = app.vulnerabilities_state().selected;
-            let result = app.data.diff_result.as_ref()?;
-            let vulns: Vec<_> = result
-                .vulnerabilities
-                .introduced
-                .iter()
-                .chain(result.vulnerabilities.resolved.iter())
-                .collect();
-            vulns.get(idx).map(|v| v.id.clone())
+            // The row the table shows under the cursor: its list is
+            // filtered, sorted and, when grouped, interleaved with headers,
+            // so the cursor is not an index into the diff's own lists.
+            use super::app_impl_items::{GroupedVulnRow, grouped_vulnerability_row};
+
+            let state = app.vulnerabilities_state();
+            let items = app.vulnerability_rows();
+            if !state.group_by_component {
+                return items.get(state.selected).map(|item| item.vuln.id.clone());
+            }
+            match grouped_vulnerability_row(
+                &items,
+                |name| state.is_group_expanded(name),
+                state.selected,
+            )? {
+                GroupedVulnRow::Header(name) => Some(name),
+                GroupedVulnRow::Item(idx) => items.get(idx).map(|item| item.vuln.id.clone()),
+            }
         }
         super::TabKind::Dependencies => {
             // No copy target when the tree cursor sits on a placeholder
@@ -506,28 +515,17 @@ pub fn get_yank_text(app: &super::App) -> Option<String> {
             if node.starts_with("__") {
                 return None;
             }
-            let idx = app.dependencies_state().selected;
-            let result = app.data.diff_result.as_ref()?;
-            let deps: Vec<_> = result
-                .dependencies
-                .added
-                .iter()
-                .chain(result.dependencies.removed.iter())
-                .collect();
-            deps.get(idx)
-                .map(|dep| format!("{} → {}", dep.from, dep.to))
+            // The node says what the row is: a changed dependency is
+            // "from:+:to" or "from:-:to", a component is its id. The
+            // cursor's position counts header rows and components too, so
+            // it is not an index into the diff's own lists.
+            Some(
+                node.split_once(":+:")
+                    .or_else(|| node.split_once(":-:"))
+                    .map_or_else(|| node.to_string(), |(from, to)| format!("{from} → {to}")),
+            )
         }
-        super::TabKind::Licenses => {
-            let idx = app.licenses_state().selected;
-            let result = app.data.diff_result.as_ref()?;
-            let licenses: Vec<_> = result
-                .licenses
-                .new_licenses
-                .iter()
-                .chain(result.licenses.removed_licenses.iter())
-                .collect();
-            licenses.get(idx).map(|lic| lic.license.clone())
-        }
+        super::TabKind::Licenses => super::views::licenses::selected_license(app),
         super::TabKind::Quality => {
             let report = app
                 .data
