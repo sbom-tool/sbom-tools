@@ -328,9 +328,9 @@ fn seed_vex_enrichment(
 ) -> EnrichmentConfig {
     let cli = EnrichmentConfig {
         enabled: args.enrich_vulns,
-        provider: "osv".to_string(),
+        provider: None,
         cache_ttl_hours: args.vuln_cache_ttl,
-        max_concurrent: 10,
+        max_concurrent: None,
         cache_dir: args
             .vuln_cache_dir
             .clone()
@@ -2285,6 +2285,31 @@ fn run() -> Result<()> {
         );
     }
 
+    // No command read these either: the `tui:` block (in every file `config
+    // init` wrote), and two keys of `enrichment:`. Same notice, same grace.
+    if app.tui.is_some() {
+        tracing::warn!(
+            "tui in the config file is deprecated and has no effect: the TUI keeps its own \
+             theme (press T in it) and has no other setting. Remove the block (it will be an \
+             error in the next release)"
+        );
+    }
+    if let Some(enrichment) = &app.enrichment {
+        if enrichment.provider.is_some() {
+            tracing::warn!(
+                "enrichment.provider in the config file is deprecated and has no effect: \
+                 vulnerability data comes from OSV. Remove the key (it will be an error in \
+                 the next release)"
+            );
+        }
+        if enrichment.max_concurrent.is_some() {
+            tracing::warn!(
+                "enrichment.max_concurrent in the config file is deprecated and has no \
+                 effect. Remove the key (it will be an error in the next release)"
+            );
+        }
+    }
+
     // No command read the block. A file that has it keeps loading for one
     // more release, with this notice.
     if app.output.streaming.is_some() {
@@ -2986,9 +3011,9 @@ fn run() -> Result<()> {
             let enrichment = if matches!(cli_action, cli::VexAction::Export(_)) {
                 EnrichmentConfig {
                     enabled: false,
-                    provider: "osv".to_string(),
+                    provider: None,
                     cache_ttl_hours: args.vuln_cache_ttl,
-                    max_concurrent: 10,
+                    max_concurrent: None,
                     cache_dir: args
                         .vuln_cache_dir
                         .clone()

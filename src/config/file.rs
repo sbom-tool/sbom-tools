@@ -309,9 +309,9 @@ impl AppConfig {
             self.ecosystem_rules.detect_typosquats = other.ecosystem_rules.detect_typosquats;
         }
 
-        // TUI config
-        if other.tui.theme != defaults.tui.theme {
-            self.tui.theme = other.tui.theme.clone();
+        // The retired `tui:` block (kept only for its notice)
+        if other.tui.is_some() {
+            self.tui.clone_from(&other.tui);
         }
 
         // Compliance config
@@ -480,14 +480,6 @@ ecosystem_rules:
   # config_file: ./ecosystem-rules.yaml
   disabled: false
 
-# TUI configuration
-tui:
-  # Theme: dark, light, high-contrast
-  theme: dark
-  show_line_numbers: true
-  mouse_enabled: true
-  initial_threshold: 0.8
-
 # Compliance defaults for `validate` / `quality` (CLI flags override)
 compliance:
   # Default standard(s) for `validate --standard`. Canonical values:
@@ -533,12 +525,20 @@ compliance:
   # pqc_profile: nist
   # cnsa_category: software-signing
 
-# Enrichment configuration (optional)
+# Enrichment configuration (optional; the --enrich-* flags add to it)
 # enrichment:
+#   # Look up vulnerabilities (OSV) on every run
 #   enabled: true
-#   provider: osv
-#   cache_ttl: 3600
-#   max_concurrent: 10
+#   # Hours a cached answer is used before it is fetched again
+#   cache_ttl_hours: 24
+#   # Seconds to wait for an answer
+#   timeout_secs: 30
+#   # More sources: end-of-life dates, CISA KEV, EPSS scores
+#   enable_eol: false
+#   enable_kev: false
+#   enable_epss: false
+#   # Never use the network; serve what the cache holds
+#   offline: false
 "
     .to_string()
 }
@@ -569,6 +569,82 @@ mod tests {
             errors.is_empty(),
             "the generated example config must validate: {errors:?}"
         );
+    }
+
+    /// The scaffold with every commented example switched on.
+    ///
+    /// An example is a comment line that reads as a key: `# key:` or
+    /// `# key: value`, the key in lower case (prose starts with a capital)
+    /// or a rule id. Taking the `# ` away leaves the key at the depth the
+    /// scaffold shows it at.
+    fn scaffold_with_examples_on() -> (String, Vec<String>) {
+        let mut keys = Vec::new();
+        let text = generate_full_example_config()
+            .lines()
+            .map(|line| {
+                let indent = line.len() - line.trim_start().len();
+                let Some(rest) = line[indent..].strip_prefix("# ") else {
+                    return line.to_string();
+                };
+                let entry = rest.trim_start();
+                let Some((key, value)) = entry.split_once(':') else {
+                    return line.to_string();
+                };
+                let is_key = !key.is_empty()
+                    && (key.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+                        || (key.starts_with("SBOM-")
+                            && key.chars().all(|c| {
+                                c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-'
+                            })));
+                if !is_key || !(value.is_empty() || value.starts_with(' ')) {
+                    return line.to_string();
+                }
+                keys.push(key.to_string());
+                format!("{}{rest}", &line[..indent])
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        (text, keys)
+    }
+
+    /// Every example the scaffold shows in a comment is a setting the loader
+    /// takes. It showed `cache_ttl: 3600` under `enrichment`: the key is
+    /// `cache_ttl_hours`, and a file with the shown line did not load.
+    #[test]
+    fn every_commented_example_in_the_scaffold_loads() {
+        let (text, keys) = scaffold_with_examples_on();
+        // The examples are found: these are in the scaffold as comments.
+        for expected in [
+            "threshold",
+            "rules_file",
+            "enrichment",
+            "cache_ttl_hours",
+            "pqc_mode",
+        ] {
+            assert!(
+                keys.iter().any(|k| k == expected),
+                "{expected} not found in {keys:?}"
+            );
+        }
+
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join(".sbom-tools.yaml");
+        std::fs::write(&path, &text).unwrap();
+        let config = load_config_file(&path)
+            .unwrap_or_else(|e| panic!("the scaffold with its examples on must load: {e}\n{text}"));
+
+        // The examples took effect, the last block included.
+        let enrichment = config.enrichment.expect("the enrichment block is read");
+        assert!(enrichment.enabled);
+        assert_eq!(enrichment.cache_ttl_hours, 24);
+        assert_eq!(enrichment.timeout_secs, 30);
+
+        // And none of the examples is a key that nothing reads.
+        assert!(config.tui.is_none(), "the scaffold shows a tui block");
+        assert!(enrichment.provider.is_none() && enrichment.max_concurrent.is_none());
+        assert!(config.ecosystem_rules.detect_typosquats.is_none());
+        assert!(config.output.streaming.is_none());
+        assert_eq!(config.compliance.pqc_mode.as_deref(), Some("deadline"));
     }
 
     /// A file written by `config init` must not change matching: it used to

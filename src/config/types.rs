@@ -45,8 +45,10 @@ pub struct AppConfig {
     pub rules: MatchingRulesPathConfig,
     /// Ecosystem-specific rules configuration
     pub ecosystem_rules: EcosystemRulesConfig,
-    /// TUI-specific configuration
-    pub tui: TuiConfig,
+    /// Deprecated and without effect: no command read the block. See
+    /// [`TuiConfig`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tui: Option<TuiConfig>,
     /// Compliance defaults for the `validate`/`quality` commands
     pub compliance: ComplianceConfig,
     /// Enrichment configuration (OSV, etc.)
@@ -343,7 +345,14 @@ impl TuiPreferences {
 // TUI Configuration
 // ============================================================================
 
-/// TUI-specific configuration.
+/// The removed `tui:` block of a config file.
+///
+/// Deprecated and without effect. No command read any of its keys: the TUI
+/// takes its theme from the preference it saves itself (the `T` key), the
+/// Source tab's line numbers from its own toggle, and has no setting for
+/// mouse capture or for a starting threshold. The block is still read, so
+/// that the config files that have it (every file `config init` wrote) keep
+/// loading, and will be removed in the next release.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(default, deny_unknown_fields)]
@@ -923,14 +932,19 @@ pub struct ComplianceConfig {
 pub struct EnrichmentConfig {
     /// Enable enrichment (if false, no enrichment is performed)
     pub enabled: bool,
-    /// Enrichment provider ("osv", "nvd", etc.)
-    pub provider: String,
+    /// Deprecated and without effect: vulnerability data comes from OSV,
+    /// whatever this says. The key is still read, so that the config files
+    /// that have it keep loading, and will be removed in the next release.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
     /// Cache time-to-live in hours
     #[cfg_attr(feature = "schema", schemars(range(min = 1)))]
     pub cache_ttl_hours: u64,
-    /// Maximum concurrent requests
-    #[cfg_attr(feature = "schema", schemars(range(min = 1)))]
-    pub max_concurrent: usize,
+    /// Deprecated and without effect: no source reads it. The key is still
+    /// read, so that the config files that have it keep loading, and will be
+    /// removed in the next release.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_concurrent: Option<usize>,
     /// Cache directory for vulnerability data
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache_dir: Option<std::path::PathBuf>,
@@ -982,9 +996,9 @@ impl Default for EnrichmentConfig {
     fn default() -> Self {
         Self {
             enabled: false,
-            provider: "osv".to_string(),
+            provider: None,
             cache_ttl_hours: 24,
-            max_concurrent: 10,
+            max_concurrent: None,
             cache_dir: None,
             bypass_cache: false,
             timeout_secs: 30,
@@ -1004,12 +1018,11 @@ impl Default for EnrichmentConfig {
 }
 
 impl EnrichmentConfig {
-    /// Create an enabled enrichment config with OSV provider.
+    /// Create an enabled enrichment config (vulnerabilities from OSV).
     #[must_use]
     pub fn osv() -> Self {
         Self {
             enabled: true,
-            provider: "osv".to_string(),
             ..Default::default()
         }
     }
