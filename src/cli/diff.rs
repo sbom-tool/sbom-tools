@@ -475,6 +475,7 @@ mod tests {
             component_ref: None,
             old_canonical_id: None,
             name: "classifier".to_string(),
+            renamed_from: None,
             old_version: None,
             new_version: None,
             ecosystem: None,

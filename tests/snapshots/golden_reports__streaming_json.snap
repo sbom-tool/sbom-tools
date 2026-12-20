@@ -1,6 +1,5 @@
 ---
 source: tests/golden_reports.rs
-assertion_line: 210
 expression: output
 ---
 {
@@ -26,6 +25,7 @@ expression: output
     "components_added": 4,
     "components_removed": 4,
     "components_modified": 5,
+    "components_renamed": 0,
     "vulnerabilities_introduced": 2,
     "vulnerabilities_resolved": 3,
     "semantic_score": 57.74193548387097

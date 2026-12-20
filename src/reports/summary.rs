@@ -143,6 +143,34 @@ impl ReportGenerator for SummaryReporter {
                 }
             ));
         }
+        // Renames are part of the modified count. They are named here
+        // because a rename is the matcher's judgement that two differently
+        // named components are one: worth a look, never to be buried in a
+        // count.
+        let renamed = result.summary.components_renamed;
+        if renamed > 0 {
+            const SHOWN: usize = 5;
+            let mut names: Vec<String> = result
+                .components
+                .modified
+                .iter()
+                .filter(|comp| comp.change_type != crate::diff::ChangeType::Unchanged)
+                .filter_map(|comp| {
+                    comp.renamed_from.as_deref().map(|old_name| {
+                        format!(
+                            "{} → {}",
+                            sanitize_line(old_name),
+                            sanitize_line(&comp.name)
+                        )
+                    })
+                })
+                .take(SHOWN)
+                .collect();
+            if renamed > SHOWN {
+                names.push(format!("and {} more", renamed - SHOWN));
+            }
+            lines.push(format!("     {renamed} renamed: {}", names.join(", ")));
+        }
         if added == 0 && removed == 0 && modified == 0 {
             lines.push(format!("  {}", self.color("No changes", "dim")));
         }
@@ -520,13 +548,27 @@ impl ReportGenerator for TableReporter {
             let new_ver = sanitize_line(comp.new_version.as_deref().unwrap_or("-"));
             let (label, color) = if comp.change_type == crate::diff::ChangeType::Unchanged {
                 ("= Unchanged", "white")
+            } else if comp.renamed_from.is_some() {
+                ("→ Renamed", "yellow")
             } else {
                 ("~ Modified", "yellow")
+            };
+            // A rename shows both names; the row is not truncated, so
+            // neither name is cut off.
+            let name = match comp.renamed_from.as_deref() {
+                Some(old_name) => {
+                    format!(
+                        "{} → {}",
+                        sanitize_line(old_name),
+                        sanitize_line(&comp.name)
+                    )
+                }
+                None => truncate(&sanitize_line(&comp.name), 40),
             };
             lines.push(format!(
                 "{:<12} {:<40} {:<15} {:<15}",
                 self.color(label, color),
-                truncate(&sanitize_line(&comp.name), 40),
+                name,
                 old_ver,
                 new_ver
             ));
@@ -562,8 +604,12 @@ impl ReportGenerator for TableReporter {
 
         // Summary footer
         lines.push(String::new());
+        let renamed = match result.summary.components_renamed {
+            0 => String::new(),
+            count => format!(" ({count} renamed)"),
+        };
         lines.push(format!(
-            "Total: {} added, {} removed, {} modified | Vulns: {} new, {} resolved | Similarity: {:.1}%",
+            "Total: {} added, {} removed, {} modified{renamed} | Vulns: {} new, {} resolved | Similarity: {:.1}%",
             result.summary.components_added,
             result.summary.components_removed,
             result.summary.components_modified,

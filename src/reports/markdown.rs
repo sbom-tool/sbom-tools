@@ -143,6 +143,15 @@ impl ReportGenerator for MarkdownReporter {
             "| Components Modified | {} |",
             result.summary.components_modified
         )?;
+        // Part of the modified count; listed only when there is one, so a
+        // report without renames reads as before.
+        if result.summary.components_renamed > 0 {
+            writeln!(
+                md,
+                "| Components Renamed | {} |",
+                result.summary.components_renamed
+            )?;
+        }
         writeln!(
             md,
             "| Vulnerabilities Introduced | {} |",
@@ -223,10 +232,18 @@ impl ReportGenerator for MarkdownReporter {
                                 .map(|c| escape_markdown_table(&c.field))
                                 .collect()
                         };
+                    let name = match comp.renamed_from.as_deref() {
+                        Some(old_name) => format!(
+                            "{} → {}",
+                            escape_markdown_table(old_name),
+                            escape_markdown_table(&comp.name)
+                        ),
+                        None => escape_markdown_table(&comp.name).to_string(),
+                    };
                     writeln!(
                         md,
                         "| {} | {} | {} | {} |",
-                        escape_markdown_table(&comp.name),
+                        name,
                         escape_md_opt(comp.old_version.as_deref()),
                         escape_md_opt(comp.new_version.as_deref()),
                         changes.join(", ")

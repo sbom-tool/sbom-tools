@@ -266,6 +266,8 @@ fn write_diff_component_table(html: &mut String, result: &DiffResult) -> std::fm
     for comp in &result.components.modified {
         let (badge_class, badge_label) = if comp.change_type == crate::diff::ChangeType::Unchanged {
             ("badge", "Unchanged")
+        } else if comp.renamed_from.is_some() {
+            ("badge badge-modified", "Renamed")
         } else {
             ("badge badge-modified", "Modified")
         };
@@ -274,7 +276,15 @@ fn write_diff_component_table(html: &mut String, result: &DiffResult) -> std::fm
             html,
             "                <td><span class=\"{badge_class}\">{badge_label}</span></td>"
         )?;
-        writeln!(html, "                <td>{}</td>", escape_html(&comp.name))?;
+        match comp.renamed_from.as_deref() {
+            Some(old_name) => writeln!(
+                html,
+                "                <td>{} → {}</td>",
+                escape_html(old_name),
+                escape_html(&comp.name)
+            )?,
+            None => writeln!(html, "                <td>{}</td>", escape_html(&comp.name))?,
+        }
         writeln!(
             html,
             "                <td>{}</td>",

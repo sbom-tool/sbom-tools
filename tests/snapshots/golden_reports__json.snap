@@ -25,7 +25,8 @@ expression: "render(&JsonReporter::new())"
     "components": {
       "added": 4,
       "removed": 4,
-      "modified": 5
+      "modified": 5,
+      "renamed": 0
     },
     "vulnerabilities": {
       "introduced": 2,

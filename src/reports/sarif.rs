@@ -308,12 +308,21 @@ impl ReportGenerator for SarifReporter {
                     results.push(sarif_result(
                         "SBOM-TOOLS-003",
                         SarifLevel::Note,
-                        format!(
-                            "Component modified: {} {} -> {}",
-                            comp.name,
-                            comp.old_version.as_deref().unwrap_or("unknown"),
-                            comp.new_version.as_deref().unwrap_or("unknown")
-                        ),
+                        match comp.renamed_from.as_deref() {
+                            Some(old_name) => format!(
+                                "Component renamed: {} {} -> {} {}",
+                                old_name,
+                                comp.old_version.as_deref().unwrap_or("unknown"),
+                                comp.name,
+                                comp.new_version.as_deref().unwrap_or("unknown")
+                            ),
+                            None => format!(
+                                "Component modified: {} {} -> {}",
+                                comp.name,
+                                comp.old_version.as_deref().unwrap_or("unknown"),
+                                comp.new_version.as_deref().unwrap_or("unknown")
+                            ),
+                        },
                         new_keys.claim(DIFF_SCOPE, "SBOM-TOOLS-003", None, Some(&comp.id)),
                         locate(new, Some(&comp.id)),
                         SarifResultProperties::default(),

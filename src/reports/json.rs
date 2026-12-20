@@ -88,6 +88,7 @@ impl ReportGenerator for JsonReporter {
                     added: result.summary.components_added,
                     removed: result.summary.components_removed,
                     modified: result.summary.components_modified,
+                    renamed: result.summary.components_renamed,
                 },
                 vulnerabilities: VulnerabilitySummary {
                     introduced: result.summary.vulnerabilities_introduced,
@@ -410,6 +411,8 @@ struct ComponentSummary {
     added: usize,
     removed: usize,
     modified: usize,
+    /// How many of `modified` pair two components whose names differ.
+    renamed: usize,
 }
 
 #[derive(Serialize)]

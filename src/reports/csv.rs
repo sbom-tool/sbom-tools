@@ -43,7 +43,10 @@ impl ReportGenerator for CsvReporter {
 
         // Components CSV
         content.push_str("# Components\n");
-        content.push_str("Change,Name,Old Version,New Version,Ecosystem\n");
+        // `Renamed From` is last so the earlier columns keep their position.
+        // A rename stays a `Modified` row: a filter on that label must not
+        // lose it.
+        content.push_str("Change,Name,Old Version,New Version,Ecosystem,Renamed From\n");
 
         for comp in &result.components.added {
             write_component_line(&mut content, "Added", comp);
@@ -171,12 +174,16 @@ fn write_component_line(
 ) {
     let _ = writeln!(
         content,
-        "{},\"{}\",\"{}\",\"{}\",\"{}\"",
+        "{},\"{}\",\"{}\",\"{}\",\"{}\",\"{}\"",
         change_type,
         escape_csv(&comp.name),
         escape_csv_opt(comp.old_version.as_deref()),
         escape_csv_opt(comp.new_version.as_deref()),
-        escape_csv_opt(comp.ecosystem.as_deref())
+        escape_csv_opt(comp.ecosystem.as_deref()),
+        comp.renamed_from
+            .as_deref()
+            .map(escape_csv)
+            .unwrap_or_default()
     );
 }
 
