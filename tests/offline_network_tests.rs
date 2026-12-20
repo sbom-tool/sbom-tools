@@ -104,7 +104,13 @@ fn watch_one_change(extra: &[&str], offline: bool, webhook: &Webhook) -> Output 
     // A command that refuses its options ends at once. One that watches is
     // given a change to report.
     if !ended_within(&mut child, Duration::from_secs(3)) {
-        std::fs::copy("tests/fixtures/demo-new.cdx.json", &sbom).expect("change");
+        // The new content arrives in one step. Copied over the watched
+        // file, it could be read half written: the watch polls every 100 ms
+        // here without its debounce, a file it cannot parse is a change that
+        // ends it, and it ends without an alert.
+        let incoming = dir.path().join("incoming");
+        std::fs::copy("tests/fixtures/demo-new.cdx.json", &incoming).expect("new content");
+        std::fs::rename(&incoming, &sbom).expect("change");
         if !ended_within(&mut child, Duration::from_secs(30)) {
             child.kill().expect("stop the watch this test started");
         }
