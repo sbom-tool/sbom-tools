@@ -12,10 +12,19 @@ license = "MIT"
 dependencies = []
 
 [project.optional-dependencies]
-test = ["pytest>=8.0"]
+test = ["pytest>=9.2.0"]
+lint = ["ruff>=0.8", "mypy>=1.13"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["sbomtools"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.mypy]
+python_version = "3.10"
+strict = true

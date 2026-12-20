@@ -411,7 +411,7 @@ impl SbomFixture {
             let spdx3 = drops.encoding == Encoding::Spdx3JsonLd;
             if self.all_components().iter().any(|c| {
                 c.hashed_external_refs.iter().any(|(kind, _, hashes)| {
-                    !hashes.is_empty() && !(spdx3 && kind == "distribution")
+                    !(hashes.is_empty() || (spdx3 && kind == "distribution"))
                 })
             }) {
                 drops.drop_field("component.hashed_external_refs.hashes");

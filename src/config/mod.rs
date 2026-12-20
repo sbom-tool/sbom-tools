@@ -75,6 +75,7 @@ pub use file::{
 /// This schema documents all configuration options that can be set in
 /// `.sbom-tools.yaml` config files. It can be used by editors for
 /// validation and autocompletion.
+#[cfg(feature = "schema")]
 #[must_use]
 pub fn generate_json_schema() -> String {
     let schema = schemars::schema_for!(AppConfig);

@@ -47,21 +47,8 @@ pub(crate) fn install_panic_hook() {
 }
 
 /// Find the largest byte index <= `index` that is on a UTF-8 char boundary.
-///
-/// Equivalent to `str::floor_char_boundary` (stabilized in Rust 1.94,
-/// but our MSRV is 1.88).
 pub(crate) const fn floor_char_boundary(s: &str, index: usize) -> usize {
-    if index >= s.len() {
-        s.len()
-    } else {
-        let bytes = s.as_bytes();
-        let mut i = index;
-        // Walk backwards to find a leading byte (0xxxxxxx or 11xxxxxx).
-        while i > 0 && bytes[i] & 0b1100_0000 == 0b1000_0000 {
-            i -= 1;
-        }
-        i
-    }
+    s.floor_char_boundary(index)
 }
 
 /// RAII guard that switches the terminal into raw + alternate-screen mode on

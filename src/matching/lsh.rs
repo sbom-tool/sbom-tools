@@ -472,7 +472,7 @@ mod tests {
     use crate::model::DocumentMetadata;
 
     fn make_component(name: &str) -> Component {
-        Component::new(name.to_string(), format!("id-{}", name))
+        Component::new(name.to_string(), format!("id-{name}"))
     }
 
     #[test]
@@ -595,9 +595,7 @@ mod tests {
 
         assert!(
             sim_12 > sim_13,
-            "lodash vs lodash-es ({:.2}) should be more similar than lodash vs completely-different ({:.2})",
-            sim_12,
-            sim_13
+            "lodash vs lodash-es ({sim_12:.2}) should be more similar than lodash vs completely-different ({sim_13:.2})"
         );
     }
 

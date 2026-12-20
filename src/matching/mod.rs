@@ -1010,8 +1010,7 @@ mod tests {
         // With permissive threshold (0.70), similar names should match
         assert!(
             score >= 0.70,
-            "lodash-es vs lodash should have score >= 0.70, got {}",
-            score
+            "lodash-es vs lodash should have score >= 0.70, got {score}"
         );
     }
 
@@ -1025,8 +1024,7 @@ mod tests {
         let score = matcher.match_components(&a, &b);
         assert!(
             score < 0.5,
-            "react vs angular should have low score, got {}",
-            score
+            "react vs angular should have low score, got {score}"
         );
     }
 
@@ -1218,8 +1216,7 @@ mod tests {
         // Jaccard: 2 common / 3 total = 0.667
         assert!(
             (score - 0.667).abs() < 0.01,
-            "Partial overlap should be ~0.67, got {}",
-            score
+            "Partial overlap should be ~0.67, got {score}"
         );
     }
 
@@ -1299,8 +1296,7 @@ mod tests {
         // Token similarity is 1.0, blended with character similarity
         assert!(
             score > 0.5,
-            "Reordered names should still match, got {}",
-            score
+            "Reordered names should still match, got {score}"
         );
     }
 
@@ -1326,9 +1322,7 @@ mod tests {
         assert!(score_diff_major > 0.0, "Different major should still match");
         assert!(
             score_same_minor > score_diff_major,
-            "Same minor version should score higher: {} vs {}",
-            score_same_minor,
-            score_diff_major
+            "Same minor version should score higher: {score_same_minor} vs {score_diff_major}"
         );
     }
 
@@ -1368,8 +1362,7 @@ mod tests {
         let score = string_similarity::compute_phonetic_similarity("json-parser", "jayson-parser");
         assert!(
             score > 0.5,
-            "Similar sounding compound names should match: {}",
-            score
+            "Similar sounding compound names should match: {score}"
         );
     }
 
@@ -1383,8 +1376,7 @@ mod tests {
         let score = matcher.match_components(&a, &b);
         assert!(
             score > 0.7,
-            "Phonetically similar names should match: {}",
-            score
+            "Phonetically similar names should match: {score}"
         );
     }
 

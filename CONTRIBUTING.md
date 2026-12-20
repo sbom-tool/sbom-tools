@@ -7,19 +7,19 @@ Thank you for your interest in contributing!
 1. Fork the repository
 2. Create a feature branch from `main`
 3. Make your changes
-4. Run the checks: `cargo fmt --check && cargo clippy --all-features -- -D warnings && cargo test --all-features`
+4. Run the checks: `just ci` (or `cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --all-features`)
 5. Open a pull request
 
 ## Development Requirements
 
-- Rust 1.88+ (see `rust-toolchain.toml`)
+- Rust 1.95+ (MSRV; we follow a rolling ~6-month window behind latest stable, enforced in CI via the `msrv` job and `clippy.toml`)
 - All PRs must pass CI (lint, test, cargo-deny, CodeQL)
 - All PRs require at least one approving review
 
 ## Code Style
 
 - Run `cargo fmt` before committing
-- Zero clippy warnings (`cargo clippy --all-features -- -D warnings`)
+- Zero clippy warnings (`cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`)
 - No `unwrap()` in production code; use `expect()` only when safe-by-construction
 - Prefer `&str` over `&String`, `&[T]` over `&Vec<T>`
 - Use `thiserror` for library errors, `anyhow` for CLI
@@ -59,17 +59,18 @@ all come from there. To add a standard:
    defined once for every standard (if the standard judges an element
    differently from another one on purpose, add a separately named fact
    rather than change an existing one). Add the module to `READS_EVIDENCE`
-   in `tests/evidence_layer_lint.rs`; the lint fails until you do, and
+   in `tests/compliance/evidence_layer_lint.rs`; the lint fails until you do, and
    whenever the module names the SBOM, reads the clock or derives a fact
    the evidence holds.
 5. If `--standard` selects it (the entry's `cli`), add a `StandardSelector`
    variant where `--help` should list it, with its arms in `level()` and
    `value_variants()`, and add its spellings to the alias tables in the
-   selector tests and `tests/cli_standard_alias_tests.rs` and to the
+   selector tests and `tests/cli_suite/cli_standard_alias_tests.rs` and to the
    `--standard` help in `src/main.rs`. Tests check each against the table.
 6. If the TUI offers it as a preset (`in_tui_presets`), add a `PolicyPreset`
    variant in `src/tui/app_states/compliance.rs`.
-7. Give it a rule matrix (`tests/rule_matrix_*.rs`) with a firing and a
+7. Give it a rule matrix (`tests/rule_matrix/rule_matrix_*.rs`, registered in
+   `tests/rule_matrix/main.rs`) with a firing and a
    silent fixture for each rule, and review the new snapshots of
    `tests/compliance_snapshots.rs`.
 
@@ -77,6 +78,6 @@ all come from there. To add a standard:
 
 - Keep PRs focused on a single change
 - Include tests for new functionality
-- Tests must not depend on today's date: build compliance checkers with `checker(level)` from `tests/common/clock.rs`, or pin an explicit instant with `.with_as_of(...)` (enforced by `tests/pinned_clock_tests.rs`)
+- Tests must not depend on today's date: build compliance checkers with `checker(level)` from `tests/common/clock.rs`, or pin an explicit instant with `.with_as_of(...)` (enforced by `tests/compliance/pinned_clock_tests.rs`)
 - Update documentation if behavior changes
 - PRs are squash-merged by default

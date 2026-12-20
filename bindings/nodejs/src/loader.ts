@@ -2,7 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import koffi from "koffi";
+import koffi, { type LibraryHandle } from "koffi";
 
 import {
   NativeLibraryLoadError,
@@ -65,7 +65,7 @@ export function localCandidates(name: string): readonly string[] {
   return candidates;
 }
 
-function loadExact(path: string): koffi.IKoffiLib {
+function loadExact(path: string): LibraryHandle {
   if (!existsSync(path) || !statSync(path).isFile()) {
     throw new NativeLibraryNotFoundError(
       `${libraryPathEnvironment} does not name a library file: ${path}`,
@@ -80,9 +80,9 @@ function loadExact(path: string): koffi.IKoffiLib {
   }
 }
 
-let loadedLibrary: koffi.IKoffiLib | undefined;
+let loadedLibrary: LibraryHandle | undefined;
 
-export function loadLibrary(): koffi.IKoffiLib {
+export function loadLibrary(): LibraryHandle {
   if (loadedLibrary !== undefined) {
     return loadedLibrary;
   }

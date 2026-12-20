@@ -1260,10 +1260,10 @@ mod tests {
     #[test]
     fn test_filter_algorithm_family() {
         let mut comp = make_crypto_component("AES-256-GCM", CryptoAssetType::Algorithm, Some(1));
-        if let Some(ref mut cp) = comp.crypto_properties {
-            if let Some(ref mut algo) = cp.algorithm_properties {
-                algo.algorithm_family = Some("AES".to_string());
-            }
+        if let Some(ref mut cp) = comp.crypto_properties
+            && let Some(ref mut algo) = cp.algorithm_properties
+        {
+            algo.algorithm_family = Some("AES".to_string());
         }
         let key = ComponentSortKey::from_component(&comp);
 
