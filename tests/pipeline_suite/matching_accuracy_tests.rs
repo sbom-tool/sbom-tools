@@ -608,7 +608,7 @@ fn the_permissive_preset_pairs_different_components() {
 /// threshold or a scoring change. Not an assertion. Run with:
 ///
 /// ```text
-/// cargo test --test matching_accuracy_tests -- --ignored --nocapture
+/// cargo test --test pipeline_suite matching_accuracy_tests -- --ignored --nocapture
 /// ```
 #[test]
 #[ignore = "prints measurements; asserts nothing"]
