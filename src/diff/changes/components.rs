@@ -997,8 +997,10 @@ impl ChangeComputer for ComponentChangeComputer {
                 && let (Some(old_comp), Some(new_comp)) =
                     (old.components.get(old_id), new.components.get(new_id))
             {
-                // Check if component was actually modified
-                if old_comp.content_hash != new_comp.content_hash {
+                // Check if component was actually modified. Equal hashes
+                // say it was not; hashes that were never computed (an SBOM
+                // built through the API) say nothing.
+                if !old_comp.has_same_content_hash(new_comp) {
                     let (field_changes, cost) = self.compute_field_changes(old_comp, new_comp);
                     if !field_changes.is_empty() {
                         result.modified.push(ComponentChange::modified(

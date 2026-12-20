@@ -896,7 +896,9 @@ pub struct Component {
     pub vulnerabilities: Vec<VulnerabilityRef>,
     /// VEX status
     pub vex_status: Option<VexStatus>,
-    /// Content hash for quick comparison
+    /// Content hash for quick comparison: `0` until it is computed
+    /// ([`Component::calculate_content_hash`]), which a reader does and
+    /// [`Component::new`] does not
     pub content_hash: u64,
     /// Format-specific extensions
     pub extensions: ComponentExtensions,
@@ -1306,6 +1308,17 @@ impl Component {
             );
             hasher_input.extend(crypto_buf);
         }
+    }
+
+    /// Whether the content hashes say that this component and `other` have
+    /// the same content.
+    ///
+    /// A hash of `0` was never computed and says nothing: two components
+    /// built with [`Component::new`] both have it, whatever they hold. The
+    /// answer is then `false`, and the caller compares the fields.
+    #[must_use]
+    pub const fn has_same_content_hash(&self, other: &Self) -> bool {
+        self.content_hash != 0 && self.content_hash == other.content_hash
     }
 
     /// Calculate and update content hash.
