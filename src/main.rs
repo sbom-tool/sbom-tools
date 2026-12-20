@@ -518,7 +518,7 @@ struct DiffArgs {
     reports: ReportType,
 
     /// Fuzzy matching preset
-    #[arg(long, value_enum, default_value_t = FuzzyPreset::Balanced)]
+    #[arg(long, value_enum, default_value_t = FuzzyPreset::Strict)]
     fuzzy_preset: FuzzyPreset,
 
     /// Include unchanged components in output
@@ -993,7 +993,7 @@ struct DiffMultiArgs {
     output_file: Option<PathBuf>,
 
     /// Fuzzy matching preset
-    #[arg(long, value_enum, default_value_t = FuzzyPreset::Balanced)]
+    #[arg(long, value_enum, default_value_t = FuzzyPreset::Strict)]
     fuzzy_preset: FuzzyPreset,
 
     /// Include unchanged components in output
@@ -1065,7 +1065,7 @@ struct TimelineArgs {
     output_file: Option<PathBuf>,
 
     /// Fuzzy matching preset
-    #[arg(long, value_enum, default_value_t = FuzzyPreset::Balanced)]
+    #[arg(long, value_enum, default_value_t = FuzzyPreset::Strict)]
     fuzzy_preset: FuzzyPreset,
 
     /// Enable graph-aware diffing for timeline analysis
@@ -1135,7 +1135,7 @@ struct MatrixArgs {
     output_file: Option<PathBuf>,
 
     /// Fuzzy matching preset
-    #[arg(long, value_enum, default_value_t = FuzzyPreset::Balanced)]
+    #[arg(long, value_enum, default_value_t = FuzzyPreset::Strict)]
     fuzzy_preset: FuzzyPreset,
 
     /// Similarity threshold for clustering (finite, 0.0-1.0)

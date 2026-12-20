@@ -173,7 +173,9 @@ impl Default for MultiFieldWeights {
 }
 
 impl FuzzyMatchConfig {
-    /// Strict matching for security-critical scenarios
+    /// Strict matching: the default. Pairs components whose names differ
+    /// only in spelling details (separators, case, a one-character typo in a
+    /// long name) and keeps similar names of different packages apart.
     #[must_use]
     pub const fn strict() -> Self {
         Self {
@@ -186,7 +188,10 @@ impl FuzzyMatchConfig {
         }
     }
 
-    /// Balanced matching for general diff operations
+    /// Balanced matching: pairs more renames than [`strict`](Self::strict)
+    /// and also pairs some different packages with similar names
+    /// (`request`/`requests`, `babel-core`/`babel-cli`). The default until
+    /// v0.5.0.
     #[must_use]
     pub const fn balanced() -> Self {
         Self {
@@ -270,8 +275,12 @@ impl FuzzyMatchConfig {
 }
 
 impl Default for FuzzyMatchConfig {
+    /// [`strict`](Self::strict). A false pairing hides a new package, and its
+    /// vulnerabilities, behind a "modified" entry, so the default favours a
+    /// missed pairing (one extra added and one extra removed line) over a
+    /// false one.
     fn default() -> Self {
-        Self::balanced()
+        Self::strict()
     }
 }
 

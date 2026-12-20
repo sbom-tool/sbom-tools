@@ -418,10 +418,11 @@ pub fn generate_full_example_config() -> String {
 
 # Matching configuration
 matching:
-  # Preset: strict, balanced, permissive, security-focused
-  fuzzy_preset: balanced
+  # Preset: strict (default), balanced, permissive, strict-multi,
+  # balanced-multi, security-focused
+  fuzzy_preset: strict
   # Custom threshold (0.0-1.0), overrides preset
-  # threshold: 0.85
+  # threshold: 0.95
   # Include unchanged components in output
   include_unchanged: false
 
@@ -563,6 +564,20 @@ mod tests {
             errors.is_empty(),
             "the generated example config must validate: {errors:?}"
         );
+    }
+
+    /// A file written by `config init` must not change matching: it used to
+    /// pin `fuzzy_preset: balanced`, which would keep every project that ran
+    /// `config init` on the old, looser default.
+    #[test]
+    fn generated_full_example_config_keeps_the_default_matching() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join(".sbom-tools.yaml");
+        std::fs::write(&path, generate_full_example_config()).unwrap();
+        let config = load_config_file(&path).expect("the generated example config parses");
+        let defaults = AppConfig::default();
+        assert_eq!(config.matching.fuzzy_preset, defaults.matching.fuzzy_preset);
+        assert_eq!(config.matching.threshold, defaults.matching.threshold);
     }
 
     /// `compliance.rules` takes the settings as YAML spells them: a bare

@@ -33,7 +33,7 @@ impl DiffEngine {
     pub fn new() -> Self {
         Self {
             cost_model: CostModel::default(),
-            fuzzy_config: FuzzyMatchConfig::balanced(),
+            fuzzy_config: FuzzyMatchConfig::default(),
             include_unchanged: false,
             graph_diff_config: None,
             rule_engine: None,

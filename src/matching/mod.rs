@@ -581,7 +581,7 @@ impl FuzzyMatcher {
 
 impl Default for FuzzyMatcher {
     fn default() -> Self {
-        Self::new(FuzzyMatchConfig::balanced())
+        Self::new(FuzzyMatchConfig::default())
     }
 }
 

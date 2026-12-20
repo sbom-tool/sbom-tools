@@ -102,15 +102,18 @@ impl AppConfig {
 
     /// Security-focused preset.
     ///
-    /// - Strict matching to avoid false negatives
+    /// - Strict matching, so a new package is not hidden behind a pairing
+    ///   with a similarly named one
     /// - Fail on new vulnerabilities
     /// - Enable typosquat detection
     #[must_use]
     pub fn security_preset() -> Self {
         Self {
             matching: MatchingConfig {
+                // No threshold override: this preset used to lower strict
+                // matching to 0.9, which is looser than today's default.
                 fuzzy_preset: crate::config::FuzzyPreset::Strict,
-                threshold: Some(0.9),
+                threshold: None,
                 include_unchanged: false,
             },
             output: OutputConfig::default(),
@@ -147,7 +150,9 @@ impl AppConfig {
 
         Self {
             matching: MatchingConfig {
-                fuzzy_preset: crate::config::FuzzyPreset::Balanced,
+                // The default preset: a CI gate is never looser than a
+                // plain run.
+                fuzzy_preset: crate::config::FuzzyPreset::default(),
                 threshold: None,
                 include_unchanged: false,
             },
@@ -347,12 +352,33 @@ mod tests {
 
         assert_eq!(
             default.matching.fuzzy_preset,
-            crate::config::FuzzyPreset::Balanced
+            crate::config::FuzzyPreset::Strict
         );
         assert_eq!(
             security.matching.fuzzy_preset,
             crate::config::FuzzyPreset::Strict
         );
+    }
+
+    /// No bundled preset matches more loosely than the default except the
+    /// one named for it.
+    #[test]
+    fn only_the_permissive_preset_is_looser_than_the_default() {
+        let default_threshold = AppConfig::default().matching.to_fuzzy_config().threshold;
+        for preset in ConfigPreset::all() {
+            let threshold = AppConfig::from_preset(*preset)
+                .matching
+                .to_fuzzy_config()
+                .threshold;
+            if *preset == ConfigPreset::Permissive {
+                assert!(threshold < default_threshold);
+            } else {
+                assert!(
+                    threshold >= default_threshold,
+                    "{preset}: threshold {threshold} is below the default {default_threshold}"
+                );
+            }
+        }
     }
 
     #[test]

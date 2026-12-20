@@ -508,7 +508,7 @@ where
 fn get_fuzzy_config(preset: &crate::config::FuzzyPreset) -> FuzzyMatchConfig {
     FuzzyMatchConfig::from_preset(preset.as_str()).unwrap_or_else(|| {
         // Enum guarantees valid preset, but from_preset may not know all variants
-        FuzzyMatchConfig::balanced()
+        FuzzyMatchConfig::default()
     })
 }
 

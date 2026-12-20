@@ -445,7 +445,7 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--fail-on-ml-regression` | Exit with code 7 if a supported numeric ML metric regresses |
 | `--graph-diff` | Enable dependency graph structure diffing |
 | `--ecosystem-rules <path>` | Load custom per-ecosystem normalization rules |
-| `--fuzzy-preset <preset>` | Matching preset: `strict`, `balanced` (default), `permissive` |
+| `--fuzzy-preset <preset>` | Matching preset: `strict` (default), `balanced`, `permissive` |
 | `--enrich-vulns` | Query OSV/KEV databases for vulnerability data |
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |
 | `--vex <path>` | Apply external VEX document(s) (OpenVEX format) |
@@ -1214,9 +1214,9 @@ See [`examples/ecosystem-rules.yaml`](examples/ecosystem-rules.yaml) for a full 
 
 | Preset | Description |
 |--------|-------------|
-| `strict` | Exact matches only |
-| `balanced` | Default — uses normalization and moderate similarity thresholds |
-| `permissive` | Aggressive fuzzy matching for noisy SBOMs |
+| `strict` | Default. Pairs names that differ only in spelling details (separators, case, one character of a long name) and keeps similar names of different packages apart |
+| `balanced` | Pairs looser renames, and with them some different packages with similar names, such as `request` and `requests` |
+| `permissive` | Aggressive fuzzy matching for noisy SBOMs; expect false pairings |
 
 ## Project Structure
 

@@ -224,10 +224,10 @@ impl std::str::FromStr for ThemeName {
 )]
 #[serde(rename_all = "kebab-case")]
 pub enum FuzzyPreset {
-    /// Strict matching (fewer false positives)
-    Strict,
-    /// Balanced matching (default)
+    /// Strict matching (default; fewer false pairings)
     #[default]
+    Strict,
+    /// Balanced matching (more renames paired, some false pairings)
     Balanced,
     /// Permissive matching (fewer false negatives)
     Permissive,
@@ -723,10 +723,10 @@ impl StreamingConfig {
 }
 
 /// Matching and comparison configuration
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct MatchingConfig {
-    /// Fuzzy matching preset
+    /// Fuzzy matching preset. Defaults to [`FuzzyPreset::Strict`].
     pub fuzzy_preset: FuzzyPreset,
     /// Custom matching threshold (overrides preset)
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -736,16 +736,6 @@ pub struct MatchingConfig {
     pub include_unchanged: bool,
 }
 
-impl Default for MatchingConfig {
-    fn default() -> Self {
-        Self {
-            fuzzy_preset: FuzzyPreset::Balanced,
-            threshold: None,
-            include_unchanged: false,
-        }
-    }
-}
-
 impl MatchingConfig {
     /// Convert preset name to `FuzzyMatchConfig`
     #[must_use]
@@ -753,7 +743,7 @@ impl MatchingConfig {
         let mut config =
             FuzzyMatchConfig::from_preset(self.fuzzy_preset.as_str()).unwrap_or_else(|| {
                 // Enum guarantees valid preset, but from_preset may not know all variants
-                FuzzyMatchConfig::balanced()
+                FuzzyMatchConfig::default()
             });
 
         // Apply custom threshold if specified

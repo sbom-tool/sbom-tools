@@ -9,7 +9,6 @@ use super::monitor::{FileChange, FileMonitor};
 use super::state::{DiffSnapshot, MonitorStatus, WatchState, WatchSummary};
 use crate::cli::{cra_catalogue, probe_cra_standards};
 use crate::diff::DiffEngine;
-use crate::matching::FuzzyMatchConfig;
 use crate::model::NormalizedSbom;
 use crate::reports::escape::{sanitize_line, sanitize_path};
 use std::collections::HashMap;
@@ -37,7 +36,7 @@ pub fn run_watch_loop(config: &WatchConfig) -> anyhow::Result<i32> {
     let mut monitor = FileMonitor::new(config.watch_dirs.clone());
     let mut state = WatchState::new(config.max_snapshots);
     let mut sinks = build_alert_sinks(config)?;
-    let engine = DiffEngine::new().with_fuzzy_config(FuzzyMatchConfig::balanced());
+    let engine = DiffEngine::new();
 
     let mut cra_status: HashMap<&'static str, String> = HashMap::new();
     let mut cra_last_probe: Option<Instant> = None;
