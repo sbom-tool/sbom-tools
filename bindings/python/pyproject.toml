@@ -12,7 +12,7 @@ license = "MIT"
 dependencies = []
 
 [project.optional-dependencies]
-test = ["pytest>=8.0"]
+test = ["pytest>=9.2.0"]
 lint = ["ruff>=0.8", "mypy>=1.13"]
 
 [tool.hatch.build.targets.wheel]
