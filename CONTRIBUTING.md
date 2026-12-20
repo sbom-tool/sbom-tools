@@ -12,7 +12,7 @@ Thank you for your interest in contributing!
 
 ## Development Requirements
 
-- Rust 1.88+ (see `rust-toolchain.toml`)
+- Rust 1.95+ (MSRV; we follow a rolling ~6-month window behind latest stable, enforced in CI via the `msrv` job and `clippy.toml`)
 - All PRs must pass CI (lint, test, cargo-deny, CodeQL)
 - All PRs require at least one approving review
 

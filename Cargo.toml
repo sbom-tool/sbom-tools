@@ -26,7 +26,7 @@ similar_names = "allow"
 name = "sbom-tools"
 version = "0.4.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.95"
 description = "Semantic SBOM diff and analysis tool"
 license = "MIT"
 readme = "README.md"
@@ -53,7 +53,6 @@ exclude = [
     "fuzz/**",
     "justfile",
     "osv-scanner.toml",
-    "rust-toolchain.toml",
     "scripts/**",
     "src/tui/ui/snapshots/**",
     "src/tui/view/ui/snapshots/**",
@@ -116,7 +115,7 @@ rayon = "1.12"
 thiserror = "2.0"
 anyhow = "1.0"
 tracing = "0.1"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"], optional = true }
 indexmap = { version = "2.14", features = ["serde"] }
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 dirs = "7.0.0"
@@ -133,9 +132,10 @@ schema = ["dep:schemars"]
 tui = ["dep:ratatui", "dep:crossterm", "dep:unicode-width"]
 # Command handlers + binary support. The `cli` module calls into `crate::tui`,
 # and `watch` calls into `crate::cli`, so `cli` pulls in `tui`. `clap_complete`/
-# `clap_mangen` (shell completions, man page), `schema` (`config-schema`), and
-# `ctrlc` (watch signal handling) are only ever reached through `cli`.
-cli = ["tui", "schema", "dep:clap_complete", "dep:clap_mangen", "dep:ctrlc"]
+# `clap_mangen` (shell completions, man page), `schema` (`config-schema`),
+# `ctrlc` (watch signal handling), and `tracing-subscriber` (binary logging
+# init) are only ever reached through `cli` / the binary target.
+cli = ["tui", "schema", "dep:clap_complete", "dep:clap_mangen", "dep:ctrlc", "dep:tracing-subscriber"]
 ffi = []
 
 [dev-dependencies]

@@ -1308,8 +1308,8 @@ impl SbomSpec {
     /// re-keyed component finds it, under any format id.
     fn has_ambiguous_merges(&self) -> bool {
         let mut groups: BTreeMap<String, Vec<Component>> = BTreeMap::new();
-        for index in 0..self.components.len() {
-            let component = self.components[index].build(index);
+        for (index, spec) in self.components.iter().enumerate() {
+            let component = spec.build(index);
             groups
                 .entry(component.canonical_id.value().to_string())
                 .or_default()
