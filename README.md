@@ -58,7 +58,7 @@ language bindings provide application access to the JSON-oriented C ABI.
 - **Incremental Diff** — Section-selective recomputation for partial changes with cached matching results
 - **VEX Tracking** — Detect VEX state transitions (NotAffected → Affected) across SBOM versions, with `--fail-on-vex-gap` CI gate
 - **Multiple Output Formats** — JSON, NDJSON, SARIF, OSCAL assessment results (`validate`), sbomqs-JSON (`quality`), HTML, Markdown, CSV, table, side-by-side, summary, and an interactive TUI
-- **Ecosystem-Aware** — Configurable per-ecosystem normalization rules, typosquat detection, pre-release version handling, and cross-ecosystem package correlation
+- **Ecosystem-Aware** — Configurable per-ecosystem name normalization rules, an opt-in warning for look-alike package names, pre-release version handling, and cross-ecosystem package correlation
 
 ## Installation
 
@@ -452,7 +452,7 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |
 | `--vex <path>` | Apply external VEX document(s) (OpenVEX format) |
 | `--exclude-vex-resolved` | Exclude vulnerabilities with VEX status `not_affected` or `fixed` |
-| `--detect-typosquats` | Flag components that look like known-package typosquats |
+| `--warn-lookalikes` | Warn on stderr about added packages whose name is one edit away from a package the old SBOM had (`crossenv` beside `cross-env`). A prompt to check a name: it does not change the report or the exit code |
 | `--explain-matches` | Show why each component pair was matched |
 | `--severity <level>` | Filter by minimum severity (`critical`, `high`, `medium`, `low`) |
 | `--as-of <datetime>`, `--cra-product-class <class>`, `--pqc-mode`, `--pqc-profile`, `--cnsa-category` | Inputs of the compliance checks on both SBOMs (the TUI's compliance tab, the reports' CRA section): the evaluation clock (RFC 3339 or a date; default: the wall clock), the CRA product class and the PQC deadline mode. Each SBOM adds the CRA sidecar found next to it. Taken as `validate` takes them; see [Inputs of a run](docs/compliance-output.md#inputs-of-a-run) |

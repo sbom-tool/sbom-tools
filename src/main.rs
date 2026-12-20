@@ -619,8 +619,17 @@ struct DiffArgs {
     #[arg(long)]
     fail_on_ml_regression: bool,
 
-    /// Enable typosquat detection warnings
+    /// Warn about added packages whose name is one edit away from a package
+    /// the old SBOM had.
+    ///
+    /// The shape of a typosquat (`crossenv` beside `cross-env`), and of some
+    /// unrelated packages: a prompt to check a name. Printed to stderr; it
+    /// changes neither the report nor the exit code.
     #[arg(long)]
+    warn_lookalikes: bool,
+
+    /// Deprecated name for --warn-lookalikes; removed in the next release.
+    #[arg(long, hide = true)]
     detect_typosquats: bool,
 
     /// Show detailed match explanations for each matched component
@@ -2253,6 +2262,16 @@ fn run() -> Result<()> {
     #[cfg(feature = "enrichment")]
     sbom_tools::enrichment::source::set_offline(offline);
 
+    // The key never had an effect. A file that has it (every file `config
+    // init` wrote) keeps loading for one more release, with this notice.
+    if app.ecosystem_rules.detect_typosquats.is_some() {
+        tracing::warn!(
+            "ecosystem_rules.detect_typosquats in the config file is deprecated and has no \
+             effect; remove the key (it will be an error in the next release) and use \
+             `diff --warn-lookalikes` for look-alike package names"
+        );
+    }
+
     // Per-subcommand argument matches, used to detect which CLI flags were set
     // explicitly (vs. left at their clap default).
     let sub_matches = matches.subcommand().map(|(_, m)| m);
@@ -2261,6 +2280,12 @@ fn run() -> Result<()> {
     match cli.command {
         Commands::Diff(args) => {
             let sm = sub_matches;
+            if args.detect_typosquats {
+                tracing::warn!(
+                    "--detect-typosquats is deprecated and will be removed in the next \
+                     release; use --warn-lookalikes"
+                );
+            }
             let fail_on_kev = resolve_bool(args.fail_on_kev, app.behavior.fail_on_kev);
             let mut enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
             // --fail-on-kev is meaningless without KEV data, so it implies --kev.
@@ -2340,6 +2365,7 @@ fn run() -> Result<()> {
                         args.recommend_threshold,
                         app.behavior.recommend_threshold,
                     ),
+                    warn_lookalikes: args.warn_lookalikes || args.detect_typosquats,
                 },
                 graph_diff: if args.graph_diff {
                     let mut gdc = GraphAwareDiffConfig::enabled();
@@ -2367,10 +2393,7 @@ fn run() -> Result<()> {
                         .ecosystem_rules
                         .or_else(|| app.ecosystem_rules.config_file.clone()),
                     disabled: resolve_bool(args.no_ecosystem_rules, app.ecosystem_rules.disabled),
-                    detect_typosquats: resolve_bool(
-                        args.detect_typosquats,
-                        app.ecosystem_rules.detect_typosquats,
-                    ),
+                    detect_typosquats: None,
                 },
                 enrichment,
                 compliance,

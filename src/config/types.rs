@@ -818,6 +818,11 @@ pub struct BehaviorConfig {
     pub explain_matches: bool,
     /// Recommend optimal matching threshold based on the SBOMs
     pub recommend_threshold: bool,
+    /// Warn about added packages whose name is one edit away from a package
+    /// the old SBOM had (`diff --warn-lookalikes`). Set from the command
+    /// line only: it is not a config-file key.
+    #[serde(skip)]
+    pub warn_lookalikes: bool,
 }
 
 /// Graph-aware diffing configuration
@@ -876,8 +881,12 @@ pub struct EcosystemRulesConfig {
     pub config_file: Option<PathBuf>,
     /// Disable ecosystem-specific normalization
     pub disabled: bool,
-    /// Enable typosquat detection warnings
-    pub detect_typosquats: bool,
+    /// Deprecated, and without effect: typosquat detection was never
+    /// implemented. The key is still read, so that the config files that
+    /// have it keep loading, and will be removed in the next release. Use
+    /// `diff --warn-lookalikes` for look-alike package names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detect_typosquats: Option<bool>,
 }
 
 /// Compliance defaults for the commands that check compliance.
@@ -1314,9 +1323,11 @@ impl DiffConfigBuilder {
         self
     }
 
+    /// Warn about added packages whose name is one edit away from a package
+    /// the old SBOM had.
     #[must_use]
-    pub const fn detect_typosquats(mut self, detect: bool) -> Self {
-        self.ecosystem_rules.detect_typosquats = detect;
+    pub const fn warn_lookalikes(mut self, warn: bool) -> Self {
+        self.behavior.warn_lookalikes = warn;
         self
     }
 

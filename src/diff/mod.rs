@@ -40,6 +40,7 @@ mod engine_matching;
 mod engine_rules;
 pub mod graph;
 pub mod incremental;
+pub mod lookalikes;
 pub mod multi;
 mod multi_engine;
 mod result;
@@ -52,6 +53,7 @@ pub use incremental::{
     CacheHitType, CacheStats, ChangedSections, DiffCache, DiffCacheConfig, DiffCacheKey,
     IncrementalDiffEngine, IncrementalDiffResult, SectionHashes,
 };
+pub use lookalikes::{Lookalike, find_lookalikes};
 pub use multi::{
     ComparisonResult, ComplianceScoreEntry, ComplianceSnapshot, ComponentEvolution,
     DependencySnapshot, DivergenceType, DivergentComponent, EvolutionSummary,

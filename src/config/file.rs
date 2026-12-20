@@ -299,8 +299,8 @@ impl AppConfig {
         if other.ecosystem_rules.disabled {
             self.ecosystem_rules.disabled = true;
         }
-        if other.ecosystem_rules.detect_typosquats {
-            self.ecosystem_rules.detect_typosquats = true;
+        if other.ecosystem_rules.detect_typosquats.is_some() {
+            self.ecosystem_rules.detect_typosquats = other.ecosystem_rules.detect_typosquats;
         }
 
         // TUI config
@@ -473,7 +473,6 @@ ecosystem_rules:
   # Path to ecosystem rules config
   # config_file: ./ecosystem-rules.yaml
   disabled: false
-  detect_typosquats: false
 
 # TUI configuration
 tui:

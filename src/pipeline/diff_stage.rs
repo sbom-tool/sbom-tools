@@ -137,6 +137,8 @@ pub fn compute_diff(
         .with_fuzzy_config(fuzzy_config.clone())
         .include_unchanged(config.matching.include_unchanged);
 
+    // Look-alike names are judged under the rules the diff matched with.
+    let lookalike_rules = ecosystem_rules.clone();
     if let Some(rules) = ecosystem_rules {
         engine = engine.with_ecosystem_rules(rules);
     }
@@ -199,6 +201,10 @@ pub fn compute_diff(
     // Print match explanations if requested
     if config.behavior.explain_matches {
         print_match_explanations(&result);
+    }
+
+    if config.behavior.warn_lookalikes {
+        print_lookalikes(old_sbom, new_sbom, &result, lookalike_rules.as_ref());
     }
 
     // Recommend optimal threshold if requested (consumes fuzzy_config)
@@ -292,6 +298,39 @@ pub(crate) fn load_ecosystem_rules(
         )
     })?;
     Ok(Some(rules))
+}
+
+/// Print the look-alike package names of a diff to STDERR
+/// (`--warn-lookalikes`).
+///
+/// Like the match explanations this is a diagnostic for a person: the report
+/// on stdout and the exit code are the same with and without it.
+fn print_lookalikes(
+    old_sbom: &NormalizedSbom,
+    new_sbom: &NormalizedSbom,
+    result: &DiffResult,
+    rules: Option<&crate::matching::EcosystemRules>,
+) {
+    let builtin;
+    let rules = match rules {
+        Some(rules) => rules,
+        None => {
+            builtin = crate::matching::EcosystemRules::new();
+            &builtin
+        }
+    };
+    let lookalikes = crate::diff::find_lookalikes(old_sbom, new_sbom, result, rules);
+    if lookalikes.is_empty() {
+        return;
+    }
+    eprintln!("\nLook-alike package names: {}", lookalikes.len());
+    for lookalike in &lookalikes {
+        eprintln!("  {lookalike}");
+    }
+    eprintln!(
+        "A name one edit from a package the old SBOM had can be a typosquat, a slip, or an \
+         unrelated package. Check each one; this does not change the exit code."
+    );
 }
 
 /// Print match explanations for modified components to STDERR.
