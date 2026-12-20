@@ -283,15 +283,9 @@ fn bsi_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
         RuleEntry::tested(
             "SBOM-BSI-TR-03183-2-5-5",
             Sev::Error,
-            // The rule reads "no relationship at all": the SPDX 3
-            // rendering states a distribution reference's hash as a
-            // hasDistributionArtifact relationship, so those go too.
-            broken(|s| {
-                s.dependencies.clear();
-                for c in &mut s.components {
-                    c.hashed_external_refs.clear();
-                }
-            }),
+            // The SPDX 3 rendering keeps its hasDistributionArtifact
+            // relationships, which are no dependency relationships.
+            broken(|s| s.dependencies.clear()),
             base(),
         ),
         // Completeness of the dependency enumeration: undeclared and

@@ -477,6 +477,51 @@ fn identifier_kinds_are_presence_only() {
     assert!(!view(&ev, "none").ids().any());
 }
 
+/// Only a relationship that says one component depends on, links or
+/// includes another is a dependency relationship.
+#[test]
+fn only_dependency_relationships_are_dependency_edges() {
+    use DependencyType as T;
+    let cases = [
+        (T::DependsOn, true),
+        (T::OptionalDependsOn, true),
+        (T::DevDependsOn, true),
+        (T::BuildDependsOn, true),
+        (T::TestDependsOn, true),
+        (T::RuntimeDependsOn, true),
+        (T::ProvidedDependsOn, true),
+        (T::Contains, true),
+        (T::DynamicLink, true),
+        (T::StaticLink, true),
+        (T::Provides, true),
+        (T::Describes, false),
+        (T::Generates, false),
+        (T::AncestorOf, false),
+        (T::VariantOf, false),
+        (T::DistributionArtifact, false),
+        (T::PatchFor, false),
+        (T::CopyOf, false),
+        (T::FileAdded, false),
+        (T::FileDeleted, false),
+        (T::FileModified, false),
+        (T::Other("hasTest".to_string()), false),
+    ];
+    for (relationship, expected) in cases {
+        let app = component("app");
+        let lib = component("lib");
+        let mut sbom = sbom_of(vec![app.clone(), lib.clone()]);
+        sbom.add_edge(DependencyEdge::new(
+            app.canonical_id.clone(),
+            lib.canonical_id.clone(),
+            relationship.clone(),
+        ));
+        let ev = SbomEvidence::new(&sbom, as_of());
+        assert_eq!(ev.has_dependency_edges(), expected, "{relationship:?}");
+    }
+    let empty = sbom_of(vec![component("app")]);
+    assert!(!SbomEvidence::new(&empty, as_of()).has_dependency_edges());
+}
+
 #[test]
 fn graph_facts_follow_the_inventory_and_ignore_unknown_ids() {
     let app = component("app");
@@ -494,7 +539,7 @@ fn graph_facts_follow_the_inventory_and_ignore_unknown_ids() {
     sbom.add_edge(edge(&lib, &lib));
     let ev = SbomEvidence::new(&sbom, as_of());
 
-    assert!(ev.has_edges());
+    assert!(ev.has_dependency_edges());
     assert!(view(&ev, "app").touched() && view(&ev, "lib").touched());
     assert!(!view(&ev, "leaf").touched() && !view(&ev, "lone").touched());
     assert!(view(&ev, "leaf").declares_no_dependencies());

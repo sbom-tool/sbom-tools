@@ -1295,7 +1295,7 @@ impl ComplianceChecker {
         ) {
             // Dependency relationships are a package-graph element: crypto
             // assets, files and services need not appear in it.
-            let has_deps = ev.has_edges();
+            let has_deps = ev.has_dependency_edges();
             let package_total = ctx.package_count();
             let has_multiple_components = package_total > 1;
 
@@ -1434,7 +1434,7 @@ impl ComplianceChecker {
         // cycles are counted in linear time over the edges, for a graph of
         // any size: reading them from DependencyMetrics skipped (and passed)
         // every graph above its 1,000,000-edge analysis limit.
-        if self.level.is_cra() && ev.has_edges() {
+        if self.level.is_cra() && ev.has_dependency_edges() {
             let cycle_count = ev.cycle_count();
             if cycle_count > 0
                 && let Some(severity) = self.class_severity(ClassCheck::Cycles)

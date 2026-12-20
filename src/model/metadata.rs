@@ -642,6 +642,35 @@ pub enum DependencyType {
     Other(String),
 }
 
+impl DependencyType {
+    /// Whether the relationship says one component depends on, links or
+    /// includes another: the "dependency relationship" the SBOM standards
+    /// ask for (NTIA's minimum elements define it as an upstream component
+    /// being "included in" software, so containment counts).
+    ///
+    /// The other relationships say something else about two elements (one
+    /// describes, generates, copies, patches or is a variant, an ancestor
+    /// or a distribution artifact of the other, or a file changed), and an
+    /// untyped relationship says nothing a check can rely on.
+    #[must_use]
+    pub const fn is_dependency(&self) -> bool {
+        matches!(
+            self,
+            Self::DependsOn
+                | Self::OptionalDependsOn
+                | Self::DevDependsOn
+                | Self::BuildDependsOn
+                | Self::TestDependsOn
+                | Self::RuntimeDependsOn
+                | Self::ProvidedDependsOn
+                | Self::Contains
+                | Self::DynamicLink
+                | Self::StaticLink
+                | Self::Provides
+        )
+    }
+}
+
 impl std::fmt::Display for DependencyType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

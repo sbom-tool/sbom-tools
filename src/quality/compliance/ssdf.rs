@@ -399,7 +399,7 @@ impl ComplianceChecker {
 
         // PW.4 — Dependency management: dependency relationships required
         // between packages
-        if total > 1 && !ev.has_edges() {
+        if total > 1 && !ev.has_dependency_edges() {
             violations.push(Violation {
                 severity: ViolationSeverity::Error,
                 category: ViolationCategory::DependencyInfo,

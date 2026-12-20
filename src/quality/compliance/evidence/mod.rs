@@ -161,6 +161,7 @@ pub(crate) struct SbomEvidence<'a> {
     package_counts: [OnceLock<usize>; 2],
     graph: OnceLock<GraphFacts<'a>>,
     cycle_count: OnceLock<usize>,
+    dependency_edges: OnceLock<bool>,
     lifecycle_property: OnceLock<bool>,
     manufacturer: OnceLock<ManufacturerFacts<'a>>,
     vulnerabilities: OnceLock<Box<[VulnFact<'a>]>>,
@@ -208,6 +209,7 @@ impl<'a> SbomEvidence<'a> {
             package_counts: [OnceLock::new(), OnceLock::new()],
             graph: OnceLock::new(),
             cycle_count: OnceLock::new(),
+            dependency_edges: OnceLock::new(),
             lifecycle_property: OnceLock::new(),
             manufacturer: OnceLock::new(),
             vulnerabilities: OnceLock::new(),
@@ -301,9 +303,17 @@ impl<'a> SbomEvidence<'a> {
         })
     }
 
-    /// Whether the document declares any dependency relationship.
-    pub(crate) fn has_edges(&self) -> bool {
-        !self.sbom.edges.is_empty()
+    /// Whether the document declares any dependency relationship (see
+    /// [`crate::model::DependencyType::is_dependency`]). A relationship of
+    /// another kind, such as a package's distribution artifact or an
+    /// untyped one, is no dependency graph.
+    pub(crate) fn has_dependency_edges(&self) -> bool {
+        *self.dependency_edges.get_or_init(|| {
+            self.sbom
+                .edges
+                .iter()
+                .any(|e| e.relationship.is_dependency())
+        })
     }
 
     /// The dependency-graph facts.

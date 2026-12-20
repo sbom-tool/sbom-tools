@@ -565,7 +565,7 @@ impl ComplianceChecker {
 
         // §5.2.2 — Dependencies on other components (required): explicit
         // relationship graph.
-        if !ev.has_edges() && package_total > 1 {
+        if !ev.has_dependency_edges() && package_total > 1 {
             violations.push(Violation {
                 severity: ViolationSeverity::Error,
                 category: ViolationCategory::DependencyInfo,
