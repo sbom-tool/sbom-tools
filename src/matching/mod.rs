@@ -53,9 +53,7 @@ pub use custom_rules::{
     RulesSummary,
 };
 pub use ecosystem_config::{
-    ConfigError, CustomEquivalence, CustomRules, EcosystemConfig, EcosystemRulesConfig,
-    GlobalSettings, GroupMigration, ImportMapping, NormalizationConfig, PackageGroup,
-    ScopeHandling, SecurityConfig, TyposquatEntry, VersionSpec, VersioningConfig,
+    ConfigError, EcosystemConfig, EcosystemRulesConfig, NormalizationConfig, ScopeHandling,
 };
 pub use index::{
     BatchCandidateConfig, BatchCandidateGenerator, BatchCandidateResult, BatchCandidateStats,
@@ -126,6 +124,13 @@ impl FuzzyMatcher {
     #[must_use]
     pub const fn config(&self) -> &FuzzyMatchConfig {
         &self.config
+    }
+
+    /// Use the given ecosystem rules to decide when two names are equal
+    /// under their ecosystem's normalisation, instead of the built-in ones.
+    pub fn with_ecosystem_rules(mut self, rules: EcosystemRules) -> Self {
+        self.ecosystem_rules = rules;
+        self
     }
 
     /// Create a matcher with a custom alias table
@@ -261,7 +266,12 @@ impl FuzzyMatcher {
         // neighbors (~0.95) outbid a component's own exact-name counterpart
         // in the assignment. The anchor is tier-level rather than inside the
         // fuzzy scorer so it holds in multi-field mode too.
-        if self.config.use_ecosystem_rules && self.ecosystem_normalized_names_equal(a, b) {
+        if self.config.use_ecosystem_rules
+            && (self.ecosystem_normalized_names_equal(a, b)
+                // The namespace of a package in the name, in the group, or
+                // in the PURL alone: one package, spelled three ways.
+                || (!identical_names && self.ecosystem_rules.same_qualified_name(a, b)))
+        {
             return ScoredPair {
                 score: 1.0,
                 outcome: TierOutcome::EcosystemRule,

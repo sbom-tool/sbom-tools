@@ -517,6 +517,52 @@ pub struct ComponentIdentifiers {
     pub aliases: Vec<String>,
 }
 
+/// The package a PURL names: the PURL without its version, qualifiers and
+/// subpath (`pkg:maven/junit/junit` for
+/// `pkg:maven/junit/junit@4.13.2?type=jar`).
+#[must_use]
+pub(crate) fn purl_package(purl: &str) -> &str {
+    let package = purl.split(['?', '#']).next().unwrap_or(purl);
+    match package.rfind('@') {
+        // An `@` right after a `/` begins an npm scope
+        // (`pkg:npm/@types/node`), not a version.
+        Some(at) if at > 0 && !package[..at].ends_with('/') => &package[..at],
+        _ => package,
+    }
+}
+
+/// The namespace of a PURL, percent-decoded: `org.apache.commons` for
+/// `pkg:maven/org.apache.commons/commons-lang3@3.12.0`, `@babel` for
+/// `pkg:npm/%40babel/core@7.0.0`. `None` when the PURL has none.
+#[must_use]
+pub(crate) fn purl_namespace(purl: &str) -> Option<String> {
+    let path = purl_package(purl).strip_prefix("pkg:")?;
+    let (_type, path) = path.split_once('/')?;
+    let (namespace, _name) = path.rsplit_once('/')?;
+    if namespace.is_empty() {
+        return None;
+    }
+    // Percent-decoding, byte by byte: a namespace is mostly plain text with
+    // the odd `%40`.
+    let bytes = namespace.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = (bytes[i] == b'%')
+            .then(|| namespace.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        if let Some(byte) = hex {
+            decoded.push(byte);
+            i += 3;
+        } else {
+            decoded.push(bytes[i]);
+            i += 1;
+        }
+    }
+    Some(String::from_utf8_lossy(&decoded).into_owned())
+}
+
 /// Result of canonical ID generation, including stability information
 #[derive(Debug, Clone)]
 pub struct CanonicalIdResult {
@@ -922,6 +968,59 @@ impl VulnerabilityRef2 {
     #[must_use]
     pub fn component_name(&self) -> &str {
         self.component.name()
+    }
+}
+
+#[cfg(test)]
+mod purl_tests {
+    use super::*;
+
+    #[test]
+    fn a_purl_without_its_version_names_the_package() {
+        assert_eq!(
+            purl_package("pkg:maven/junit/junit@4.13.2?type=jar#lib"),
+            "pkg:maven/junit/junit"
+        );
+        assert_eq!(
+            purl_package("pkg:maven/junit/junit"),
+            "pkg:maven/junit/junit"
+        );
+        assert_eq!(
+            purl_package("pkg:npm/@types/node@20.11.0"),
+            "pkg:npm/@types/node"
+        );
+        assert_eq!(purl_package("pkg:npm/@types/node"), "pkg:npm/@types/node");
+        assert_eq!(
+            purl_package("pkg:npm/%40types/node@20.11.0"),
+            "pkg:npm/%40types/node"
+        );
+    }
+
+    #[test]
+    fn the_namespace_of_a_purl_is_decoded() {
+        assert_eq!(
+            purl_namespace("pkg:maven/org.apache.commons/commons-lang3@3.12.0").as_deref(),
+            Some("org.apache.commons")
+        );
+        assert_eq!(
+            purl_namespace("pkg:golang/github.com/gin-gonic/gin@v1.9.1").as_deref(),
+            Some("github.com/gin-gonic")
+        );
+        assert_eq!(
+            purl_namespace("pkg:npm/%40babel/core@7.24.0").as_deref(),
+            Some("@babel")
+        );
+        assert_eq!(
+            purl_namespace("pkg:npm/@babel/core@7.24.0").as_deref(),
+            Some("@babel")
+        );
+        assert_eq!(purl_namespace("pkg:npm/lodash@4.17.21"), None);
+        assert_eq!(purl_namespace("not a purl"), None);
+        // A stray `%` is kept as it is.
+        assert_eq!(
+            purl_namespace("pkg:generic/100%/thing@1").as_deref(),
+            Some("100%")
+        );
     }
 }
 

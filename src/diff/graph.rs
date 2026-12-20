@@ -339,19 +339,50 @@ pub fn diff_dependency_graph(
         detect_reparenting(&old_graph, &new_graph, component_matches, &mut changes);
     }
 
-    // Sort changes by impact (critical first)
-    changes.sort_by(|a, b| {
-        let impact_order = |i: &GraphChangeImpact| match i {
-            GraphChangeImpact::Critical => 0,
-            GraphChangeImpact::High => 1,
-            GraphChangeImpact::Medium => 2,
-            GraphChangeImpact::Low => 3,
-        };
-        impact_order(&a.impact).cmp(&impact_order(&b.impact))
-    });
+    // By impact (critical first), and within one impact by the component,
+    // the kind of change and the dependency. The changes are gathered from
+    // hash maps, so impact alone left the rows of a report in a different
+    // order on every run.
+    changes.sort_by_cached_key(change_order);
 
     let summary = GraphChangeSummary::from_changes(&changes);
     (changes, summary)
+}
+
+/// Where a change stands among the changes of one diff: a total order, so
+/// that two runs over one pair of SBOMs report the changes in one order.
+fn change_order(change: &DependencyGraphChange) -> (u8, String, String, u8, String, String) {
+    let impact = match change.impact {
+        GraphChangeImpact::Critical => 0,
+        GraphChangeImpact::High => 1,
+        GraphChangeImpact::Medium => 2,
+        GraphChangeImpact::Low => 3,
+    };
+    let (kind, dependency) = match &change.change {
+        DependencyChangeType::DependencyAdded {
+            dependency_name, ..
+        } => (0, dependency_name.clone()),
+        DependencyChangeType::DependencyRemoved {
+            dependency_name, ..
+        } => (1, dependency_name.clone()),
+        DependencyChangeType::RelationshipChanged {
+            dependency_name, ..
+        } => (2, dependency_name.clone()),
+        DependencyChangeType::Reparented {
+            dependency_name, ..
+        } => (3, dependency_name.clone()),
+        DependencyChangeType::DepthChanged { .. } => (4, String::new()),
+    };
+    (
+        impact,
+        change.component_name.clone(),
+        change.component_id.to_string(),
+        kind,
+        dependency,
+        // Two changes that agree so far differ in their details: the ids of
+        // two dependencies of one name, or the two ends of a move.
+        format!("{:?}", change.change),
+    )
 }
 
 /// Assess the impact of adding a dependency.
@@ -581,6 +612,86 @@ mod tests {
             sbom.add_edge(DependencyEdge::new(from, to, rel));
         }
         sbom
+    }
+
+    /// The changes come out in one order, whatever order the hash maps
+    /// behind the comparison happen to iterate in: by impact, then by the
+    /// component, the kind of change and the dependency. Sorted by impact
+    /// alone, the rows of a report moved between two runs over one pair of
+    /// SBOMs.
+    #[test]
+    fn the_changes_are_in_one_order() {
+        let names: Vec<String> = (0..12).map(|i| format!("lib{i:02}")).collect();
+        let id = |name: &str| make_component(name).canonical_id;
+        let sbom = |edges: &[(&str, &[&str])]| {
+            let mut components = vec![make_component("app")];
+            components.extend(names.iter().map(|name| make_component(name)));
+            let edges = edges
+                .iter()
+                .flat_map(|(from, to)| to.iter().map(|to| (id(from), id(to))))
+                .collect();
+            make_sbom(components, edges)
+        };
+        let old = sbom(&[
+            (
+                "app",
+                &["lib00", "lib01", "lib02", "lib03", "lib04", "lib05"],
+            ),
+            ("lib00", &["lib06", "lib07"]),
+            ("lib01", &["lib08"]),
+            ("lib02", &["lib09", "lib10"]),
+        ]);
+        let new = sbom(&[
+            (
+                "app",
+                &["lib00", "lib01", "lib02", "lib03", "lib10", "lib11"],
+            ),
+            ("lib00", &["lib06", "lib08"]),
+            ("lib01", &["lib07", "lib09"]),
+            ("lib03", &["lib04", "lib05"]),
+        ]);
+        let matches: HashMap<CanonicalId, Option<CanonicalId>> = old
+            .components
+            .keys()
+            .map(|id| (id.clone(), Some(id.clone())))
+            .collect();
+
+        let (changes, _) = diff_dependency_graph(&old, &new, &matches, &GraphDiffConfig::default());
+        assert!(changes.len() >= 10, "a mix of changes: {}", changes.len());
+
+        let impact = |change: &DependencyGraphChange| match change.impact {
+            GraphChangeImpact::Critical => 0,
+            GraphChangeImpact::High => 1,
+            GraphChangeImpact::Medium => 2,
+            GraphChangeImpact::Low => 3,
+        };
+        let key = |change: &DependencyGraphChange| {
+            let (kind, dependency) = match &change.change {
+                DependencyChangeType::DependencyAdded {
+                    dependency_name, ..
+                } => (0, dependency_name.clone()),
+                DependencyChangeType::DependencyRemoved {
+                    dependency_name, ..
+                } => (1, dependency_name.clone()),
+                DependencyChangeType::RelationshipChanged {
+                    dependency_name, ..
+                } => (2, dependency_name.clone()),
+                DependencyChangeType::Reparented {
+                    dependency_name, ..
+                } => (3, dependency_name.clone()),
+                DependencyChangeType::DepthChanged { .. } => (4, String::new()),
+            };
+            (
+                impact(change),
+                change.component_name.clone(),
+                kind,
+                dependency,
+            )
+        };
+        let keys: Vec<_> = changes.iter().map(key).collect();
+        let mut sorted = keys.clone();
+        sorted.sort();
+        assert_eq!(keys, sorted);
     }
 
     #[test]

@@ -33,6 +33,8 @@ pub struct MultiDiffEngine {
     graph_diff_config: Option<super::GraphDiffConfig>,
     /// Custom matching rules (applied when building the engine).
     matching_rules: Option<MatchingRulesConfig>,
+    /// Ecosystem rules that replace the built-in name normalisation.
+    ecosystem_rules: Option<crate::matching::EcosystemRules>,
     /// The compliance run the timeline's compliance trend checks every SBOM
     /// with (the wall clock, no sidecar, unless set).
     compliance: ComplianceRunConfig,
@@ -48,6 +50,7 @@ impl MultiDiffEngine {
             include_unchanged: false,
             graph_diff_config: None,
             matching_rules: None,
+            ecosystem_rules: None,
             compliance: ComplianceRunConfig::new(),
             incremental: None,
         }
@@ -85,6 +88,15 @@ impl MultiDiffEngine {
         self
     }
 
+    /// Normalise names with the given ecosystem rules in every pairwise
+    /// diff, instead of the built-in ones.
+    #[must_use]
+    pub fn with_ecosystem_rules(mut self, rules: crate::matching::EcosystemRules) -> Self {
+        self.ecosystem_rules = Some(rules);
+        self.incremental = None;
+        self
+    }
+
     /// Check every SBOM of a timeline's compliance trend with `compliance`'s
     /// inputs (for instance a pinned `as_of` clock).
     #[must_use]
@@ -103,6 +115,9 @@ impl MultiDiffEngine {
             engine = engine.include_unchanged(self.include_unchanged);
             if let Some(config) = self.graph_diff_config.clone() {
                 engine = engine.with_graph_diff(config);
+            }
+            if let Some(rules) = self.ecosystem_rules.clone() {
+                engine = engine.with_ecosystem_rules(rules);
             }
             if let Some(rules) = self.matching_rules.clone() {
                 match crate::matching::RuleEngine::new(rules) {

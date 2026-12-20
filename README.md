@@ -58,7 +58,7 @@ language bindings provide application access to the JSON-oriented C ABI.
 - **Incremental Diff** — Section-selective recomputation for partial changes with cached matching results
 - **VEX Tracking** — Detect VEX state transitions (NotAffected → Affected) across SBOM versions, with `--fail-on-vex-gap` CI gate
 - **Multiple Output Formats** — JSON, NDJSON, SARIF, OSCAL assessment results (`validate`), sbomqs-JSON (`quality`), HTML, Markdown, CSV, table, side-by-side, summary, and an interactive TUI
-- **Ecosystem-Aware** — Configurable per-ecosystem normalization rules, typosquat detection, pre-release version handling, and cross-ecosystem package correlation
+- **Ecosystem-Aware** — Configurable per-ecosystem name normalization rules, an opt-in warning for look-alike package names, pre-release version handling, and cross-ecosystem package correlation
 
 ## Installation
 
@@ -444,13 +444,15 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--fail-on-kev` | Exit with code 6 if an introduced vulnerability is in CISA's KEV catalog (implies `--kev` enrichment) |
 | `--fail-on-ml-regression` | Exit with code 7 if a supported numeric ML metric regresses |
 | `--graph-diff` | Enable dependency graph structure diffing |
-| `--ecosystem-rules <path>` | Load custom per-ecosystem normalization rules |
+| `--ecosystem-rules <path>` | Change the per-ecosystem name normalization rules (see [Ecosystem rules](#ecosystem-rules)) |
+| `--no-ecosystem-rules` | Compare names as written, without per-ecosystem normalization |
+| `--matching-rules <path>` | Declare equivalent and excluded components (see [Ecosystem rules](#ecosystem-rules)) |
 | `--fuzzy-preset <preset>` | Matching preset: `strict` (default), `balanced`, `permissive` |
 | `--enrich-vulns` | Query OSV/KEV databases for vulnerability data |
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |
 | `--vex <path>` | Apply external VEX document(s) (OpenVEX format) |
 | `--exclude-vex-resolved` | Exclude vulnerabilities with VEX status `not_affected` or `fixed` |
-| `--detect-typosquats` | Flag components that look like known-package typosquats |
+| `--warn-lookalikes` | Warn on stderr about added packages whose name is one edit away from a package the old SBOM had (`crossenv` beside `cross-env`). A prompt to check a name: it does not change the report or the exit code |
 | `--explain-matches` | Show why each component pair was matched |
 | `--severity <level>` | Filter by minimum severity (`critical`, `high`, `medium`, `low`) |
 | `--as-of <datetime>`, `--cra-product-class <class>`, `--pqc-mode`, `--pqc-profile`, `--cnsa-category` | Inputs of the compliance checks on both SBOMs (the TUI's compliance tab, the reports' CRA section): the evaluation clock (RFC 3339 or a date; default: the wall clock), the CRA product class and the PQC deadline mode. Each SBOM adds the CRA sidecar found next to it. Taken as `validate` takes them; see [Inputs of a run](docs/compliance-output.md#inputs-of-a-run) |
@@ -1201,14 +1203,33 @@ metric, previous value, and new value.
 
 ## Configuration
 
-sbom-tools looks for configuration in the following order:
+### Ecosystem rules
 
-1. CLI argument: `--ecosystem-rules <path>`
-2. Environment variable: `SBOM_TOOLS_ECOSYSTEM_RULES`
-3. Project local: `.sbom-tools/ecosystem-rules.yaml`
-4. User config: `~/.config/sbom-tools/ecosystem-rules.yaml`
+Ecosystem rules decide when two spellings are one package name: `python_dateutil` and `python-dateutil` on PyPI, `k8s.io/klog` and `k8s.io/klog/v2` in Go. A pair of names that are equal under these rules is matched as one component. The rules are built in; a rules file changes them. Name the file with one of (first one wins):
 
-See [`examples/ecosystem-rules.yaml`](examples/ecosystem-rules.yaml) for a full configuration example covering per-ecosystem normalization, aliases, matching presets, and enrichment settings.
+1. `--ecosystem-rules <path>` (`diff`)
+2. the `SBOM_TOOLS_ECOSYSTEM_RULES` environment variable (`diff`)
+3. `ecosystem_rules.config_file` in the config file (`diff`, `diff-multi`, `timeline`, `matrix`)
+
+No other location is searched. Each setting in the file replaces the built-in value of that setting, and everything the file leaves out keeps it. The file sets name normalisation only; an unknown key, or a section the format does not have, is an error. [`examples/ecosystem-rules.yaml`](examples/ecosystem-rules.yaml) spells out the built-in rules.
+
+The rules also put the namespace of a package in one place before two names are compared, since producers do not agree on where it goes. A Maven artifact is `commons-lang3` in the group `org.apache.commons` in one SBOM and `org.apache.commons:commons-lang3` in another; a Go module is `github.com/gin-gonic/gin`, or `gin` in the group `github.com/gin-gonic`. These are one package, paired as one and not reported as a rename. A Go component that has no PURL may also give its module path without the host (`gin-gonic/gin`); set `shortened_path: false` under `golang` to switch that off.
+
+`--no-ecosystem-rules` (or `ecosystem_rules.disabled: true`) switches the step off: names are then compared as written, by the fuzzy matcher alone.
+
+To declare that two differently named packages are the same one, use a matching rules file (`--matching-rules <path>`) instead:
+
+```yaml
+equivalences:
+  - name: "Log4j family"
+    canonical: "pkg:maven/org.apache.logging.log4j/log4j-core"
+    aliases:
+      - "pkg:maven/org.apache.logging.log4j/log4j-api"
+exclusions:
+  - "pkg:maven/junit/junit"
+```
+
+A PURL without a version, as above, names the package in every version; with a version (`pkg:maven/junit/junit@4.13.2`) it names that version only.
 
 ### Matching presets
 

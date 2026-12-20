@@ -19,6 +19,7 @@
 
 mod attestation;
 mod bom_profile;
+mod compared;
 mod cra_sidecar;
 mod crypto;
 mod identifiers;
@@ -33,6 +34,8 @@ mod vulnerability;
 
 pub use attestation::*;
 pub use bom_profile::*;
+pub use compared::ComparedField;
+pub(crate) use compared::{describe_contact, describe_reference, digests};
 pub use cra_sidecar::*;
 pub use crypto::*;
 pub use identifiers::*;

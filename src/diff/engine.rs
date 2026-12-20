@@ -12,7 +12,9 @@ use super::result::MatchMetrics;
 use super::traits::ChangeComputer;
 use super::{CostModel, DiffResult, GraphDiffConfig, MatchInfo, diff_dependency_graph};
 use crate::error::SbomDiffError;
-use crate::matching::{ComponentMatcher, FuzzyMatchConfig, FuzzyMatcher, RuleEngine};
+use crate::matching::{
+    ComponentMatcher, EcosystemRules, FuzzyMatchConfig, FuzzyMatcher, RuleEngine,
+};
 use crate::model::NormalizedSbom;
 use std::borrow::Cow;
 
@@ -24,6 +26,7 @@ pub struct DiffEngine {
     include_unchanged: bool,
     graph_diff_config: Option<GraphDiffConfig>,
     rule_engine: Option<RuleEngine>,
+    ecosystem_rules: Option<EcosystemRules>,
     custom_matcher: Option<Box<dyn ComponentMatcher>>,
     large_sbom_config: LargeSbomConfig,
 }
@@ -37,6 +40,7 @@ impl DiffEngine {
             include_unchanged: false,
             graph_diff_config: None,
             rule_engine: None,
+            ecosystem_rules: None,
             custom_matcher: None,
             large_sbom_config: LargeSbomConfig::default(),
         }
@@ -70,6 +74,24 @@ impl DiffEngine {
     pub fn with_rule_engine(mut self, engine: RuleEngine) -> Self {
         self.rule_engine = Some(engine);
         self
+    }
+
+    /// Normalise names with the given ecosystem rules instead of the
+    /// built-in ones. Has no effect on a custom matcher
+    /// ([`with_matcher`](Self::with_matcher)), which brings its own.
+    pub fn with_ecosystem_rules(mut self, rules: EcosystemRules) -> Self {
+        self.ecosystem_rules = Some(rules);
+        self
+    }
+
+    /// The matcher a diff runs with when no custom matcher is set.
+    fn default_matcher(&self) -> FuzzyMatcher {
+        let matcher = FuzzyMatcher::new(self.fuzzy_config.clone())
+            .with_cross_ecosystem(self.large_sbom_config.cross_ecosystem.clone());
+        match &self.ecosystem_rules {
+            Some(rules) => matcher.with_ecosystem_rules(rules.clone()),
+            None => matcher,
+        }
     }
 
     /// Set a custom component matcher.
@@ -151,8 +173,7 @@ impl DiffEngine {
         // Build component mappings using the configured matcher; the matcher
         // carries the cross-ecosystem policy so every candidate source scores
         // uniformly.
-        let default_matcher = FuzzyMatcher::new(self.fuzzy_config.clone())
-            .with_cross_ecosystem(self.large_sbom_config.cross_ecosystem.clone());
+        let default_matcher = self.default_matcher();
         let matcher: &dyn ComponentMatcher = self
             .custom_matcher
             .as_ref()
@@ -398,8 +419,7 @@ impl DiffEngine {
             };
 
         // Always recompute matching — it's needed for any section computer
-        let default_matcher = FuzzyMatcher::new(self.fuzzy_config.clone())
-            .with_cross_ecosystem(self.large_sbom_config.cross_ecosystem.clone());
+        let default_matcher = self.default_matcher();
         let matcher: &dyn ComponentMatcher = self
             .custom_matcher
             .as_ref()

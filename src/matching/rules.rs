@@ -1,147 +1,88 @@
-//! Ecosystem-specific matching rules.
+//! Ecosystem-specific name normalisation.
 //!
-//! Provides configurable rules for normalizing and matching package names
-//! according to each ecosystem's conventions.
+//! Applies the per-ecosystem rules of [`EcosystemRulesConfig`] to a package
+//! name, so that two spellings of one package compare equal.
 
-use crate::model::Ecosystem;
+use crate::model::{Component, Ecosystem};
 use regex::Regex;
-use std::collections::HashMap;
 
 use super::ecosystem_config::{
     ConfigError, EcosystemConfig, EcosystemRulesConfig, NormalizationConfig, ScopeHandling,
-    TyposquatEntry,
 };
 
-/// Ecosystem-specific normalization and matching rules.
+/// Ecosystem-specific name normalisation.
+#[derive(Debug, Clone)]
 pub struct EcosystemRules {
-    /// Configuration
     config: EcosystemRulesConfig,
-    /// Compiled regex patterns for suspicious package detection
-    suspicious_patterns: HashMap<String, Vec<Regex>>,
-    /// Compiled regex patterns for group migrations
-    migration_patterns: HashMap<String, Vec<(Regex, String)>>,
-    /// Compiled regex patterns for package group glob members
-    /// Key: ecosystem -> `group_name` -> Vec<Regex>
-    package_group_patterns: HashMap<String, HashMap<String, Vec<Regex>>>,
 }
 
 impl EcosystemRules {
-    /// Create a new ecosystem rules instance with built-in defaults
+    /// The built-in rules.
     #[must_use]
     pub fn new() -> Self {
         Self::with_config(EcosystemRulesConfig::builtin())
     }
 
-    /// Create ecosystem rules with custom configuration
+    /// The given rules.
     #[must_use]
-    pub fn with_config(config: EcosystemRulesConfig) -> Self {
-        let suspicious_patterns = Self::compile_suspicious_patterns(&config);
-        let migration_patterns = Self::compile_migration_patterns(&config);
-        let package_group_patterns = Self::compile_package_group_patterns(&config);
-
-        Self {
-            config,
-            suspicious_patterns,
-            migration_patterns,
-            package_group_patterns,
-        }
+    pub const fn with_config(config: EcosystemRulesConfig) -> Self {
+        Self { config }
     }
 
-    /// Load configuration from a file
+    /// The built-in rules with the settings of a rules file applied.
     pub fn from_file(path: &std::path::Path) -> Result<Self, ConfigError> {
-        let config = EcosystemRulesConfig::from_file(path)?;
-        Ok(Self::with_config(config))
+        Ok(Self::with_config(EcosystemRulesConfig::from_file(path)?))
     }
 
-    /// Load configuration from default locations with precedence
+    /// Whether `a` and `b` name one package once each name has its
+    /// namespace in front of it (see [`Component::qualified_name`]): a Maven
+    /// group folded into the name, or a Go module path split into a group
+    /// and a name.
+    ///
+    /// A component without a PURL may also give the path without its
+    /// leading elements, where its counterpart's ecosystem allows that
+    /// (`shortened_path`).
     #[must_use]
-    pub fn from_default_locations() -> Self {
-        let config = EcosystemRulesConfig::load_with_precedence(&[
-            ".sbom-tools/ecosystem-rules.yaml",
-            ".sbom-tools/ecosystem-rules.json",
-            "~/.config/sbom-tools/ecosystem-rules.yaml",
-            "~/.config/sbom-tools/ecosystem-rules.json",
-        ])
-        .unwrap_or_else(|_| EcosystemRulesConfig::builtin());
-
-        Self::with_config(config)
+    pub fn same_qualified_name(&self, a: &Component, b: &Component) -> bool {
+        // The namespace goes in front, so two names that are one qualified
+        // name end in the same element. Nearly every pair fails here,
+        // before anything is allocated.
+        let last = |name: &str| name.rsplit(['/', ':']).next().unwrap_or(name).len();
+        let (tail_a, tail_b) = (last(&a.name), last(&b.name));
+        if tail_a != tail_b
+            || !a.name[a.name.len() - tail_a..]
+                .eq_ignore_ascii_case(&b.name[b.name.len() - tail_b..])
+        {
+            return false;
+        }
+        let name_a = a.qualified_name().to_ascii_lowercase();
+        let name_b = b.qualified_name().to_ascii_lowercase();
+        name_a == name_b
+            || self.is_shortened(a, &name_a, b, &name_b)
+            || self.is_shortened(b, &name_b, a, &name_a)
     }
 
-    /// Compile suspicious package name patterns
-    fn compile_suspicious_patterns(config: &EcosystemRulesConfig) -> HashMap<String, Vec<Regex>> {
-        let mut patterns = HashMap::with_capacity(config.ecosystems.len());
-
-        for (ecosystem, eco_config) in &config.ecosystems {
-            let mut compiled = Vec::with_capacity(eco_config.security.suspicious_patterns.len());
-            for pattern in &eco_config.security.suspicious_patterns {
-                if let Ok(re) = Regex::new(pattern) {
-                    compiled.push(re);
-                }
-            }
-            if !compiled.is_empty() {
-                patterns.insert(ecosystem.clone(), compiled);
-            }
-        }
-
-        patterns
-    }
-
-    /// Compile group migration patterns
-    fn compile_migration_patterns(
-        config: &EcosystemRulesConfig,
-    ) -> HashMap<String, Vec<(Regex, String)>> {
-        let mut patterns = HashMap::with_capacity(config.ecosystems.len());
-
-        for (ecosystem, eco_config) in &config.ecosystems {
-            let mut compiled = Vec::with_capacity(eco_config.group_migrations.len());
-            for migration in &eco_config.group_migrations {
-                // Convert glob pattern to regex
-                let regex_pattern = migration.from.replace('.', r"\.").replace('*', ".*");
-                if let Ok(re) = Regex::new(&format!("^{regex_pattern}$")) {
-                    compiled.push((re, migration.to.clone()));
-                }
-            }
-            if !compiled.is_empty() {
-                patterns.insert(ecosystem.clone(), compiled);
-            }
-        }
-
-        patterns
-    }
-
-    /// Compile package group glob patterns for efficient matching
-    fn compile_package_group_patterns(
-        config: &EcosystemRulesConfig,
-    ) -> HashMap<String, HashMap<String, Vec<Regex>>> {
-        let mut eco_patterns = HashMap::with_capacity(config.ecosystems.len());
-
-        for (ecosystem, eco_config) in &config.ecosystems {
-            let mut group_patterns = HashMap::with_capacity(eco_config.package_groups.len());
-
-            for (group_name, group) in &eco_config.package_groups {
-                // Count glob patterns to pre-allocate
-                let glob_count = group.members.iter().filter(|m| m.contains('*')).count();
-                let mut compiled = Vec::with_capacity(glob_count);
-                for member in &group.members {
-                    if member.contains('*') {
-                        // Convert glob pattern to regex
-                        let regex_pattern = member.replace('.', r"\.").replace('*', ".*");
-                        if let Ok(re) = Regex::new(&format!("^{regex_pattern}$")) {
-                            compiled.push(re);
-                        }
-                    }
-                }
-                if !compiled.is_empty() {
-                    group_patterns.insert(group_name.clone(), compiled);
-                }
-            }
-
-            if !group_patterns.is_empty() {
-                eco_patterns.insert(ecosystem.clone(), group_patterns);
-            }
-        }
-
-        eco_patterns
+    /// Whether `short_name` is `long_name` without its leading elements:
+    /// cut at an element, with two or more left, by a component that has no
+    /// PURL to say which package it is.
+    fn is_shortened(
+        &self,
+        long: &Component,
+        long_name: &str,
+        short: &Component,
+        short_name: &str,
+    ) -> bool {
+        let allowed = long
+            .ecosystem
+            .as_ref()
+            .and_then(|ecosystem| self.config.ecosystems.get(&Self::ecosystem_key(ecosystem)))
+            .is_some_and(|config| config.normalization.shortened_path);
+        allowed
+            && short.identifiers.purl.is_none()
+            && short_name.contains('/')
+            && long_name
+                .strip_suffix(short_name)
+                .is_some_and(|leading| leading.ends_with('/'))
     }
 
     /// Get the underlying configuration
@@ -250,268 +191,6 @@ impl EcosystemRules {
         GO_VERSION_SUFFIX.replace(name, "").to_string()
     }
 
-    /// Check if two names match according to ecosystem rules
-    #[must_use]
-    pub fn names_match(&self, name_a: &str, name_b: &str, ecosystem: &Ecosystem) -> bool {
-        let norm_a = self.normalize_name(name_a, ecosystem);
-        let norm_b = self.normalize_name(name_b, ecosystem);
-        norm_a == norm_b
-    }
-
-    /// Get the canonical name for an alias
-    #[must_use]
-    pub fn get_canonical(&self, name: &str, ecosystem: &Ecosystem) -> Option<String> {
-        let eco_key = Self::ecosystem_key(ecosystem);
-        let name_lower = name.to_lowercase();
-
-        if let Some(eco_config) = self.config.ecosystems.get(&eco_key) {
-            for (canonical, aliases) in &eco_config.aliases {
-                if canonical.to_lowercase() == name_lower {
-                    return Some(canonical.clone());
-                }
-                for alias in aliases {
-                    if alias.to_lowercase() == name_lower {
-                        return Some(canonical.clone());
-                    }
-                }
-            }
-        }
-
-        // Check custom equivalences
-        for equiv in &self.config.custom_rules.equivalences {
-            if equiv.canonical.to_lowercase() == name_lower {
-                return Some(equiv.canonical.clone());
-            }
-            for alias in &equiv.aliases {
-                if alias.to_lowercase() == name_lower {
-                    return Some(equiv.canonical.clone());
-                }
-            }
-        }
-
-        None
-    }
-
-    /// Check if a name is an alias of a canonical name
-    #[must_use]
-    pub fn is_alias(&self, canonical: &str, name: &str, ecosystem: &Ecosystem) -> bool {
-        let eco_key = Self::ecosystem_key(ecosystem);
-        let name_lower = name.to_lowercase();
-        let canonical_lower = canonical.to_lowercase();
-
-        if let Some(eco_config) = self.config.ecosystems.get(&eco_key)
-            && let Some(aliases) = eco_config.aliases.get(&canonical_lower)
-        {
-            return aliases.iter().any(|a| a.to_lowercase() == name_lower);
-        }
-
-        false
-    }
-
-    /// Get common suffixes to strip for a given ecosystem
-    #[must_use]
-    pub fn get_strip_suffixes(&self, ecosystem: &Ecosystem) -> Vec<&str> {
-        let eco_key = Self::ecosystem_key(ecosystem);
-
-        self.config
-            .ecosystems
-            .get(&eco_key)
-            .map(|c| {
-                c.strip_suffixes
-                    .iter()
-                    .map(std::string::String::as_str)
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// Get common prefixes to strip for a given ecosystem
-    #[must_use]
-    pub fn get_strip_prefixes(&self, ecosystem: &Ecosystem) -> Vec<&str> {
-        let eco_key = Self::ecosystem_key(ecosystem);
-
-        self.config
-            .ecosystems
-            .get(&eco_key)
-            .map(|c| {
-                c.strip_prefixes
-                    .iter()
-                    .map(std::string::String::as_str)
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// Normalize name by stripping common prefixes/suffixes
-    #[must_use]
-    pub fn strip_affixes(&self, name: &str, ecosystem: &Ecosystem) -> String {
-        let mut result = name.to_lowercase();
-
-        for prefix in self.get_strip_prefixes(ecosystem) {
-            if result.starts_with(prefix) {
-                result = result[prefix.len()..].to_string();
-                break;
-            }
-        }
-
-        for suffix in self.get_strip_suffixes(ecosystem) {
-            if result.ends_with(suffix) {
-                result = result[..result.len() - suffix.len()].to_string();
-                break;
-            }
-        }
-
-        result
-    }
-
-    /// Check if a package name is a known typosquat
-    #[must_use]
-    pub fn is_typosquat(&self, name: &str, ecosystem: &Ecosystem) -> Option<&TyposquatEntry> {
-        if !self.config.settings.enable_security_checks {
-            return None;
-        }
-
-        let eco_key = Self::ecosystem_key(ecosystem);
-        let name_lower = name.to_lowercase();
-
-        if let Some(eco_config) = self.config.ecosystems.get(&eco_key) {
-            for entry in &eco_config.security.known_typosquats {
-                if entry.malicious.to_lowercase() == name_lower {
-                    return Some(entry);
-                }
-            }
-        }
-
-        None
-    }
-
-    /// Check if a package name matches suspicious patterns
-    #[must_use]
-    pub fn is_suspicious(&self, name: &str, ecosystem: &Ecosystem) -> bool {
-        if !self.config.settings.enable_security_checks {
-            return false;
-        }
-
-        let eco_key = Self::ecosystem_key(ecosystem);
-
-        self.suspicious_patterns
-            .get(&eco_key)
-            .is_some_and(|patterns| patterns.iter().any(|re| re.is_match(name)))
-    }
-
-    /// Check if a package is a known malicious package
-    #[must_use]
-    pub fn is_known_malicious(&self, name: &str, ecosystem: &Ecosystem) -> bool {
-        if !self.config.settings.enable_security_checks {
-            return false;
-        }
-
-        let eco_key = Self::ecosystem_key(ecosystem);
-        let name_lower = name.to_lowercase();
-
-        self.config
-            .ecosystems
-            .get(&eco_key)
-            .is_some_and(|eco_config| {
-                eco_config
-                    .security
-                    .known_malicious
-                    .iter()
-                    .any(|m| m.to_lowercase() == name_lower)
-            })
-    }
-
-    /// Get the migrated group ID (for Maven javax -> jakarta, etc.)
-    #[must_use]
-    pub fn get_migrated_group(&self, group: &str, ecosystem: &Ecosystem) -> Option<String> {
-        let eco_key = Self::ecosystem_key(ecosystem);
-
-        if let Some(patterns) = self.migration_patterns.get(&eco_key) {
-            for (pattern, replacement) in patterns {
-                if pattern.is_match(group) {
-                    let migrated = pattern.replace(group, replacement.as_str());
-                    return Some(migrated.to_string());
-                }
-            }
-        }
-
-        None
-    }
-
-    /// Check if a package is part of a package group
-    #[must_use]
-    pub fn get_package_group(&self, name: &str, ecosystem: &Ecosystem) -> Option<&str> {
-        let eco_key = Self::ecosystem_key(ecosystem);
-        let name_lower = name.to_lowercase();
-
-        if let Some(eco_config) = self.config.ecosystems.get(&eco_key) {
-            // Get pre-compiled patterns for this ecosystem (if any)
-            let compiled_patterns = self.package_group_patterns.get(&eco_key);
-
-            for (group_name, group) in &eco_config.package_groups {
-                // Check canonical
-                if group.canonical.to_lowercase() == name_lower {
-                    return Some(group_name);
-                }
-
-                // Check members using pre-compiled patterns for globs
-                for member in &group.members {
-                    if member.contains('*') {
-                        // Use pre-compiled pattern
-                        if let Some(group_patterns) = compiled_patterns
-                            && let Some(patterns) = group_patterns.get(group_name)
-                            && patterns.iter().any(|re| re.is_match(&name_lower))
-                        {
-                            return Some(group_name);
-                        }
-                    } else if member.to_lowercase() == name_lower {
-                        return Some(group_name);
-                    }
-                }
-            }
-        }
-
-        None
-    }
-
-    /// Get cross-ecosystem equivalent package
-    #[must_use]
-    pub fn get_cross_ecosystem_equivalent(
-        &self,
-        concept: &str,
-        target_ecosystem: &Ecosystem,
-    ) -> Option<&str> {
-        let eco_key = Self::ecosystem_key(target_ecosystem);
-
-        self.config
-            .cross_ecosystem
-            .get(concept)
-            .and_then(|mapping| mapping.get(&eco_key))
-            .and_then(|opt| opt.as_deref())
-    }
-
-    /// Check if a package is an internal/organization package
-    #[must_use]
-    pub fn is_internal_package(&self, name: &str) -> bool {
-        self.config
-            .custom_rules
-            .internal_prefixes
-            .iter()
-            .any(|prefix| name.starts_with(prefix))
-    }
-
-    /// Check if a package should be ignored in diffs
-    #[must_use]
-    pub fn is_ignored(&self, name: &str) -> bool {
-        let name_lower = name.to_lowercase();
-        self.config
-            .custom_rules
-            .ignored_packages
-            .iter()
-            .any(|p| p.to_lowercase() == name_lower)
-    }
-
-    /// Convert Ecosystem enum to string key
     fn ecosystem_key(ecosystem: &Ecosystem) -> String {
         match ecosystem {
             Ecosystem::Npm => "npm".to_string(),
@@ -550,6 +229,73 @@ impl Default for EcosystemRules {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn package(name: &str, group: Option<&str>, purl: Option<&str>) -> Component {
+        let mut component = Component::new(name.to_string(), name.to_string());
+        component.group = group.map(ToString::to_string);
+        match purl {
+            Some(purl) => component.with_purl(purl.to_string()),
+            None => component,
+        }
+    }
+
+    #[test]
+    fn a_namespace_in_the_name_or_beside_it_is_one_name() {
+        let rules = EcosystemRules::new();
+        let split = package("commons-lang3", Some("org.apache.commons"), None);
+        let folded = package("org.apache.commons:commons-lang3", None, None);
+        assert!(rules.same_qualified_name(&split, &folded));
+        assert!(rules.same_qualified_name(&folded, &split));
+
+        // Case is not what tells two packages apart here.
+        let shouting = package("Org.Apache.Commons:Commons-Lang3", None, None);
+        assert!(rules.same_qualified_name(&split, &shouting));
+
+        // Another group is another package.
+        let other = package("org.mortbay.jetty:commons-lang3", None, None);
+        assert!(!rules.same_qualified_name(&split, &other));
+    }
+
+    #[test]
+    fn a_go_module_path_may_lose_its_leading_elements() {
+        let rules = EcosystemRules::new();
+        let gin = package(
+            "github.com/gin-gonic/gin",
+            None,
+            Some("pkg:golang/github.com/gin-gonic/gin@v1.9.1"),
+        );
+        let shortened = package("gin-gonic/gin", None, None);
+        assert!(rules.same_qualified_name(&gin, &shortened));
+        assert!(rules.same_qualified_name(&shortened, &gin));
+
+        // One element is left, or the cut is inside an element.
+        assert!(!rules.same_qualified_name(&gin, &package("gin", None, None)));
+        assert!(!rules.same_qualified_name(&gin, &package("onic/gin", None, None)));
+        // A component with a PURL says which package it is.
+        let elsewhere = package(
+            "gin-gonic/gin",
+            None,
+            Some("pkg:golang/gitlab.com/gin-gonic/gin@v1.9.1"),
+        );
+        assert!(!rules.same_qualified_name(&gin, &elsewhere));
+        // The rule is Go's: a Maven name is not shortened.
+        let maven = package(
+            "commons-lang3",
+            Some("org.apache/commons"),
+            Some("pkg:maven/org.apache/commons/commons-lang3@3.12.0"),
+        );
+        assert!(!rules.same_qualified_name(&maven, &package("commons/commons-lang3", None, None)));
+
+        // And it can be switched off.
+        let mut config = EcosystemRulesConfig::builtin();
+        config
+            .ecosystems
+            .get_mut("golang")
+            .expect("built-in Go rules")
+            .normalization
+            .shortened_path = false;
+        assert!(!EcosystemRules::with_config(config).same_qualified_name(&gin, &shortened));
+    }
 
     #[test]
     fn test_pypi_normalization() {
@@ -594,64 +340,6 @@ mod tests {
     }
 
     #[test]
-    fn test_names_match() {
-        let rules = EcosystemRules::new();
-
-        assert!(rules.names_match("python-dateutil", "python_dateutil", &Ecosystem::PyPi));
-        assert!(rules.names_match("serde-json", "serde_json", &Ecosystem::Cargo));
-    }
-
-    #[test]
-    fn test_strip_affixes() {
-        let rules = EcosystemRules::new();
-
-        assert_eq!(
-            rules.strip_affixes("python-requests", &Ecosystem::PyPi),
-            "requests"
-        );
-        assert_eq!(rules.strip_affixes("lodash-js", &Ecosystem::Npm), "lodash");
-    }
-
-    #[test]
-    fn test_typosquat_detection() {
-        let rules = EcosystemRules::new();
-
-        let result = rules.is_typosquat("python-dateutils", &Ecosystem::PyPi);
-        assert!(result.is_some());
-        assert_eq!(result.unwrap().legitimate, "python-dateutil");
-
-        assert!(rules.is_typosquat("requests", &Ecosystem::PyPi).is_none());
-    }
-
-    #[test]
-    fn test_package_group() {
-        let rules = EcosystemRules::new();
-
-        assert_eq!(
-            rules.get_package_group("lodash-es", &Ecosystem::Npm),
-            Some("lodash")
-        );
-        assert_eq!(
-            rules.get_package_group("lodash", &Ecosystem::Npm),
-            Some("lodash")
-        );
-    }
-
-    #[test]
-    fn test_cross_ecosystem() {
-        let rules = EcosystemRules::new();
-
-        assert_eq!(
-            rules.get_cross_ecosystem_equivalent("yaml_parsing", &Ecosystem::PyPi),
-            Some("pyyaml")
-        );
-        assert_eq!(
-            rules.get_cross_ecosystem_equivalent("yaml_parsing", &Ecosystem::Npm),
-            Some("js-yaml")
-        );
-    }
-
-    #[test]
     fn test_go_version_suffix() {
         let rules = EcosystemRules::new();
 
@@ -665,35 +353,32 @@ mod tests {
         );
     }
 
+    /// An ecosystem with no rules gets the plain lowercase name.
     #[test]
-    fn test_canonical_lookup() {
+    fn an_ecosystem_without_rules_is_lowercased() {
         let rules = EcosystemRules::new();
-
-        assert_eq!(
-            rules.get_canonical("PIL", &Ecosystem::PyPi),
-            Some("pillow".to_string())
-        );
-        assert_eq!(
-            rules.get_canonical("sklearn", &Ecosystem::PyPi),
-            Some("scikit-learn".to_string())
-        );
+        assert_eq!(rules.normalize_name("Foo_Bar", &Ecosystem::Hex), "foo_bar");
     }
 
+    /// Rules from a file replace the built-in behaviour they name.
     #[test]
-    fn test_custom_config() {
-        let yaml = r#"
-version: "1.0"
-custom_rules:
-  internal_prefixes:
-    - "@mycompany/"
-  ignored_packages:
-    - "internal-tool"
-"#;
-        let config = EcosystemRulesConfig::from_yaml(yaml).unwrap();
+    fn rules_from_a_file_change_the_normalisation() {
+        let config = EcosystemRulesConfig::from_yaml(
+            "ecosystems:\n  golang:\n    normalization:\n      strip_version_suffix: false\n  \
+             hex:\n    normalization:\n      equivalent_chars: [[\"_\", \"-\"]]\n",
+        )
+        .expect("valid rules");
         let rules = EcosystemRules::with_config(config);
 
-        assert!(rules.is_internal_package("@mycompany/logger"));
-        assert!(!rules.is_internal_package("lodash"));
-        assert!(rules.is_ignored("internal-tool"));
+        assert_eq!(
+            rules.normalize_name("k8s.io/klog/v2", &Ecosystem::Golang),
+            "k8s.io/klog/v2"
+        );
+        assert_eq!(rules.normalize_name("Foo-Bar", &Ecosystem::Hex), "foo_bar");
+        // An ecosystem the file does not name keeps the built-in rules.
+        assert_eq!(
+            rules.normalize_name("Python.Dateutil", &Ecosystem::PyPi),
+            "python-dateutil"
+        );
     }
 }

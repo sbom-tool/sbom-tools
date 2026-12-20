@@ -54,24 +54,26 @@ fn resolve_multi_output(output: &crate::config::OutputConfig) -> Result<MultiOut
 }
 
 /// Load custom matching rules from a path config, mirroring the single-diff
-/// pipeline: a missing/invalid file is logged and skipped rather than aborting,
-/// and dry-run mode parses-but-skips application.
-fn load_multi_rules(rules: &MatchingRulesPathConfig) -> Option<MatchingRulesConfig> {
-    let path = rules.rules_file.as_ref()?;
-    match MatchingRulesConfig::from_file(path) {
-        Ok(loaded) => {
-            if rules.dry_run {
-                tracing::info!("Dry-run mode: matching rules parsed but not applied");
-                None
-            } else {
-                Some(loaded)
-            }
-        }
-        Err(e) => {
-            tracing::warn!("Failed to load matching rules: {e}");
-            None
-        }
+/// pipeline: a missing or invalid file stops the run, and dry-run mode
+/// parses the rules without applying them.
+fn load_multi_rules(rules: &MatchingRulesPathConfig) -> Result<Option<MatchingRulesConfig>> {
+    let Some(path) = rules.rules_file.as_ref() else {
+        return Ok(None);
+    };
+    // A rules file that cannot be loaded stops the run, as in `diff`:
+    // comparing without the rules, behind a warning, gives a different
+    // result under the same exit code.
+    let loaded = MatchingRulesConfig::from_file(path).map_err(|e| {
+        anyhow::anyhow!(
+            "failed to load the --matching-rules file {}: {e}",
+            path.display()
+        )
+    })?;
+    if rules.dry_run {
+        tracing::info!("Dry-run mode: matching rules parsed but not applied");
+        return Ok(None);
     }
+    Ok(Some(loaded))
 }
 
 /// Build a `MultiDiffEngine` with graph diffing and matching rules wired in
@@ -81,17 +83,21 @@ fn build_multi_engine(
     include_unchanged: bool,
     graph: &GraphAwareDiffConfig,
     rules: &MatchingRulesPathConfig,
-) -> MultiDiffEngine {
+    ecosystem_rules: &crate::config::EcosystemRulesConfig,
+) -> Result<MultiDiffEngine> {
     let mut engine = MultiDiffEngine::new()
         .with_fuzzy_config(fuzzy_config)
         .include_unchanged(include_unchanged);
     if graph.enabled {
         engine = engine.with_graph_diff(graph_diff_config_from(graph));
     }
-    if let Some(loaded) = load_multi_rules(rules) {
+    if let Some(loaded) = load_multi_rules(rules)? {
         engine = engine.with_matching_rules(loaded);
     }
-    engine
+    if let Some(loaded) = crate::pipeline::load_ecosystem_rules(ecosystem_rules)? {
+        engine = engine.with_ecosystem_rules(loaded);
+    }
+    Ok(engine)
 }
 
 /// Run the diff-multi command (1:N comparison), returning the desired exit code.
@@ -123,7 +129,7 @@ pub fn run_diff_multi(config: MultiDiffConfig) -> Result<i32> {
         target_sboms.len()
     );
 
-    let fuzzy_config = get_fuzzy_config(&config.matching.fuzzy_preset);
+    let fuzzy_config = crate::config::matcher_config(&config.matching, &config.ecosystem_rules);
 
     // Prepare display names, unique across the baseline AND all targets —
     // the engine keys spreads and the vulnerability matrix by these names.
@@ -149,7 +155,8 @@ pub fn run_diff_multi(config: MultiDiffConfig) -> Result<i32> {
         config.matching.include_unchanged,
         &config.graph_diff,
         &config.rules,
-    );
+        &config.ecosystem_rules,
+    )?;
 
     let mut result = engine.diff_multi(
         baseline_parsed.sbom(),
@@ -258,7 +265,7 @@ pub fn run_timeline(config: TimelineConfig) -> Result<i32> {
         }
     }
 
-    let fuzzy_config = get_fuzzy_config(&config.matching.fuzzy_preset);
+    let fuzzy_config = crate::config::matcher_config(&config.matching, &config.ecosystem_rules);
 
     // Prepare SBOM references with names
     let sbom_data = prepare_sbom_refs(&sboms, &config.sbom_paths);
@@ -273,7 +280,8 @@ pub fn run_timeline(config: TimelineConfig) -> Result<i32> {
         config.matching.include_unchanged,
         &config.graph_diff,
         &config.rules,
-    );
+        &config.ecosystem_rules,
+    )?;
     // The compliance trend checks every SBOM with the run's inputs
     // (`--as-of`, `--cra-product-class`, the PQC flags, `--rule`,
     // `--include-excluded-scope`).
@@ -340,7 +348,7 @@ pub fn run_matrix(config: MatrixConfig) -> Result<i32> {
         sboms.len()
     );
 
-    let fuzzy_config = get_fuzzy_config(&config.matching.fuzzy_preset);
+    let fuzzy_config = crate::config::matcher_config(&config.matching, &config.ecosystem_rules);
 
     // Prepare SBOM references with names
     let sbom_data = prepare_sbom_refs(&sboms, &config.sbom_paths);
@@ -355,7 +363,8 @@ pub fn run_matrix(config: MatrixConfig) -> Result<i32> {
         config.matching.include_unchanged,
         &config.graph_diff,
         &config.rules,
-    );
+        &config.ecosystem_rules,
+    )?;
     let mut result = engine.matrix(&sbom_refs, Some(config.cluster_threshold))?;
 
     // Apply severity/VEX/graph-impact post-processing to each pairwise diff.
@@ -500,14 +509,6 @@ where
     exit_codes::SUCCESS
 }
 
-/// Get fuzzy matching config from preset name
-fn get_fuzzy_config(preset: &crate::config::FuzzyPreset) -> FuzzyMatchConfig {
-    FuzzyMatchConfig::from_preset(preset.as_str()).unwrap_or_else(|| {
-        // Enum guarantees valid preset, but from_preset may not know all variants
-        FuzzyMatchConfig::default()
-    })
-}
-
 /// Get SBOM name from path
 pub(crate) fn get_sbom_name(path: &Path) -> String {
     path.file_stem().map_or_else(
@@ -594,18 +595,6 @@ pub(crate) fn unique_sbom_names(paths: &[PathBuf]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_get_fuzzy_config_valid_presets() {
-        let config = get_fuzzy_config(&crate::config::FuzzyPreset::Strict);
-        assert!(config.threshold > 0.8);
-
-        let config = get_fuzzy_config(&crate::config::FuzzyPreset::Balanced);
-        assert!(config.threshold >= 0.7 && config.threshold <= 0.85);
-
-        let config = get_fuzzy_config(&crate::config::FuzzyPreset::Permissive);
-        assert!(config.threshold <= 0.70);
-    }
 
     #[test]
     fn test_get_sbom_name() {

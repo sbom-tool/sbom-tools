@@ -105,7 +105,6 @@ impl AppConfig {
     /// - Strict matching, so a new package is not hidden behind a pairing
     ///   with a similarly named one
     /// - Fail on new vulnerabilities
-    /// - Enable typosquat detection
     #[must_use]
     pub fn security_preset() -> Self {
         Self {
@@ -125,13 +124,14 @@ impl AppConfig {
                 quiet: false,
                 explain_matches: false,
                 recommend_threshold: false,
+                warn_lookalikes: false,
             },
             graph_diff: GraphAwareDiffConfig::enabled(),
             rules: MatchingRulesPathConfig::default(),
             ecosystem_rules: EcosystemRulesConfig {
                 config_file: None,
                 disabled: false,
-                detect_typosquats: true,
+                detect_typosquats: None,
             },
             tui: TuiConfig::default(),
             compliance: super::types::ComplianceConfig::default(),
@@ -181,6 +181,7 @@ impl AppConfig {
                 quiet: true,
                 explain_matches: false,
                 recommend_threshold: false,
+                warn_lookalikes: false,
             },
             graph_diff: GraphAwareDiffConfig::enabled(),
             rules: MatchingRulesPathConfig::default(),
@@ -238,6 +239,7 @@ impl AppConfig {
                 quiet: false,
                 explain_matches: false,
                 recommend_threshold: false,
+                warn_lookalikes: false,
             },
             graph_diff: GraphAwareDiffConfig::enabled(),
             rules: MatchingRulesPathConfig::default(),
@@ -310,7 +312,6 @@ mod tests {
             crate::config::FuzzyPreset::Strict
         );
         assert!(config.behavior.fail_on_vuln);
-        assert!(config.ecosystem_rules.detect_typosquats);
         assert!(config.enrichment.is_some());
     }
 

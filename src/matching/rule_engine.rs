@@ -59,6 +59,27 @@ pub struct RuleEngine {
     compiled_alias_globs: Vec<Vec<Option<Regex>>>,
 }
 
+/// Whether the PURL a rule states names the component's PURL.
+///
+/// A rule's PURL without a version names the package in every version, and
+/// one with a version names that version. Qualifiers and a subpath on the
+/// component (`?type=jar`) are passed over, unless the rule states its own:
+/// then the two must be equal as written.
+///
+/// Comparing the two as strings made a rule match only a component whose
+/// PURL was the same character for character. Components carry a version in
+/// theirs, so a rule written without one matched nothing.
+fn exact_purl_matches(rule: &str, purl: &str) -> bool {
+    if rule == purl {
+        return true;
+    }
+    if rule.contains(['?', '#']) {
+        return false;
+    }
+    let package = purl.split(['?', '#']).next().unwrap_or(purl);
+    package == rule || crate::model::purl_package(purl) == rule
+}
+
 impl RuleEngine {
     /// Create a new rule engine from configuration.
     ///
@@ -204,7 +225,7 @@ impl RuleEngine {
                 .identifiers
                 .purl
                 .as_ref()
-                .is_some_and(|p| p == purl),
+                .is_some_and(|p| exact_purl_matches(purl, p)),
             ExclusionRule::Conditional {
                 pattern,
                 regex: _,
@@ -277,7 +298,7 @@ impl RuleEngine {
 
         for (eq_idx, eq) in self.config.equivalences.iter().enumerate() {
             // Check if the PURL matches the canonical or any alias
-            let matches_canonical = purl == &eq.canonical;
+            let matches_canonical = exact_purl_matches(&eq.canonical, purl);
             let matches_alias = self.alias_matches(eq_idx, eq, purl);
 
             if matches_canonical || matches_alias {
@@ -315,7 +336,7 @@ impl RuleEngine {
 
         for (alias_idx, alias) in eq.aliases.iter().enumerate() {
             let matches = match alias {
-                AliasPattern::Exact(exact_purl) => purl == exact_purl,
+                AliasPattern::Exact(exact_purl) => exact_purl_matches(exact_purl, purl),
                 AliasPattern::Pattern {
                     pattern: _,
                     regex: _,
@@ -444,6 +465,58 @@ fn glob_matches(pattern: &str, text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rule_purl_names_a_package_or_one_version_of_it() {
+        let junit = "pkg:maven/junit/junit";
+        // Every version, with or without qualifiers.
+        assert!(exact_purl_matches(junit, "pkg:maven/junit/junit"));
+        assert!(exact_purl_matches(junit, "pkg:maven/junit/junit@4.13.2"));
+        assert!(exact_purl_matches(
+            junit,
+            "pkg:maven/junit/junit@4.13.2?type=jar"
+        ));
+        // Another package, however alike.
+        assert!(!exact_purl_matches(junit, "pkg:maven/junit/junit-dep@4.11"));
+        assert!(!exact_purl_matches(
+            junit,
+            "pkg:maven/org.junit/junit@4.13.2"
+        ));
+
+        // One version.
+        let pinned = "pkg:maven/junit/junit@4.13.2";
+        assert!(exact_purl_matches(pinned, "pkg:maven/junit/junit@4.13.2"));
+        assert!(exact_purl_matches(
+            pinned,
+            "pkg:maven/junit/junit@4.13.2?type=jar"
+        ));
+        assert!(!exact_purl_matches(pinned, "pkg:maven/junit/junit@4.13.1"));
+        assert!(!exact_purl_matches(pinned, "pkg:maven/junit/junit"));
+
+        // A rule with qualifiers is taken as written.
+        let jar = "pkg:maven/junit/junit@4.13.2?type=jar";
+        assert!(exact_purl_matches(jar, jar));
+        assert!(!exact_purl_matches(jar, "pkg:maven/junit/junit@4.13.2"));
+        assert!(!exact_purl_matches(
+            jar,
+            "pkg:maven/junit/junit@4.13.2?type=pom"
+        ));
+
+        // The `@` of an npm scope is not a version.
+        assert!(exact_purl_matches(
+            "pkg:npm/@types/node",
+            "pkg:npm/@types/node@20.11.0"
+        ));
+        assert!(!exact_purl_matches(
+            "pkg:npm/@types/node",
+            "pkg:npm/node@20.11.0"
+        ));
+        assert!(!exact_purl_matches("pkg:npm", "pkg:npm/@types/node"));
+        assert_eq!(
+            crate::model::purl_package("pkg:npm/@types/node"),
+            "pkg:npm/@types/node"
+        );
+    }
 
     fn create_test_component(name: &str, purl: Option<&str>) -> Component {
         use crate::model::*;

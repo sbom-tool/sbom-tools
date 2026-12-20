@@ -2585,3 +2585,127 @@ fn spdx_rdf_xml_input_exits_3_with_a_conversion_hint() {
         assert!(stdout(&output).is_empty(), "{args:?} wrote a report");
     }
 }
+
+/// `matching.threshold` in the config file applies to the multi-SBOM
+/// commands as it does to `diff`. They built their matcher from the preset
+/// alone, so the key was read, validated and ignored.
+#[test]
+fn the_config_file_threshold_reaches_diff_multi() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let document = |name: &str, version: &str| {
+        format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.5","version":1,
+                "metadata":{{"timestamp":"2026-01-01T00:00:00Z"}},
+                "components":[{{"type":"library","bom-ref":"c","name":"{name}","version":"{version}","purl":"pkg:npm/{name}@{version}"}}]}}"#
+        )
+    };
+    let old = dir.path().join("old.cdx.json");
+    let new = dir.path().join("new.cdx.json");
+    std::fs::write(&old, document("babel-core", "6.0.0")).expect("write old");
+    std::fs::write(&new, document("babel-cli", "6.1.0")).expect("write new");
+    let config = dir.path().join("config.yaml");
+    std::fs::write(&config, "matching:\n  threshold: 0.5\n").expect("write config");
+
+    // (modified, added, removed) of one comparison.
+    let counts = |components: &Value| {
+        let len = |key: &str| components[key].as_array().expect("array").len();
+        (len("modified"), len("added"), len("removed"))
+    };
+    let run = |command: &str, config_args: &[&str]| -> Value {
+        let output = base_command()
+            .args(config_args)
+            .arg(command)
+            .arg(&old)
+            .arg(&new)
+            .args(["-o", "json"])
+            .output()
+            .expect("run sbom-tools");
+        assert!(
+            matches!(output.status.code(), Some(0 | 1)),
+            "{command} failed: {}",
+            stderr(&output)
+        );
+        serde_json::from_str(&stdout(&output)).expect("JSON report")
+    };
+    let with_threshold = ["--config", config.to_str().unwrap()];
+
+    // The two names are different packages at the default threshold...
+    let default = run("diff-multi", &["--no-config"]);
+    assert_eq!(
+        counts(&default["comparisons"][0]["diff"]["components"]),
+        (0, 1, 1)
+    );
+    // ...and one package at 0.5, for `diff` and for `diff-multi` alike.
+    let diff = run("diff", &with_threshold);
+    assert_eq!(counts(&diff["reports"]["components"]), (1, 0, 0));
+    let multi = run("diff-multi", &with_threshold);
+    assert_eq!(
+        counts(&multi["comparisons"][0]["diff"]["components"]),
+        (1, 0, 0),
+        "diff-multi ignored matching.threshold"
+    );
+}
+
+/// The multi-SBOM commands stop on a rules file they cannot load, as `diff`
+/// does. They warned and compared without the matching rules.
+#[test]
+fn a_rules_file_that_cannot_be_loaded_stops_the_multi_sbom_commands() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let missing = dir.path().join("missing.yaml");
+    let config = dir.path().join("config.yaml");
+    std::fs::write(
+        &config,
+        format!("ecosystem_rules:\n  config_file: {}\n", missing.display()),
+    )
+    .expect("write config");
+    let old = fixture_path("demo-old.cdx.json");
+    let new = fixture_path("demo-new.cdx.json");
+
+    for command in ["diff-multi", "timeline", "matrix"] {
+        // The matching rules file, named on the command line.
+        let output = base_command()
+            .arg("--no-config")
+            .arg(command)
+            .arg(&old)
+            .arg(&new)
+            .args(["-o", "json", "--matching-rules"])
+            .arg(&missing)
+            .output()
+            .expect("run sbom-tools");
+        assert_eq!(
+            output.status.code(),
+            Some(3),
+            "{command} --matching-rules\nstderr: {}",
+            stderr(&output)
+        );
+        assert!(
+            stderr(&output).contains("--matching-rules")
+                && stderr(&output).contains("missing.yaml"),
+            "{command}: {}",
+            stderr(&output)
+        );
+        assert!(stdout(&output).is_empty(), "{command} wrote a report");
+
+        // The ecosystem rules file, named in the config file.
+        let output = base_command()
+            .arg("--config")
+            .arg(&config)
+            .arg(command)
+            .arg(&old)
+            .arg(&new)
+            .args(["-o", "json"])
+            .output()
+            .expect("run sbom-tools");
+        assert_eq!(
+            output.status.code(),
+            Some(3),
+            "{command} ecosystem_rules.config_file\nstderr: {}",
+            stderr(&output)
+        );
+        assert!(
+            stderr(&output).contains("missing.yaml"),
+            "{command}: {}",
+            stderr(&output)
+        );
+    }
+}

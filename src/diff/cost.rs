@@ -22,6 +22,10 @@ pub struct CostModel {
     pub license_changed: u32,
     /// Cost for supplier change
     pub supplier_changed: u32,
+    /// Cost for a change to a descriptive field: the component type, the
+    /// description, the copyright, an external reference, a supplier URL,
+    /// an identifier, or the set of hash algorithms
+    pub metadata_changed: u32,
     /// Cost for ML model metadata change
     pub ml_model_changed: u32,
     /// Cost for dataset metadata change
@@ -82,6 +86,7 @@ impl Default for CostModel {
             version_major: 7,
             license_changed: 6,
             supplier_changed: 4,
+            metadata_changed: 1,
             ml_model_changed: 6,
             dataset_changed: 5,
             ml_approach_changed: 6,
