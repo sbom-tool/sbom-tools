@@ -506,20 +506,8 @@ impl CycloneDxParser {
             .and_then(|lc| lc.phase.clone().or_else(|| lc.name.clone()));
 
         // Extract completeness declaration from compositions
-        let completeness_declaration = cdx
-            .compositions
-            .as_ref()
-            .and_then(|comps| comps.first())
-            .and_then(|comp| comp.aggregate.as_deref())
-            .map_or(CompletenessDeclaration::Unknown, |agg| match agg {
-                "complete" => CompletenessDeclaration::Complete,
-                "incomplete" => CompletenessDeclaration::Incomplete,
-                "incomplete_first_party_only" => CompletenessDeclaration::IncompleteFirstPartyOnly,
-                "incomplete_third_party_only" => CompletenessDeclaration::IncompleteThirdPartyOnly,
-                "unknown" => CompletenessDeclaration::Unknown,
-                "not_specified" => CompletenessDeclaration::NotSpecified,
-                _ => CompletenessDeclaration::Unknown,
-            });
+        let completeness_declaration =
+            declared_completeness(cdx.compositions.as_deref().unwrap_or_default());
 
         // Extract signature info
         let signature = cdx.signature.as_ref().map(|sig| SignatureInfo {
@@ -4731,6 +4719,61 @@ impl From<CdxVulnerabilityXml> for CdxVulnerability {
                 detail: a.detail,
             }),
         }
+    }
+}
+
+/// The completeness a document declares: the least any of its compositions
+/// claims, whatever their order.
+///
+/// Each composition states the completeness of one part of the document.
+/// The whole is complete when every part is said to be; one part said to be
+/// incomplete makes the whole incomplete, of that kind when it is the only
+/// kind stated; and a part nobody vouches for (`unknown`, `not_specified`, a
+/// value this version does not know, no `aggregate`) beside complete ones
+/// leaves the whole unknown.
+fn declared_completeness(compositions: &[CdxComposition]) -> CompletenessDeclaration {
+    use CompletenessDeclaration as D;
+    let stated: Vec<D> = compositions
+        .iter()
+        .map(|composition| match composition.aggregate.as_deref() {
+            Some("complete") => D::Complete,
+            Some("incomplete") => D::Incomplete,
+            // CycloneDX 1.5 narrows the two kinds to proprietary or open
+            // source parts; each is still its kind.
+            Some(
+                "incomplete_first_party_only"
+                | "incomplete_first_party_proprietary_only"
+                | "incomplete_first_party_opensource_only",
+            ) => D::IncompleteFirstPartyOnly,
+            Some(
+                "incomplete_third_party_only"
+                | "incomplete_third_party_proprietary_only"
+                | "incomplete_third_party_opensource_only",
+            ) => D::IncompleteThirdPartyOnly,
+            Some("not_specified") => D::NotSpecified,
+            _ => D::Unknown,
+        })
+        .collect();
+    let Some(first) = stated.first() else {
+        return D::Unknown;
+    };
+    let mut incomplete = stated.iter().filter(|d| {
+        matches!(
+            d,
+            D::Incomplete | D::IncompleteFirstPartyOnly | D::IncompleteThirdPartyOnly
+        )
+    });
+    if let Some(kind) = incomplete.next() {
+        return if incomplete.all(|other| other == kind) {
+            kind.clone()
+        } else {
+            D::Incomplete
+        };
+    }
+    if stated.iter().all(|d| d == first) {
+        first.clone()
+    } else {
+        D::Unknown
     }
 }
 
