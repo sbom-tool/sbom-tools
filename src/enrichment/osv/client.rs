@@ -105,6 +105,11 @@ impl OsvClient {
             queries: queries.to_vec(),
         };
 
+        // A refusal for being offline is not a failed request: nothing
+        // changes between attempts, and retrying it only waits out the
+        // backoff before it says the same.
+        crate::enrichment::source::offline_guard(&url)?;
+
         let mut last_error = None;
 
         for attempt in 0..=self.config.max_retries {

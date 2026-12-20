@@ -16,7 +16,7 @@
 
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use httpmock::prelude::*;
 use sbom_tools::cli::{VexAction, run_diff, run_vex, run_view};
@@ -108,6 +108,28 @@ fn an_offline_configuration_keeps_view_off_the_network() {
         let _ = run_view(config);
     });
     assert_eq!(requests, 0, "view asked the network");
+}
+
+/// An OSV lookup refused for being offline was retried like a failed
+/// request: three more times, after one, two and four seconds. Nothing
+/// changes between the attempts, so an offline run with nothing in its cache
+/// waited seven seconds before it said so.
+#[test]
+fn a_lookup_refused_offline_is_not_retried() {
+    let out = tempfile::tempdir().expect("output");
+    let started = Instant::now();
+    requests_of(|server, cache| {
+        let config = view_config(
+            offline_enrichment(server, cache),
+            &out.path().join("view.txt"),
+        );
+        let _ = run_view(config);
+    });
+    let took = started.elapsed();
+    assert!(
+        took < Duration::from_secs(4),
+        "an offline view with an empty cache took {took:?}"
+    );
 }
 
 #[test]
