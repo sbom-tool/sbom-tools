@@ -40,19 +40,31 @@ fn regression_spdx_json_parses_through_ffi() {
     );
 }
 
-/// Regression: SPDX RDF/XML (v2.3) parses through FFI.
+/// SPDX RDF/XML is refused through the FFI as unsupported, and the message
+/// carries the conversion hint to the binding's caller.
 #[test]
-fn regression_spdx_rdf_parses_through_ffi() {
-    let fixture = fixture_path("spdx/minimal.spdx.rdf.xml");
-    let path_c = into_c_string(fixture.to_string_lossy().as_ref());
+fn spdx_rdf_is_refused_through_ffi_as_unsupported() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let document = dir.path().join("document.spdx.rdf.xml");
+    std::fs::write(
+        &document,
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:spdx="http://spdx.org/rdf/terms#">
+  <spdx:SpdxDocument rdf:about="https://example.com/test">
+    <spdx:specVersion>SPDX-2.3</spdx:specVersion>
+    <spdx:name>test-doc</spdx:name>
+  </spdx:SpdxDocument>
+</rdf:RDF>"#,
+    )
+    .expect("write document");
+    let path_c = into_c_string(document.to_string_lossy().as_ref());
 
-    let parsed = consume_result(sbom_tools_parse_sbom_path_json(path_c.as_ptr()))
-        .expect("SPDX RDF should parse");
-
-    let value: serde_json::Value = serde_json::from_str(&parsed).expect("parsed is JSON");
+    let (code, message) = consume_result(sbom_tools_parse_sbom_path_json(path_c.as_ptr()))
+        .expect_err("SPDX RDF/XML is not parsed");
+    assert_eq!(code, SbomToolsErrorCode::Unsupported);
     assert!(
-        value["document"]["format"].as_str().is_some(),
-        "format should be present"
+        message.contains("SPDX RDF/XML") && message.contains("SPDX JSON"),
+        "{message}"
     );
 }
 

@@ -2535,3 +2535,54 @@ fn a_rules_file_that_cannot_be_loaded_is_an_error() {
         }
     }
 }
+
+/// An SPDX RDF/XML file is an operational error (exit 3) that names the
+/// format and the way out, not a partial result.
+#[test]
+fn spdx_rdf_xml_input_exits_3_with_a_conversion_hint() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let document = dir.path().join("document.spdx.rdf.xml");
+    std::fs::write(
+        &document,
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:spdx="http://spdx.org/rdf/terms#">
+  <spdx:SpdxDocument rdf:about="https://example.com/test">
+    <spdx:specVersion>SPDX-2.3</spdx:specVersion>
+    <spdx:name>test-doc</spdx:name>
+    <spdx:Package rdf:about="https://example.com/test#SPDXRef-Package-test">
+      <spdx:name>test-package</spdx:name>
+    </spdx:Package>
+  </spdx:SpdxDocument>
+</rdf:RDF>"#,
+    )
+    .expect("write document");
+    let document = document.to_str().unwrap();
+    let other = fixture_path("demo-new.cdx.json");
+
+    let runs: [Vec<&str>; 3] = [
+        vec!["view", document, "-o", "json"],
+        vec!["validate", document],
+        vec!["diff", document, other.to_str().unwrap(), "-o", "json"],
+    ];
+    for args in runs {
+        let output = base_command()
+            .arg("--no-config")
+            .args(&args)
+            .output()
+            .expect("run sbom-tools");
+        assert_eq!(
+            output.status.code(),
+            Some(3),
+            "{args:?}\nstderr: {}",
+            stderr(&output)
+        );
+        let message = stderr(&output);
+        assert!(
+            message.contains("SPDX RDF/XML")
+                && message.contains("SPDX JSON")
+                && message.contains("pyspdxtools"),
+            "{args:?}: {message}"
+        );
+        assert!(stdout(&output).is_empty(), "{args:?} wrote a report");
+    }
+}

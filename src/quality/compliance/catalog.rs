@@ -76,7 +76,7 @@ pub struct RuleReference {
 pub struct RuleAdvice {
     /// CycloneDX (JSON or XML).
     pub cyclonedx: RuleFormatAdvice,
-    /// SPDX 2.x (JSON, tag-value or RDF/XML).
+    /// SPDX 2.x (JSON or tag-value).
     pub spdx2: RuleFormatAdvice,
     /// SPDX 3.0 (JSON-LD).
     pub spdx3: RuleFormatAdvice,

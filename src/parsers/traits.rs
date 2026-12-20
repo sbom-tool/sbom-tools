@@ -31,6 +31,11 @@ pub enum ParseError {
     #[error("Unknown SBOM format: {0}")]
     UnknownFormat(String),
 
+    /// The document is in a format this crate recognizes and does not
+    /// parse. The message names the format and what to do instead.
+    #[error("Unsupported SBOM format: {0}")]
+    UnsupportedFormat(String),
+
     #[error("Missing required field: {0}")]
     MissingField(String),
 

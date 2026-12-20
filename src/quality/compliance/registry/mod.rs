@@ -124,7 +124,7 @@ impl RuleMeta {
 pub enum RemediationFormat {
     /// CycloneDX (JSON or XML).
     CycloneDx,
-    /// SPDX 2.x (JSON, tag-value or RDF/XML).
+    /// SPDX 2.x (JSON or tag-value).
     Spdx2,
     /// SPDX 3.0 (JSON-LD).
     Spdx3,
