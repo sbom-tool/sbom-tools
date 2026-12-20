@@ -601,9 +601,11 @@ pub fn export_source_content(content: &str, label: &str) -> ExportResult {
     }
 }
 
-/// Escape a value for CSV: double any embedded quotes.
+/// Escape a value for CSV, as the CSV report does: line breaks and control
+/// characters go, a value that a spreadsheet would run as a formula gets a
+/// leading quote, and embedded quotes are doubled.
 fn csv_escape(s: &str) -> String {
-    s.replace('"', "\"\"")
+    crate::reports::escape::sanitize_csv_field(s).replace('"', "\"\"")
 }
 
 /// Export multi-diff (1:N baseline comparison) results to a file.
@@ -1062,6 +1064,28 @@ mod compliance_export_tests {
             !all.contains("\"COMPLIANT\""),
             "N/A standard must not emit a COMPLIANT row: {all}"
         );
+    }
+
+    /// A finding's element is a component name from the SBOM. The export
+    /// doubled its quotes and nothing else, so a name that starts with `=`
+    /// ran as a formula in the spreadsheet the file was opened in, and a
+    /// line break in it started a new row.
+    #[test]
+    fn csv_keeps_sbom_text_from_running_as_a_formula() {
+        let mut hostile = violation(RULE_ID, ViolationSeverity::Error);
+        hostile.element = Some("=cmd|' /C calc'!A0".to_string());
+        hostile.message = "+1+1\n\"second row\"".to_string();
+        let results = vec![ComplianceResult::new(
+            ComplianceLevel::BsiTr03183_2,
+            vec![hostile],
+        )];
+
+        let csv = compliance_to_csv(&results, 0);
+        let rows: Vec<&str> = csv.lines().collect();
+        assert_eq!(rows.len(), 2, "one header and one row: {csv}");
+        let row = rows[1];
+        assert!(row.contains("\"'=cmd|' /C calc'!A0\""), "{row}");
+        assert!(row.contains("\"'+1+1 \"\"second row\"\"\""), "{row}");
     }
 
     #[test]

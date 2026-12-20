@@ -623,7 +623,12 @@ impl ReportGenerator for MarkdownReporter {
 
         // Metadata
         writeln!(md, "**Format:** {}", sbom.document.format)?;
-        writeln!(md, "**Version:** {}", sbom.document.format_version)?;
+        // The SBOM's own `specVersion` or `spdxVersion` text.
+        writeln!(
+            md,
+            "**Version:** {}",
+            escape_markdown_inline(&sbom.document.format_version)
+        )?;
         if let Some(name) = &sbom.document.name {
             writeln!(md, "**Name:** {}", escape_markdown_inline(name))?;
         }
@@ -722,9 +727,9 @@ impl ReportGenerator for MarkdownReporter {
                             md,
                             "| {} | {} | {} | {} | {} | {} |",
                             escape_markdown_table(&comp.name),
-                            cp.asset_type,
+                            escape_markdown_table(&cp.asset_type.to_string()),
                             escape_markdown_table(family),
-                            primitive,
+                            escape_markdown_table(&primitive),
                             sec_level,
                             quantum,
                         )?;
@@ -750,7 +755,12 @@ impl ReportGenerator for MarkdownReporter {
                     writeln!(
                         md,
                         "\n**Weak Algorithms:** {}",
-                        metrics.weak_algorithm_names.join(", ")
+                        metrics
+                            .weak_algorithm_names
+                            .iter()
+                            .map(|name| escape_markdown_inline(name))
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     )?;
                 }
             }
