@@ -14,6 +14,7 @@ pub(crate) trait AlertSink {
     fn on_change(&mut self, path: &Path, snapshot: &DiffSnapshot) -> anyhow::Result<()>;
 
     /// Called when new vulnerabilities are discovered (during enrichment).
+    #[cfg_attr(not(feature = "enrichment"), allow(dead_code))]
     fn on_new_vulns(&mut self, path: &Path, vuln_ids: &[String]) -> anyhow::Result<()>;
 
     /// Called when a monitored SBOM file is deleted.

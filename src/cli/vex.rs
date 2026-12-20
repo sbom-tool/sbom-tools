@@ -36,6 +36,7 @@ pub enum VexExportFormat {
 #[allow(clippy::needless_pass_by_value)]
 pub fn run_vex(config: VexConfig, action: VexAction) -> Result<i32> {
     let quiet = config.quiet;
+    #[cfg_attr(not(feature = "enrichment"), allow(unused_mut))]
     let mut parsed = crate::pipeline::parse_sbom_with_context(&config.sbom_path, quiet)?;
 
     // Apply enrichment if configured

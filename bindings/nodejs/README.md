@@ -9,9 +9,7 @@ Private development package providing synchronous TypeScript bindings over the
 
 Start with the [project overview](../../docs/PROJECT_OVERVIEW.md) and
 [user journeys](../../docs/USER_JOURNEYS.md) to understand where Node.js fits
-in the end-to-end workflow. Those documents are introduced by
-[PR #276](https://github.com/sbom-tool/sbom-tools/pull/276) and must land before
-these relative links resolve on the upstream default branch.
+in the end-to-end workflow.
 
 When troubleshooting, include the output of `version()` in bug reports so the
 loaded ABI and Rust crate versions are explicit.
