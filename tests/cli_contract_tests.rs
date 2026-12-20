@@ -2496,3 +2496,42 @@ fn license_check_strict_fails_on_an_undeclared_license() {
         stderr(&lenient)
     );
 }
+
+/// A rules file named on the command line that cannot be loaded stops the
+/// run. `--matching-rules` used to warn and diff without the rules, and
+/// `--ecosystem-rules` said nothing: either way the run that was asked for
+/// did not happen, and the exit code did not say so.
+#[test]
+fn a_rules_file_that_cannot_be_loaded_is_an_error() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let missing = dir.path().join("missing.yaml");
+    let malformed = dir.path().join("malformed.yaml");
+    std::fs::write(&malformed, "rules: [unclosed\n  - : :\n").expect("write rules");
+    let old = fixture_path("demo-old.cdx.json");
+    let new = fixture_path("demo-new.cdx.json");
+
+    for flag in ["--matching-rules", "--ecosystem-rules"] {
+        for file in [&missing, &malformed] {
+            let output = base_command()
+                .arg("--no-config")
+                .args(["diff", old.to_str().unwrap(), new.to_str().unwrap()])
+                .args(["-o", "json", flag])
+                .arg(file)
+                .output()
+                .expect("run sbom-tools");
+            let name = file.file_name().unwrap().to_str().unwrap();
+            assert_eq!(
+                output.status.code(),
+                Some(3),
+                "{flag} {name}\nstderr: {}",
+                stderr(&output)
+            );
+            assert!(
+                stderr(&output).contains(flag) && stderr(&output).contains(name),
+                "the error names the flag and the file: {}",
+                stderr(&output)
+            );
+            assert!(stdout(&output).is_empty(), "no report is written");
+        }
+    }
+}
