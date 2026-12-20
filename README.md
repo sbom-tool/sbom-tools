@@ -1263,6 +1263,8 @@ A PURL without a version, as above, names the package in every version; with a v
 
 ```
 src/
+├── main.rs      Binary entry point: runs the command line and exits with its code
+├── command_line.rs  The binary's arguments: subcommands and the argument groups they share (dispatch.rs runs the command)
 ├── cli/          Command handlers (diff, view, validate, quality, query, fleet, vex, watch, ...)
 ├── config/       YAML/JSON config with presets, validation, schema generation
 ├── model/        Canonical SBOM representation (NormalizedSbom, Component, CanonicalId, CDXA attestations)

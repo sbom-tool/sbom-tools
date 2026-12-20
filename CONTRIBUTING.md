@@ -66,7 +66,7 @@ all come from there. To add a standard:
    variant where `--help` should list it, with its arms in `level()` and
    `value_variants()`, and add its spellings to the alias tables in the
    selector tests and `tests/cli_suite/cli_standard_alias_tests.rs` and to the
-   `--standard` help in `src/main.rs`. Tests check each against the table.
+   `--standard` help in `src/command_line.rs`. Tests check each against the table.
 6. If the TUI offers it as a preset (`in_tui_presets`), add a `PolicyPreset`
    variant in `src/tui/app_states/compliance.rs`.
 7. Give it a rule matrix (`tests/rule_matrix/rule_matrix_*.rs`, registered in

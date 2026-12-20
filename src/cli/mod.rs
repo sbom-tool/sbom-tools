@@ -1,6 +1,7 @@
 //! CLI command handlers.
 //!
-//! This module provides testable command handlers that are invoked by main.rs.
+//! This module provides testable command handlers that are invoked by the
+//! binary (`src/command_line/dispatch.rs`).
 //! Each handler implements the business logic for a specific CLI subcommand.
 
 #[cfg(feature = "enrichment")]
