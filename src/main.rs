@@ -2197,11 +2197,16 @@ fn main() {
     // collide with gate codes (1 = verdict gates, 2 = diff/view
     // --fail-on-vuln and validate --fail-on-warning, 4 = --fail-on-vex-gap,
     // 5 = license-check denial, 6 = --fail-on-kev, 7 = diff ML regression).
-    if let Err(err) = run() {
-        // Mirror the format the default `fn main() -> Result` termination
-        // prints: message plus the "Caused by:" chain, each line cleaned.
-        eprintln!("Error: {}", sbom_tools::cli::error_report(&err));
-        std::process::exit(exit_codes::ERROR);
+    match run() {
+        Ok(exit_codes::SUCCESS) => {}
+        // A verdict: the command ran, and a gate tripped.
+        Ok(code) => std::process::exit(code),
+        Err(err) => {
+            // Mirror the format the default `fn main() -> Result` termination
+            // prints: message plus the "Caused by:" chain, each line cleaned.
+            eprintln!("Error: {}", sbom_tools::cli::error_report(&err));
+            std::process::exit(exit_codes::ERROR);
+        }
     }
 }
 
@@ -2228,7 +2233,17 @@ fn exit_on_clap_error(err: &clap::Error) -> ! {
     std::process::exit(code);
 }
 
-fn run() -> Result<()> {
+/// A command that has no verdict to give: it succeeded, or it is an error.
+fn done(result: Result<()>) -> Result<i32> {
+    result.map(|()| exit_codes::SUCCESS)
+}
+
+/// Run the command the arguments ask for, and give back its exit code.
+///
+/// A handler's verdict (a gate that tripped) comes back as its code; an
+/// operational error comes back as `Err`. Nothing in here ends the process:
+/// `main` does, once.
+fn run() -> Result<i32> {
     let matches = Cli::command()
         .try_get_matches()
         .unwrap_or_else(|e| exit_on_clap_error(&e));
@@ -2460,11 +2475,7 @@ fn run() -> Result<()> {
                 compliance,
             };
 
-            let exit_code = cli::run_diff(config)?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
+            cli::run_diff(config)
         }
 
         Commands::View(args) => {
@@ -2515,11 +2526,7 @@ fn run() -> Result<()> {
                 rule_settings: rules.settings,
                 include_excluded_scope: rules.include_excluded_scope,
             };
-            let exit_code = cli::run_view(config)?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
+            cli::run_view(config)
         }
 
         Commands::Validate(args) => {
@@ -2570,7 +2577,7 @@ fn run() -> Result<()> {
                     fail_on.push(id);
                 }
             }
-            let exit_code = cli::run_validate(
+            cli::run_validate(
                 args.sbom,
                 standards,
                 output,
@@ -2596,11 +2603,7 @@ fn run() -> Result<()> {
                 pqc,
                 &rules,
                 &fail_on,
-            )?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
+            )
         }
 
         Commands::DiffMulti(args) => {
@@ -2677,11 +2680,7 @@ fn run() -> Result<()> {
                 ecosystem_rules: app.ecosystem_rules.clone(),
                 enrichment,
             };
-            let exit_code = cli::run_diff_multi(config)?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
+            cli::run_diff_multi(config)
         }
 
         Commands::Timeline(args) => {
@@ -2758,11 +2757,7 @@ fn run() -> Result<()> {
                 enrichment,
                 compliance,
             };
-            let exit_code = cli::run_timeline(config)?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
+            cli::run_timeline(config)
         }
 
         Commands::Matrix(args) => {
@@ -2836,11 +2831,7 @@ fn run() -> Result<()> {
                 ecosystem_rules: app.ecosystem_rules.clone(),
                 enrichment,
             };
-            let exit_code = cli::run_matrix(config)?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
+            cli::run_matrix(config)
         }
 
         Commands::Quality(args) => {
@@ -2870,7 +2861,7 @@ fn run() -> Result<()> {
             let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
             let pqc = args.compliance.pqc(&app)?;
             let rules = args.compliance.rules(&app)?;
-            let exit_code = cli::run_quality(
+            cli::run_quality(
                 args.sbom,
                 profile,
                 output,
@@ -2899,11 +2890,7 @@ fn run() -> Result<()> {
                     .unwrap_or(sbom_tools::reports::DEFAULT_SARIF_MAX_RESULTS),
                 pqc,
                 rules,
-            )?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
+            )
         }
 
         Commands::Query(args) => {
@@ -2967,11 +2954,7 @@ fn run() -> Result<()> {
                 group_by_sbom: args.group_by_sbom,
             };
 
-            let exit_code = cli::run_query(config, filter)?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
+            cli::run_query(config, filter)
         }
 
         Commands::Vex { action } => {
@@ -3040,11 +3023,7 @@ fn run() -> Result<()> {
                 enrichment,
             };
 
-            let exit_code = cli::run_vex(config, cli_action)?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
+            cli::run_vex(config, cli_action)
         }
 
         Commands::Watch(args) => {
@@ -3088,7 +3067,7 @@ fn run() -> Result<()> {
 
         Commands::Completions { shell } => {
             generate(shell, &mut Cli::command(), "sbom-tools", &mut io::stdout());
-            Ok(())
+            Ok(exit_codes::SUCCESS)
         }
 
         Commands::ConfigSchema { output } => {
@@ -3102,7 +3081,7 @@ fn run() -> Result<()> {
                     println!("{schema}");
                 }
             }
-            Ok(())
+            Ok(exit_codes::SUCCESS)
         }
 
         Commands::Config { action } => match action {
@@ -3126,7 +3105,7 @@ fn run() -> Result<()> {
                 let yaml =
                     serde_yaml_ng::to_string(&config).context("failed to serialize config")?;
                 print!("{yaml}");
-                Ok(())
+                Ok(exit_codes::SUCCESS)
             }
             ConfigAction::Path => {
                 let search_paths: [Option<String>; 3] = [
@@ -3161,7 +3140,7 @@ fn run() -> Result<()> {
                     }
                     None => eprintln!("No config file found."),
                 }
-                Ok(())
+                Ok(exit_codes::SUCCESS)
             }
             ConfigAction::Init => {
                 let target = std::env::current_dir()
@@ -3177,7 +3156,7 @@ fn run() -> Result<()> {
                 std::fs::write(&target, content)
                     .with_context(|| format!("failed to write {}", target.display()))?;
                 eprintln!("Created {}", target.display());
-                Ok(())
+                Ok(exit_codes::SUCCESS)
             }
             ConfigAction::Check => {
                 // Strict load: surfaces a hard error (with field-level detail)
@@ -3194,7 +3173,7 @@ fn run() -> Result<()> {
                 let yaml =
                     serde_yaml_ng::to_string(&config).context("failed to serialize config")?;
                 print!("{yaml}");
-                Ok(())
+                Ok(exit_codes::SUCCESS)
             }
         },
 
@@ -3240,36 +3219,20 @@ fn run() -> Result<()> {
                 }
             };
 
-            let exit_code = cli::run_verify(cli_action, cli.quiet)?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
+            cli::run_verify(cli_action, cli.quiet)
         }
 
         #[cfg(feature = "enrichment")]
-        Commands::Cache { action } => {
-            let exit_code = cli::run_cache(action, cli.quiet)?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
-        }
+        Commands::Cache { action } => cli::run_cache(action, cli.quiet),
 
-        Commands::LicenseCheck(args) => {
-            let exit_code = cli::run_license_check(
-                &args.file,
-                args.policy.as_ref(),
-                args.check_propagation,
-                args.strict,
-                args.output_format.as_str(),
-                cli.quiet,
-            )?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
-        }
+        Commands::LicenseCheck(args) => cli::run_license_check(
+            &args.file,
+            args.policy.as_ref(),
+            args.check_propagation,
+            args.strict,
+            args.output_format.as_str(),
+            cli.quiet,
+        ),
 
         #[cfg(feature = "enrichment")]
         Commands::Enrich(args) => {
@@ -3277,12 +3240,7 @@ fn run() -> Result<()> {
             // block is the base and explicit CLI flags win.
             let enrichment = seed_enrichment(&args.enrichment, sub_matches, &app, offline);
 
-            let exit_code =
-                cli::run_enrich(&args.file, args.output_file.as_ref(), enrichment, cli.quiet)?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
+            cli::run_enrich(&args.file, args.output_file.as_ref(), enrichment, cli.quiet)
         }
 
         Commands::Tailor(args) => {
@@ -3301,12 +3259,7 @@ fn run() -> Result<()> {
                 ..Default::default()
             };
 
-            let exit_code =
-                cli::run_tailor(&args.file, args.output_file.as_ref(), config, cli.quiet)?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
+            cli::run_tailor(&args.file, args.output_file.as_ref(), config, cli.quiet)
         }
 
         Commands::Merge(args) => {
@@ -3314,32 +3267,22 @@ fn run() -> Result<()> {
                 dedup_strategy: args.dedup,
             };
 
-            let exit_code = cli::run_merge(
+            cli::run_merge(
                 &args.primary,
                 &args.secondary,
                 args.output_file.as_ref(),
                 config,
                 cli.quiet,
-            )?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
+            )
         }
 
-        Commands::Convert(args) => {
-            let exit_code = cli::run_convert(
-                &args.file,
-                &args.to,
-                args.output_file.as_ref(),
-                args.preserve,
-                cli.quiet,
-            )?;
-            if exit_code != 0 {
-                std::process::exit(exit_code);
-            }
-            Ok(())
-        }
+        Commands::Convert(args) => cli::run_convert(
+            &args.file,
+            &args.to,
+            args.output_file.as_ref(),
+            args.preserve,
+            cli.quiet,
+        ),
 
         // Same config fallback as validate/quality/view: the `compliance:`
         // section supplies the sidecar path and product class when the CLI
@@ -3348,7 +3291,7 @@ fn run() -> Result<()> {
         Commands::CraDocs(args) => {
             let pqc = args.compliance.pqc(&app)?;
             let rules = args.compliance.rules(&app)?;
-            cli::run_cra_docs_with_force(
+            done(cli::run_cra_docs_with_force(
                 args.sbom,
                 args.output,
                 args.cra_sidecar
@@ -3361,20 +3304,21 @@ fn run() -> Result<()> {
                 args.force,
                 pqc,
                 &rules,
-            )
+            ))
         }
 
-        Commands::CraStandardsWatch(args) => cli::run_cra_standards_watch(
+        Commands::CraStandardsWatch(args) => done(cli::run_cra_standards_watch(
             cli::WatchOutputFormat::parse(args.format.as_str())?,
             args.check_online,
             args.timeout,
-        ),
+        )),
 
         Commands::Rules(args) => match args.action {
-            Some(RulesAction::Explain(explain)) => {
-                cli::run_rules_explain(explain.rule_id, explain.output.into())
-            }
-            None => cli::run_rules(&args.standard, args.output.into()),
+            Some(RulesAction::Explain(explain)) => done(cli::run_rules_explain(
+                explain.rule_id,
+                explain.output.into(),
+            )),
+            None => done(cli::run_rules(&args.standard, args.output.into())),
         },
 
         Commands::Man => {
@@ -3383,7 +3327,7 @@ fn run() -> Result<()> {
             let mut buf = Vec::new();
             man.render(&mut buf).context("failed to render man page")?;
             io::stdout().write_all(&buf)?;
-            Ok(())
+            Ok(exit_codes::SUCCESS)
         }
     }
 }

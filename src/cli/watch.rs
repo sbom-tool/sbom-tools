@@ -1,18 +1,23 @@
 //! CLI handler for the `watch` subcommand.
 
 use crate::config::WatchConfig;
-use crate::pipeline::exit_codes;
 use crate::watch::WatchError;
 use anyhow::Result;
 
-/// Run the watch command with the given configuration.
+/// Run the watch command with the given configuration, returning the
+/// desired exit code.
 ///
-/// Exits the process with [`exit_codes::CHANGES_DETECTED`] (1) when the loop
-/// stops because `--exit-on-change` observed a change; returns `Ok(())` (exit
-/// 0) on a clean shutdown. Operational errors propagate as `Err` for `main()`
-/// to map to exit 3. The gate exit mirrors how `main()` handles the other
-/// verdict gates (`process::exit` on a non-zero code from the handler).
-pub fn run_watch(config: WatchConfig) -> Result<()> {
+/// The code is [`exit_codes::CHANGES_DETECTED`] (1) when the loop stops
+/// because `--exit-on-change` observed a change, and
+/// [`exit_codes::SUCCESS`] on a clean shutdown. Operational errors come back
+/// as `Err`, which `main()` maps to exit 3.
+///
+/// The caller is responsible for calling `std::process::exit()` with the
+/// returned code when it is non-zero.
+///
+/// [`exit_codes::CHANGES_DETECTED`]: crate::pipeline::exit_codes::CHANGES_DETECTED
+/// [`exit_codes::SUCCESS`]: crate::pipeline::exit_codes::SUCCESS
+pub fn run_watch(config: WatchConfig) -> Result<i32> {
     // Validate that all watch directories exist
     for dir in &config.watch_dirs {
         if !dir.is_dir() {
@@ -20,9 +25,5 @@ pub fn run_watch(config: WatchConfig) -> Result<()> {
         }
     }
 
-    let exit_code = crate::watch::run_watch_loop(&config)?;
-    if exit_code != exit_codes::SUCCESS {
-        std::process::exit(exit_code);
-    }
-    Ok(())
+    crate::watch::run_watch_loop(&config)
 }
