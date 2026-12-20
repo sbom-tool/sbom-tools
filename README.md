@@ -447,6 +447,7 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--ecosystem-rules <path>` | Change the per-ecosystem name normalization rules (see [Ecosystem rules](#ecosystem-rules)) |
 | `--no-ecosystem-rules` | Compare names as written, without per-ecosystem normalization |
 | `--matching-rules <path>` | Declare equivalent and excluded components (see [Ecosystem rules](#ecosystem-rules)) |
+| `--cra-violations` | Write every CRA finding of both SBOMs into `-o json`, where the report otherwise carries the CRA summary (see [JSON output contract](#json-output-contract)) |
 | `--fuzzy-preset <preset>` | Matching preset: `strict` (default), `balanced`, `permissive` |
 | `--enrich-vulns` | Query OSV/KEV databases for vulnerability data |
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |
@@ -907,6 +908,17 @@ Which JSON payloads are a compatibility contract, and how firm it is
   renames; `Option` fields serialize as `null`, except a few additive blocks
   (e.g. `crypto_properties`, `document.supplier`, `ml_model`-adjacent
   extensions) that are omitted when absent.
+- **`diff -o json` carries a CRA summary of each SBOM.** `cra_compliance.old`
+  and `cra_compliance.new` hold the verdict and its basis: `is_compliant`,
+  `level`, `error_count`, `warning_count`, `info_count`, `applicability`,
+  `violations_by_rule` (how many findings each rule has, by rule id) and
+  `article_summary` (how many each CRA article has), with
+  `conformity_summary`, `suppressed` and `excluded_components` when they
+  apply. The findings themselves (`violations`, `passed` and `evaluated`)
+  are written with `--cra-violations`, or `output.cra_violations: true` in
+  the config file: they are about 1 KB each and one or more per component,
+  which made them 98% of a report. A summary has no `violations` key, so
+  read the counts and not the absence of a list.
 - **`view -o json` is a projection, not the normalized model.** It emits a
   `summary` block plus, per component, `name`, `version`, `ecosystem`,
   `licenses`, `supplier`, `dependency_kind`, `vulnerability_count`,

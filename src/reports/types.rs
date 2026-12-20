@@ -166,6 +166,10 @@ pub struct ReportConfig {
     /// `sbom-tools/view/`, and the cap on the number of results.
     #[serde(skip)]
     pub sarif: crate::reports::SarifOptions,
+    /// Write every CRA finding into the `cra_compliance` block of a JSON
+    /// diff report, where it otherwise carries a summary.
+    #[serde(default)]
+    pub cra_violations: bool,
 }
 
 impl Default for ReportConfig {
@@ -182,6 +186,7 @@ impl Default for ReportConfig {
             new_cra_compliance: None,
             view_cra_compliance: None,
             sarif: crate::reports::SarifOptions::default(),
+            cra_violations: false,
         }
     }
 }

@@ -24,6 +24,7 @@ fn base_config(paths: Vec<PathBuf>) -> QueryConfig {
             sarif_base: None,
             sarif_category: None,
             sarif_max_results: None,
+            cra_violations: false,
         },
         enrichment: EnrichmentConfig::default(),
         limit: None,

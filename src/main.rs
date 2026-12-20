@@ -640,6 +640,15 @@ struct DiffArgs {
     #[arg(long)]
     recommend_threshold: bool,
 
+    /// Write every CRA finding of both SBOMs into `-o json`.
+    ///
+    /// Without it the report carries the CRA summary of each SBOM: the
+    /// verdict, the counts, and how many findings each rule and each article
+    /// has. The findings are most of a report: about 1 KB each, one or more
+    /// per component.
+    #[arg(long)]
+    cra_violations: bool,
+
     /// Force streaming mode for large SBOM handling (reduces memory usage)
     #[arg(long)]
     streaming: bool,
@@ -2323,6 +2332,7 @@ fn run() -> Result<()> {
                         .sarif_category
                         .or_else(|| app.output.sarif_category.clone()),
                     sarif_max_results: args.sarif_max_results.or(app.output.sarif_max_results),
+                    cra_violations: resolve_bool(args.cra_violations, app.output.cra_violations),
                 },
                 matching: MatchingConfig {
                     fuzzy_preset: resolve(
@@ -2430,6 +2440,7 @@ fn run() -> Result<()> {
                         .sarif_category
                         .or_else(|| app.output.sarif_category.clone()),
                     sarif_max_results: args.sarif_max_results.or(app.output.sarif_max_results),
+                    cra_violations: false,
                 },
                 validate_ntia: args.validate_ntia,
                 min_severity: args.severity.or_else(|| app.filtering.min_severity.clone()),
@@ -2898,6 +2909,7 @@ fn run() -> Result<()> {
                     sarif_base: None,
                     sarif_category: None,
                     sarif_max_results: None,
+                    cra_violations: false,
                 },
                 enrichment,
                 limit: args.limit,
@@ -3007,6 +3019,7 @@ fn run() -> Result<()> {
                     sarif_base: None,
                     sarif_category: None,
                     sarif_max_results: None,
+                    cra_violations: false,
                 },
                 enrichment,
                 webhook_url: args.webhook,

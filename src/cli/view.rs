@@ -548,6 +548,7 @@ mod tests {
                 sarif_base: None,
                 sarif_category: None,
                 sarif_max_results: None,
+                cra_violations: false,
             },
             validate_ntia: false,
             min_severity: min_severity.map(str::to_string),

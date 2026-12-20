@@ -249,6 +249,9 @@ impl AppConfig {
         if other.output.sarif_max_results.is_some() {
             self.output.sarif_max_results = other.output.sarif_max_results;
         }
+        if other.output.cra_violations {
+            self.output.cra_violations = true;
+        }
 
         // Filtering config
         if other.filtering.only_changes {

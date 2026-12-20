@@ -616,6 +616,12 @@ pub struct OutputConfig {
     /// scanning accepts in a run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sarif_max_results: Option<usize>,
+    /// Write every CRA finding of both SBOMs into `diff -o json`
+    /// (`--cra-violations`). Without it the report carries the CRA summary:
+    /// the verdict, the counts, and how many findings each rule and each
+    /// article has.
+    #[serde(default)]
+    pub cra_violations: bool,
 }
 
 impl Default for OutputConfig {
@@ -630,6 +636,7 @@ impl Default for OutputConfig {
             sarif_base: None,
             sarif_category: None,
             sarif_max_results: None,
+            cra_violations: false,
         }
     }
 }

@@ -7,6 +7,7 @@ use crate::quality::ComplianceResult;
 use crate::utils::time::TimestampExt as _;
 use jiff::Timestamp;
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 /// JSON report generator
 pub struct JsonReporter {
@@ -60,8 +61,8 @@ impl ReportGenerator for JsonReporter {
         let old_cra = config.old_cra_compliance_or_bare(old_sbom);
         let new_cra = config.new_cra_compliance_or_bare(new_sbom);
         let cra_compliance = CraCompliance {
-            old: CraComplianceDetail::from_result(old_cra),
-            new: CraComplianceDetail::from_result(new_cra),
+            old: CraComplianceDetail::from_result(old_cra, config.cra_violations),
+            new: CraComplianceDetail::from_result(new_cra, config.cra_violations),
         };
 
         let report = JsonDiffReport {
@@ -174,7 +175,9 @@ impl ReportGenerator for JsonReporter {
         config: &ReportConfig,
     ) -> Result<String, ReportError> {
         let cra_result = config.view_cra_compliance_or_bare(sbom);
-        let compliance = CraComplianceDetail::from_result(cra_result);
+        // One SBOM, and its compliance is what the view is for: every
+        // finding.
+        let compliance = CraComplianceDetail::from_result(cra_result, true);
 
         let direct_ids = sbom.direct_dependency_ids();
         let primary_id = sbom.primary_component_id.as_ref();
@@ -282,12 +285,51 @@ struct CraCompliance {
     new: CraComplianceDetail,
 }
 
+/// The CRA compliance of one SBOM of a diff.
+///
+/// A summary unless the report was asked for every finding: the verdict,
+/// the level, the counts and the applicability, with how many findings each
+/// rule and each article has. The findings are about 1 KB each and one or
+/// more per component: written by default they were 98% of a report.
 #[derive(Serialize)]
 struct CraComplianceDetail {
     #[serde(flatten)]
-    result: ComplianceResult,
+    result: CraResult,
+    /// How many findings each rule has, by rule id.
+    violations_by_rule: BTreeMap<&'static str, usize>,
     /// Summary of violations grouped by CRA article
     article_summary: CraArticleSummary,
+}
+
+/// A compliance result, whole or without its per-finding lists.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum CraResult {
+    Full(Box<ComplianceResult>),
+    Summary(serde_json::Map<String, serde_json::Value>),
+}
+
+impl CraResult {
+    /// The lists a summary leaves out. They are left out and not emptied:
+    /// an empty `violations` would read as "no violations".
+    const LISTS: [&'static str; 3] = ["violations", "passed", "evaluated"];
+
+    fn summary(mut result: ComplianceResult) -> Self {
+        // Dropped before the rest is turned into JSON: the lists are most
+        // of a result, and a summary pays for none of them.
+        result.violations = Vec::new();
+        result.passed = Vec::new();
+        result.evaluated = Vec::new();
+        let mut fields = match serde_json::to_value(&result) {
+            Ok(serde_json::Value::Object(fields)) => fields,
+            // A compliance result is a struct of plain data.
+            _ => serde_json::Map::new(),
+        };
+        for list in Self::LISTS {
+            fields.remove(list);
+        }
+        Self::Summary(fields)
+    }
 }
 
 #[derive(Serialize)]
@@ -324,7 +366,11 @@ struct CraArticleSummary {
 }
 
 impl CraComplianceDetail {
-    fn from_result(result: ComplianceResult) -> Self {
+    fn from_result(result: ComplianceResult, with_findings: bool) -> Self {
+        let mut violations_by_rule = BTreeMap::new();
+        for violation in &result.violations {
+            *violations_by_rule.entry(violation.rule_id).or_default() += 1;
+        }
         let mut summary = CraArticleSummary {
             machine_readable: 0,
             art_13_17: 0,
@@ -368,7 +414,12 @@ impl CraComplianceDetail {
         }
 
         Self {
-            result,
+            result: if with_findings {
+                CraResult::Full(Box::new(result))
+            } else {
+                CraResult::summary(result)
+            },
+            violations_by_rule,
             article_summary: summary,
         }
     }
