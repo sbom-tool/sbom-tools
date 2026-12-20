@@ -13,7 +13,7 @@ mod cdx_twin;
 // structs over one model, so a field one of them does not read shows up
 // here as a difference.
 //
-// `tests/cdx_json_xml_twin_tests.rs` runs the same comparison on a fixed
+// `tests/reports_formats/cdx_json_xml_twin_tests.rs` runs the same comparison on a fixed
 // sequence of inputs.
 fuzz_target!(|data: &[u8]| {
     let document = cdx_twin::document(data);

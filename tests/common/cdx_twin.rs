@@ -5,7 +5,7 @@
 //! field read by one and not by the other is a document that means two
 //! things depending on how it was saved. The fuzz target
 //! `fuzz_cyclonedx_json_vs_xml` draws the bytes from the fuzzer;
-//! `tests/cdx_json_xml_twin_tests.rs` draws them from a fixed sequence, so
+//! `tests/reports_formats/cdx_json_xml_twin_tests.rs` draws them from a fixed sequence, so
 //! the comparison also runs where no fuzzer does.
 //!
 //! This file is included by both with `#[path]`, so it uses nothing but

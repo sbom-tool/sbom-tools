@@ -22,7 +22,7 @@ fn outcome<E>(result: Result<NormalizedSbom, E>) -> Option<String> {
 // of the reader's buffer, so that the format keys fall inside and outside
 // of what it sees first.
 //
-// `tests/parser_paths_tests.rs` asks the same of every fixture.
+// `tests/pipeline_suite/parser_paths_tests.rs` asks the same of every fixture.
 fuzz_target!(|data: &[u8]| {
     let Some((&first, rest)) = data.split_first() else {
         return;
