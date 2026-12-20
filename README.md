@@ -439,7 +439,7 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | Flag | Description |
 |------|-------------|
 | `--fail-on-change` | Exit with code 1 if changes are detected |
-| `--fail-on-vuln` | Exit with code 2 if new vulnerabilities are introduced |
+| `--fail-on-vuln` | Exit with code 2 if vulnerabilities are introduced: a component carries one that its counterpart in the old SBOM did not, or an added component carries any |
 | `--fail-on-vex-gap` | Exit with code 4 if introduced vulnerabilities lack VEX statements |
 | `--fail-on-kev` | Exit with code 6 if an introduced vulnerability is in CISA's KEV catalog (implies `--kev` enrichment) |
 | `--fail-on-ml-regression` | Exit with code 7 if a supported numeric ML metric regresses |

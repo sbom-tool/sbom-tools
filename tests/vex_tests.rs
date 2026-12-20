@@ -185,6 +185,9 @@ mod vex_exit_codes {
     fn make_vuln(id: &str, vex_state: Option<VexState>) -> VulnerabilityDetail {
         VulnerabilityDetail {
             id: id.to_string(),
+            aliases: Vec::new(),
+            new_to_sbom: None,
+            gone_from_sbom: None,
             source: String::new(),
             severity: String::new(),
             cvss_score: None,

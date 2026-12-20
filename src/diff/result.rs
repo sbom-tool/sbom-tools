@@ -1283,6 +1283,20 @@ impl SlaStatus {
 pub struct VulnerabilityDetail {
     /// Vulnerability ID
     pub id: String,
+    /// Other ids the same vulnerability is known by, such as the CVE id of
+    /// a GHSA advisory. Omitted from JSON when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+    /// On an introduced entry: whether the old SBOM had this vulnerability
+    /// on no component at all (`true`), or had it on another component
+    /// (`false`). Absent on resolved and persistent entries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_to_sbom: Option<bool>,
+    /// On a resolved entry: whether the new SBOM has this vulnerability on
+    /// no component at all (`true`), or still has it on another component
+    /// (`false`). Absent on introduced and persistent entries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gone_from_sbom: Option<bool>,
     /// Source database
     pub source: String,
     /// Severity level
@@ -1382,6 +1396,9 @@ impl VulnerabilityDetail {
 
         Self {
             id: vuln.id.clone(),
+            aliases: vuln.aliases.clone(),
+            new_to_sbom: None,
+            gone_from_sbom: None,
             source: vuln.source.to_string(),
             severity: vuln
                 .severity

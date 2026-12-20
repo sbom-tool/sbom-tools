@@ -1188,6 +1188,13 @@ impl Component {
                     )
                 }),
             );
+            // Aliases are serialized by VulnerabilityDetail too. Hashed only
+            // when present, behind a marker byte, so a record without
+            // aliases keeps the hash it had before the field existed.
+            if !vuln.aliases.is_empty() {
+                vuln_buf.push(0xA1);
+                Self::extend_with_string_list(&mut vuln_buf, &vuln.aliases);
+            }
             Self::extend_tagged(&mut hasher_input, 8, &vuln_buf);
         }
         if let Some(vex) = &self.vex_status {

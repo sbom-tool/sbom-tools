@@ -277,6 +277,7 @@ expression: output
   "vulnerabilities_introduced": [
     {
       "id": "CVE-2023-45857",
+      "new_to_sbom": true,
       "source": "NVD",
       "severity": "Critical",
       "cvss_score": 9.8,
@@ -296,6 +297,7 @@ expression: output
     },
     {
       "id": "CVE-2023-26136",
+      "new_to_sbom": true,
       "source": "NVD",
       "severity": "High",
       "cvss_score": 8.1,
@@ -317,6 +319,7 @@ expression: output
   "vulnerabilities_resolved": [
     {
       "id": "CVE-2020-28469",
+      "gone_from_sbom": true,
       "source": "NVD",
       "severity": "High",
       "cvss_score": 7.5,
@@ -336,6 +339,7 @@ expression: output
     },
     {
       "id": "CVE-2021-23337",
+      "gone_from_sbom": true,
       "source": "NVD",
       "severity": "High",
       "cvss_score": 7.2,
@@ -355,6 +359,7 @@ expression: output
     },
     {
       "id": "CVE-2022-24999",
+      "gone_from_sbom": true,
       "source": "NVD",
       "severity": "Medium",
       "cvss_score": 5.3,
