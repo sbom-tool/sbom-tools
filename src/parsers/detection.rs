@@ -402,9 +402,16 @@ impl FormatDetector {
                 let content = read_to_string_capped(&mut reader)?;
                 self.spdx3.parse_str(&content)
             }
-            _ => Err(ParseError::UnknownFormat(
-                "Could not detect SBOM format. Expected CycloneDX or SPDX.".to_string(),
-            )),
+            _ => {
+                // The start of the stream did not tell the format. The keys
+                // that do (`bomFormat`, `spdxVersion`) can come anywhere in
+                // a JSON object, after more than a buffer of other content:
+                // read the rest and decide on the whole document, as
+                // `parse_str` does, so that a document is read the same by
+                // either entry point.
+                let content = read_to_string_capped(&mut reader)?;
+                self.parse_str(&content)
+            }
         }
     }
 
