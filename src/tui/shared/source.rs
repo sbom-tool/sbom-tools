@@ -1786,56 +1786,43 @@ fn highlight_search_in_row(
         scheme.highlight
     };
 
-    let lower_text = displayed_text.to_lowercase();
-    let lower_query = query.to_lowercase();
-
-    // Collect char positions → column offsets
-    let char_cols: Vec<(usize, u16)> = {
-        let mut cols = Vec::new();
-        let mut col: u16 = 0;
-        for (byte_idx, ch) in displayed_text.char_indices() {
-            cols.push((byte_idx, col));
-            col += UnicodeWidthChar::width(ch).unwrap_or(1) as u16;
+    // The displayed text in lower case, one entry per lower-case character
+    // with the columns of the displayed character it came from. Lower-casing
+    // can change how many bytes, or how many characters, a character takes
+    // (`İ` becomes two), so a position in the lower-cased text is not a
+    // position in the displayed one: matching goes character by character
+    // and the columns come from this list.
+    let mut lower_chars: Vec<char> = Vec::new();
+    let mut columns: Vec<(u16, u16)> = Vec::new();
+    let mut col: u16 = 0;
+    for ch in displayed_text.chars() {
+        let width = UnicodeWidthChar::width(ch).unwrap_or(1) as u16;
+        for lower in ch.to_lowercase() {
+            lower_chars.push(lower);
+            columns.push((col, col + width));
         }
-        cols
-    };
+        col += width;
+    }
+    let lower_query: Vec<char> = query.to_lowercase().chars().collect();
+    if lower_query.is_empty() || lower_query.len() > lower_chars.len() {
+        return;
+    }
 
-    // Find all occurrences of the query in the text (case-insensitive)
-    let mut search_start = 0;
-    while let Some(pos) = lower_text[search_start..].find(&lower_query) {
-        let byte_start = search_start + pos;
-        let byte_end = byte_start + lower_query.len();
-        search_start = byte_start + 1;
-
-        // Map byte range to column range
-        let col_start = char_cols
-            .iter()
-            .find(|(b, _)| *b >= byte_start)
-            .map(|(_, c)| *c);
-        let col_end = char_cols
-            .iter()
-            .find(|(b, _)| *b >= byte_end)
-            .map(|(_, c)| *c)
-            .unwrap_or_else(|| {
-                // End of string
-                char_cols
-                    .last()
-                    .map(|(_, c)| {
-                        *c + UnicodeWidthChar::width(displayed_text.chars().last().unwrap_or(' '))
-                            .unwrap_or(1) as u16
-                    })
-                    .unwrap_or(0)
-            });
-
-        if let Some(start_col) = col_start {
-            for col in start_col..col_end {
-                let abs_col = x_start + col;
-                if abs_col >= x_end {
-                    break;
-                }
-                if let Some(cell) = buf.cell_mut((abs_col, y)) {
-                    cell.set_bg(bg);
-                }
+    // Every occurrence, overlapping ones included.
+    for start in 0..=lower_chars.len() - lower_query.len() {
+        let end = start + lower_query.len();
+        if lower_chars[start..end] != lower_query[..] {
+            continue;
+        }
+        let (start_col, _) = columns[start];
+        let (_, end_col) = columns[end - 1];
+        for col in start_col..end_col {
+            let abs_col = x_start + col;
+            if abs_col >= x_end {
+                break;
+            }
+            if let Some(cell) = buf.cell_mut((abs_col, y)) {
+                cell.set_bg(bg);
             }
         }
     }
@@ -1957,5 +1944,63 @@ pub fn render_str(buf: &mut Buffer, x: u16, y: u16, s: &str, max_width: u16, sty
         && let Some(cell) = buf.cell_mut((cx, y))
     {
         cell.set_char('\u{2026}').set_style(style);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::layout::Rect;
+
+    /// The columns of a 40-column row that a search for `query` highlights.
+    fn highlighted(text: &str, query: &str) -> Vec<u16> {
+        let scheme = crate::tui::theme::ColorScheme::dark();
+        let mut buf = Buffer::empty(Rect::new(0, 0, 40, 1));
+        highlight_search_in_row(&mut buf, 0, 0, 40, text, query, false, &scheme);
+        (0..40)
+            .filter(|x| {
+                buf.cell((*x, 0))
+                    .is_some_and(|cell| cell.bg == scheme.highlight)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_plain_query_is_highlighted_where_it_occurs() {
+        assert_eq!(
+            highlighted("name: Serde, serde", "serde"),
+            [6, 7, 8, 9, 10, 13, 14, 15, 16, 17]
+        );
+        assert_eq!(highlighted("aaa", "aa"), [0, 1, 2], "overlapping matches");
+        assert!(highlighted("name: serde", "tokio").is_empty());
+    }
+
+    /// The search went on one byte after the start of each match. A match
+    /// that starts with a character of two or more bytes left that position
+    /// inside the character, and slicing the text there is a panic: typing
+    /// `é` into the search of the Source tab closed the TUI.
+    #[test]
+    fn a_query_that_starts_with_a_non_ascii_character_does_not_panic() {
+        assert_eq!(highlighted("café crème", "é"), [3]);
+        assert_eq!(highlighted("Müller GmbH, MÜLLER", "ü"), [1, 14]);
+        assert_eq!(highlighted("ééé", "éé"), [0, 1, 2], "overlapping matches");
+    }
+
+    /// A wide character takes two columns.
+    #[test]
+    fn a_wide_character_is_highlighted_across_its_columns() {
+        // 名(0-1) 前(2-3) :(4) space(5) テ(6-7) ス(8-9) ト(10-11)
+        assert_eq!(highlighted("名前: テスト", "テス"), [6, 7, 8, 9]);
+    }
+
+    /// Lower-casing can change the length of a character in bytes (`İ` is
+    /// two bytes, its lower case three). The positions of a match were
+    /// taken in the lower-cased text and used in the displayed one, so
+    /// everything after such a character was highlighted one column off.
+    #[test]
+    fn a_match_after_a_character_that_grows_in_lower_case_is_in_place() {
+        // İ(0) s(1) t(2) a(3) n(4) b(5) u(6) l(7) space(8) l(9) i(10) b(11)
+        assert_eq!(highlighted("İstanbul lib", "lib"), [9, 10, 11]);
+        assert_eq!(highlighted("İstanbul lib", "İ"), [0]);
     }
 }

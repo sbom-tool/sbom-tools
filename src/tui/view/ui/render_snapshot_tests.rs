@@ -2255,3 +2255,54 @@ fn overview_draws_a_license_stated_twice_by_one_component() {
         assert!(text.contains("MIT"), "{width}x{height}:\n{text}");
     }
 }
+
+/// Searching the Source tab for a character of two or more bytes closed the
+/// TUI: the highlight stepped one byte past the start of each match and
+/// sliced the line inside the character.
+#[test]
+fn source_search_for_a_non_ascii_character_keeps_the_tui_open() {
+    const RAW: &str = r#"{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "components": [
+    { "type": "library", "name": "café-crème", "version": "1.0.0" },
+    { "type": "library", "name": "名前テスト", "version": "2.0.0" }
+  ]
+}"#;
+    pin_theme();
+    let sbom = crate::parsers::parse_sbom_str(RAW).expect("the SBOM parses");
+    let mut app = ViewApp::new(sbom, RAW, crate::model::BomProfile::Sbom);
+    app.active_tab = ViewTab::Source;
+
+    // Tree view with every node open, then the raw view: the same highlight
+    // runs over the rows of both.
+    app.source_state.expand_all();
+    for raw_view in [false, true] {
+        if raw_view {
+            handle_key_event(&mut app, key(KeyCode::Char('v')));
+        }
+        for query in ["é", "テス", "crè"] {
+            handle_key_event(&mut app, key(KeyCode::Char('/')));
+            for ch in query.chars() {
+                handle_key_event(&mut app, key(KeyCode::Char(ch)));
+            }
+            assert!(
+                !app.source_state.search_matches.is_empty(),
+                "{query} is in the source (raw view: {raw_view})"
+            );
+            for (width, height) in [(80, 24), (120, 40)] {
+                let text = render_to_text(width, height, |frame| render(frame, &mut app));
+                assert!(
+                    text.contains("café"),
+                    "{query} at {width}x{height}, raw view: {raw_view}:\n{text}"
+                );
+            }
+            // Leave the search with its highlight on, draw, then clear it.
+            handle_key_event(&mut app, key(KeyCode::Enter));
+            let _ = render_to_text(120, 40, |frame| render(frame, &mut app));
+            handle_key_event(&mut app, key(KeyCode::Char('/')));
+            handle_key_event(&mut app, key(KeyCode::Esc));
+        }
+    }
+}
