@@ -46,7 +46,7 @@ proptest! {
         key in "[A-Za-z]{1,20}",
         value in "\\PC{0,100}",
     ) {
-        let input = format!("{}: {}", key, value);
+        let input = format!("{key}: {value}");
         let _ = parse_sbom_str(&input);
         let _ = detect_format(&input);
     }
@@ -62,7 +62,7 @@ proptest! {
         version in "1\\.[4-7]",
         extra in "\\PC{0,200}",
     ) {
-        let input = format!(r#"{{"bomFormat": "CycloneDX", "specVersion": "{}", {}}}"#, version, extra);
+        let input = format!(r#"{{"bomFormat": "CycloneDX", "specVersion": "{version}", {extra}}}"#);
         let _ = parse_sbom_str(&input);
     }
 
@@ -71,7 +71,7 @@ proptest! {
         version in "SPDX-[0-9]\\.[0-9]",
         extra in "\\PC{0,200}",
     ) {
-        let input = format!(r#"{{"spdxVersion": "{}", "SPDXID": "SPDXRef-DOCUMENT", {}}}"#, version, extra);
+        let input = format!(r#"{{"spdxVersion": "{version}", "SPDXID": "SPDXRef-DOCUMENT", {extra}}}"#);
         let _ = parse_sbom_str(&input);
     }
 

@@ -12,7 +12,8 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 fn schema_json(path: &str) -> Value {
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    serde_json::from_str(&std::fs::read_to_string(path).expect("read schema file"))
+        .expect("parse schema JSON")
 }
 
 fn digest(byte: u8) -> Sha256Digest {
@@ -20,7 +21,7 @@ fn digest(byte: u8) -> Sha256Digest {
         "sha256:{}",
         char::from(byte).to_string().repeat(64)
     ))
-    .unwrap()
+    .expect("valid test digest")
 }
 
 fn receipt() -> PipelineShardReceipt {
@@ -60,7 +61,12 @@ fn receipt() -> PipelineShardReceipt {
 }
 
 fn keys(value: &Value) -> Vec<String> {
-    let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
+    let mut keys: Vec<String> = value
+        .as_object()
+        .expect("JSON object")
+        .keys()
+        .cloned()
+        .collect();
     keys.sort();
     keys
 }
@@ -68,9 +74,9 @@ fn keys(value: &Value) -> Vec<String> {
 fn schema_string_list(value: &Value) -> Vec<String> {
     let mut list: Vec<String> = value
         .as_array()
-        .unwrap()
+        .expect("JSON array")
         .iter()
-        .map(|v| v.as_str().unwrap().to_owned())
+        .map(|v| v.as_str().expect("string item").to_owned())
         .collect();
     list.sort();
     list
@@ -383,7 +389,7 @@ impl Binding<'_> {
                 "additionalProperties",
                 mutated(self.top, pointer, |v| {
                     v.as_object_mut()
-                        .unwrap()
+                        .expect("JSON object")
                         .insert("unbound_extra".into(), Value::Bool(true));
                 }),
             );
@@ -392,7 +398,7 @@ impl Binding<'_> {
                     pointer,
                     &format!("required {key}"),
                     mutated(self.top, pointer, |v| {
-                        v.as_object_mut().unwrap().remove(key);
+                        v.as_object_mut().expect("JSON object").remove(key);
                     }),
                 );
                 self.walk(&properties[key], &format!("{pointer}/{key}"));
@@ -578,9 +584,9 @@ fn serialized_names<T: serde::Serialize>(values: &[T]) -> Vec<String> {
         .iter()
         .map(|v| {
             serde_json::to_value(v)
-                .unwrap()
+                .expect("serialize enum variant")
                 .as_str()
-                .unwrap()
+                .expect("variant serializes as string")
                 .to_owned()
         })
         .collect();
@@ -640,7 +646,14 @@ fn shared_definitions_are_identical_across_schemas() {
 
 fn schema_regex(pointer: &str) -> Regex {
     let schema = schema_json("schemas/pipeline-shard-receipt/v1.schema.json");
-    Regex::new(schema.pointer(pointer).unwrap().as_str().unwrap()).unwrap()
+    Regex::new(
+        schema
+            .pointer(pointer)
+            .expect("schema pointer resolves")
+            .as_str()
+            .expect("schema pattern is string"),
+    )
+    .expect("valid schema regex")
 }
 
 #[test]

@@ -1,6 +1,6 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
-use sbom_tools::parsers::{SpdxParser, SbomParser};
+use sbom_tools::parsers::{SbomParser, SpdxParser};
 
 const MAX_WRAPPED_INPUT_LEN: usize = 10_000;
 

@@ -3359,7 +3359,7 @@ mod tests {
         let future = CertificateProperties::new()
             .with_not_valid_after(Timestamp::now() + crate::utils::time::days(100));
         let days = future.validity_days().unwrap();
-        assert!(days >= 99 && days <= 100);
+        assert!((99..=100).contains(&days));
     }
 
     #[test]
@@ -3426,7 +3426,12 @@ mod tests {
     #[test]
     fn tls_aliases_resolve_to_the_entry_they_name() {
         type Lookup = fn(&str) -> Option<TlsRegistryEntry>;
-        let tables: [(&[(u16, &str, TlsAlgorithm)], &[(&str, &str)], Lookup); 2] = [
+        type RegistryTable<'a> = (
+            &'a [(u16, &'a str, TlsAlgorithm)],
+            &'a [(&'a str, &'a str)],
+            Lookup,
+        );
+        let tables: [RegistryTable<'_>; 2] = [
             (TLS_SUPPORTED_GROUPS, TLS_GROUP_ALIASES, tls_named_group),
             (
                 TLS_SIGNATURE_SCHEMES,

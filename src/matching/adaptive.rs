@@ -431,7 +431,7 @@ mod tests {
     use crate::model::DocumentMetadata;
 
     fn make_component(name: &str) -> Component {
-        Component::new(name.to_string(), format!("id-{}", name))
+        Component::new(name.to_string(), format!("id-{name}"))
     }
 
     fn make_sbom_with_components(names: &[&str]) -> NormalizedSbom {
@@ -568,8 +568,7 @@ mod tests {
         // With perfectly bimodal data at 0.1 and 0.9, the optimal split is 0.5
         assert!(
             threshold > 0.2 && threshold < 0.8,
-            "Threshold {} should be between peaks (0.2-0.8)",
-            threshold
+            "Threshold {threshold} should be between peaks (0.2-0.8)"
         );
     }
 }

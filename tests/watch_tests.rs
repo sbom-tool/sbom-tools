@@ -304,12 +304,12 @@ mod enrichment_loop {
 
         // Initial scan, first periodic cycle, and the re-parse must all enrich
         assert!(
-            batch_mock.hits() >= 3,
+            batch_mock.calls() >= 3,
             "expected >=3 querybatch calls, got {}",
-            batch_mock.hits()
+            batch_mock.calls()
         );
-        assert!(vuln_mock.hits() >= 1);
-        assert!(health_mock.hits() >= 3);
+        assert!(vuln_mock.calls() >= 1);
+        assert!(health_mock.calls() >= 3);
 
         let output = std::fs::read_to_string(&output_file).expect("read ndjson output");
         let events: Vec<serde_json::Value> = output

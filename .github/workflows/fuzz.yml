@@ -72,3 +72,12 @@ jobs:
           cargo +nightly fuzz run ${{ matrix.target }} -- \
             -max_total_time=120 \
             -seed_inputs=fuzz/corpus/seed/*
+
+      - name: Upload crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crash-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}
+          retention-days: 14
+          if-no-files-found: ignore

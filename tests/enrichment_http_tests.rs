@@ -151,7 +151,7 @@ fn shared_vulnerability_details_fetched_once() {
 
     batch_mock.assert();
     // The second component's record is served from the per-vuln cache.
-    vuln_mock.assert_hits(1);
+    vuln_mock.assert_calls(1);
     assert_eq!(stats.components_with_vulns, 2);
     for component in &components {
         assert_eq!(
@@ -186,8 +186,8 @@ fn cached_component_results_skip_network() {
     let mut components = vec![make_component("lodash", "4.17.20")];
     let stats = enricher.enrich(&mut components).unwrap();
 
-    batch_mock.assert_hits(1);
-    vuln_mock.assert_hits(1);
+    batch_mock.assert_calls(1);
+    vuln_mock.assert_calls(1);
     assert_eq!(stats.cache_hits, 1);
     assert_eq!(stats.api_calls, 0);
     assert_eq!(
@@ -267,7 +267,7 @@ fn failed_hydration_keeps_stub_and_is_not_cached() {
         components[0].vulnerabilities[0].severity,
         Some(Severity::Critical)
     );
-    batch_mock.assert_hits(2);
+    batch_mock.assert_calls(2);
 }
 
 // ============================================================================
@@ -288,7 +288,7 @@ fn querybatch_retries_on_429_then_fails() {
 
     assert!(result.is_err());
     // Initial attempt + 2 retries
-    mock.assert_hits(3);
+    mock.assert_calls(3);
     let err = result.unwrap_err();
     let source = std::error::Error::source(&err).unwrap();
     assert!(source.to_string().contains("429"));
@@ -306,7 +306,7 @@ fn querybatch_recovers_after_server_error_clears() {
     let queries = vec![OsvQuery::from_purl("pkg:npm/lodash@4.17.20".to_string())];
 
     assert!(client.query_batch(&queries).is_err());
-    failing.assert_hits(2);
+    failing.assert_calls(2);
     failing.delete();
 
     server.mock(|when, then| {
@@ -335,7 +335,7 @@ fn querybatch_times_out_and_retries() {
     assert!(result.is_err());
     // Wait for the delayed mock responses to finish before counting hits.
     std::thread::sleep(Duration::from_millis(1200));
-    mock.assert_hits(2);
+    mock.assert_calls(2);
 }
 
 // ============================================================================

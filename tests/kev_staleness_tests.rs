@@ -194,8 +194,8 @@ fn gzip(bytes: &[u8]) -> Vec<u8> {
     use flate2::write::GzEncoder;
     use std::io::Write;
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
-    encoder.write_all(bytes).unwrap();
-    encoder.finish().unwrap()
+    encoder.write_all(bytes).expect("gzip write");
+    encoder.finish().expect("gzip finish")
 }
 
 #[test]
@@ -282,7 +282,7 @@ fn write_sbom(dir: &std::path::Path, name: &str, components: &str) -> PathBuf {
   {components}
 }}"#
     );
-    std::fs::write(&path, body).unwrap();
+    std::fs::write(&path, body).expect("write test SBOM");
     path
 }
 

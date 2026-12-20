@@ -2167,10 +2167,9 @@ mod report_security_tests {
                 "specVersion": "1.5",
                 "version": 1,
                 "components": [
-                    {{"type": "library", "bom-ref": "evil@1.0", "name": "{}", "version": "1.0.0"}}
+                    {{"type": "library", "bom-ref": "evil@1.0", "name": "{XSS_SCRIPT}", "version": "1.0.0"}}
                 ]
-            }}"#,
-            XSS_SCRIPT
+            }}"#
         );
 
         let sbom = parse_sbom_str(&content).unwrap();
@@ -2228,10 +2227,9 @@ mod report_security_tests {
                 "specVersion": "1.5",
                 "version": 1,
                 "components": [
-                    {{"type": "library", "bom-ref": "evil@1.0", "name": "{}", "version": "1.0.0"}}
+                    {{"type": "library", "bom-ref": "evil@1.0", "name": "{MD_PIPE_INJECT}", "version": "1.0.0"}}
                 ]
-            }}"#,
-            MD_PIPE_INJECT
+            }}"#
         );
 
         let sbom = parse_sbom_str(&content).unwrap();
@@ -2256,8 +2254,7 @@ mod report_security_tests {
         // The malicious payload "name|evil|payload" has 2 pipes, which should all be escaped
         assert!(
             escaped_pipe_count >= 2,
-            "Malicious pipes should be escaped: {}",
-            component_line
+            "Malicious pipes should be escaped: {component_line}"
         );
     }
 
@@ -2401,8 +2398,7 @@ mod id_stable_selection_tests {
             let original_id = ids.iter().find(|id| id.value() == original_id_str).unwrap();
             assert!(
                 sbom.components.contains_key(original_id),
-                "Original ID '{}' should still resolve",
-                original_id_str
+                "Original ID '{original_id_str}' should still resolve"
             );
         }
     }
@@ -2447,7 +2443,7 @@ mod id_stable_selection_tests {
 
         // Create many components
         for i in 0..100 {
-            let comp = Component::new(format!("component-{}", i), format!("id-{}", i));
+            let comp = Component::new(format!("component-{i}"), format!("id-{i}"));
             sbom.add_component(comp);
         }
 
@@ -2818,7 +2814,7 @@ mod search_navigation_tests {
         ];
 
         for name in names {
-            let comp = Component::new(name.to_string(), format!("{}-id", name));
+            let comp = Component::new(name.to_string(), format!("{name}-id"));
             sbom.add_component(comp);
         }
 

@@ -51,7 +51,7 @@ proptest! {
         right in "(GPL-2\\.0-only|AGPL-3\\.0-only)",
     ) {
         // OR expression: licensee can choose the most permissive option
-        let expr = LicenseExpression::new(format!("{} OR {}", left, right));
+        let expr = LicenseExpression::new(format!("{left} OR {right}"));
         prop_assert!(expr.is_valid_spdx);
         prop_assert!(expr.is_permissive(), "OR with permissive branch should be permissive");
         prop_assert_eq!(expr.family(), LicenseFamily::Permissive);
@@ -63,7 +63,7 @@ proptest! {
         right in "(GPL-2\\.0-only|AGPL-3\\.0-only)",
     ) {
         // AND expression: all requirements must be met
-        let expr = LicenseExpression::new(format!("{} AND {}", left, right));
+        let expr = LicenseExpression::new(format!("{left} AND {right}"));
         prop_assert!(expr.is_valid_spdx);
         prop_assert!(expr.is_copyleft(), "AND with copyleft branch should be copyleft");
         prop_assert_eq!(expr.family(), LicenseFamily::Copyleft);
@@ -71,7 +71,7 @@ proptest! {
 
     #[test]
     fn noassertion_is_not_valid(prefix in "\\PC{0,20}") {
-        let expr = LicenseExpression::new(format!("{}NOASSERTION{}", prefix, prefix));
+        let expr = LicenseExpression::new(format!("{prefix}NOASSERTION{prefix}"));
         prop_assert!(!expr.is_valid_spdx);
     }
 

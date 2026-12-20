@@ -210,6 +210,6 @@ fn emit_skips_components_without_purl_or_vex_status() {
     assert!(
         json["vulnerabilities"]
             .as_array()
-            .map_or(true, std::vec::Vec::is_empty)
+            .is_none_or(std::vec::Vec::is_empty)
     );
 }

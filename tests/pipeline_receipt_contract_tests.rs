@@ -6,7 +6,7 @@ fn digest(byte: u8) -> Sha256Digest {
         "sha256:{}",
         char::from(byte).to_string().repeat(64)
     ))
-    .unwrap()
+    .expect("valid test digest")
 }
 fn target() -> TargetIdentity {
     TargetIdentity {
@@ -324,25 +324,34 @@ fn aggregate_rejects_any_failed_or_cancelled_and_allows_optional_skipped() {
 }
 
 fn cli_fixtures() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("create tempdir");
     let valid = dir.path().join("valid.json");
     let invalid = dir.path().join("invalid.json");
     let policy_path = dir.path().join("policy.json");
     let receipt_dir = dir.path().join("receipts");
-    fs::create_dir(&receipt_dir).unwrap();
+    fs::create_dir(&receipt_dir).expect("create receipts dir");
     let s = digest(b'a');
     let l = digest(b'b');
     fs::write(
         &valid,
-        serde_json::to_vec(&receipt(s.clone(), l.clone())).unwrap(),
+        serde_json::to_vec(&receipt(s.clone(), l.clone())).expect("serialize receipt"),
     )
-    .unwrap();
-    fs::write(receipt_dir.join("z-valid.json"), fs::read(&valid).unwrap()).unwrap();
-    fs::write(receipt_dir.join("README.txt"), b"ignored").unwrap();
+    .expect("write valid receipt");
+    fs::write(
+        receipt_dir.join("z-valid.json"),
+        fs::read(&valid).expect("read valid receipt"),
+    )
+    .expect("write dir receipt");
+    fs::write(receipt_dir.join("README.txt"), b"ignored").expect("write ignored readme");
     let mut bad = receipt(s.clone(), l.clone());
     bad.promotable = true;
-    fs::write(&invalid, serde_json::to_vec(&bad).unwrap()).unwrap();
-    fs::write(&policy_path, serde_json::to_vec(&policy(s, l)).unwrap()).unwrap();
+    fs::write(&invalid, serde_json::to_vec(&bad).expect("serialize bad"))
+        .expect("write invalid receipt");
+    fs::write(
+        &policy_path,
+        serde_json::to_vec(&policy(s, l)).expect("serialize policy"),
+    )
+    .expect("write policy");
     (dir, valid, invalid, policy_path, receipt_dir)
 }
 
@@ -350,7 +359,7 @@ fn cli_run(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_sbom-tools"))
         .args(args)
         .output()
-        .unwrap()
+        .expect("run sbom-tools")
 }
 
 #[test]
@@ -485,8 +494,8 @@ fn readable_shape_errors_are_verdicts_in_receipts_and_policies() {
 /// Splice a duplicate key into serialized JSON right after the first `{`
 /// following `anchor` (or the document start when `anchor` is empty).
 fn with_duplicate_key(json: &str, anchor: &str, member: &str) -> String {
-    let at = json.find(anchor).unwrap() + anchor.len();
-    let brace = at + json[at..].find('{').unwrap() + 1;
+    let at = json.find(anchor).expect("anchor in JSON") + anchor.len();
+    let brace = at + json[at..].find('{').expect("opening brace after anchor") + 1;
     format!("{}{member},{}", &json[..brace], &json[brace..])
 }
 
