@@ -53,9 +53,7 @@ pub use custom_rules::{
     RulesSummary,
 };
 pub use ecosystem_config::{
-    ConfigError, CustomEquivalence, CustomRules, EcosystemConfig, EcosystemRulesConfig,
-    GlobalSettings, GroupMigration, ImportMapping, NormalizationConfig, PackageGroup,
-    ScopeHandling, SecurityConfig, TyposquatEntry, VersionSpec, VersioningConfig,
+    ConfigError, EcosystemConfig, EcosystemRulesConfig, NormalizationConfig, ScopeHandling,
 };
 pub use index::{
     BatchCandidateConfig, BatchCandidateGenerator, BatchCandidateResult, BatchCandidateStats,
@@ -126,6 +124,13 @@ impl FuzzyMatcher {
     #[must_use]
     pub const fn config(&self) -> &FuzzyMatchConfig {
         &self.config
+    }
+
+    /// Use the given ecosystem rules to decide when two names are equal
+    /// under their ecosystem's normalisation, instead of the built-in ones.
+    pub fn with_ecosystem_rules(mut self, rules: EcosystemRules) -> Self {
+        self.ecosystem_rules = rules;
+        self
     }
 
     /// Create a matcher with a custom alias table

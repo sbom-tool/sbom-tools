@@ -444,7 +444,9 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--fail-on-kev` | Exit with code 6 if an introduced vulnerability is in CISA's KEV catalog (implies `--kev` enrichment) |
 | `--fail-on-ml-regression` | Exit with code 7 if a supported numeric ML metric regresses |
 | `--graph-diff` | Enable dependency graph structure diffing |
-| `--ecosystem-rules <path>` | Load custom per-ecosystem normalization rules |
+| `--ecosystem-rules <path>` | Change the per-ecosystem name normalization rules (see [Ecosystem rules](#ecosystem-rules)) |
+| `--no-ecosystem-rules` | Compare names as written, without per-ecosystem normalization |
+| `--matching-rules <path>` | Declare equivalent and excluded components (see [Ecosystem rules](#ecosystem-rules)) |
 | `--fuzzy-preset <preset>` | Matching preset: `strict` (default), `balanced`, `permissive` |
 | `--enrich-vulns` | Query OSV/KEV databases for vulnerability data |
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |
@@ -1201,14 +1203,28 @@ metric, previous value, and new value.
 
 ## Configuration
 
-sbom-tools looks for configuration in the following order:
+### Ecosystem rules
 
-1. CLI argument: `--ecosystem-rules <path>`
-2. Environment variable: `SBOM_TOOLS_ECOSYSTEM_RULES`
-3. Project local: `.sbom-tools/ecosystem-rules.yaml`
-4. User config: `~/.config/sbom-tools/ecosystem-rules.yaml`
+Ecosystem rules decide when two spellings are one package name: `python_dateutil` and `python-dateutil` on PyPI, `k8s.io/klog` and `k8s.io/klog/v2` in Go. A pair of names that are equal under these rules is matched as one component. The rules are built in; a rules file changes them. Name the file with one of (first one wins):
 
-See [`examples/ecosystem-rules.yaml`](examples/ecosystem-rules.yaml) for a full configuration example covering per-ecosystem normalization, aliases, matching presets, and enrichment settings.
+1. `--ecosystem-rules <path>` (`diff`)
+2. the `SBOM_TOOLS_ECOSYSTEM_RULES` environment variable (`diff`)
+
+No other location is searched. Each setting in the file replaces the built-in value of that setting, and everything the file leaves out keeps it. The file sets name normalisation only; an unknown key, or a section the format does not have, is an error. [`examples/ecosystem-rules.yaml`](examples/ecosystem-rules.yaml) spells out the built-in rules.
+
+`--no-ecosystem-rules` (or `ecosystem_rules.disabled: true`) switches the step off: names are then compared as written, by the fuzzy matcher alone.
+
+To declare that two differently named packages are the same one, use a matching rules file (`--matching-rules <path>`) instead:
+
+```yaml
+equivalences:
+  - name: "Log4j family"
+    canonical: "pkg:maven/org.apache.logging.log4j/log4j-core"
+    aliases:
+      - "pkg:maven/org.apache.logging.log4j/log4j-api"
+exclusions:
+  - "pkg:maven/junit/junit"
+```
 
 ### Matching presets
 

@@ -762,6 +762,25 @@ impl MatchingConfig {
     }
 }
 
+/// The matcher configuration a command runs with: the preset, the custom
+/// threshold and the ecosystem-rules switch.
+///
+/// Every command that diffs builds its matcher here, so that a setting
+/// cannot apply to one command and be ignored by another. `diff` used to be
+/// the only command that applied `matching.threshold`, and no command
+/// applied `ecosystem_rules.disabled`.
+#[must_use]
+pub fn matcher_config(
+    matching: &MatchingConfig,
+    ecosystem_rules: &EcosystemRulesConfig,
+) -> FuzzyMatchConfig {
+    let mut config = matching.to_fuzzy_config();
+    if ecosystem_rules.disabled {
+        config.use_ecosystem_rules = false;
+    }
+    config
+}
+
 /// Filtering options for diff results
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
@@ -1346,6 +1365,27 @@ impl DiffConfigBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matcher_config_applies_the_threshold_and_the_ecosystem_switch() {
+        let rules_on = EcosystemRulesConfig::default();
+        let rules_off = EcosystemRulesConfig {
+            disabled: true,
+            ..EcosystemRulesConfig::default()
+        };
+        let preset_only = MatchingConfig::default();
+        let custom = MatchingConfig {
+            threshold: Some(0.5),
+            ..MatchingConfig::default()
+        };
+
+        let plain = matcher_config(&preset_only, &rules_on);
+        assert!(plain.use_ecosystem_rules);
+        assert!((plain.threshold - FuzzyMatchConfig::default().threshold).abs() < f64::EPSILON);
+
+        assert!((matcher_config(&custom, &rules_on).threshold - 0.5).abs() < f64::EPSILON);
+        assert!(!matcher_config(&preset_only, &rules_off).use_ecosystem_rules);
+    }
 
     #[test]
     fn theme_name_serde_roundtrip() {

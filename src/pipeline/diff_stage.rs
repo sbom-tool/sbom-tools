@@ -117,7 +117,7 @@ pub fn compute_diff(
     new_sbom: &NormalizedSbom,
 ) -> Result<DiffResult> {
     let quiet = config.behavior.quiet;
-    let fuzzy_config = config.matching.to_fuzzy_config();
+    let fuzzy_config = crate::config::matcher_config(&config.matching, &config.ecosystem_rules);
 
     // Reject unknown filter values before doing any work. Callers that want
     // to fail before parsing validate earlier as well; this is the backstop
@@ -126,7 +126,7 @@ pub fn compute_diff(
 
     // Load matching rules if specified
     let matching_rules = load_matching_rules(config)?;
-    check_ecosystem_rules_file(config)?;
+    let ecosystem_rules = load_ecosystem_rules(&config.ecosystem_rules)?;
 
     if !quiet {
         tracing::info!("Computing semantic diff...");
@@ -136,6 +136,10 @@ pub fn compute_diff(
     let mut engine = DiffEngine::new()
         .with_fuzzy_config(fuzzy_config.clone())
         .include_unchanged(config.matching.include_unchanged);
+
+    if let Some(rules) = ecosystem_rules {
+        engine = engine.with_ecosystem_rules(rules);
+    }
 
     // Enable graph-aware diffing if requested
     if config.graph_diff.enabled {
@@ -267,24 +271,27 @@ fn load_matching_rules(config: &DiffConfig) -> Result<Option<MatchingRulesConfig
     )
 }
 
-/// Stop the run when the ecosystem rules file it names cannot be loaded.
+/// Load the ecosystem rules file a run names, if it names one.
 ///
-/// The file's settings are not applied by the matcher yet, so this checks
-/// only that the file exists and parses: a mistyped path or a malformed file
-/// is reported now instead of being ignored in silence.
-fn check_ecosystem_rules_file(config: &DiffConfig) -> Result<()> {
-    if config.ecosystem_rules.disabled {
-        return Ok(());
+/// `None` means the built-in rules: no file is named, or ecosystem rules are
+/// switched off altogether (`--no-ecosystem-rules`), in which case the file
+/// is not read. A file that is named and cannot be loaded stops the run.
+pub(crate) fn load_ecosystem_rules(
+    config: &crate::config::EcosystemRulesConfig,
+) -> Result<Option<crate::matching::EcosystemRules>> {
+    if config.disabled {
+        return Ok(None);
     }
-    if let Some(path) = &config.ecosystem_rules.config_file {
-        crate::matching::EcosystemRulesConfig::from_file(path).map_err(|e| {
-            anyhow::anyhow!(
-                "failed to load the --ecosystem-rules file {}: {e}",
-                path.display()
-            )
-        })?;
-    }
-    Ok(())
+    let Some(path) = &config.config_file else {
+        return Ok(None);
+    };
+    let rules = crate::matching::EcosystemRules::from_file(path).map_err(|e| {
+        anyhow::anyhow!(
+            "failed to load the --ecosystem-rules file {}: {e}",
+            path.display()
+        )
+    })?;
+    Ok(Some(rules))
 }
 
 /// Print match explanations for modified components to STDERR.

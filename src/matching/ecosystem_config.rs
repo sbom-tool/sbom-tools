@@ -1,763 +1,276 @@
-//! Ecosystem-specific configuration for package matching rules.
+//! Per-ecosystem name normalisation: the built-in rules and the rules file.
 //!
-//! This module provides configurable rules for normalizing and matching
-//! package names across different ecosystems (npm, `PyPI`, Cargo, Maven, etc.).
+//! Two names are one package when their ecosystem's normalisation makes them
+//! equal: `python_dateutil` and `python-dateutil` on `PyPI`, `k8s.io/klog`
+//! and `k8s.io/klog/v2` in Go. This module holds those rules. They are built
+//! in, and a rules file (`--ecosystem-rules`) changes them.
 //!
-//! Configuration can be loaded from YAML files or use built-in defaults.
+//! A rules file sets normalisation and nothing else. Each setting it names
+//! replaces the built-in value of that setting; everything it leaves out
+//! keeps the built-in value:
+//!
+//! ```yaml
+//! version: "1.0"
+//! ecosystems:
+//!   golang:
+//!     normalization:
+//!       strip_version_suffix: false
+//! ```
+//!
+//! To declare that two differently named packages are the same one, use a
+//! matching rules file (`--matching-rules`) instead.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::Path;
 
-/// Root configuration for ecosystem rules
-#[derive(Debug, Clone, Deserialize, Serialize)]
+/// The format version this module reads.
+const VERSION: &str = "1.0";
+
+/// Name normalisation for every ecosystem that has rules.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EcosystemRulesConfig {
-    /// Configuration format version
-    #[serde(default = "default_version")]
-    pub version: String,
-
-    /// Global settings
-    #[serde(default)]
-    pub settings: GlobalSettings,
-
-    /// Per-ecosystem configuration
-    #[serde(default)]
+    /// Per-ecosystem rules, keyed by the lowercase ecosystem name (`pypi`,
+    /// `npm`, `golang`, ...).
     pub ecosystems: HashMap<String, EcosystemConfig>,
-
-    /// Cross-ecosystem package mappings (concept -> ecosystem -> package)
-    #[serde(default)]
-    pub cross_ecosystem: HashMap<String, HashMap<String, Option<String>>>,
-
-    /// Custom organization-specific rules
-    #[serde(default)]
-    pub custom_rules: CustomRules,
 }
 
-fn default_version() -> String {
-    "1.0".to_string()
-}
-
-/// Global settings that apply across all ecosystems
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct GlobalSettings {
-    /// Default case sensitivity for ecosystems without explicit setting
-    #[serde(default)]
-    pub case_sensitive_default: bool,
-
-    /// Whether to normalize unicode characters
-    #[serde(default = "default_true")]
-    pub normalize_unicode: bool,
-
-    /// Enable security checks (typosquat detection, suspicious patterns)
-    #[serde(default = "default_true")]
-    pub enable_security_checks: bool,
-}
-
-impl Default for GlobalSettings {
-    fn default() -> Self {
-        Self {
-            case_sensitive_default: false,
-            normalize_unicode: true,
-            enable_security_checks: true,
-        }
-    }
-}
-
-const fn default_true() -> bool {
-    true
-}
-
-/// Configuration for a specific ecosystem
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+/// The rules of one ecosystem.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EcosystemConfig {
-    /// Name normalization settings
-    #[serde(default)]
+    /// How names of this ecosystem are normalised before comparison.
     pub normalization: NormalizationConfig,
-
-    /// Prefixes to strip for fuzzy matching
-    #[serde(default)]
-    pub strip_prefixes: Vec<String>,
-
-    /// Suffixes to strip for fuzzy matching
-    #[serde(default)]
-    pub strip_suffixes: Vec<String>,
-
-    /// Known package aliases (canonical -> aliases)
-    #[serde(default)]
-    pub aliases: HashMap<String, Vec<String>>,
-
-    /// Package groups (for monorepos)
-    #[serde(default)]
-    pub package_groups: HashMap<String, PackageGroup>,
-
-    /// Version handling configuration
-    #[serde(default)]
-    pub versioning: VersioningConfig,
-
-    /// Security-related configuration
-    #[serde(default)]
-    pub security: SecurityConfig,
-
-    /// Import path mappings (for Go, etc.)
-    #[serde(default)]
-    pub import_mappings: Vec<ImportMapping>,
-
-    /// Group/namespace migrations (for Maven javax->jakarta, etc.)
-    #[serde(default)]
-    pub group_migrations: Vec<GroupMigration>,
 }
 
-/// Name normalization configuration
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+/// How the names of one ecosystem are normalised before comparison.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NormalizationConfig {
-    /// Whether name matching is case-sensitive
-    #[serde(default)]
+    /// Whether names differing only in case are different names.
     pub case_sensitive: bool,
 
-    /// Characters that should be treated as equivalent
-    /// e.g., `["-", "_", "."]` means foo-bar == `foo_bar` == foo.bar
-    #[serde(default)]
+    /// Groups of strings that are the same in a name. Every later member of
+    /// a group is replaced by the first: `["-", "_", "."]` turns `_` and `.`
+    /// into `-`.
     pub equivalent_chars: Vec<Vec<String>>,
 
-    /// Whether to collapse repeated separators
-    #[serde(default)]
+    /// Whether a run of separators (`-`, `_`, `.`) counts as one, and
+    /// separators at either end are dropped.
     pub collapse_separators: bool,
 
-    /// Whether to use full coordinate (groupId:artifactId for Maven)
-    #[serde(default)]
-    pub use_full_coordinate: bool,
-
-    /// Whether to strip version suffix from module path (Go /v2, /v3)
-    #[serde(default)]
+    /// Whether a trailing Go major-version element (`/v2`, `/v3`, ...) is
+    /// dropped, so that a module is the same package across major versions.
     pub strip_version_suffix: bool,
 
-    /// How to handle scoped packages (npm @scope/name)
-    #[serde(default)]
+    /// How a scoped name (`@scope/name`) is normalised.
     pub scope_handling: ScopeHandling,
 }
 
-/// How to handle scoped package names
-#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+/// How a scoped package name (`@scope/name`) is normalised.
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ScopeHandling {
-    /// Lowercase everything
+    /// Lowercase the scope and the name.
     #[default]
     Lowercase,
-    /// Preserve case in scope, lowercase name
+    /// Lowercase the scope and the name. The same as `lowercase`: the value
+    /// is read for files that already use it.
     PreserveScopeCase,
-    /// Preserve all case
+    /// Leave the scope and the name as they are.
     PreserveCase,
 }
 
-/// Package group definition (for monorepos)
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-pub struct PackageGroup {
-    /// Canonical package name
-    pub canonical: String,
-
-    /// Member packages (can use glob patterns like "@babel/*")
+/// The rules file as written: every setting is optional, and an unknown key
+/// is an error rather than a setting that silently does nothing.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RulesFile {
+    version: Option<String>,
     #[serde(default)]
-    pub members: Vec<String>,
+    ecosystems: HashMap<String, EcosystemFile>,
 }
 
-/// Version handling configuration
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct VersioningConfig {
-    /// Version specification type
-    #[serde(default = "default_semver")]
-    pub spec: VersionSpec,
-
-    /// Pre-release identifier tags
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EcosystemFile {
     #[serde(default)]
-    pub prerelease_tags: Vec<String>,
-
-    /// Qualifier ordering (for Maven)
-    #[serde(default)]
-    pub qualifier_order: Vec<String>,
+    normalization: NormalizationFile,
 }
 
-const fn default_semver() -> VersionSpec {
-    VersionSpec::Semver
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NormalizationFile {
+    case_sensitive: Option<bool>,
+    equivalent_chars: Option<Vec<Vec<String>>>,
+    collapse_separators: Option<bool>,
+    strip_version_suffix: Option<bool>,
+    scope_handling: Option<ScopeHandling>,
 }
 
-impl Default for VersioningConfig {
-    fn default() -> Self {
-        Self {
-            spec: VersionSpec::Semver,
-            prerelease_tags: vec![],
-            qualifier_order: vec![],
-        }
-    }
-}
+/// Sections an ecosystem rules file could hold before the format was cut
+/// down to normalisation. None of them was ever applied to matching, so a
+/// file that still has one is refused: accepting it would keep promising a
+/// behaviour that does not exist.
+const REMOVED_TOP_LEVEL: &[&str] = &["settings", "cross_ecosystem", "custom_rules"];
+const REMOVED_PER_ECOSYSTEM: &[&str] = &[
+    "strip_prefixes",
+    "strip_suffixes",
+    "aliases",
+    "package_groups",
+    "versioning",
+    "security",
+    "import_mappings",
+    "group_migrations",
+];
+const REMOVED_NORMALIZATION: &[&str] = &["use_full_coordinate"];
 
-/// Version specification type
-#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum VersionSpec {
-    /// Semantic Versioning (npm, cargo, nuget)
-    #[default]
-    Semver,
-    /// PEP 440 (Python)
-    Pep440,
-    /// Maven versioning
-    Maven,
-    /// `RubyGems` versioning
-    Rubygems,
-    /// Go module versioning
-    Gomod,
-    /// Generic/unknown
-    Generic,
-}
-
-/// Security-related configuration
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-pub struct SecurityConfig {
-    /// Known typosquat packages
-    #[serde(default)]
-    pub known_typosquats: Vec<TyposquatEntry>,
-
-    /// Regex patterns for suspicious package names
-    #[serde(default)]
-    pub suspicious_patterns: Vec<String>,
-
-    /// Known malicious packages to warn about
-    #[serde(default)]
-    pub known_malicious: Vec<String>,
-}
-
-/// Typosquat package mapping
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct TyposquatEntry {
-    /// The malicious/typosquat package name
-    pub malicious: String,
-
-    /// The legitimate package it mimics
-    pub legitimate: String,
-
-    /// Optional description of the typosquat
-    #[serde(default)]
-    pub description: Option<String>,
-}
-
-/// Import path mapping (for Go modules)
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct ImportMapping {
-    /// Pattern to match (glob-style)
-    pub pattern: String,
-
-    /// Type of import (github, `stdlib_extension`, etc.)
-    #[serde(rename = "type")]
-    pub mapping_type: String,
-}
-
-/// Group/namespace migration (e.g., javax -> jakarta)
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct GroupMigration {
-    /// Pattern to match (can use wildcards)
-    pub from: String,
-
-    /// Replacement pattern
-    pub to: String,
-
-    /// Optional version threshold (migration applies after this version)
-    #[serde(default)]
-    pub after_version: Option<String>,
-}
-
-/// Custom organization-specific rules
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-pub struct CustomRules {
-    /// Internal package prefixes to recognize
-    #[serde(default)]
-    pub internal_prefixes: Vec<String>,
-
-    /// Custom equivalence mappings
-    #[serde(default)]
-    pub equivalences: Vec<CustomEquivalence>,
-
-    /// Packages to always ignore in diffs
-    #[serde(default)]
-    pub ignored_packages: Vec<String>,
-}
-
-/// Custom equivalence mapping
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct CustomEquivalence {
-    /// Canonical package identifier
-    pub canonical: String,
-
-    /// Aliases that should map to canonical
-    pub aliases: Vec<String>,
-
-    /// Whether version must match for equivalence
-    #[serde(default)]
-    pub version_sensitive: bool,
+#[derive(Clone, Copy)]
+enum Format {
+    Yaml,
+    Json,
 }
 
 impl EcosystemRulesConfig {
-    /// Create a new empty configuration
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            version: default_version(),
-            settings: GlobalSettings::default(),
-            ecosystems: HashMap::new(),
-            cross_ecosystem: HashMap::new(),
-            custom_rules: CustomRules::default(),
-        }
-    }
-
-    /// Create configuration with built-in defaults
+    /// The built-in rules.
     #[must_use]
     pub fn builtin() -> Self {
-        let mut config = Self::new();
-        config.load_builtin_rules();
-        config
-    }
-
-    /// Load configuration from a YAML string
-    pub fn from_yaml(yaml: &str) -> Result<Self, serde_yaml_ng::Error> {
-        serde_yaml_ng::from_str(yaml)
-    }
-
-    /// Load configuration from a JSON string
-    pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str(json)
-    }
-
-    /// Load configuration from a file (auto-detects format)
-    pub fn from_file(path: &Path) -> Result<Self, ConfigError> {
-        let content = std::fs::read_to_string(path).map_err(ConfigError::Io)?;
-
-        let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-
-        match extension.to_lowercase().as_str() {
-            "yaml" | "yml" => Self::from_yaml(&content).map_err(ConfigError::Yaml),
-            "json" => Self::from_json(&content).map_err(ConfigError::Json),
-            _ => {
-                // Try YAML first, then JSON
-                Self::from_yaml(&content)
-                    .map_err(ConfigError::Yaml)
-                    .or_else(|_| Self::from_json(&content).map_err(ConfigError::Json))
-            }
-        }
-    }
-
-    /// Load configuration with precedence from multiple locations
-    pub fn load_with_precedence(paths: &[&str]) -> Result<Self, ConfigError> {
-        for path_str in paths {
-            let path = if path_str.starts_with('~') {
-                if let Some(home) = dirs::home_dir() {
-                    home.join(&path_str[2..])
-                } else {
-                    continue;
-                }
-            } else {
-                Path::new(path_str).to_path_buf()
-            };
-
-            if path.exists() {
-                return Self::from_file(&path);
-            }
-        }
-
-        // No config file found, use built-in defaults
-        Ok(Self::builtin())
-    }
-
-    /// Load built-in ecosystem rules
-    fn load_builtin_rules(&mut self) {
-        // PyPI rules
-        self.ecosystems.insert(
-            "pypi".to_string(),
-            EcosystemConfig {
-                normalization: NormalizationConfig {
-                    case_sensitive: false,
-                    equivalent_chars: vec![vec!["-".to_string(), "_".to_string(), ".".to_string()]],
+        let separators = |members: &[&str]| vec![members.iter().map(ToString::to_string).collect()];
+        let rules = [
+            (
+                "pypi",
+                NormalizationConfig {
+                    equivalent_chars: separators(&["-", "_", "."]),
                     collapse_separators: true,
-                    ..Default::default()
+                    ..NormalizationConfig::default()
                 },
-                strip_prefixes: vec!["python-".to_string(), "py-".to_string(), "lib".to_string()],
-                strip_suffixes: vec![
-                    "-python".to_string(),
-                    "-py".to_string(),
-                    "-py3".to_string(),
-                    "-lib".to_string(),
-                ],
-                aliases: Self::pypi_aliases(),
-                versioning: VersioningConfig {
-                    spec: VersionSpec::Pep440,
-                    prerelease_tags: vec![
-                        "a".to_string(),
-                        "b".to_string(),
-                        "rc".to_string(),
-                        "alpha".to_string(),
-                        "beta".to_string(),
-                        "dev".to_string(),
-                        "post".to_string(),
-                    ],
-                    ..Default::default()
-                },
-                security: SecurityConfig {
-                    known_typosquats: vec![
-                        TyposquatEntry {
-                            malicious: "python-dateutils".to_string(),
-                            legitimate: "python-dateutil".to_string(),
-                            description: Some("Common typosquat".to_string()),
-                        },
-                        TyposquatEntry {
-                            malicious: "request".to_string(),
-                            legitimate: "requests".to_string(),
-                            description: Some("Missing 's' typosquat".to_string()),
-                        },
-                    ],
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-        );
-
-        // npm rules
-        self.ecosystems.insert(
-            "npm".to_string(),
-            EcosystemConfig {
-                normalization: NormalizationConfig {
-                    case_sensitive: false,
+            ),
+            (
+                "npm",
+                NormalizationConfig {
                     scope_handling: ScopeHandling::PreserveScopeCase,
-                    ..Default::default()
+                    ..NormalizationConfig::default()
                 },
-                strip_prefixes: vec!["node-".to_string(), "@types/".to_string()],
-                strip_suffixes: vec!["-js".to_string(), ".js".to_string(), "-node".to_string()],
-                package_groups: Self::npm_package_groups(),
-                versioning: VersioningConfig {
-                    spec: VersionSpec::Semver,
-                    prerelease_tags: vec![
-                        "alpha".to_string(),
-                        "beta".to_string(),
-                        "rc".to_string(),
-                        "next".to_string(),
-                        "canary".to_string(),
-                    ],
-                    ..Default::default()
+            ),
+            (
+                "cargo",
+                NormalizationConfig {
+                    equivalent_chars: separators(&["_", "-"]),
+                    ..NormalizationConfig::default()
                 },
-                security: SecurityConfig {
-                    suspicious_patterns: vec![
-                        r"^[a-z]{1,2}$".to_string(), // Very short names
-                    ],
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-        );
-
-        // Cargo rules
-        self.ecosystems.insert(
-            "cargo".to_string(),
-            EcosystemConfig {
-                normalization: NormalizationConfig {
-                    case_sensitive: false,
-                    // Replace "-" with "_" (target is first, source is second)
-                    equivalent_chars: vec![vec!["_".to_string(), "-".to_string()]],
-                    ..Default::default()
-                },
-                strip_prefixes: vec!["rust-".to_string(), "lib".to_string()],
-                strip_suffixes: vec!["-rs".to_string(), "-rust".to_string()],
-                versioning: VersioningConfig {
-                    spec: VersionSpec::Semver,
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-        );
-
-        // Maven rules
-        self.ecosystems.insert(
-            "maven".to_string(),
-            EcosystemConfig {
-                normalization: NormalizationConfig {
+            ),
+            (
+                "maven",
+                NormalizationConfig {
                     case_sensitive: true,
-                    use_full_coordinate: true,
-                    ..Default::default()
+                    ..NormalizationConfig::default()
                 },
-                group_migrations: vec![GroupMigration {
-                    from: "javax.*".to_string(),
-                    to: "jakarta.*".to_string(),
-                    after_version: Some("9".to_string()),
-                }],
-                versioning: VersioningConfig {
-                    spec: VersionSpec::Maven,
-                    qualifier_order: vec![
-                        "alpha".to_string(),
-                        "beta".to_string(),
-                        "milestone".to_string(),
-                        "rc".to_string(),
-                        "snapshot".to_string(),
-                        "final".to_string(),
-                        "ga".to_string(),
-                        "sp".to_string(),
-                    ],
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-        );
-
-        // Go rules
-        self.ecosystems.insert(
-            "golang".to_string(),
-            EcosystemConfig {
-                normalization: NormalizationConfig {
+            ),
+            (
+                "golang",
+                NormalizationConfig {
                     case_sensitive: true,
                     strip_version_suffix: true,
-                    ..Default::default()
+                    ..NormalizationConfig::default()
                 },
-                import_mappings: vec![
-                    ImportMapping {
-                        pattern: "github.com/*/*".to_string(),
-                        mapping_type: "github".to_string(),
-                    },
-                    ImportMapping {
-                        pattern: "golang.org/x/*".to_string(),
-                        mapping_type: "stdlib_extension".to_string(),
-                    },
-                ],
-                versioning: VersioningConfig {
-                    spec: VersionSpec::Gomod,
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-        );
-
-        // NuGet rules
-        self.ecosystems.insert(
-            "nuget".to_string(),
-            EcosystemConfig {
-                normalization: NormalizationConfig {
-                    case_sensitive: false,
-                    ..Default::default()
-                },
-                versioning: VersioningConfig {
-                    spec: VersionSpec::Semver,
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-        );
-
-        // RubyGems rules
-        self.ecosystems.insert(
-            "rubygems".to_string(),
-            EcosystemConfig {
-                normalization: NormalizationConfig {
+            ),
+            ("nuget", NormalizationConfig::default()),
+            (
+                "rubygems",
+                NormalizationConfig {
                     case_sensitive: true,
-                    ..Default::default()
+                    ..NormalizationConfig::default()
                 },
-                strip_prefixes: vec!["ruby-".to_string()],
-                strip_suffixes: vec!["-ruby".to_string(), "-rb".to_string()],
-                versioning: VersioningConfig {
-                    spec: VersionSpec::Rubygems,
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-        );
-
-        // Composer (PHP) rules
-        self.ecosystems.insert(
-            "composer".to_string(),
-            EcosystemConfig {
-                normalization: NormalizationConfig {
-                    case_sensitive: false,
-                    use_full_coordinate: true,
-                    ..Default::default()
-                },
-                versioning: VersioningConfig {
-                    spec: VersionSpec::Semver,
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-        );
-
-        // Cross-ecosystem mappings
-        self.load_cross_ecosystem_mappings();
+            ),
+            ("composer", NormalizationConfig::default()),
+        ];
+        Self {
+            ecosystems: rules
+                .into_iter()
+                .map(|(name, normalization)| (name.to_string(), EcosystemConfig { normalization }))
+                .collect(),
+        }
     }
 
-    /// `PyPI` known aliases
-    fn pypi_aliases() -> HashMap<String, Vec<String>> {
-        let mut aliases = HashMap::new();
-        aliases.insert(
-            "pillow".to_string(),
-            vec!["PIL".to_string(), "python-pillow".to_string()],
-        );
-        aliases.insert(
-            "scikit-learn".to_string(),
-            vec!["sklearn".to_string(), "scikit_learn".to_string()],
-        );
-        aliases.insert(
-            "beautifulsoup4".to_string(),
-            vec![
-                "bs4".to_string(),
-                "BeautifulSoup".to_string(),
-                "beautifulsoup".to_string(),
-            ],
-        );
-        aliases.insert(
-            "pyyaml".to_string(),
-            vec!["yaml".to_string(), "PyYAML".to_string()],
-        );
-        aliases.insert(
-            "opencv-python".to_string(),
-            vec![
-                "cv2".to_string(),
-                "opencv-python-headless".to_string(),
-                "opencv".to_string(),
-            ],
-        );
-        aliases.insert("python-dateutil".to_string(), vec!["dateutil".to_string()]);
-        aliases.insert("attrs".to_string(), vec!["attr".to_string()]);
-        aliases.insert(
-            "importlib-metadata".to_string(),
-            vec!["importlib_metadata".to_string()],
-        );
-        aliases.insert(
-            "typing-extensions".to_string(),
-            vec!["typing_extensions".to_string()],
-        );
-        aliases
+    /// The built-in rules with the settings of a YAML rules file applied.
+    pub fn from_yaml(yaml: &str) -> Result<Self, ConfigError> {
+        Self::parse(yaml, Format::Yaml)
     }
 
-    /// npm package groups
-    fn npm_package_groups() -> HashMap<String, PackageGroup> {
-        let mut groups = HashMap::new();
-        groups.insert(
-            "lodash".to_string(),
-            PackageGroup {
-                canonical: "lodash".to_string(),
-                members: vec![
-                    "lodash-es".to_string(),
-                    "lodash.merge".to_string(),
-                    "lodash.get".to_string(),
-                    "lodash.set".to_string(),
-                    "lodash.clonedeep".to_string(),
-                ],
-            },
-        );
-        groups.insert(
-            "babel".to_string(),
-            PackageGroup {
-                canonical: "@babel/core".to_string(),
-                members: vec!["@babel/*".to_string()],
-            },
-        );
-        groups.insert(
-            "react".to_string(),
-            PackageGroup {
-                canonical: "react".to_string(),
-                members: vec![
-                    "react-dom".to_string(),
-                    "react-router".to_string(),
-                    "react-redux".to_string(),
-                ],
-            },
-        );
-        groups
+    /// The built-in rules with the settings of a JSON rules file applied.
+    pub fn from_json(json: &str) -> Result<Self, ConfigError> {
+        Self::parse(json, Format::Json)
     }
 
-    /// Load cross-ecosystem package mappings
-    fn load_cross_ecosystem_mappings(&mut self) {
-        // YAML parsing libraries
-        let mut yaml_mapping = HashMap::new();
-        yaml_mapping.insert("pypi".to_string(), Some("pyyaml".to_string()));
-        yaml_mapping.insert("npm".to_string(), Some("js-yaml".to_string()));
-        yaml_mapping.insert("cargo".to_string(), Some("serde_yaml".to_string()));
-        yaml_mapping.insert("golang".to_string(), Some("gopkg.in/yaml.v3".to_string()));
-        yaml_mapping.insert("rubygems".to_string(), Some("psych".to_string()));
-        self.cross_ecosystem
-            .insert("yaml_parsing".to_string(), yaml_mapping);
-
-        // JSON parsing libraries
-        let mut json_mapping = HashMap::new();
-        json_mapping.insert("pypi".to_string(), None); // stdlib
-        json_mapping.insert("npm".to_string(), None); // native
-        json_mapping.insert("cargo".to_string(), Some("serde_json".to_string()));
-        json_mapping.insert("golang".to_string(), None); // encoding/json stdlib
-        self.cross_ecosystem
-            .insert("json_parsing".to_string(), json_mapping);
-
-        // HTTP client libraries
-        let mut http_mapping = HashMap::new();
-        http_mapping.insert("pypi".to_string(), Some("requests".to_string()));
-        http_mapping.insert("npm".to_string(), Some("axios".to_string()));
-        http_mapping.insert("cargo".to_string(), Some("reqwest".to_string()));
-        http_mapping.insert("golang".to_string(), None); // net/http stdlib
-        http_mapping.insert("rubygems".to_string(), Some("faraday".to_string()));
-        self.cross_ecosystem
-            .insert("http_client".to_string(), http_mapping);
-
-        // Testing frameworks
-        let mut test_mapping = HashMap::new();
-        test_mapping.insert("pypi".to_string(), Some("pytest".to_string()));
-        test_mapping.insert("npm".to_string(), Some("jest".to_string()));
-        test_mapping.insert("cargo".to_string(), None); // built-in
-        test_mapping.insert("golang".to_string(), None); // testing stdlib
-        test_mapping.insert("rubygems".to_string(), Some("rspec".to_string()));
-        self.cross_ecosystem
-            .insert("testing".to_string(), test_mapping);
+    /// The built-in rules with the settings of a rules file applied. The
+    /// format follows the extension (`.json`, otherwise YAML).
+    pub fn from_file(path: &Path) -> Result<Self, ConfigError> {
+        let content = std::fs::read_to_string(path).map_err(ConfigError::Io)?;
+        let is_json = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+        Self::parse(&content, if is_json { Format::Json } else { Format::Yaml })
     }
 
-    /// Get configuration for a specific ecosystem
+    fn parse(content: &str, format: Format) -> Result<Self, ConfigError> {
+        // Read the document untyped first, to name the sections that are no
+        // longer part of the format before the typed read rejects them one
+        // unknown key at a time.
+        let document: serde_json::Value = match format {
+            Format::Yaml => serde_yaml_ng::from_str(content).map_err(ConfigError::Yaml)?,
+            Format::Json => serde_json::from_str(content).map_err(ConfigError::Json)?,
+        };
+        let removed = removed_sections(&document);
+        if !removed.is_empty() {
+            return Err(ConfigError::Unsupported(removed));
+        }
+
+        let file: RulesFile = match format {
+            Format::Yaml => serde_yaml_ng::from_str(content).map_err(ConfigError::Yaml)?,
+            Format::Json => serde_json::from_str(content).map_err(ConfigError::Json)?,
+        };
+        if let Some(version) = &file.version
+            && version != VERSION
+        {
+            return Err(ConfigError::Version(version.clone()));
+        }
+
+        let mut config = Self::builtin();
+        for (name, ecosystem) in file.ecosystems {
+            let target = &mut config
+                .ecosystems
+                .entry(name.to_lowercase())
+                .or_default()
+                .normalization;
+            let NormalizationFile {
+                case_sensitive,
+                equivalent_chars,
+                collapse_separators,
+                strip_version_suffix,
+                scope_handling,
+            } = ecosystem.normalization;
+            if let Some(value) = case_sensitive {
+                target.case_sensitive = value;
+            }
+            if let Some(value) = equivalent_chars {
+                target.equivalent_chars = value;
+            }
+            if let Some(value) = collapse_separators {
+                target.collapse_separators = value;
+            }
+            if let Some(value) = strip_version_suffix {
+                target.strip_version_suffix = value;
+            }
+            if let Some(value) = scope_handling {
+                target.scope_handling = value;
+            }
+        }
+        Ok(config)
+    }
+
+    /// The rules of one ecosystem, by name in any case.
     #[must_use]
     pub fn get_ecosystem(&self, ecosystem: &str) -> Option<&EcosystemConfig> {
         self.ecosystems.get(&ecosystem.to_lowercase())
-    }
-
-    /// Check if configuration is empty
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.ecosystems.is_empty()
-            && self.cross_ecosystem.is_empty()
-            && self.custom_rules.equivalences.is_empty()
-    }
-
-    /// Merge another configuration into this one (other takes precedence)
-    pub fn merge(&mut self, other: Self) {
-        // Merge ecosystems
-        for (key, value) in other.ecosystems {
-            self.ecosystems.insert(key, value);
-        }
-
-        // Merge cross-ecosystem mappings
-        for (key, value) in other.cross_ecosystem {
-            self.cross_ecosystem.insert(key, value);
-        }
-
-        // Merge custom rules
-        self.custom_rules
-            .internal_prefixes
-            .extend(other.custom_rules.internal_prefixes);
-        self.custom_rules
-            .equivalences
-            .extend(other.custom_rules.equivalences);
-        self.custom_rules
-            .ignored_packages
-            .extend(other.custom_rules.ignored_packages);
-
-        // Update settings if explicitly set
-        if other.settings.enable_security_checks != self.settings.enable_security_checks {
-            self.settings.enable_security_checks = other.settings.enable_security_checks;
-        }
-    }
-
-    /// Export configuration to YAML
-    pub fn to_yaml(&self) -> Result<String, serde_yaml_ng::Error> {
-        serde_yaml_ng::to_string(self)
-    }
-
-    /// Export configuration to JSON
-    pub fn to_json(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(self)
     }
 }
 
@@ -767,12 +280,56 @@ impl Default for EcosystemRulesConfig {
     }
 }
 
-/// Configuration loading error
+/// The sections of `document` that are no longer part of the format, as
+/// dotted paths, sorted.
+fn removed_sections(document: &serde_json::Value) -> Vec<String> {
+    let mut found = Vec::new();
+    let Some(root) = document.as_object() else {
+        return found;
+    };
+    for key in REMOVED_TOP_LEVEL {
+        if root.contains_key(*key) {
+            found.push((*key).to_string());
+        }
+    }
+    if let Some(ecosystems) = root.get("ecosystems").and_then(|e| e.as_object()) {
+        for (name, ecosystem) in ecosystems {
+            let Some(ecosystem) = ecosystem.as_object() else {
+                continue;
+            };
+            for key in REMOVED_PER_ECOSYSTEM {
+                if ecosystem.contains_key(*key) {
+                    found.push(format!("ecosystems.{name}.{key}"));
+                }
+            }
+            if let Some(normalization) = ecosystem.get("normalization").and_then(|n| n.as_object())
+            {
+                for key in REMOVED_NORMALIZATION {
+                    if normalization.contains_key(*key) {
+                        found.push(format!("ecosystems.{name}.normalization.{key}"));
+                    }
+                }
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Why a rules file could not be loaded.
 #[derive(Debug)]
 pub enum ConfigError {
+    /// The file could not be read.
     Io(std::io::Error),
+    /// The file is not valid YAML, or has a key the format does not have.
     Yaml(serde_yaml_ng::Error),
+    /// The file is not valid JSON, or has a key the format does not have.
     Json(serde_json::Error),
+    /// The file has sections that are no longer part of the format; the
+    /// dotted paths of those sections.
+    Unsupported(Vec<String>),
+    /// The file declares a format version this build does not read.
+    Version(String),
 }
 
 impl std::fmt::Display for ConfigError {
@@ -781,6 +338,17 @@ impl std::fmt::Display for ConfigError {
             Self::Io(e) => write!(f, "IO error: {e}"),
             Self::Yaml(e) => write!(f, "YAML parse error: {e}"),
             Self::Json(e) => write!(f, "JSON parse error: {e}"),
+            Self::Unsupported(sections) => write!(
+                f,
+                "an ecosystem rules file sets name normalisation only; these sections are not \
+                 supported: {}. Remove them. To declare that two names are the same package, \
+                 use a matching rules file (--matching-rules)",
+                sections.join(", ")
+            ),
+            Self::Version(version) => write!(
+                f,
+                "unsupported ecosystem rules version \"{version}\" (this build reads \"{VERSION}\")"
+            ),
         }
     }
 }
@@ -791,111 +359,160 @@ impl std::error::Error for ConfigError {}
 mod tests {
     use super::*;
 
+    fn normalization<'a>(config: &'a EcosystemRulesConfig, name: &str) -> &'a NormalizationConfig {
+        &config
+            .get_ecosystem(name)
+            .unwrap_or_else(|| panic!("no rules for {name}"))
+            .normalization
+    }
+
     #[test]
-    fn test_builtin_config() {
+    fn builtin_rules_cover_the_package_ecosystems() {
         let config = EcosystemRulesConfig::builtin();
+        for name in [
+            "pypi", "npm", "cargo", "maven", "golang", "nuget", "rubygems", "composer",
+        ] {
+            assert!(config.get_ecosystem(name).is_some(), "{name}");
+        }
 
-        assert!(config.ecosystems.contains_key("pypi"));
-        assert!(config.ecosystems.contains_key("npm"));
-        assert!(config.ecosystems.contains_key("cargo"));
-        assert!(config.ecosystems.contains_key("maven"));
-        assert!(config.ecosystems.contains_key("golang"));
+        let pypi = normalization(&config, "PyPI");
+        assert!(!pypi.case_sensitive);
+        assert!(pypi.collapse_separators);
+        assert_eq!(pypi.equivalent_chars, [["-", "_", "."]]);
+
+        assert!(normalization(&config, "maven").case_sensitive);
+        assert!(normalization(&config, "golang").strip_version_suffix);
     }
 
+    /// A setting the file names replaces the built-in value; every setting
+    /// and every ecosystem it leaves out keeps it.
     #[test]
-    fn test_pypi_config() {
-        let config = EcosystemRulesConfig::builtin();
-        let pypi = config.get_ecosystem("pypi").unwrap();
-
-        assert!(!pypi.normalization.case_sensitive);
-        assert!(!pypi.strip_prefixes.is_empty());
-        assert!(pypi.aliases.contains_key("pillow"));
-        assert_eq!(pypi.versioning.spec, VersionSpec::Pep440);
-    }
-
-    #[test]
-    fn test_npm_config() {
-        let config = EcosystemRulesConfig::builtin();
-        let npm = config.get_ecosystem("npm").unwrap();
-
-        assert_eq!(
-            npm.normalization.scope_handling,
-            ScopeHandling::PreserveScopeCase
-        );
-        assert!(npm.package_groups.contains_key("lodash"));
-    }
-
-    #[test]
-    fn test_cross_ecosystem_mapping() {
-        let config = EcosystemRulesConfig::builtin();
-
-        let yaml_libs = config.cross_ecosystem.get("yaml_parsing").unwrap();
-        assert_eq!(yaml_libs.get("pypi").unwrap(), &Some("pyyaml".to_string()));
-        assert_eq!(yaml_libs.get("npm").unwrap(), &Some("js-yaml".to_string()));
-    }
-
-    #[test]
-    fn test_yaml_parsing() {
-        let yaml = r#"
-version: "1.0"
-settings:
-  case_sensitive_default: false
-ecosystems:
-  custom:
-    normalization:
-      case_sensitive: true
-    strip_prefixes:
-      - "my-"
-    strip_suffixes:
-      - "-custom"
-"#;
-
-        let config = EcosystemRulesConfig::from_yaml(yaml).unwrap();
-        assert!(config.ecosystems.contains_key("custom"));
-
-        let custom = config.get_ecosystem("custom").unwrap();
-        assert!(custom.normalization.case_sensitive);
-        assert_eq!(custom.strip_prefixes, vec!["my-"]);
-    }
-
-    #[test]
-    fn test_config_merge() {
-        let mut base = EcosystemRulesConfig::builtin();
-        let overlay = EcosystemRulesConfig::from_yaml(
-            r#"
-ecosystems:
-  pypi:
-    strip_prefixes:
-      - "custom-"
-custom_rules:
-  internal_prefixes:
-    - "@mycompany/"
-"#,
+    fn a_file_setting_overrides_the_builtin_value_and_nothing_else() {
+        let config = EcosystemRulesConfig::from_yaml(
+            "ecosystems:\n  golang:\n    normalization:\n      strip_version_suffix: false\n",
         )
-        .unwrap();
+        .expect("valid rules");
 
-        base.merge(overlay);
+        let golang = normalization(&config, "golang");
+        assert!(!golang.strip_version_suffix);
+        assert!(golang.case_sensitive, "an unnamed setting keeps its value");
 
-        // Overlay should override pypi
-        let pypi = base.get_ecosystem("pypi").unwrap();
-        assert_eq!(pypi.strip_prefixes, vec!["custom-"]);
+        let mut expected = EcosystemRulesConfig::builtin();
+        expected
+            .ecosystems
+            .get_mut("golang")
+            .unwrap()
+            .normalization
+            .strip_version_suffix = false;
+        assert_eq!(config, expected, "the other ecosystems are untouched");
+    }
 
-        // Custom rules should be merged
-        assert!(
-            base.custom_rules
-                .internal_prefixes
-                .contains(&"@mycompany/".to_string())
+    #[test]
+    fn an_empty_file_is_the_builtin_rules() {
+        for content in ["version: \"1.0\"\n", "{}", "ecosystems: {}\n"] {
+            assert_eq!(
+                EcosystemRulesConfig::from_yaml(content).expect("valid rules"),
+                EcosystemRulesConfig::builtin(),
+                "{content:?}"
+            );
+        }
+    }
+
+    /// The example file documents the built-in rules: it must load, and
+    /// loading it must change nothing.
+    #[test]
+    fn the_example_file_is_the_builtin_rules() {
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/ecosystem-rules.yaml");
+        assert_eq!(
+            EcosystemRulesConfig::from_file(&example).expect("the example file loads"),
+            EcosystemRulesConfig::builtin()
         );
     }
 
     #[test]
-    fn test_security_config() {
-        let config = EcosystemRulesConfig::builtin();
-        let pypi = config.get_ecosystem("pypi").unwrap();
+    fn a_file_can_add_rules_for_an_ecosystem_without_builtin_ones() {
+        let config = EcosystemRulesConfig::from_json(
+            r#"{"ecosystems": {"Hex": {"normalization": {"equivalent_chars": [["_", "-"]]}}}}"#,
+        )
+        .expect("valid rules");
+        assert_eq!(normalization(&config, "hex").equivalent_chars, [["_", "-"]]);
+    }
 
-        assert!(!pypi.security.known_typosquats.is_empty());
-        let typosquat = &pypi.security.known_typosquats[0];
-        assert_eq!(typosquat.malicious, "python-dateutils");
-        assert_eq!(typosquat.legitimate, "python-dateutil");
+    #[test]
+    fn sections_the_format_no_longer_has_are_named() {
+        let error = EcosystemRulesConfig::from_yaml(
+            "settings:\n  enable_security_checks: true\n\
+             ecosystems:\n  pypi:\n    aliases:\n      pillow: [PIL]\n    \
+             normalization:\n      use_full_coordinate: true\n  npm:\n    package_groups: {}\n\
+             cross_ecosystem: {}\n",
+        )
+        .expect_err("unsupported sections");
+        let ConfigError::Unsupported(sections) = &error else {
+            panic!("{error}");
+        };
+        assert_eq!(
+            sections,
+            &[
+                "cross_ecosystem",
+                "ecosystems.npm.package_groups",
+                "ecosystems.pypi.aliases",
+                "ecosystems.pypi.normalization.use_full_coordinate",
+                "settings",
+            ]
+        );
+        assert!(error.to_string().contains("--matching-rules"), "{error}");
+    }
+
+    #[test]
+    fn an_unknown_key_is_an_error() {
+        for content in [
+            "ecosystems:\n  golang:\n    normalization:\n      strip_version_sufix: false\n",
+            "ecosystems:\n  golang:\n    normalisation: {}\n",
+            "ecosystem: {}\n",
+        ] {
+            assert!(
+                matches!(
+                    EcosystemRulesConfig::from_yaml(content),
+                    Err(ConfigError::Yaml(_))
+                ),
+                "{content:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn another_format_version_is_an_error() {
+        let error = EcosystemRulesConfig::from_yaml("version: \"2.0\"\n").expect_err("version");
+        assert!(
+            matches!(error, ConfigError::Version(ref v) if v == "2.0"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_file_is_read_as_json_or_yaml_by_its_extension() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let json = dir.path().join("rules.json");
+        std::fs::write(
+            &json,
+            r#"{"ecosystems": {"golang": {"normalization": {"strip_version_suffix": false}}}}"#,
+        )
+        .expect("write");
+        let yaml = dir.path().join("rules.yml");
+        std::fs::write(
+            &yaml,
+            "ecosystems:\n  golang:\n    normalization:\n      strip_version_suffix: false\n",
+        )
+        .expect("write");
+
+        let from_json = EcosystemRulesConfig::from_file(&json).expect("json");
+        let from_yaml = EcosystemRulesConfig::from_file(&yaml).expect("yaml");
+        assert_eq!(from_json, from_yaml);
+        assert!(!normalization(&from_json, "golang").strip_version_suffix);
+
+        assert!(matches!(
+            EcosystemRulesConfig::from_file(&dir.path().join("missing.yaml")),
+            Err(ConfigError::Io(_))
+        ));
     }
 }

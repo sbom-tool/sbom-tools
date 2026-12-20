@@ -60,7 +60,7 @@ pub use types::{
     DiffPaths, EcosystemRulesConfig, EnrichmentConfig, FilterConfig, FuzzyPreset,
     GraphAwareDiffConfig, MatchingConfig, MatchingRulesPathConfig, MatrixConfig, MultiDiffConfig,
     OutputConfig, QueryConfig, StreamingConfig, ThemeName, TimelineConfig, TuiConfig,
-    TuiPreferences, VexConfig, ViewConfig,
+    TuiPreferences, VexConfig, ViewConfig, matcher_config,
 };
 pub use validation::{ConfigError, Validatable};
 
