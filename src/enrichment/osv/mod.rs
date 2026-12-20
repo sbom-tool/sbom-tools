@@ -154,9 +154,10 @@ impl OsvEnricher {
 
             if !self.bypass_cache
                 && let Some(cached) = self.cache.get(&key)
-                && let Some(vuln) = cached.into_iter().next()
+                && let Some(mut vuln) = cached.into_iter().next()
             {
                 stats.cache_hits += 1;
+                mapper::rate_malicious_package(&mut vuln);
                 vulns.push(vuln);
                 continue;
             }
@@ -223,8 +224,11 @@ impl VulnerabilityEnricher for OsvEnricher {
 
         for (idx, key, query) in queries {
             if !self.bypass_cache
-                && let Some(cached_vulns) = self.cache.get(&key)
+                && let Some(mut cached_vulns) = self.cache.get(&key)
             {
+                cached_vulns
+                    .iter_mut()
+                    .for_each(mapper::rate_malicious_package);
                 cached_results.push((idx, cached_vulns));
                 stats.cache_hits += 1;
                 continue;
