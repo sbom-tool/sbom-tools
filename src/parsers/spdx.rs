@@ -612,7 +612,9 @@ impl SpdxParser {
         // CycloneDX states on the component.
         super::mark_non_runtime_components(&mut sbom);
 
-        sbom.calculate_content_hash();
+        // The scope was put on components that were converted and hashed
+        // before the relationships were read. Hash what each holds now.
+        sbom.refresh_content_hashes();
         sbom
     }
 

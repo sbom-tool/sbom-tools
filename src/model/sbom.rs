@@ -367,7 +367,24 @@ impl NormalizedSbom {
         self.edges.iter().filter(|e| &e.to == id).collect()
     }
 
-    /// Calculate and update the content hash
+    /// Compute every content hash again from what the SBOM holds now: each
+    /// component's, then the document's.
+    ///
+    /// A component's hash is computed when a reader converts it. What is put
+    /// on the component afterwards is not in that hash: the licences,
+    /// vulnerabilities and scopes a document states apart from its
+    /// components, and everything enrichment adds. Code that does so calls
+    /// this when it is done, because the diff does not compare a component
+    /// whose hash did not change, nor two documents with one hash.
+    pub fn refresh_content_hashes(&mut self) {
+        for component in self.components.values_mut() {
+            component.calculate_content_hash();
+        }
+        self.calculate_content_hash();
+    }
+
+    /// Calculate and update the content hash of the document, from the
+    /// hashes its components have (see [`Self::refresh_content_hashes`])
     pub fn calculate_content_hash(&mut self) {
         // A parser settles its merges when its last component is in; this
         // is for one that did not, since the hash is over settled content.

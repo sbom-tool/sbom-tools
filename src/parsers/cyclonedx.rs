@@ -383,17 +383,6 @@ impl CycloneDxParser {
             for (index, vuln) in vulns.iter().enumerate() {
                 self.apply_vulnerability(&mut sbom, vuln, index, &id_map);
             }
-            // Vulnerabilities and VEX were attached AFTER component
-            // conversion computed each content hash; recompute the affected
-            // hashes so vulnerability content is reflected in them (and in
-            // the SBOM hash derived from them below). Without this,
-            // vulnerability-only changes were invisible to the diff's
-            // modified-component gate and the incremental cache key.
-            for comp in sbom.components.values_mut() {
-                if !comp.vulnerabilities.is_empty() || comp.vex_status.is_some() {
-                    comp.calculate_content_hash();
-                }
-            }
         }
 
         // Store citations in format extensions for lossless preservation (1.7+)
@@ -418,7 +407,11 @@ impl CycloneDxParser {
             sbom.extensions.cyclonedx = Some(serde_json::json!({ "citations": citations_json }));
         }
 
-        sbom.calculate_content_hash();
+        // Vulnerabilities and VEX were attached after component conversion
+        // computed each content hash. Hash what each component holds now:
+        // without it a change in vulnerabilities alone is invisible to the
+        // diff's modified-component gate and the incremental cache key.
+        sbom.refresh_content_hashes();
         sbom
     }
 

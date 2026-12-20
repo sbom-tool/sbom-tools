@@ -407,16 +407,6 @@ impl Spdx3Parser {
             );
         }
 
-        // Vulnerabilities/VEX were attached after component conversion
-        // computed each content hash; recompute the affected hashes so
-        // vulnerability content is reflected in them (and in the SBOM hash
-        // below) — same rule as the CycloneDX parser.
-        for comp in sbom.components.values_mut() {
-            if !comp.vulnerabilities.is_empty() || comp.vex_status.is_some() {
-                comp.calculate_content_hash();
-            }
-        }
-
         // Process annotations → attach to components (Phase 2)
         for annotation in &annotations {
             self.process_annotation(annotation, &id_map, &mut sbom);
@@ -485,7 +475,11 @@ impl Spdx3Parser {
         // scope CycloneDX states on the component.
         super::mark_non_runtime_components(&mut sbom);
 
-        sbom.calculate_content_hash();
+        // SPDX 3 states a package's licences, vulnerabilities, annotations
+        // and lifecycle scope in elements of their own, attached above after
+        // the package was converted and hashed. Hash what each component
+        // holds now.
+        sbom.refresh_content_hashes();
         sbom
     }
 
