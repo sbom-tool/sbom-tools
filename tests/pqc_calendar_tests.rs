@@ -780,7 +780,8 @@ fn readiness_severity(v: &Violation) -> Sev {
 fn cnsa_category_picks_its_milestones() {
     let sbom = sbom(CALENDAR);
     // (category, at 2026-10-12, at 2031-06-01) for the CNSA 1.0 ECDSA-P384.
-    let cases: [(Option<CnsaCategory>, (Sev, &str), (Sev, &str)); 7] = [
+    type CnsaCase<'a> = (Option<CnsaCategory>, (Sev, &'a str), (Sev, &'a str));
+    let cases: [CnsaCase<'_>; 7] = [
         (
             None,
             (Sev::Warning, "2030-12-31"),

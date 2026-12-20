@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 fn put(root: &Path, relative: &str, contents: &[u8]) {
     let path = root.join(relative);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, contents).unwrap();
+    std::fs::create_dir_all(path.parent().expect("parent dir")).expect("create parent dirs");
+    std::fs::write(path, contents).expect("write fixture file");
 }
 
 #[test]

@@ -19,18 +19,22 @@ const MINIMAL_CDX: &str = r#"{
 
 fn write_temp(dir: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
     let p = dir.join(name);
-    fs::write(&p, body).unwrap();
+    fs::write(&p, body).expect("write temp file");
     p
 }
 
 fn run_with_sidecar(sidecar: CraSidecarMetadata) -> String {
-    let dir = tempdir().unwrap();
+    let dir = tempdir().expect("create tempdir");
     let sbom = write_temp(dir.path(), "app.cdx.json", MINIMAL_CDX);
     let sidecar_path = dir.path().join("app.cra.json");
-    fs::write(&sidecar_path, serde_json::to_string(&sidecar).unwrap()).unwrap();
+    fs::write(
+        &sidecar_path,
+        serde_json::to_string(&sidecar).expect("serialize sidecar"),
+    )
+    .expect("write sidecar");
     let out = dir.path().join("dossier");
     run_cra_docs(sbom, out.clone(), Some(sidecar_path), None).expect("cra-docs runs");
-    fs::read_to_string(out.join("technical-documentation.md")).unwrap()
+    fs::read_to_string(out.join("technical-documentation.md")).expect("read dossier")
 }
 
 #[test]

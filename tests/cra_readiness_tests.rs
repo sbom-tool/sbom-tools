@@ -2,6 +2,7 @@
 
 #[path = "common/clock.rs"]
 mod clock;
+
 use clock::checker;
 use sbom_tools::diff::DiffEngine;
 use sbom_tools::model::{
@@ -46,9 +47,9 @@ fn base_document_metadata() -> DocumentMetadata {
 }
 
 fn cra_ready_component(name: &str) -> Component {
-    let mut comp = Component::new(name.to_string(), format!("{}-ref", name));
+    let mut comp = Component::new(name.to_string(), format!("{name}-ref"));
     comp = comp.with_version("1.0.0".to_string());
-    comp = comp.with_purl(format!("pkg:npm/{}@1.0.0", name));
+    comp = comp.with_purl(format!("pkg:npm/{name}@1.0.0"));
     comp.supplier = Some(Organization::new("Acme Corp".to_string()));
     comp
 }

@@ -4,8 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from sbomtools import NativeLibraryNotFoundError
-from sbomtools import _loader
+from sbomtools import NativeLibraryNotFoundError, _loader
 from sbomtools._loader import load_library
 
 

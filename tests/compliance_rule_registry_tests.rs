@@ -115,7 +115,7 @@ fn empty_sbom_emits_no_orphan_rules_at_any_level() {
 }
 
 /// Collect the set of distinct SARIF rule IDs emitted for a fixture/level.
-fn sarif_rule_ids(sbom_path: &PathBuf, level: ComplianceLevel) -> BTreeSet<String> {
+fn sarif_rule_ids(sbom_path: &std::path::Path, level: ComplianceLevel) -> BTreeSet<String> {
     let sbom = parse_sbom(sbom_path).expect("parse fixture");
     let sidecar = CraSidecarMetadata::from_file(&sbom_path.with_extension("cra.json")).ok();
     let mut checker = checker(level);

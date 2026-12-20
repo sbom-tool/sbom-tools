@@ -2,6 +2,26 @@
 members = [".", "crates/sbom-tools-ffi"]
 exclude = ["dagger/rust-sdk"]
 
+[workspace.lints.clippy]
+# Discourage unwrap() in production code; clippy.toml allows it in tests.
+unwrap_used = "warn"
+# Pedantic categories intentionally allowed for this codebase:
+# - Numeric casts in TUI layout math and statistics (values are bounded in practice)
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+# - Aspirational doc sections across large internal/public APIs
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+# - Long TUI render functions and toggle-heavy UI state structs
+too_many_lines = "allow"
+struct_excessive_bools = "allow"
+fn_params_excessive_bools = "allow"
+# - API consistency across trait-like methods and clear short names (old/new, min/mid)
+unused_self = "allow"
+similar_names = "allow"
+
 [package]
 name = "sbom-tools"
 version = "0.4.0"
@@ -158,6 +178,9 @@ pkg-url = "{ repo }/releases/download/v{ version }/{ name }-macos-aarch64.tar.gz
 [package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
 pkg-url = "{ repo }/releases/download/v{ version }/{ name }-windows-x86_64.zip"
 pkg-fmt = "zip"
+
+[lints]
+workspace = true
 
 [profile.release]
 lto = true

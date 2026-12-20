@@ -48,10 +48,10 @@ fn descriptor(
     }
 }
 fn setup() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("Cargo.lock"), b"lock").unwrap();
-    fs::create_dir(dir.path().join("artifacts")).unwrap();
-    fs::write(dir.path().join("artifacts/report.json"), b"report").unwrap();
+    let dir = tempfile::tempdir().expect("create tempdir");
+    fs::write(dir.path().join("Cargo.lock"), b"lock").expect("write Cargo.lock");
+    fs::create_dir(dir.path().join("artifacts")).expect("create artifacts dir");
+    fs::write(dir.path().join("artifacts/report.json"), b"report").expect("write report.json");
     dir
 }
 fn hosted(event: &str, reference: &str) -> HostedReceiptMetadata {

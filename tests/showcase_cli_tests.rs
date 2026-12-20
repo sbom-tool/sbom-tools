@@ -232,13 +232,13 @@ fn cli_diff_multi_showcases_portfolio_comparison() {
     assert!(
         json["summary"]["universal_components"]
             .as_array()
-            .map_or(false, |items| !items.is_empty()),
+            .is_some_and(|items| !items.is_empty()),
         "expected universal components in diff-multi summary"
     );
     assert!(
         json["summary"]["inconsistent_components"]
             .as_array()
-            .map_or(false, |items| !items.is_empty()),
+            .is_some_and(|items| !items.is_empty()),
         "expected inconsistent components in diff-multi summary"
     );
 }

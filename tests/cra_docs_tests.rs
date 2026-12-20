@@ -46,7 +46,7 @@ const SIDECAR_JSON: &str = r#"{
 
 fn write_temp(dir: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
     let p = dir.join(name);
-    fs::write(&p, body).unwrap();
+    fs::write(&p, body).expect("write temp file");
     p
 }
 
