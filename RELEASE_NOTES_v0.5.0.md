@@ -14,6 +14,7 @@ _To be written._
 ## Bug Fixes
 
 - **A vulnerable package could be added without `--fail-on-vuln` noticing.** Vulnerabilities were classified by id across the whole SBOM, so a newly added component carrying a CVE that another component already had was reported as persistent and the gate exited `0`. Each vulnerability is now classified against the component the diff paired it with; see the upgrade notes.
+- **`--fail-on-kev` and `--fail-on-vex-gap` passed when OSV could not be reached.** With `--enrich-vulns`, both judge the vulnerabilities OSV adds, as `--fail-on-vuln` does. When OSV was unreachable or a lookup failed they exited `0` on the short list. They now exit `3`, in `diff`, `diff-multi`, `timeline` and `matrix`.
 - **`query --affected-by CVE-…` missed advisories filed under a GHSA id.** It compared ids only; it now matches aliases too.
 - **A command-line enrichment flag discarded the config file's `enrichment:` block.** A job whose file said `enabled: true` stopped querying OSV when it added `--refresh`, `--cache-ttl`, `--api-timeout`, `--cache-dir`, `--kev`, `--epss` or `--vex`, and `--fail-on-vuln` then passed with no data. Each flag now overrides its own setting only.
 - **`watch` raised no alert for a known CVE found on another component.** The enrichment cycle compared ids across the whole SBOM. It now compares per component, lists each id once, and does not alert when a vulnerability is refiled under one of its aliases.

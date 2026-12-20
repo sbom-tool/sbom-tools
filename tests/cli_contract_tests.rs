@@ -2297,6 +2297,90 @@ fn an_enrichment_flag_keeps_the_enrichment_the_config_file_enabled() {
     }
 }
 
+/// Two SBOMs with no embedded vulnerabilities: whatever a gate reports can
+/// only come from enrichment.
+#[cfg(feature = "enrichment")]
+fn write_pair_without_vulnerabilities(dir: &Path) -> (PathBuf, PathBuf) {
+    let document = |components: &str| {
+        format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.5","version":1,
+                "metadata":{{"timestamp":"2026-01-04T12:00:00Z"}},"components":[{components}]}}"#
+        )
+    };
+    let lodash = r#"{"type":"library","bom-ref":"lodash","name":"lodash","version":"4.17.21","purl":"pkg:npm/lodash@4.17.21"}"#;
+    let log4j = r#"{"type":"library","bom-ref":"log4j","name":"log4j-core","version":"2.14.0","purl":"pkg:maven/org.apache.logging.log4j/log4j-core@2.14.0"}"#;
+    let old = dir.join("old.cdx.json");
+    let new = dir.join("new.cdx.json");
+    std::fs::write(&old, document(lodash)).expect("write old");
+    std::fs::write(&new, document(&format!("{lodash},{log4j}"))).expect("write new");
+    (old, new)
+}
+
+/// `--fail-on-kev` and `--fail-on-vex-gap` judge the vulnerabilities OSV
+/// adds, exactly as `--fail-on-vuln` does. With OSV unreachable there is
+/// nothing to judge, and both used to exit 0: an added log4j-core 2.14.0
+/// passed the KEV gate because nobody had looked it up.
+#[cfg(feature = "enrichment")]
+#[test]
+fn diff_kev_and_vex_gap_gates_do_not_pass_when_osv_is_unreachable() {
+    use httpmock::prelude::*;
+    // A reachable KEV catalog, so the only missing data is OSV's.
+    let kev = MockServer::start();
+    kev.mock(|when, then| {
+        when.method(GET).path("/kev.json");
+        then.status(200).json_body(serde_json::json!({
+            "title": "CISA Catalog of Known Exploited Vulnerabilities",
+            "catalogVersion": "2026.06.01",
+            "dateReleased": "2026-06-01T12:00:00.000Z",
+            "count": 1,
+            "vulnerabilities": [{
+                "cveID": "CVE-2021-44228",
+                "vendorProject": "Apache",
+                "product": "Log4j2",
+                "vulnerabilityName": "Apache Log4j2 Remote Code Execution Vulnerability",
+                "dateAdded": "2021-12-10",
+                "shortDescription": "Apache Log4j2 contains a vulnerability allowing RCE.",
+                "requiredAction": "Apply updates per vendor instructions.",
+                "dueDate": "2021-12-24",
+                "knownRansomwareCampaignUse": "Known",
+                "notes": ""
+            }]
+        }));
+    });
+
+    for gate in ["--fail-on-kev", "--fail-on-vex-gap"] {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (old, new) = write_pair_without_vulnerabilities(dir.path());
+        let config = unreachable_osv_config(dir.path());
+        let output = base_command()
+            .env_remove("SBOM_TOOLS_OFFLINE")
+            .env("NO_PROXY", "127.0.0.1")
+            .env("no_proxy", "127.0.0.1")
+            .env("SBOM_TOOLS_KEV_URL", format!("{}/kev.json", kev.base_url()))
+            .arg("--config")
+            .arg(&config)
+            .arg("diff")
+            .arg(&old)
+            .arg(&new)
+            .args([gate, "-o", "json", "--refresh"])
+            .arg("--cache-dir")
+            .arg(dir.path().join("cache"))
+            .output()
+            .expect("run sbom-tools");
+        assert_eq!(
+            output.status.code(),
+            Some(3),
+            "{gate} with no OSV data is an operational error\nstderr: {}",
+            stderr(&output)
+        );
+        assert!(
+            stderr(&output).contains(&format!("{gate} requires vulnerability data")),
+            "{gate} stderr: {}",
+            stderr(&output)
+        );
+    }
+}
+
 #[cfg(feature = "enrichment")]
 #[test]
 fn multi_sbom_fail_on_vuln_does_not_pass_when_osv_is_unreachable() {

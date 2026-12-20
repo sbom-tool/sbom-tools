@@ -86,7 +86,7 @@ pub fn run_diff(config: DiffConfig) -> Result<i32> {
             let stats_new = crate::pipeline::enrich_sbom(new_parsed.sbom_mut(), &osv_config, quiet);
             // `enrich_sbom` has already printed the cause to stderr.
             super::require_vuln_data(
-                config.behavior.fail_on_vuln,
+                super::VulnGates::of(&config.behavior, &config.filtering),
                 [&stats_old, &stats_new].iter().any(|s| {
                     s.as_ref()
                         .is_none_or(crate::enrichment::EnrichmentStats::is_incomplete)
@@ -224,7 +224,10 @@ pub fn run_diff(config: DiffConfig) -> Result<i32> {
                 "Warning: enrichment requested but the 'enrichment' feature is not enabled. \
                  Rebuild with: cargo build --features enrichment"
             );
-            super::require_vuln_data(config.behavior.fail_on_vuln, true)?;
+            super::require_vuln_data(
+                super::VulnGates::of(&config.behavior, &config.filtering),
+                true,
+            )?;
         }
     }
 

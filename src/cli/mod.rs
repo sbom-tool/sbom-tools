@@ -383,18 +383,70 @@ pub(crate) fn sarif_artifact(
     Ok(crate::reports::SarifArtifact::new(location, sbom, content))
 }
 
-/// Stop a run whose `--fail-on-vuln` gate cannot be judged.
+/// The gates that judge the vulnerability list, and so need it complete.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct VulnGates {
+    pub fail_on_vuln: bool,
+    pub fail_on_kev: bool,
+    pub fail_on_vex_gap: bool,
+}
+
+impl VulnGates {
+    /// The gates of a diff-style run.
+    pub(crate) const fn of(
+        behavior: &crate::config::BehaviorConfig,
+        filtering: &crate::config::FilterConfig,
+    ) -> Self {
+        Self {
+            fail_on_vuln: behavior.fail_on_vuln,
+            fail_on_kev: behavior.fail_on_kev,
+            fail_on_vex_gap: filtering.fail_on_vex_gap,
+        }
+    }
+
+    /// Only `--fail-on-vuln`, for commands that have no other gate.
+    pub(crate) const fn vuln_only(fail_on_vuln: bool) -> Self {
+        Self {
+            fail_on_vuln,
+            fail_on_kev: false,
+            fail_on_vex_gap: false,
+        }
+    }
+
+    /// The flags of the gates that are set.
+    fn flags(self) -> Vec<&'static str> {
+        [
+            (self.fail_on_vuln, "--fail-on-vuln"),
+            (self.fail_on_kev, "--fail-on-kev"),
+            (self.fail_on_vex_gap, "--fail-on-vex-gap"),
+        ]
+        .into_iter()
+        .filter_map(|(set, flag)| set.then_some(flag))
+        .collect()
+    }
+}
+
+/// Stop a run whose vulnerability gates cannot be judged.
 ///
-/// With `--enrich-vulns`, the gate counts the vulnerabilities OSV adds. When
-/// OSV could not be queried, or a lookup failed, the count is short and the
-/// gate would pass on missing data (fail open). Like `--fail-on-kev` without the KEV catalog,
+/// With `--enrich-vulns`, `--fail-on-vuln`, `--fail-on-kev` and
+/// `--fail-on-vex-gap` all judge the vulnerabilities OSV adds. When OSV could
+/// not be queried, or a lookup failed, that list is short and each gate would
+/// pass on missing data (fail open): a KEV-listed CVE nobody looked up is not
+/// in the list to be flagged. Like `--fail-on-kev` without the KEV catalog,
 /// that is an operational error (exit 3), not a verdict.
-pub(crate) fn require_vuln_data(fail_on_vuln: bool, osv_missing: bool) -> anyhow::Result<()> {
-    if fail_on_vuln && osv_missing {
+pub(crate) fn require_vuln_data(gates: VulnGates, osv_missing: bool) -> anyhow::Result<()> {
+    let flags = gates.flags();
+    if osv_missing && !flags.is_empty() {
+        let verb = if flags.len() == 1 {
+            "requires"
+        } else {
+            "require"
+        };
         anyhow::bail!(
-            "--fail-on-vuln requires vulnerability data: --enrich-vulns was requested but \
+            "{} {verb} vulnerability data: --enrich-vulns was requested but \
              OSV data is missing or incomplete (see the warning above for the cause; if running \
-             offline, pre-populate the cache first)"
+             offline, pre-populate the cache first)",
+            flags.join(" and ")
         );
     }
     Ok(())
