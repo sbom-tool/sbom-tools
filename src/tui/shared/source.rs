@@ -234,8 +234,8 @@ fn panel_layout(state: &SourcePanelState, area: Rect) -> PanelLayout {
 
 /// Bring a panel's state up to date for a frame that draws it at `area`:
 /// the row list, the selection, the change positions the summary line
-/// shows, and the scroll position, which keeps the selection among the rows
-/// the panel has room for.
+/// shows, the scroll position, which keeps the selection among the rows
+/// the panel has room for, and where those rows are (for the mouse).
 pub fn prepare_source_panel(state: &mut SourcePanelState, area: Rect) {
     // The selection first: the raw view's layout depends on it.
     state.clamp_selection_to_rows();
@@ -249,6 +249,7 @@ pub fn prepare_source_panel(state: &mut SourcePanelState, area: Rect) {
         state.build_change_indices();
     }
     state.scroll_to_selection(layout.rows.height as usize);
+    state.rows_area = layout.rows;
 }
 
 /// Draw the path line: the end of the path when it is too long.

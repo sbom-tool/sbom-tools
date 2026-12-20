@@ -123,19 +123,11 @@ pub(super) fn handle_list_click(app: &mut App, clicked_index: usize, _x: u16) {
             }
         }
         crate::tui::TabKind::Source => {
-            // Determine which panel from x position (50/50 split)
-            let panel = app.source_state_mut().active_panel_mut();
-            let max = match panel.view_mode {
-                crate::tui::app_states::SourceViewMode::Tree => {
-                    panel.ensure_flat_cache();
-                    panel.cached_flat_items.len()
-                }
-                crate::tui::app_states::SourceViewMode::Raw => panel.raw_lines.len(),
-            };
-            let idx = panel.scroll_offset + clicked_index;
-            if idx < max {
-                panel.selected = idx;
-            }
+            // The click's row counts from the first row drawn, of the
+            // active panel whichever panel the pointer is over.
+            let source = app.source_state_mut();
+            let first_drawn = source.active_panel().scroll_offset;
+            source.select_row(first_drawn + clicked_index);
         }
         _ => {}
     }
@@ -189,9 +181,11 @@ fn diff_click_index(app: &App, y: u16) -> Option<usize> {
             Some(deps.scroll_offset + row)
         }
         crate::tui::TabKind::Source => {
-            // Panel block top border sits at content row 5.
-            let row = y.checked_sub(6)? as usize;
-            Some(row)
+            // The rows of the list as the last frame laid them out: below
+            // the panel's border, its change summary line and its path line.
+            let rows = app.source_state().active_panel().rows_area;
+            let row = y.checked_sub(rows.y)?;
+            (row < rows.height).then_some(usize::from(row))
         }
         _ => None,
     }

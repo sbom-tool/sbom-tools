@@ -822,6 +822,9 @@ pub struct SourcePanelState {
     pub change_annotations: HashMap<String, SourceChangeStatus>,
     /// Viewport height in rows (set during render, used for page_up/page_down)
     pub viewport_height: usize,
+    /// Where the last frame drew the rows of the list (set by
+    /// `prepare_source_panel`): a click is mapped to a row through it.
+    pub(crate) rows_area: ratatui::layout::Rect,
     /// How often the row list was built. A list just built has no gap rows:
     /// the diff app aligns its two panels again when either count moved.
     pub(crate) flat_cache_builds: u64,
@@ -957,6 +960,7 @@ impl SourcePanelState {
             map_scroll_offset: 0,
             change_annotations: HashMap::new(),
             viewport_height: 20,
+            rows_area: ratatui::layout::Rect::default(),
             flat_cache_builds: 0,
             h_scroll_offset: 0,
             cached_flat_items: Vec::new(),
@@ -2458,6 +2462,29 @@ impl SourceDiffState {
 
         self.aligned_builds = builds;
         self.alignment_applied = true;
+    }
+
+    /// Select row `index` of the active panel, if it has one: the row a
+    /// click landed on. With the panels locked the other panel follows to
+    /// the same row, as it does for the keys.
+    pub fn select_row(&mut self, index: usize) {
+        let synced = self.is_synced();
+        let select = |panel: &mut SourcePanelState| {
+            let rows = match panel.view_mode {
+                SourceViewMode::Tree => {
+                    panel.ensure_flat_cache();
+                    panel.cached_flat_items.len()
+                }
+                SourceViewMode::Raw => panel.raw_lines.len(),
+            };
+            if index < rows {
+                panel.selected = index;
+            }
+        };
+        select(self.active_panel_mut());
+        if synced {
+            select(self.inactive_panel_mut());
+        }
     }
 }
 

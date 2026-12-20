@@ -6166,3 +6166,75 @@ fn the_source_rows_after_a_key_are_those_of_a_full_rebuild() {
         }
     }
 }
+
+/// A click on a row of the Source tree selects that row, in both panels
+/// while they are locked. The click was mapped to a row as if the list began
+/// right under the panel's border; the change summary line and the path
+/// line come first, so the click selected the row two below the one under
+/// the pointer.
+#[test]
+fn a_click_on_a_source_row_selects_that_row() {
+    use crate::tui::events::mouse::handle_mouse_event;
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    pin_theme();
+    let selection = crate::tui::theme::colors().selection;
+    let mut app = demo_app(TabKind::Source);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40))
+        .expect("TestBackend terminal");
+    // The screen row that shows the cursor of the active panel (the new
+    // SBOM's, the right half).
+    let mut cursor_row = |app: &mut App| -> u16 {
+        let frame = terminal
+            .draw(|frame| {
+                app.prepare_render();
+                render(frame, app);
+            })
+            .expect("the frame draws");
+        let rows: Vec<u16> = (0..40u16)
+            .filter(|&y| {
+                (60..120u16).any(|x| {
+                    let cell = &frame.buffer[(x, y)];
+                    // a gap row shows its cursor in reversed video
+                    cell.bg == selection
+                        || cell.modifier.contains(ratatui::style::Modifier::REVERSED)
+                })
+            })
+            .collect();
+        assert_eq!(rows.len(), 1, "one cursor row in the active panel");
+        rows[0]
+    };
+
+    assert_eq!(app.source_state().active_panel().selected, 0);
+    let first = cursor_row(&mut app);
+    for wanted in [3usize, 1, 5] {
+        handle_mouse_event(
+            &mut app,
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: 90,
+                row: first + wanted as u16,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
+        assert_eq!(
+            app.source_state().active_panel().selected,
+            wanted,
+            "a click {wanted} rows below the first row"
+        );
+        assert_eq!(
+            cursor_row(&mut app),
+            first + wanted as u16,
+            "the cursor is drawn where the click was"
+        );
+        // The panels are locked: the other one follows, as it does for the
+        // keys. It stayed where it was, and the next key moved two cursors
+        // that were rows apart.
+        assert!(app.source_state().is_synced());
+        assert_eq!(
+            app.source_state().old_panel.selected,
+            wanted,
+            "the other panel follows the click"
+        );
+    }
+}
