@@ -424,7 +424,7 @@ impl SpdxParser {
                 let mut comp = self.convert_package(pkg, &license_names);
                 id_map.insert(pkg.spdx_id.clone(), sbom.claim_canonical_id(&mut comp));
                 package_ids.insert(pkg.spdx_id.clone());
-                sbom.add_component(comp);
+                sbom.add_component_deferred(comp);
             }
         }
 
@@ -443,7 +443,7 @@ impl SpdxParser {
                 if !file.spdx_id.is_empty() {
                     id_map.insert(file.spdx_id.clone(), canonical_id);
                 }
-                sbom.add_component(comp);
+                sbom.add_component_deferred(comp);
             }
         }
         if let Some(snippets) = &spdx.snippets {
@@ -456,9 +456,13 @@ impl SpdxParser {
                 if !snippet.spdx_id.is_empty() {
                     id_map.insert(snippet.spdx_id.clone(), canonical_id);
                 }
-                sbom.add_component(comp);
+                sbom.add_component_deferred(comp);
             }
         }
+
+        // Every component is in: sort the value lists of those the document
+        // lists more than once (once, here, not at each repeat).
+        sbom.settle_duplicates();
 
         // Primary component: documentDescribes and DESCRIBES/DESCRIBED_BY
         // relationships are spec-equivalent mechanisms, so gather described

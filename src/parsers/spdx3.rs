@@ -328,7 +328,7 @@ impl Spdx3Parser {
             let mut comp = self.convert_package(pkg, *kind, &agent_map);
             let spdx_id = pkg.spdx_id.clone().unwrap_or_else(|| comp.name.clone());
             id_map.insert(spdx_id, sbom.claim_canonical_id(&mut comp));
-            sbom.add_component(comp);
+            sbom.add_component_deferred(comp);
         }
 
         // Convert files to components
@@ -336,7 +336,7 @@ impl Spdx3Parser {
             let mut comp = self.convert_file(file);
             let spdx_id = file.spdx_id.clone().unwrap_or_else(|| comp.name.clone());
             id_map.insert(spdx_id, sbom.claim_canonical_id(&mut comp));
-            sbom.add_component(comp);
+            sbom.add_component_deferred(comp);
         }
 
         // Convert snippets to components (Phase 2)
@@ -344,8 +344,12 @@ impl Spdx3Parser {
             let mut comp = self.convert_snippet(snippet);
             let spdx_id = snippet.spdx_id.clone().unwrap_or_else(|| comp.name.clone());
             id_map.insert(spdx_id, sbom.claim_canonical_id(&mut comp));
-            sbom.add_component(comp);
+            sbom.add_component_deferred(comp);
         }
+
+        // Every component is in: sort the value lists of those the document
+        // lists more than once (once, here, not at each repeat).
+        sbom.settle_duplicates();
 
         // Set primary component from rootElement. Canonical documents chain
         // SpdxDocument.rootElement → software_Sbom/Bom collection →

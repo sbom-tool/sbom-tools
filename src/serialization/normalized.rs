@@ -114,6 +114,7 @@ impl NormalizedSbomPayload {
             collision_count: self.collision_count,
             // Derived while a document is read; the payload does not carry it.
             rekeyed: crate::model::RekeyIndex::default(),
+            unsettled: indexmap::IndexMap::new(),
         };
         sbom.calculate_content_hash();
         sbom

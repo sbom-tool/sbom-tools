@@ -202,7 +202,7 @@ impl CycloneDxParser {
                 }
             }
 
-            sbom.add_component(comp);
+            sbom.add_component_deferred(comp);
             super::lift_disclosure_url(&mut sbom);
         }
 
@@ -251,7 +251,7 @@ impl CycloneDxParser {
                     DependencyType::Contains,
                 ));
             }
-            sbom.add_component(comp);
+            sbom.add_component_deferred(comp);
             for child in children.into_iter().flatten().rev() {
                 comp_stack.push((Some(canonical_id.clone()), child));
             }
@@ -280,11 +280,15 @@ impl CycloneDxParser {
                     DependencyType::Contains,
                 ));
             }
-            sbom.add_component(comp);
+            sbom.add_component_deferred(comp);
             for child in children.into_iter().flatten().rev() {
                 svc_stack.push((Some(canonical_id.clone()), child));
             }
         }
+
+        // Every component is in: sort the value lists of those the document
+        // lists more than once (once, here, not at each repeat).
+        sbom.settle_duplicates();
 
         // Merge purl fallback keys now that every bom-ref is registered:
         // a purl key must never shadow a real bom-ref, and the earliest

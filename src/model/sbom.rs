@@ -1,5 +1,6 @@
 //! Core SBOM and Component data structures.
 
+use super::merge::UnsettledMerge;
 use super::{
     CanonicalId, ComparedField, ComponentExtensions, ComponentIdentifiers, ComponentType,
     CryptoProperties, DependencyScope, DependencyType, DocumentMetadata, DuplicateComponent,
@@ -70,6 +71,12 @@ pub struct NormalizedSbom {
     /// deserialized SBOM.
     #[serde(skip)]
     pub(crate) rekeyed: RekeyIndex,
+    /// The components a repeat was merged into with
+    /// [`Self::add_component_deferred`], whose value lists are not sorted
+    /// yet; [`Self::settle_duplicates`] empties it. Always empty outside a
+    /// parser.
+    #[serde(skip)]
+    pub(crate) unsettled: IndexMap<CanonicalId, UnsettledMerge>,
 }
 
 impl NormalizedSbom {
@@ -87,6 +94,7 @@ impl NormalizedSbom {
             duplicate_components: IndexMap::new(),
             collision_count: 0,
             rekeyed: RekeyIndex::default(),
+            unsettled: IndexMap::new(),
         }
     }
 
@@ -142,7 +150,31 @@ impl NormalizedSbom {
     /// [`Self::claim_canonical_id`] gives it an id of its own first, and
     /// gives a later entry of it that same id, so the two merge here.
     pub fn add_component(&mut self, component: Component) -> bool {
+        let merged = self.add_component_deferred(component);
+        self.settle_duplicates();
+        merged
+    }
+
+    /// [`Self::add_component`] for a parser, which adds every component of
+    /// a document and reads none of their value lists meanwhile: a repeat
+    /// is merged without sorting the lists (see
+    /// [`Component::merge_duplicate_deferred`]), and one
+    /// [`Self::settle_duplicates`] after the last component sorts them.
+    /// The result is the one [`Self::add_component`] gives; the time is in
+    /// proportion to the entries, where sorting at every repeat took the
+    /// square of their number.
+    pub(crate) fn add_component_deferred(&mut self, component: Component) -> bool {
         let id = component.canonical_id.clone();
+        if self.unsettled.contains_key(&id)
+            && self
+                .components
+                .get(&id)
+                .is_some_and(|existing| !existing.is_same_component(&component))
+        {
+            // The component under this id is about to be replaced: what it
+            // owes is settled first, so that nothing is owed by the new one.
+            self.settle_duplicate(&id);
+        }
         let Some(existing) = self.components.get_mut(&id) else {
             if let Some((shared, base, suffix)) = self.rekeyed_from(&component) {
                 self.rekeyed
@@ -159,7 +191,8 @@ impl NormalizedSbom {
         }
         let first_format_id = existing.identifiers.format_id.clone();
         let format_id = component.identifiers.format_id.clone();
-        let conflicts = existing.merge_duplicate(component);
+        let owed = self.unsettled.entry(id.clone()).or_default();
+        let conflicts = existing.merge_duplicate_deferred(component, owed);
         // The merge can teach a re-keyed component its name or version.
         self.rekeyed.refresh(&id, existing);
         self.duplicate_components
@@ -167,6 +200,31 @@ impl NormalizedSbom {
             .or_insert_with(|| DuplicateComponent::first_entry(id, first_format_id))
             .count_entry(format_id, conflicts);
         true
+    }
+
+    /// Finish the merges [`Self::add_component_deferred`] began: the value
+    /// lists of every merged component sorted, each value once, its content
+    /// hash computed, and the format ids of its record in order.
+    pub(crate) fn settle_duplicates(&mut self) {
+        for (id, owed) in std::mem::take(&mut self.unsettled) {
+            self.settle(&id, owed);
+        }
+    }
+
+    /// [`Self::settle_duplicates`] for one component.
+    fn settle_duplicate(&mut self, id: &CanonicalId) {
+        if let Some(owed) = self.unsettled.shift_remove(id) {
+            self.settle(id, owed);
+        }
+    }
+
+    fn settle(&mut self, id: &CanonicalId, owed: UnsettledMerge) {
+        if let Some(component) = self.components.get_mut(id) {
+            component.settle_merge(owed);
+        }
+        if let Some(record) = self.duplicate_components.get_mut(id) {
+            record.settle();
+        }
     }
 
     /// Whether `component`, about to be inserted, was re-keyed by
@@ -311,6 +369,9 @@ impl NormalizedSbom {
 
     /// Calculate and update the content hash
     pub fn calculate_content_hash(&mut self) {
+        // A parser settles its merges when its last component is in; this
+        // is for one that did not, since the hash is over settled content.
+        self.settle_duplicates();
         let mut hasher_input = Vec::new();
 
         // Hash document metadata
