@@ -110,10 +110,9 @@ const CYCLONEDX_GATED: &str = "FSCT reads this attribute from CycloneDX only (it
 /// The signature gate: SPDX 2.x cannot carry an in-document signature.
 const SPDX23_HAS_NO_SIGNATURE: &str = "SPDX 2.3 has no in-document signature field, so FSCT, \
      like CISA 2026, asks no SPDX 2.x document for one (CycloneDX and SPDX 3 are asked)";
-/// The SPDX-only evidence gates (dynamic links, concluded licences).
+/// The SPDX-only evidence gate (dynamic links).
 const SPDX_GATED: &str = "FSCT reads this evidence from SPDX only (its documented evidence \
-     gate): a CycloneDX document can carry no dynamic link or concluded licence the parser \
-     reads";
+     gate): a CycloneDX document can carry no dynamic link";
 
 #[test]
 fn fsct_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
@@ -356,8 +355,7 @@ fn fsct_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
             Sev::Info,
             base(),
             broken(|s| s.component_mut("liba").concluded_license = Some("MIT".to_string())),
-        )
-        .case_differs("firing", Encoding::CYCLONEDX, Outcome::Silent, SPDX_GATED),
+        ),
         // The base carries no copyright, so it fires; the silent states are
         // a copyright notice, no primary, or an empty inventory.
         RuleEntry::tested(
@@ -463,11 +461,23 @@ fn conforming_component(name: &str, license: &str) -> serde_json::Value {
     })
 }
 
+/// `component` with one more licence, acknowledged as concluded
+/// (CycloneDX 1.6+): the concluded-licence attestation of §2.2.2.7.
+fn concluded(mut component: serde_json::Value, license: &str) -> serde_json::Value {
+    component["licenses"]
+        .as_array_mut()
+        .expect("the component has licenses")
+        .push(serde_json::json!({
+            "license": { "id": license, "acknowledgement": "concluded" }
+        }));
+    component
+}
+
 /// A CycloneDX 1.6 document that satisfies all three maturity tiers:
 /// person author + versioned tool, timestamp, lifecycle (SBOM Type),
 /// signature, completeness declaration, a primary wired to a depth-2
 /// dependency chain, and fully attributed components (two identifier
-/// kinds, SHA-256 hashes, licenses, copyright).
+/// kinds, SHA-256 hashes, licenses, one of them concluded, copyright).
 fn conforming_doc() -> serde_json::Value {
     serde_json::json!({
         "bomFormat": "CycloneDX",
@@ -482,7 +492,7 @@ fn conforming_doc() -> serde_json::Value {
             "component": conforming_component("acme-app", "Apache-2.0"),
         },
         "components": [
-            conforming_component("liba", "MIT"),
+            concluded(conforming_component("liba", "MIT"), "MIT"),
             conforming_component("libb", "MIT"),
         ],
         "dependencies": [
@@ -596,6 +606,7 @@ fn fsct_minimum_only_fixture_fires_exactly_recommended_and_aspirational_rules() 
         ("SBOM-FSCT-UPSTREAM-SBOM", Sev::Warning),
         ("SBOM-FSCT-SBOM-TYPE", Sev::Info),
         ("SBOM-FSCT-LICENSE-ALL", Sev::Info),
+        ("SBOM-FSCT-LICENSE-CONCLUDED", Sev::Info),
         ("SBOM-FSCT-COPYRIGHT-ALL", Sev::Info),
         ("SBOM-FSCT-SIGNATURE", Sev::Info),
     ]
@@ -799,7 +810,7 @@ fn fsct_dynamic_deps_is_spdx_gated_with_firing_and_silent_states() {
 }
 
 #[test]
-fn fsct_license_concluded_is_spdx_gated_with_firing_and_silent_states() {
+fn fsct_license_concluded_fires_and_is_silent_where_the_format_can_say_it() {
     // SBOM-FSCT-LICENSE-CONCLUDED is a rule of its own beside LICENSE-ALL
     // (the two shared one SARIF rule until v0.4.0).
     let concluded = |result: &ComplianceResult| -> Vec<Sev> {
@@ -834,12 +845,49 @@ fn fsct_license_concluded_is_spdx_gated_with_firing_and_silent_states() {
         render(&silent)
     );
 
-    // CycloneDX input never fires the note: its parsed model carries no
-    // concluded license.
-    let cyclonedx = check_doc(&conforming_doc());
-    assert!(
-        concluded(&cyclonedx).is_empty(),
-        "[Fsct] CycloneDX input must never fire SBOM-FSCT-LICENSE-CONCLUDED:\n{}",
+    // CycloneDX 1.6 marks a concluded licence (`acknowledgement`): a
+    // document without one gets the note, as an SPDX document does.
+    let not_evaluated = |result: &ComplianceResult| {
+        result
+            .evaluated
+            .iter()
+            .any(|e| e.rule_id == "SBOM-FSCT-LICENSE-CONCLUDED")
+    };
+    let mut without = conforming_doc();
+    without["components"][0]["licenses"] = serde_json::json!([{ "license": { "id": "MIT" } }]);
+    let cyclonedx = check_doc(&without);
+    assert_eq!(
+        concluded(&cyclonedx),
+        vec![Sev::Info],
+        "[Fsct] CycloneDX 1.6 without a concluded licence must fire \
+         SBOM-FSCT-LICENSE-CONCLUDED as Info:\n{}",
         render(&cyclonedx)
+    );
+    assert!(!not_evaluated(&cyclonedx), "the check ran");
+
+    // A licence acknowledged as concluded on any component is the
+    // attestation: the conforming document has one.
+    let attested = check_doc(&conforming_doc());
+    assert!(
+        concluded(&attested).is_empty(),
+        "[Fsct] a licence acknowledged as concluded must silence \
+         SBOM-FSCT-LICENSE-CONCLUDED:\n{}",
+        render(&attested)
+    );
+    assert!(!not_evaluated(&attested), "the check ran");
+
+    // Before 1.6 the format cannot say which licence is concluded: the
+    // document is not asked, and the check is listed as not evaluated.
+    let mut older = conforming_doc();
+    older["specVersion"] = serde_json::json!("1.5");
+    let older = check_doc(&older);
+    assert!(
+        concluded(&older).is_empty(),
+        "[Fsct] CycloneDX before 1.6 must never fire SBOM-FSCT-LICENSE-CONCLUDED:\n{}",
+        render(&older)
+    );
+    assert!(
+        not_evaluated(&older),
+        "the check is listed as not evaluated"
     );
 }

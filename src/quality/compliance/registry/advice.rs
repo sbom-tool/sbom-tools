@@ -166,11 +166,11 @@ pub(super) const ADVICE_LICENSING_PROFILE: FormatAdvice = FormatAdvice {
     },
 };
 
-/// Concluded-licence attestation (FSCT §2.2.2.7 aspirational tier); the check runs on SPDX input only.
+/// Concluded-licence attestation (FSCT §2.2.2.7 aspirational tier); the check runs on SPDX and on CycloneDX 1.6 or later.
 pub(super) const ADVICE_LICENSE_CONCLUDED: FormatAdvice = FormatAdvice {
     cyclonedx: FieldAdvice {
-        text: "licenses[].acknowledgement is not read, so the check does not run on CycloneDX input.",
-        field: None,
+        text: "set components[].licenses[].license.acknowledgement to \"concluded\" on the concluded licence (CycloneDX 1.6+).",
+        field: Some("components[].licenses[].license.acknowledgement"),
     },
     spdx2: FieldAdvice {
         text: "record a concluded licence in packages[].licenseConcluded (PackageLicenseConcluded).",

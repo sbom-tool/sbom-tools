@@ -644,22 +644,7 @@ impl CycloneDxParser {
         }
 
         // Set licenses
-        if let Some(licenses) = &cdx.licenses {
-            for lic in licenses {
-                if let Some(license) = &lic.license {
-                    let expr = license
-                        .id
-                        .clone()
-                        .or_else(|| license.name.clone())
-                        .unwrap_or_else(|| "NOASSERTION".to_string());
-                    comp.licenses.add_declared(LicenseExpression::new(expr));
-                }
-                if let Some(expr) = &lic.expression {
-                    comp.licenses
-                        .add_declared(LicenseExpression::new(expr.clone()));
-                }
-            }
-        }
+        set_licenses(&mut comp, cdx.licenses.as_deref());
 
         // Set supplier. organizationalEntity has no required fields, so a
         // supplier may carry only a URL — fall back to it as the name
@@ -1245,23 +1230,8 @@ impl CycloneDxParser {
 
         comp.supplier = svc.provider.as_ref().and_then(organization);
 
-        // Declared service licenses (same licenseChoice shape as components)
-        if let Some(licenses) = &svc.licenses {
-            for lic in licenses {
-                if let Some(license) = &lic.license {
-                    let expr = license
-                        .id
-                        .clone()
-                        .or_else(|| license.name.clone())
-                        .unwrap_or_else(|| "NOASSERTION".to_string());
-                    comp.licenses.add_declared(LicenseExpression::new(expr));
-                }
-                if let Some(expr) = &lic.expression {
-                    comp.licenses
-                        .add_declared(LicenseExpression::new(expr.clone()));
-                }
-            }
-        }
+        // Service licenses (same licenseChoice shape as components)
+        set_licenses(&mut comp, svc.licenses.as_deref());
 
         for endpoint in svc.endpoints.iter().flatten() {
             comp.external_refs.push(ExternalReference {
@@ -2697,6 +2667,9 @@ struct CdxService {
 struct CdxLicenseChoice {
     license: Option<CdxLicense>,
     expression: Option<String>,
+    /// Of an `expression` (CycloneDX 1.6+): `declared` or `concluded`. A
+    /// `license` carries its own.
+    acknowledgement: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2706,6 +2679,10 @@ struct CdxLicense {
     id: Option<String>,
     name: Option<String>,
     url: Option<String>,
+    /// CycloneDX 1.6+: `declared` (what the author states) or `concluded`
+    /// (what an analysis found). An attribute in XML.
+    #[serde(alias = "@acknowledgement")]
+    acknowledgement: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -3939,10 +3916,12 @@ impl From<CdxComponentXml> for CdxComponent {
                     CdxLicenseChoiceXml::License(license) => CdxLicenseChoice {
                         license: Some(license),
                         expression: None,
+                        acknowledgement: None,
                     },
                     CdxLicenseChoiceXml::Expression(expression) => CdxLicenseChoice {
                         license: None,
-                        expression: Some(expression),
+                        expression: Some(expression.expression),
+                        acknowledgement: expression.acknowledgement,
                     },
                 })
                 .collect()
@@ -4032,7 +4011,17 @@ enum CdxLicenseChoiceXml {
     #[serde(rename = "license")]
     License(CdxLicense),
     #[serde(rename = "expression")]
-    Expression(String),
+    Expression(CdxExpressionXml),
+}
+
+/// An `<expression>` element: the expression is its text, the
+/// acknowledgement (CycloneDX 1.6+) an attribute.
+#[derive(Debug, Deserialize)]
+struct CdxExpressionXml {
+    #[serde(rename = "@acknowledgement")]
+    acknowledgement: Option<String>,
+    #[serde(rename = "$value", default)]
+    expression: String,
 }
 
 /// Hashes wrapper element for XML format
@@ -4722,6 +4711,46 @@ impl From<CdxVulnerabilityXml> for CdxVulnerability {
     }
 }
 
+/// The licences of a component or service: the declared ones, and the one
+/// concluded.
+///
+/// An entry says which it is in its `acknowledgement` (CycloneDX 1.6+);
+/// one that says nothing, or a value the format does not define, is
+/// declared, as every entry of an earlier version is. Several concluded
+/// entries are one conclusion, that all of them apply, joined the way the
+/// SPDX writer joins several declared ones.
+fn set_licenses(comp: &mut Component, licenses: Option<&[CdxLicenseChoice]>) {
+    let mut concluded: Vec<String> = Vec::new();
+    let mut add = |expression: String, acknowledgement: Option<&str>| {
+        if acknowledgement == Some("concluded") {
+            concluded.push(expression);
+        } else {
+            comp.licenses
+                .add_declared(LicenseExpression::new(expression));
+        }
+    };
+    for choice in licenses.into_iter().flatten() {
+        if let Some(license) = &choice.license {
+            let expression = license
+                .id
+                .clone()
+                .or_else(|| license.name.clone())
+                .unwrap_or_else(|| "NOASSERTION".to_string());
+            add(expression, license.acknowledgement.as_deref());
+        }
+        if let Some(expression) = &choice.expression {
+            add(expression.clone(), choice.acknowledgement.as_deref());
+        }
+    }
+    if concluded.len() > 1 {
+        let joined: Vec<String> = concluded.iter().map(|e| format!("({e})")).collect();
+        concluded = vec![joined.join(" AND ")];
+    }
+    if let Some(expression) = concluded.pop() {
+        comp.licenses.concluded = Some(LicenseExpression::new(expression));
+    }
+}
+
 /// The completeness a document declares: the least any of its compositions
 /// claims, whatever their order.
 ///
@@ -4841,10 +4870,12 @@ impl From<CdxServiceXml> for CdxService {
                         CdxLicenseChoiceXml::License(license) => CdxLicenseChoice {
                             license: Some(license),
                             expression: None,
+                            acknowledgement: None,
                         },
                         CdxLicenseChoiceXml::Expression(expression) => CdxLicenseChoice {
                             license: None,
-                            expression: Some(expression),
+                            expression: Some(expression.expression),
+                            acknowledgement: expression.acknowledgement,
                         },
                     })
                     .collect()
