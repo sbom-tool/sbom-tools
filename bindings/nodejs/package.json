@@ -20,7 +20,7 @@
     "test": "npm run build && node --test dist/test/bindings.test.js dist/test/loader.test.js"
   },
   "dependencies": {
-    "koffi": "^2.10.0"
+    "koffi": "^3.5.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
