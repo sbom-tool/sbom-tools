@@ -2446,3 +2446,53 @@ fn multi_sbom_fail_on_vuln_does_not_pass_when_osv_is_unreachable() {
         assert_vuln_gate_refused(&gated);
     }
 }
+
+/// `license-check --strict` is a permissive-only gate. A component with no
+/// license at all is not known to be permissive: the command listed it as
+/// UNDECLARED and exited 0.
+#[test]
+fn license_check_strict_fails_on_an_undeclared_license() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let sbom = dir.path().join("sbom.cdx.json");
+    std::fs::write(
+        &sbom,
+        r#"{"bomFormat":"CycloneDX","specVersion":"1.5","version":1,
+            "metadata":{"timestamp":"2026-01-04T12:00:00Z"},
+            "components":[
+              {"type":"library","bom-ref":"a","name":"declared","version":"1.0.0","purl":"pkg:npm/declared@1.0.0",
+               "licenses":[{"license":{"id":"MIT"}}]},
+              {"type":"library","bom-ref":"b","name":"undeclared","version":"1.0.0","purl":"pkg:npm/undeclared@1.0.0"}
+            ]}"#,
+    )
+    .expect("write sbom");
+    let sbom = sbom.to_str().unwrap();
+
+    let strict = base_command()
+        .args(["--no-config", "license-check", sbom, "--strict"])
+        .output()
+        .expect("run sbom-tools");
+    assert_eq!(
+        strict.status.code(),
+        Some(5),
+        "stdout: {}\nstderr: {}",
+        stdout(&strict),
+        stderr(&strict)
+    );
+    assert!(
+        stdout(&strict).contains("UNDECLARED"),
+        "{}",
+        stdout(&strict)
+    );
+
+    // The default policy reports it and passes.
+    let lenient = base_command()
+        .args(["--no-config", "license-check", sbom])
+        .output()
+        .expect("run sbom-tools");
+    assert_eq!(
+        lenient.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr(&lenient)
+    );
+}

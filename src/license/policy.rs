@@ -125,7 +125,8 @@ pub struct LicensePolicyResult {
     pub review_count: usize,
     /// Components with no license declared
     pub undeclared_count: usize,
-    /// Whether the policy passed (no denied licenses)
+    /// Whether the policy passed: no denied licenses and, in strict mode,
+    /// no undeclared ones
     pub passed: bool,
     /// All violations (denied + review + undeclared)
     pub violations: Vec<LicensePolicyViolation>,
@@ -217,8 +218,9 @@ fn evaluate_expression(expr: &LicenseExpression, config: &LicensePolicyConfig) -
 /// When `strict` is true, licenses that would merely need review (copyleft
 /// families on the review list, or licenses missing from a non-empty allow
 /// list) are treated as denied, so they gate CI the same way as an explicit
-/// deny. When `strict` is false, review findings are reported but never fail
-/// the policy.
+/// deny, and a component with no declared or concluded license fails the
+/// policy. When `strict` is false, review findings and undeclared licenses
+/// are reported but never fail the policy.
 #[must_use]
 pub fn evaluate_license_policy(
     sbom: &NormalizedSbom,
@@ -311,7 +313,10 @@ pub fn evaluate_license_policy(
         }
     }
 
-    let passed = denied_count == 0;
+    // Strict mode is a permissive-only gate, and a license nobody declared
+    // is not known to be permissive: it fails the policy like a license
+    // that needs review. Outside strict mode it stays a finding.
+    let passed = denied_count == 0 && !(strict && undeclared_count > 0);
 
     LicensePolicyResult {
         total_components: sbom.components.len(),
@@ -379,6 +384,24 @@ mod tests {
         let result = evaluate_license_policy(&sbom, &config, false);
         assert!(result.passed); // review doesn't fail
         assert_eq!(result.review_count, 1);
+    }
+
+    /// A permissive-only policy cannot pass a component whose license
+    /// nobody declared: it is not known to be permissive. Strict mode
+    /// reported it and passed.
+    #[test]
+    fn strict_mode_fails_on_an_undeclared_license() {
+        let sbom = make_sbom_with_licenses(&["MIT", ""]);
+        let config = LicensePolicyConfig::strict_permissive();
+
+        let strict = evaluate_license_policy(&sbom, &config, true);
+        assert_eq!(strict.undeclared_count, 1);
+        assert!(!strict.passed, "an undeclared license fails strict mode");
+
+        // Outside strict mode it stays a finding.
+        let lenient = evaluate_license_policy(&sbom, &config, false);
+        assert_eq!(lenient.undeclared_count, 1);
+        assert!(lenient.passed);
     }
 
     #[test]

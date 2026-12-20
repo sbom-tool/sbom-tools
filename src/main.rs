@@ -1769,8 +1769,9 @@ enum VerifyAction {
     0    License policy passed
     3    Usage or operational error (unknown flag, unreadable SBOM, parse
          failure, invalid policy file)
-    5    License policy violations (denied licenses; review-needed under --strict;
-         propagation conflicts under --check-propagation)
+    5    License policy violations (denied licenses; review-needed and
+         undeclared licenses under --strict; propagation conflicts under
+         --check-propagation)
 
 EXAMPLES:
     sbom-tools license-check app.cdx.json                         # Default policy
