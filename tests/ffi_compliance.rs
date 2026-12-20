@@ -40,21 +40,20 @@ type AbiResult = Result<String, (SbomToolsErrorCode, String)>;
 fn validate(sbom: &str, options: &Value) -> AbiResult {
     let sbom = into_c_string(sbom);
     let options = into_c_string(&options.to_string());
-    consume_result(sbom_tools_validate_json(sbom.as_ptr(), options.as_ptr()))
+    consume_result(unsafe { sbom_tools_validate_json(sbom.as_ptr(), options.as_ptr()) })
 }
 
 fn rule_catalog(filter: &Value) -> AbiResult {
     let filter = into_c_string(&filter.to_string());
-    consume_result(sbom_tools_rule_catalog_json(filter.as_ptr()))
+    consume_result(unsafe { sbom_tools_rule_catalog_json(filter.as_ptr()) })
 }
 
 fn score(sbom: &str, options: &Value) -> AbiResult {
     let sbom = into_c_string(sbom);
     let options = into_c_string(&options.to_string());
-    consume_result(sbom_tools_score_sbom_with_options_json(
-        sbom.as_ptr(),
-        options.as_ptr(),
-    ))
+    consume_result(unsafe {
+        sbom_tools_score_sbom_with_options_json(sbom.as_ptr(), options.as_ptr())
+    })
 }
 
 fn json(text: &str) -> Value {
@@ -456,7 +455,7 @@ fn invalid_options_are_validation_errors() {
     for text in ["{", "", "null"] {
         let options = into_c_string(text);
         let (code, message) =
-            consume_result(sbom_tools_validate_json(sbom.as_ptr(), options.as_ptr()))
+            consume_result(unsafe { sbom_tools_validate_json(sbom.as_ptr(), options.as_ptr()) })
                 .expect_err("not an options object");
         assert_eq!(code, SbomToolsErrorCode::Validation, "{text:?}: {message}");
     }
@@ -466,7 +465,7 @@ fn invalid_options_are_validation_errors() {
 fn null_pointers_and_unparseable_sboms_fail() {
     let options = into_c_string("{}");
     let (code, message) =
-        consume_result(sbom_tools_validate_json(std::ptr::null(), options.as_ptr()))
+        consume_result(unsafe { sbom_tools_validate_json(std::ptr::null(), options.as_ptr()) })
             .expect_err("null sbom");
     assert_eq!(code, SbomToolsErrorCode::Validation);
     assert!(
@@ -475,13 +474,14 @@ fn null_pointers_and_unparseable_sboms_fail() {
     );
 
     let sbom = into_c_string(&fixture("cyclonedx/minimal.cdx.json"));
-    let (code, message) = consume_result(sbom_tools_validate_json(sbom.as_ptr(), std::ptr::null()))
-        .expect_err("null options");
+    let (code, message) =
+        consume_result(unsafe { sbom_tools_validate_json(sbom.as_ptr(), std::ptr::null()) })
+            .expect_err("null options");
     assert_eq!(code, SbomToolsErrorCode::Validation);
     assert!(message.contains("options_json"), "{message}");
 
-    let (code, _) =
-        consume_result(sbom_tools_rule_catalog_json(std::ptr::null())).expect_err("null filter");
+    let (code, _) = consume_result(unsafe { sbom_tools_rule_catalog_json(std::ptr::null()) })
+        .expect_err("null filter");
     assert_eq!(code, SbomToolsErrorCode::Validation);
 
     let (code, _) = validate("this is not an SBOM", &json!({})).expect_err("no SBOM");

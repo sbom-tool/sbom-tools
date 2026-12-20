@@ -37,7 +37,7 @@ pub fn consume_result(
                 .into_owned(),
         )
     };
-    sbom_tools_string_result_free(result);
+    unsafe { sbom_tools_string_result_free(result) };
 
     if code == SbomToolsErrorCode::Ok {
         Ok(payload.expect("successful results should contain a payload"))

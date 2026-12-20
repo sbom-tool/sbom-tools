@@ -29,7 +29,7 @@ fn regression_spdx_json_parses_through_ffi() {
     let fixture = fixture_path("spdx/minimal.spdx.json");
     let path_c = into_c_string(fixture.to_string_lossy().as_ref());
 
-    let parsed = consume_result(sbom_tools_parse_sbom_path_json(path_c.as_ptr()))
+    let parsed = consume_result(unsafe { sbom_tools_parse_sbom_path_json(path_c.as_ptr()) })
         .expect("SPDX JSON should parse");
 
     let value: serde_json::Value = serde_json::from_str(&parsed).expect("parsed is JSON");
@@ -59,8 +59,9 @@ fn spdx_rdf_is_refused_through_ffi_as_unsupported() {
     .expect("write document");
     let path_c = into_c_string(document.to_string_lossy().as_ref());
 
-    let (code, message) = consume_result(sbom_tools_parse_sbom_path_json(path_c.as_ptr()))
-        .expect_err("SPDX RDF/XML is not parsed");
+    let (code, message) =
+        consume_result(unsafe { sbom_tools_parse_sbom_path_json(path_c.as_ptr()) })
+            .expect_err("SPDX RDF/XML is not parsed");
     assert_eq!(code, SbomToolsErrorCode::Unsupported);
     assert!(
         message.contains("SPDX RDF/XML") && message.contains("SPDX JSON"),
@@ -74,7 +75,7 @@ fn regression_spdx3_parses_through_ffi() {
     let fixture = fixture_path("spdx3/minimal.spdx3.json");
     let path_c = into_c_string(fixture.to_string_lossy().as_ref());
 
-    let parsed = consume_result(sbom_tools_parse_sbom_path_json(path_c.as_ptr()))
+    let parsed = consume_result(unsafe { sbom_tools_parse_sbom_path_json(path_c.as_ptr()) })
         .expect("SPDX 3.0 should parse");
 
     let value: serde_json::Value = serde_json::from_str(&parsed).expect("parsed is JSON");
@@ -90,7 +91,7 @@ fn regression_cyclonedx_1_7_parses_through_ffi() {
     let fixture = fixture_path("cyclonedx/minimal-1.7.cdx.json");
     let path_c = into_c_string(fixture.to_string_lossy().as_ref());
 
-    let parsed = consume_result(sbom_tools_parse_sbom_path_json(path_c.as_ptr()))
+    let parsed = consume_result(unsafe { sbom_tools_parse_sbom_path_json(path_c.as_ptr()) })
         .expect("CycloneDX 1.7 should parse");
 
     let value: serde_json::Value = serde_json::from_str(&parsed).expect("parsed is JSON");
@@ -109,16 +110,19 @@ fn regression_cross_format_diff_cyclonedx_vs_spdx() {
     let cdx_path_c = into_c_string(cdx_fixture.to_string_lossy().as_ref());
     let spdx_path_c = into_c_string(spdx_fixture.to_string_lossy().as_ref());
 
-    let cdx_parsed = consume_result(sbom_tools_parse_sbom_path_json(cdx_path_c.as_ptr()))
-        .expect("CycloneDX should parse");
-    let spdx_parsed = consume_result(sbom_tools_parse_sbom_path_json(spdx_path_c.as_ptr()))
-        .expect("SPDX should parse");
+    let cdx_parsed =
+        consume_result(unsafe { sbom_tools_parse_sbom_path_json(cdx_path_c.as_ptr()) })
+            .expect("CycloneDX should parse");
+    let spdx_parsed =
+        consume_result(unsafe { sbom_tools_parse_sbom_path_json(spdx_path_c.as_ptr()) })
+            .expect("SPDX should parse");
 
     let cdx_c = into_c_string(&cdx_parsed);
     let spdx_c = into_c_string(&spdx_parsed);
 
-    let diff = consume_result(sbom_tools_diff_sboms_json(cdx_c.as_ptr(), spdx_c.as_ptr()))
-        .expect("cross-format diff should succeed");
+    let diff =
+        consume_result(unsafe { sbom_tools_diff_sboms_json(cdx_c.as_ptr(), spdx_c.as_ptr()) })
+            .expect("cross-format diff should succeed");
 
     let value: serde_json::Value = serde_json::from_str(&diff).expect("diff is JSON");
     assert!(
@@ -159,14 +163,13 @@ fn regression_score_deep_dependency_chain_does_not_abort() {
     });
 
     let content_c = into_c_string(&bom.to_string());
-    let parsed = consume_result(sbom_tools_parse_sbom_str_json(content_c.as_ptr()))
+    let parsed = consume_result(unsafe { sbom_tools_parse_sbom_str_json(content_c.as_ptr()) })
         .expect("deep-chain CycloneDX should parse");
     let parsed_c = into_c_string(&parsed);
 
-    let score_json = consume_result(sbom_tools_score_sbom_json(
-        parsed_c.as_ptr(),
-        SbomToolsScoringProfile::Standard,
-    ))
+    let score_json = consume_result(unsafe {
+        sbom_tools_score_sbom_json(parsed_c.as_ptr(), SbomToolsScoringProfile::Standard as u32)
+    })
     .expect("scoring deep chain should succeed");
 
     let value: serde_json::Value = serde_json::from_str(&score_json).expect("score is JSON");
@@ -185,8 +188,9 @@ fn regression_score_deep_dependency_chain_does_not_abort() {
 #[test]
 fn regression_io_error_path_returns_error_code_4() {
     let nonexistent = into_c_string("/nonexistent/sbom-that-cannot-exist-abc123.json");
-    let (code, _msg) = consume_result(sbom_tools_parse_sbom_path_json(nonexistent.as_ptr()))
-        .expect_err("nonexistent path should fail");
+    let (code, _msg) =
+        consume_result(unsafe { sbom_tools_parse_sbom_path_json(nonexistent.as_ptr()) })
+            .expect_err("nonexistent path should fail");
 
     assert_eq!(
         code,
@@ -201,7 +205,7 @@ fn regression_parse_error_on_binary_garbage_input() {
     // Use invalid UTF-8 that forms a valid C string (no interior NUL).
     // \xff\xfe is invalid UTF-8 prefix caught at validation (read_input UTF-8 check).
     let garbage = CString::new(b"\xff\xfe garbage binary".to_vec()).expect("no interior NUL");
-    let (code, _msg) = consume_result(sbom_tools_parse_sbom_str_json(garbage.as_ptr()))
+    let (code, _msg) = consume_result(unsafe { sbom_tools_parse_sbom_str_json(garbage.as_ptr()) })
         .expect_err("binary garbage should fail");
 
     assert_eq!(
@@ -219,16 +223,14 @@ fn regression_diff_on_same_sbom_has_zero_changes() {
     let content_c = into_c_string(&content);
 
     // Parse once
-    let parsed = consume_result(sbom_tools_parse_sbom_str_json(content_c.as_ptr()))
+    let parsed = consume_result(unsafe { sbom_tools_parse_sbom_str_json(content_c.as_ptr()) })
         .expect("parse should succeed");
     let parsed_c = into_c_string(&parsed);
 
     // Diff against itself
-    let diff = consume_result(sbom_tools_diff_sboms_json(
-        parsed_c.as_ptr(),
-        parsed_c.as_ptr(),
-    ))
-    .expect("self-diff should succeed");
+    let diff =
+        consume_result(unsafe { sbom_tools_diff_sboms_json(parsed_c.as_ptr(), parsed_c.as_ptr()) })
+            .expect("self-diff should succeed");
 
     let value: serde_json::Value = serde_json::from_str(&diff).expect("diff is JSON");
 
@@ -238,4 +240,56 @@ fn regression_diff_on_same_sbom_has_zero_changes() {
         total_changes, 0,
         "diffing same SBOM should have zero changes"
     );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The scoring profile is an integer to a C caller
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// `sbom_tools_score_sbom_json` as a C caller declares it: the header's
+/// `SbomToolsScoringProfile` is an `enum`, an integer that can hold any
+/// value, and the Python binding passes a `c_uint32`.
+mod as_c_sees_it {
+    use sbom_tools::ffi::SbomToolsStringResult;
+    use std::ffi::c_char;
+
+    unsafe extern "C" {
+        #[link_name = "sbom_tools_score_sbom_json"]
+        pub fn score(sbom_json: *const c_char, profile: u32) -> SbomToolsStringResult;
+    }
+}
+
+/// A profile number outside the ones the header lists used to be read as a
+/// Rust enum that has no such value, which is undefined behaviour: the call
+/// could score with an arbitrary profile, or crash. It is an invalid
+/// argument, reported like every other one.
+#[test]
+fn an_unknown_scoring_profile_is_an_invalid_argument() {
+    let fixture = fixture_path("demo-old.cdx.json");
+    let path_c = into_c_string(fixture.to_string_lossy().as_ref());
+    let parsed = consume_result(unsafe { sbom_tools_parse_sbom_path_json(path_c.as_ptr()) })
+        .expect("fixture parses");
+    let sbom_c = into_c_string(&parsed);
+
+    // The values the header lists still score.
+    for profile in 0..=6u32 {
+        // SAFETY: a valid NUL-terminated string, and the result is freed by
+        // `consume_result`.
+        let result = unsafe { as_c_sees_it::score(sbom_c.as_ptr(), profile) };
+        let report = consume_result(result).unwrap_or_else(|e| panic!("profile {profile}: {e:?}"));
+        let report: serde_json::Value = serde_json::from_str(&report).expect("JSON");
+        assert!(report["overall_score"].is_number(), "profile {profile}");
+    }
+
+    for profile in [7u32, 99, 0x100, u32::MAX] {
+        // SAFETY: as above.
+        let result = unsafe { as_c_sees_it::score(sbom_c.as_ptr(), profile) };
+        let (code, message) =
+            consume_result(result).expect_err("a profile that does not exist is refused");
+        assert_eq!(code, SbomToolsErrorCode::Validation, "profile {profile}");
+        assert!(
+            message.contains("profile") && message.contains(&profile.to_string()),
+            "the message names the argument and the value: {message}"
+        );
+    }
 }
