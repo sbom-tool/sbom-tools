@@ -245,7 +245,7 @@ let componentCount = sbom.components.count
 let edges = sbom.edges.count
 ```
 
-**Supports all formats:** SPDX 2.x (JSON, RDF/XML, Tag-Value), SPDX 3.0 (JSON-LD), CycloneDX (JSON, XML).
+**Supports all formats:** SPDX 2.x (JSON, Tag-Value), SPDX 3.0 (JSON-LD), CycloneDX (JSON, XML).
 
 ---
 

@@ -119,6 +119,12 @@ impl DiffResult {
             .iter()
             .filter(|c| c.change_type != ChangeType::Unchanged)
             .count();
+        self.summary.components_renamed = self
+            .components
+            .modified
+            .iter()
+            .filter(|c| c.change_type != ChangeType::Unchanged && c.renamed_from.is_some())
+            .count();
 
         self.summary.dependencies_added = self.dependencies.added.len();
         self.summary.dependencies_removed = self.dependencies.removed.len();
@@ -515,6 +521,11 @@ pub struct DiffSummary {
     pub components_added: usize,
     pub components_removed: usize,
     pub components_modified: usize,
+    /// How many of `components_modified` are renames: pairings of two
+    /// components whose names differ. Part of the modified count, not an
+    /// addition to it.
+    #[serde(default)]
+    pub components_renamed: usize,
     pub dependencies_added: usize,
     pub dependencies_removed: usize,
     pub graph_changes_count: usize,
@@ -675,6 +686,13 @@ pub struct ComponentChange {
     pub old_canonical_id: Option<CanonicalId>,
     /// Component name
     pub name: String,
+    /// The component's name in the old SBOM, when the diff paired two
+    /// components whose names differ. `name` is then the new name. Such a
+    /// pairing is a judgement of the matcher (see `match_info`), not an
+    /// identity, so reports show it as a rename. Omitted from JSON when the
+    /// name did not change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renamed_from: Option<String>,
     /// Old version (if existed)
     pub old_version: Option<String>,
     /// New version (if exists)
@@ -732,6 +750,7 @@ impl ComponentChange {
             component_ref: Some(ComponentRef::from_component(component)),
             old_canonical_id: None,
             name: component.name.clone(),
+            renamed_from: None,
             old_version: None,
             new_version: component.version.clone(),
             ecosystem: component
@@ -754,6 +773,7 @@ impl ComponentChange {
             component_ref: Some(ComponentRef::from_component(component)),
             old_canonical_id: Some(component.canonical_id.clone()),
             name: component.name.clone(),
+            renamed_from: None,
             old_version: component.version.clone(),
             new_version: None,
             ecosystem: component
@@ -778,6 +798,7 @@ impl ComponentChange {
             component_ref: Some(ComponentRef::from_component(new)),
             old_canonical_id: Some(old.canonical_id.clone()),
             name: new.name.clone(),
+            renamed_from: None,
             old_version: old.version.clone(),
             new_version: new.version.clone(),
             ecosystem: new.ecosystem.as_ref().map(std::string::ToString::to_string),
@@ -804,6 +825,7 @@ impl ComponentChange {
             component_ref: Some(ComponentRef::from_component(new)),
             old_canonical_id: Some(old.canonical_id.clone()),
             name: new.name.clone(),
+            renamed_from: (old.name != new.name).then(|| old.name.clone()),
             old_version: old.version.clone(),
             new_version: new.version.clone(),
             ecosystem: new.ecosystem.as_ref().map(std::string::ToString::to_string),
@@ -829,6 +851,7 @@ impl ComponentChange {
             component_ref: Some(ComponentRef::from_component(new)),
             old_canonical_id: Some(old.canonical_id.clone()),
             name: new.name.clone(),
+            renamed_from: (old.name != new.name).then(|| old.name.clone()),
             old_version: old.version.clone(),
             new_version: new.version.clone(),
             ecosystem: new.ecosystem.as_ref().map(std::string::ToString::to_string),
@@ -1260,6 +1283,20 @@ impl SlaStatus {
 pub struct VulnerabilityDetail {
     /// Vulnerability ID
     pub id: String,
+    /// Other ids the same vulnerability is known by, such as the CVE id of
+    /// a GHSA advisory. Omitted from JSON when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+    /// On an introduced entry: whether the old SBOM had this vulnerability
+    /// on no component at all (`true`), or had it on another component
+    /// (`false`). Absent on resolved and persistent entries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_to_sbom: Option<bool>,
+    /// On a resolved entry: whether the new SBOM has this vulnerability on
+    /// no component at all (`true`), or still has it on another component
+    /// (`false`). Absent on introduced and persistent entries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gone_from_sbom: Option<bool>,
     /// Source database
     pub source: String,
     /// Severity level
@@ -1359,6 +1396,9 @@ impl VulnerabilityDetail {
 
         Self {
             id: vuln.id.clone(),
+            aliases: vuln.aliases.clone(),
+            new_to_sbom: None,
+            gone_from_sbom: None,
             source: vuln.source.to_string(),
             severity: vuln
                 .severity
@@ -1387,18 +1427,19 @@ impl VulnerabilityDetail {
             kev_due_date,
             days_since_published,
             days_until_due,
-            vex_state: {
-                let vex_source = vuln.vex_status.as_ref().or(component.vex_status.as_ref());
-                vex_source.map(|v| v.status.clone())
-            },
-            vex_justification: {
-                let vex_source = vuln.vex_status.as_ref().or(component.vex_status.as_ref());
-                vex_source.and_then(|v| v.justification.clone())
-            },
-            vex_impact_statement: {
-                let vex_source = vuln.vex_status.as_ref().or(component.vex_status.as_ref());
-                vex_source.and_then(|v| v.impact_statement.clone())
-            },
+            // The vulnerability's own statement only. The component carries
+            // a copy of one of its vulnerabilities' statements; falling back
+            // to it gave every unanalysed vulnerability on the component
+            // that other vulnerability's state, and hid the VEX gap.
+            vex_state: vuln.vex_status.as_ref().map(|v| v.status.clone()),
+            vex_justification: vuln
+                .vex_status
+                .as_ref()
+                .and_then(|v| v.justification.clone()),
+            vex_impact_statement: vuln
+                .vex_status
+                .as_ref()
+                .and_then(|v| v.impact_statement.clone()),
         }
     }
 

@@ -52,39 +52,13 @@ mod parser_tests {
         assert!(sbom.components.values().any(|c| c.name == "express"));
     }
 
+    /// SPDX RDF/XML is recognized and refused. The old parser read it with
+    /// an XML event loop, not as RDF: on the official SPDX 2.3 example it
+    /// returned 3 of 10 components and no relationships, with no error. An
+    /// SBOM that is silently a third of itself is worse than none, so the
+    /// error says what the file is and how to convert it.
     #[test]
-    fn test_parse_spdx_rdf_xml() {
-        let path = fixture_path("spdx/minimal.spdx.rdf.xml");
-        let sbom = parse_sbom(&path).expect("Failed to parse SPDX RDF/XML SBOM");
-
-        assert_eq!(sbom.component_count(), 2, "Should have 2 packages");
-        assert!(
-            sbom.components.values().any(|c| c.name == "lodash"),
-            "Should have lodash"
-        );
-        assert!(
-            sbom.components.values().any(|c| c.name == "express"),
-            "Should have express"
-        );
-
-        // Verify versions are parsed
-        let lodash = sbom
-            .components
-            .values()
-            .find(|c| c.name == "lodash")
-            .unwrap();
-        assert_eq!(lodash.version.as_deref(), Some("4.17.21"));
-
-        let express = sbom
-            .components
-            .values()
-            .find(|c| c.name == "express")
-            .unwrap();
-        assert_eq!(express.version.as_deref(), Some("4.18.2"));
-    }
-
-    #[test]
-    fn test_parse_spdx_rdf_xml_from_string() {
+    fn spdx_rdf_xml_is_refused_with_a_conversion_hint() {
         let content = r#"<?xml version="1.0" encoding="UTF-8"?>
 <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
          xmlns:spdx="http://spdx.org/rdf/terms#">
@@ -107,9 +81,35 @@ mod parser_tests {
   </spdx:SpdxDocument>
 </rdf:RDF>"#;
 
-        let sbom = parse_sbom_str(content).expect("Failed to parse SPDX RDF/XML from string");
-        assert_eq!(sbom.component_count(), 1);
-        assert!(sbom.components.values().any(|c| c.name == "test-package"));
+        let refused =
+            |result: Result<sbom_tools::model::NormalizedSbom, sbom_tools::parsers::ParseError>,
+             entry: &str| {
+                let error = result.expect_err(entry);
+                assert!(
+                    matches!(error, sbom_tools::parsers::ParseError::UnsupportedFormat(_)),
+                    "{entry}: {error:?}"
+                );
+                let message = error.to_string();
+                assert!(
+                    message.contains("SPDX RDF/XML")
+                        && message.contains("SPDX JSON")
+                        && message.contains("pyspdxtools"),
+                    "{entry}: {message}"
+                );
+            };
+
+        refused(parse_sbom_str(content), "from a string");
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("document.spdx.rdf.xml");
+        std::fs::write(&path, content).expect("write document");
+        refused(parse_sbom(&path), "from a file");
+
+        let detector = sbom_tools::parsers::FormatDetector::new();
+        refused(
+            detector.parse_reader(std::io::BufReader::new(content.as_bytes())),
+            "from a reader",
+        );
     }
 
     #[test]
@@ -3113,7 +3113,6 @@ mod streaming_tests {
             "tests/fixtures/cyclonedx/minimal-1.5.cdx.xml",
             "tests/fixtures/cyclonedx/with-vulnerabilities.cdx.json",
             "tests/fixtures/spdx/minimal.spdx.json",
-            "tests/fixtures/spdx/minimal.spdx.rdf.xml",
             "tests/fixtures/spdx3/minimal.spdx3.json",
             "tests/fixtures/spdx3/security-profile.spdx3.json",
         ];

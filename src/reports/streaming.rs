@@ -267,6 +267,7 @@ impl<'w, W: Write> StreamingJsonWriter<'w, W> {
             components_added: result.summary.components_added,
             components_removed: result.summary.components_removed,
             components_modified: result.summary.components_modified,
+            components_renamed: result.summary.components_renamed,
             vulnerabilities_introduced: result.summary.vulnerabilities_introduced,
             vulnerabilities_resolved: result.summary.vulnerabilities_resolved,
             semantic_score: result.semantic_score,
@@ -511,6 +512,7 @@ impl<'w, W: Write> NdjsonWriter<'w, W> {
             components_added: result.summary.components_added,
             components_removed: result.summary.components_removed,
             components_modified: result.summary.components_modified,
+            components_renamed: result.summary.components_renamed,
             vulnerabilities_introduced: result.summary.vulnerabilities_introduced,
             vulnerabilities_resolved: result.summary.vulnerabilities_resolved,
             semantic_score: result.semantic_score,
@@ -779,6 +781,9 @@ struct StreamingSummary {
     components_added: usize,
     components_removed: usize,
     components_modified: usize,
+    /// How many of `components_modified` pair two components whose names
+    /// differ.
+    components_renamed: usize,
     vulnerabilities_introduced: usize,
     vulnerabilities_resolved: usize,
     semantic_score: f64,
@@ -805,6 +810,9 @@ struct NdjsonSummary<'a> {
     components_added: usize,
     components_removed: usize,
     components_modified: usize,
+    /// How many of `components_modified` pair two components whose names
+    /// differ.
+    components_renamed: usize,
     vulnerabilities_introduced: usize,
     vulnerabilities_resolved: usize,
     semantic_score: f64,

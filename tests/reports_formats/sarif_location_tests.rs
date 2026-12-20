@@ -495,18 +495,15 @@ PackageDownloadLocation: NOASSERTION
 /// XML and tag-value SBOMs keep their fingerprints when lines are inserted.
 #[test]
 fn xml_and_tag_value_fingerprints_survive_inserted_lines() {
-    let mut documents: Vec<(String, String)> = [
-        "cyclonedx/minimal-1.6.cdx.xml",
-        "cra/cra-compliant.cdx.xml",
-        "spdx/minimal.spdx.rdf.xml",
-    ]
-    .iter()
-    .map(|rel| {
-        let raw = std::fs::read_to_string(Path::new(sbom_fixtures::FIXTURES_DIR).join(rel))
-            .unwrap_or_else(|e| panic!("fixture {rel}: {e}"));
-        ((*rel).to_string(), raw)
-    })
-    .collect();
+    let mut documents: Vec<(String, String)> =
+        ["cyclonedx/minimal-1.6.cdx.xml", "cra/cra-compliant.cdx.xml"]
+            .iter()
+            .map(|rel| {
+                let raw = std::fs::read_to_string(Path::new(sbom_fixtures::FIXTURES_DIR).join(rel))
+                    .unwrap_or_else(|e| panic!("fixture {rel}: {e}"));
+                ((*rel).to_string(), raw)
+            })
+            .collect();
     documents.push(("tag-value".to_string(), TAG_VALUE.to_string()));
     for (rel, raw) in documents {
         let moved = if rel.ends_with(".xml") {

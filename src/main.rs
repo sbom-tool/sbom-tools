@@ -33,7 +33,7 @@ const fn build_long_version() -> &'static str {
         env!("CARGO_PKG_VERSION"),
         "\n\nSupported SBOM Formats:",
         "\n  CycloneDX: 1.4, 1.5, 1.6, 1.7 (JSON, XML)",
-        "\n  SPDX:      2.2, 2.3 (JSON, tag-value, RDF/XML), 3.0 (JSON-LD)",
+        "\n  SPDX:      2.2, 2.3 (JSON, tag-value), 3.0 (JSON-LD)",
         "\n\nOutput Formats:",
         "\n  tui, json, ndjson, sarif, markdown, html, summary, table, side-by-side",
         "\n\nFeatures:",
@@ -253,10 +253,14 @@ impl SharedEnrichmentArgs {
 /// Build the effective `EnrichmentConfig`, layering CLI enrichment flags over
 /// the `enrichment:` section of the loaded config file.
 ///
-/// The CLI value always wins when any enrichment flag was passed; otherwise the
-/// file's enrichment block (if present) supplies the base. When neither layer
-/// requested enrichment, the CLI-derived config (disabled) is returned so cache
-/// directory / timeout defaults stay intact.
+/// Each flag given on the command line overrides its own setting; every
+/// other setting comes from the file. The whole file block used to be
+/// discarded as soon as any enrichment flag was passed, so a file that
+/// enabled OSV enrichment stopped enriching when a run added `--refresh`,
+/// and the vulnerability gates passed on a list nobody had looked up.
+///
+/// The enable flags can only turn a source on: there is no flag to turn one
+/// off, so the file's choice stands unless the command line adds to it.
 fn seed_enrichment(
     args: &SharedEnrichmentArgs,
     sub: Option<&ArgMatches>,
@@ -264,21 +268,40 @@ fn seed_enrichment(
     offline: bool,
 ) -> EnrichmentConfig {
     let cli = args.to_enrichment_config();
-    let cli_touched = cli.enabled
-        || cli.enable_eol
-        || cli.enable_kev
-        || cli.enable_epss
-        || cli.enable_staleness
-        || cli.enable_huggingface
-        || arg_was_set_sub(sub, "vuln_cache_dir")
-        || arg_was_set_sub(sub, "vuln_cache_ttl")
-        || arg_was_set_sub(sub, "api_timeout")
-        || arg_was_set_sub(sub, "refresh_vulns")
-        || !cli.vex_paths.is_empty();
-
-    let mut config = match (&app.enrichment, cli_touched) {
-        (Some(file), false) => file.clone(),
-        _ => cli,
+    let mut config = match &app.enrichment {
+        Some(file) => {
+            let mut merged = file.clone();
+            merged.enabled |= cli.enabled;
+            merged.enable_eol |= cli.enable_eol;
+            merged.enable_kev |= cli.enable_kev;
+            merged.enable_epss |= cli.enable_epss;
+            merged.enable_staleness |= cli.enable_staleness;
+            merged.enable_huggingface |= cli.enable_huggingface;
+            merged.bypass_cache |= cli.bypass_cache;
+            if arg_was_set_sub(sub, "vuln_cache_dir") {
+                merged.cache_dir = cli.cache_dir;
+            }
+            if arg_was_set_sub(sub, "vuln_cache_ttl") {
+                merged.cache_ttl_hours = cli.cache_ttl_hours;
+            }
+            if arg_was_set_sub(sub, "api_timeout") {
+                merged.timeout_secs = cli.timeout_secs;
+            }
+            if cli.kev_url.is_some() {
+                merged.kev_url = cli.kev_url;
+            }
+            if cli.epss_url.is_some() {
+                merged.epss_url = cli.epss_url;
+            }
+            if cli.huggingface_url.is_some() {
+                merged.huggingface_url = cli.huggingface_url;
+            }
+            if !cli.vex_paths.is_empty() {
+                merged.vex_paths = cli.vex_paths;
+            }
+            merged
+        }
+        None => cli,
     };
     // The global --offline flag (or config) wins; either layer enabling it is
     // honored so an air-gapped config file can't be silently overridden.
@@ -315,22 +338,28 @@ fn seed_vex_enrichment(
         vex_paths: Vec::new(),
         ..Default::default()
     };
-    let cli_touched = cli.enabled
-        || cli.enable_eol
-        || arg_was_set_sub(sub, "vuln_cache_dir")
-        || arg_was_set_sub(sub, "vuln_cache_ttl")
-        || arg_was_set_sub(sub, "api_timeout")
-        || arg_was_set_sub(sub, "refresh_vulns");
-    let mut config = match (&app.enrichment, cli_touched) {
-        (Some(file), false) => {
-            let mut file = file.clone();
+    let mut config = match &app.enrichment {
+        Some(file) => {
+            let mut merged = file.clone();
+            merged.enabled |= cli.enabled;
+            merged.enable_eol |= cli.enable_eol;
+            merged.bypass_cache |= cli.bypass_cache;
+            if arg_was_set_sub(sub, "vuln_cache_dir") {
+                merged.cache_dir = cli.cache_dir;
+            }
+            if arg_was_set_sub(sub, "vuln_cache_ttl") {
+                merged.cache_ttl_hours = cli.cache_ttl_hours;
+            }
+            if arg_was_set_sub(sub, "api_timeout") {
+                merged.timeout_secs = cli.timeout_secs;
+            }
             // VEX documents are threaded separately via `VexConfig::vex_paths`
             // (the CLI `--vex` flags); keeping the file's paths here would
             // apply the overlay twice.
-            file.vex_paths = Vec::new();
-            file
+            merged.vex_paths = Vec::new();
+            merged
         }
-        _ => cli,
+        None => cli,
     };
     config.offline = offline || config.offline;
     config
@@ -514,7 +543,7 @@ struct DiffArgs {
     reports: ReportType,
 
     /// Fuzzy matching preset
-    #[arg(long, value_enum, default_value_t = FuzzyPreset::Balanced)]
+    #[arg(long, value_enum, default_value_t = FuzzyPreset::Strict)]
     fuzzy_preset: FuzzyPreset,
 
     /// Include unchanged components in output
@@ -989,7 +1018,7 @@ struct DiffMultiArgs {
     output_file: Option<PathBuf>,
 
     /// Fuzzy matching preset
-    #[arg(long, value_enum, default_value_t = FuzzyPreset::Balanced)]
+    #[arg(long, value_enum, default_value_t = FuzzyPreset::Strict)]
     fuzzy_preset: FuzzyPreset,
 
     /// Include unchanged components in output
@@ -1061,7 +1090,7 @@ struct TimelineArgs {
     output_file: Option<PathBuf>,
 
     /// Fuzzy matching preset
-    #[arg(long, value_enum, default_value_t = FuzzyPreset::Balanced)]
+    #[arg(long, value_enum, default_value_t = FuzzyPreset::Strict)]
     fuzzy_preset: FuzzyPreset,
 
     /// Enable graph-aware diffing for timeline analysis
@@ -1131,7 +1160,7 @@ struct MatrixArgs {
     output_file: Option<PathBuf>,
 
     /// Fuzzy matching preset
-    #[arg(long, value_enum, default_value_t = FuzzyPreset::Balanced)]
+    #[arg(long, value_enum, default_value_t = FuzzyPreset::Strict)]
     fuzzy_preset: FuzzyPreset,
 
     /// Similarity threshold for clustering (finite, 0.0-1.0)
@@ -1736,8 +1765,9 @@ enum VerifyAction {
     0    License policy passed
     3    Usage or operational error (unknown flag, unreadable SBOM, parse
          failure, invalid policy file)
-    5    License policy violations (denied licenses; review-needed under --strict;
-         propagation conflicts under --check-propagation)
+    5    License policy violations (denied licenses; review-needed and
+         undeclared licenses under --strict; propagation conflicts under
+         --check-propagation)
 
 EXAMPLES:
     sbom-tools license-check app.cdx.json                         # Default policy

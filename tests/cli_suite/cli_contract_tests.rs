@@ -2267,6 +2267,173 @@ fn view_fail_on_vuln_does_not_pass_when_osv_is_unreachable() {
     assert_vuln_gate_refused(&gated);
 }
 
+/// A command-line enrichment flag overrides its own setting. It used to
+/// discard the config file's whole `enrichment:` block, so a job whose file
+/// said `enabled: true` lost OSV enrichment the moment it added `--refresh`,
+/// and `--fail-on-vuln` judged a list nobody had looked up.
+#[cfg(feature = "enrichment")]
+#[test]
+fn an_enrichment_flag_keeps_the_enrichment_the_config_file_enabled() {
+    let old = fixture_path("demo-old.cdx.json");
+    let new = fixture_path("demo-new.cdx.json");
+    let (old, new) = (old.to_str().unwrap(), new.to_str().unwrap());
+    let cases: [&[&str]; 3] = [
+        &["--refresh"],
+        &["--api-timeout", "5"],
+        &["--cache-ttl", "1"],
+    ];
+    for extra in cases {
+        let mut args = vec!["diff", old, new, "--fail-on-vuln", "-o", "json"];
+        args.extend_from_slice(extra);
+        // OSV is unreachable: exit 3 shows it was still asked.
+        let gated = run_with_unreachable_osv(&args);
+        assert_eq!(
+            gated.status.code(),
+            Some(3),
+            "{extra:?} must not turn off the enrichment the config file enabled\nstderr: {}",
+            stderr(&gated)
+        );
+    }
+}
+
+/// Two SBOMs with no embedded vulnerabilities: whatever a gate reports can
+/// only come from enrichment.
+#[cfg(feature = "enrichment")]
+fn write_pair_without_vulnerabilities(dir: &Path) -> (PathBuf, PathBuf) {
+    let document = |components: &str| {
+        format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.5","version":1,
+                "metadata":{{"timestamp":"2026-01-04T12:00:00Z"}},"components":[{components}]}}"#
+        )
+    };
+    let lodash = r#"{"type":"library","bom-ref":"lodash","name":"lodash","version":"4.17.21","purl":"pkg:npm/lodash@4.17.21"}"#;
+    let log4j = r#"{"type":"library","bom-ref":"log4j","name":"log4j-core","version":"2.14.0","purl":"pkg:maven/org.apache.logging.log4j/log4j-core@2.14.0"}"#;
+    let old = dir.join("old.cdx.json");
+    let new = dir.join("new.cdx.json");
+    std::fs::write(&old, document(lodash)).expect("write old");
+    std::fs::write(&new, document(&format!("{lodash},{log4j}"))).expect("write new");
+    (old, new)
+}
+
+/// `--fail-on-kev` and `--fail-on-vex-gap` judge the vulnerabilities OSV
+/// adds, exactly as `--fail-on-vuln` does. With OSV unreachable there is
+/// nothing to judge, and both used to exit 0: an added log4j-core 2.14.0
+/// passed the KEV gate because nobody had looked it up.
+#[cfg(feature = "enrichment")]
+#[test]
+fn diff_kev_and_vex_gap_gates_do_not_pass_when_osv_is_unreachable() {
+    use httpmock::prelude::*;
+    // A reachable KEV catalog, so the only missing data is OSV's.
+    let kev = MockServer::start();
+    kev.mock(|when, then| {
+        when.method(GET).path("/kev.json");
+        then.status(200).json_body(serde_json::json!({
+            "title": "CISA Catalog of Known Exploited Vulnerabilities",
+            "catalogVersion": "2026.06.01",
+            "dateReleased": "2026-06-01T12:00:00.000Z",
+            "count": 1,
+            "vulnerabilities": [{
+                "cveID": "CVE-2021-44228",
+                "vendorProject": "Apache",
+                "product": "Log4j2",
+                "vulnerabilityName": "Apache Log4j2 Remote Code Execution Vulnerability",
+                "dateAdded": "2021-12-10",
+                "shortDescription": "Apache Log4j2 contains a vulnerability allowing RCE.",
+                "requiredAction": "Apply updates per vendor instructions.",
+                "dueDate": "2021-12-24",
+                "knownRansomwareCampaignUse": "Known",
+                "notes": ""
+            }]
+        }));
+    });
+
+    for gate in ["--fail-on-kev", "--fail-on-vex-gap"] {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (old, new) = write_pair_without_vulnerabilities(dir.path());
+        let config = unreachable_osv_config(dir.path());
+        let output = base_command()
+            .env_remove("SBOM_TOOLS_OFFLINE")
+            .env("NO_PROXY", "127.0.0.1")
+            .env("no_proxy", "127.0.0.1")
+            .env("SBOM_TOOLS_KEV_URL", format!("{}/kev.json", kev.base_url()))
+            .arg("--config")
+            .arg(&config)
+            .arg("diff")
+            .arg(&old)
+            .arg(&new)
+            .args([gate, "-o", "json", "--refresh"])
+            .arg("--cache-dir")
+            .arg(dir.path().join("cache"))
+            .output()
+            .expect("run sbom-tools");
+        assert_eq!(
+            output.status.code(),
+            Some(3),
+            "{gate} with no OSV data is an operational error\nstderr: {}",
+            stderr(&output)
+        );
+        assert!(
+            stderr(&output).contains(&format!("{gate} requires vulnerability data")),
+            "{gate} stderr: {}",
+            stderr(&output)
+        );
+    }
+}
+
+/// `vex status|filter --actionable-only` and `query --affected-by` answer
+/// from the vulnerability list. With OSV enrichment requested and
+/// unreachable, the list is short: "no actionable vulnerabilities" and "no
+/// component is affected" were reported for an SBOM nobody had looked up.
+#[cfg(feature = "enrichment")]
+#[test]
+fn vex_and_query_verdicts_do_not_pass_when_osv_is_unreachable() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (_, sbom) = write_pair_without_vulnerabilities(dir.path());
+    let sbom = sbom.to_str().unwrap();
+
+    let cases: [(&[&str], &str); 3] = [
+        (
+            &["vex", "status", sbom, "--actionable-only"],
+            "--actionable-only",
+        ),
+        (
+            &["vex", "filter", sbom, "--actionable-only"],
+            "--actionable-only",
+        ),
+        (
+            &["query", "--affected-by", "CVE-2021-44228", sbom],
+            "--affected-by",
+        ),
+    ];
+    for (args, flag) in cases {
+        let output = run_with_unreachable_osv(args);
+        assert_eq!(
+            output.status.code(),
+            Some(3),
+            "{args:?} with no OSV data is an operational error\nstderr: {}",
+            stderr(&output)
+        );
+        assert!(
+            stderr(&output).contains(&format!("{flag} requires vulnerability data")),
+            "{args:?} stderr: {}",
+            stderr(&output)
+        );
+    }
+
+    // Without a verdict that depends on the list, a failed enrichment stays
+    // a warning.
+    let ungated: [&[&str]; 2] = [&["vex", "status", sbom], &["query", "lodash", sbom]];
+    for args in ungated {
+        let output = run_with_unreachable_osv(args);
+        assert_ne!(
+            output.status.code(),
+            Some(3),
+            "{args:?} stderr: {}",
+            stderr(&output)
+        );
+    }
+}
+
 #[cfg(feature = "enrichment")]
 #[test]
 fn multi_sbom_fail_on_vuln_does_not_pass_when_osv_is_unreachable() {
@@ -2276,5 +2443,145 @@ fn multi_sbom_fail_on_vuln_does_not_pass_when_osv_is_unreachable() {
     for command in ["diff-multi", "timeline"] {
         let gated = run_with_unreachable_osv(&[command, old, new, "--fail-on-vuln", "-o", "json"]);
         assert_vuln_gate_refused(&gated);
+    }
+}
+
+/// `license-check --strict` is a permissive-only gate. A component with no
+/// license at all is not known to be permissive: the command listed it as
+/// UNDECLARED and exited 0.
+#[test]
+fn license_check_strict_fails_on_an_undeclared_license() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let sbom = dir.path().join("sbom.cdx.json");
+    std::fs::write(
+        &sbom,
+        r#"{"bomFormat":"CycloneDX","specVersion":"1.5","version":1,
+            "metadata":{"timestamp":"2026-01-04T12:00:00Z"},
+            "components":[
+              {"type":"library","bom-ref":"a","name":"declared","version":"1.0.0","purl":"pkg:npm/declared@1.0.0",
+               "licenses":[{"license":{"id":"MIT"}}]},
+              {"type":"library","bom-ref":"b","name":"undeclared","version":"1.0.0","purl":"pkg:npm/undeclared@1.0.0"}
+            ]}"#,
+    )
+    .expect("write sbom");
+    let sbom = sbom.to_str().unwrap();
+
+    let strict = base_command()
+        .args(["--no-config", "license-check", sbom, "--strict"])
+        .output()
+        .expect("run sbom-tools");
+    assert_eq!(
+        strict.status.code(),
+        Some(5),
+        "stdout: {}\nstderr: {}",
+        stdout(&strict),
+        stderr(&strict)
+    );
+    assert!(
+        stdout(&strict).contains("UNDECLARED"),
+        "{}",
+        stdout(&strict)
+    );
+
+    // The default policy reports it and passes.
+    let lenient = base_command()
+        .args(["--no-config", "license-check", sbom])
+        .output()
+        .expect("run sbom-tools");
+    assert_eq!(
+        lenient.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr(&lenient)
+    );
+}
+
+/// A rules file named on the command line that cannot be loaded stops the
+/// run. `--matching-rules` used to warn and diff without the rules, and
+/// `--ecosystem-rules` said nothing: either way the run that was asked for
+/// did not happen, and the exit code did not say so.
+#[test]
+fn a_rules_file_that_cannot_be_loaded_is_an_error() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let missing = dir.path().join("missing.yaml");
+    let malformed = dir.path().join("malformed.yaml");
+    std::fs::write(&malformed, "rules: [unclosed\n  - : :\n").expect("write rules");
+    let old = fixture_path("demo-old.cdx.json");
+    let new = fixture_path("demo-new.cdx.json");
+
+    for flag in ["--matching-rules", "--ecosystem-rules"] {
+        for file in [&missing, &malformed] {
+            let output = base_command()
+                .arg("--no-config")
+                .args(["diff", old.to_str().unwrap(), new.to_str().unwrap()])
+                .args(["-o", "json", flag])
+                .arg(file)
+                .output()
+                .expect("run sbom-tools");
+            let name = file.file_name().unwrap().to_str().unwrap();
+            assert_eq!(
+                output.status.code(),
+                Some(3),
+                "{flag} {name}\nstderr: {}",
+                stderr(&output)
+            );
+            assert!(
+                stderr(&output).contains(flag) && stderr(&output).contains(name),
+                "the error names the flag and the file: {}",
+                stderr(&output)
+            );
+            assert!(stdout(&output).is_empty(), "no report is written");
+        }
+    }
+}
+
+/// An SPDX RDF/XML file is an operational error (exit 3) that names the
+/// format and the way out, not a partial result.
+#[test]
+fn spdx_rdf_xml_input_exits_3_with_a_conversion_hint() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let document = dir.path().join("document.spdx.rdf.xml");
+    std::fs::write(
+        &document,
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:spdx="http://spdx.org/rdf/terms#">
+  <spdx:SpdxDocument rdf:about="https://example.com/test">
+    <spdx:specVersion>SPDX-2.3</spdx:specVersion>
+    <spdx:name>test-doc</spdx:name>
+    <spdx:Package rdf:about="https://example.com/test#SPDXRef-Package-test">
+      <spdx:name>test-package</spdx:name>
+    </spdx:Package>
+  </spdx:SpdxDocument>
+</rdf:RDF>"#,
+    )
+    .expect("write document");
+    let document = document.to_str().unwrap();
+    let other = fixture_path("demo-new.cdx.json");
+
+    let runs: [Vec<&str>; 3] = [
+        vec!["view", document, "-o", "json"],
+        vec!["validate", document],
+        vec!["diff", document, other.to_str().unwrap(), "-o", "json"],
+    ];
+    for args in runs {
+        let output = base_command()
+            .arg("--no-config")
+            .args(&args)
+            .output()
+            .expect("run sbom-tools");
+        assert_eq!(
+            output.status.code(),
+            Some(3),
+            "{args:?}\nstderr: {}",
+            stderr(&output)
+        );
+        let message = stderr(&output);
+        assert!(
+            message.contains("SPDX RDF/XML")
+                && message.contains("SPDX JSON")
+                && message.contains("pyspdxtools"),
+            "{args:?}: {message}"
+        );
+        assert!(stdout(&output).is_empty(), "{args:?} wrote a report");
     }
 }

@@ -345,3 +345,67 @@ fn diff_fail_on_kev_returns_exit_code_6() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// The same gate, for a vulnerability the SBOM files under its GHSA id with
+/// the CVE given only as a reference. KEV is keyed by CVE id, so the gate has
+/// to find the entry through the alias. It used to exit 0.
+#[test]
+fn diff_fail_on_kev_matches_a_ghsa_vulnerability_through_its_cve_alias() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(GET).path("/kev.json");
+        then.status(200)
+            .json_body(kev_catalog_body("CVE-2021-44228"));
+    });
+    let cache_dir = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+
+    let old = write_sbom(
+        work.path(),
+        "old.cdx.json",
+        r#""components": [
+    { "type": "library", "bom-ref": "lodash@4.17.21", "name": "lodash", "version": "4.17.21", "purl": "pkg:npm/lodash@4.17.21" }
+  ]"#,
+    );
+    let new = write_sbom(
+        work.path(),
+        "new.cdx.json",
+        r#""components": [
+    { "type": "library", "bom-ref": "lodash@4.17.21", "name": "lodash", "version": "4.17.21", "purl": "pkg:npm/lodash@4.17.21" },
+    { "type": "library", "bom-ref": "log4j@2.14.0", "name": "log4j", "version": "2.14.0", "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.0" }
+  ],
+  "vulnerabilities": [
+    {
+      "id": "GHSA-jfh8-c2jp-5v3q",
+      "source": { "name": "GHSA" },
+      "references": [ { "id": "CVE-2021-44228", "source": { "name": "NVD" } } ],
+      "ratings": [ { "score": 10.0, "severity": "critical", "method": "CVSSv31" } ],
+      "affects": [ { "ref": "log4j@2.14.0" } ]
+    }
+  ]"#,
+    );
+
+    let output = Command::new(bin_path())
+        .arg("--no-color")
+        .env("RUST_LOG", "error")
+        .env(
+            "SBOM_TOOLS_KEV_URL",
+            format!("{}/kev.json", server.base_url()),
+        )
+        .arg("diff")
+        .arg(&old)
+        .arg(&new)
+        .args(["-o", "summary", "--no-config"])
+        .args(["--kev", "--fail-on-kev", "--refresh"])
+        .arg("--cache-dir")
+        .arg(cache_dir.path())
+        .output()
+        .expect("diff command should run");
+
+    assert_eq!(
+        output.status.code(),
+        Some(6),
+        "a KEV-listed CVE reached through an alias must yield exit code 6\nstderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

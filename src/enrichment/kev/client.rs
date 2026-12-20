@@ -214,12 +214,11 @@ impl KevClient {
         for vuln in vulnerabilities.iter_mut() {
             stats.vulns_checked += 1;
 
-            // Only check CVE IDs
-            if !vuln.id.to_uppercase().starts_with("CVE-") {
-                continue;
-            }
+            // KEV is keyed by CVE id. A vulnerability filed under another
+            // scheme (OSV reports GHSA ids) is found through its CVE alias.
+            let kev_entry = vuln.cve_ids().find_map(|cve_id| catalog.get(cve_id));
 
-            if let Some(kev_entry) = catalog.get(&vuln.id) {
+            if let Some(kev_entry) = kev_entry {
                 vuln.is_kev = true;
                 vuln.kev_info = Some(KevInfo {
                     date_added: kev_entry.date_added,
@@ -293,5 +292,55 @@ mod tests {
         assert_eq!(stats.vulns_checked, 1);
         assert_eq!(stats.kev_matches, 0);
         assert!(!vulns[0].is_kev);
+    }
+
+    fn catalog_with(cve_id: &str) -> KevCatalog {
+        use crate::enrichment::kev::{KevCatalogResponse, KevVulnerability};
+        KevCatalog::from_response(KevCatalogResponse {
+            title: "test".to_string(),
+            catalog_version: "2024.01.01".to_string(),
+            date_released: "2024-01-01T00:00:00Z".to_string(),
+            count: 1,
+            vulnerabilities: vec![KevVulnerability {
+                cve_id: cve_id.to_string(),
+                vendor_project: "Vendor".to_string(),
+                product: "Product".to_string(),
+                vulnerability_name: "Name".to_string(),
+                date_added: "2024-01-01".to_string(),
+                short_description: "Description".to_string(),
+                required_action: "Apply updates".to_string(),
+                due_date: "2024-02-01".to_string(),
+                known_ransomware_campaign_use: "Known".to_string(),
+                notes: None,
+            }],
+        })
+    }
+
+    /// OSV reports npm advisories under their GHSA id and lists the CVE as an
+    /// alias. KEV is keyed by CVE id, so the alias has to be looked up too.
+    #[test]
+    fn kev_matches_through_a_cve_alias() {
+        let temp_dir = TempDir::new().unwrap();
+        let mut client = KevClient::new(test_config(&temp_dir));
+        client.catalog = Some(catalog_with("CVE-2019-10744"));
+
+        let mut ghsa =
+            VulnerabilityRef::new("GHSA-jf85-cpcp-j695".to_string(), VulnerabilitySource::Osv);
+        ghsa.add_alias("cve-2019-10744");
+        let mut unrelated =
+            VulnerabilityRef::new("GHSA-0000-0000-0000".to_string(), VulnerabilitySource::Osv);
+        unrelated.add_alias("CVE-2000-0001");
+        let mut vulns = vec![ghsa, unrelated];
+
+        let stats = client.enrich_vulnerabilities(&mut vulns).unwrap();
+        assert_eq!(stats.vulns_checked, 2);
+        assert_eq!(stats.kev_matches, 1);
+        assert_eq!(stats.ransomware_related, 1);
+        assert!(vulns[0].is_kev, "the CVE alias is in the catalog");
+        assert!(vulns[0].kev_info.is_some());
+        assert!(
+            !vulns[1].is_kev,
+            "an alias outside the catalog must not match"
+        );
     }
 }

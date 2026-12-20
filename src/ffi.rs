@@ -190,6 +190,12 @@ fn map_parse_error(err: ParseError) -> FfiError {
             SbomToolsErrorCode::Unsupported,
             "unknown SBOM format (expected CycloneDX or SPDX)".to_string(),
         ),
+        // The message is the crate's own fixed text (format name and the
+        // conversion route), so it is passed on to the caller.
+        ParseError::UnsupportedFormat(format) => (
+            SbomToolsErrorCode::Unsupported,
+            format!("unsupported SBOM format: {format}"),
+        ),
         ParseError::ValidationError(msg) => (
             SbomToolsErrorCode::Validation,
             format!("SBOM validation failed: {msg}"),

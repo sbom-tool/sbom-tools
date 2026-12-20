@@ -988,6 +988,7 @@ mod tests {
         let mut vuln_comp = make_component("vuln-lib");
         vuln_comp.vulnerabilities.push(VulnerabilityRef {
             id: "CVE-2024-0001".to_string(),
+            aliases: vec![],
             source: VulnerabilitySource::Osv,
             severity: None,
             cvss: vec![],

@@ -25,7 +25,8 @@ expression: "render(&JsonReporter::new())"
     "components": {
       "added": 4,
       "removed": 4,
-      "modified": 5
+      "modified": 5,
+      "renamed": 0
     },
     "vulnerabilities": {
       "introduced": 2,
@@ -2805,6 +2806,7 @@ expression: "render(&JsonReporter::new())"
       "introduced": [
         {
           "id": "CVE-2023-45857",
+          "new_to_sbom": true,
           "source": "NVD",
           "severity": "Critical",
           "cvss_score": 9.8,
@@ -2826,6 +2828,7 @@ expression: "render(&JsonReporter::new())"
         },
         {
           "id": "CVE-2023-26136",
+          "new_to_sbom": true,
           "source": "NVD",
           "severity": "High",
           "cvss_score": 8.1,
@@ -2849,6 +2852,7 @@ expression: "render(&JsonReporter::new())"
       "resolved": [
         {
           "id": "CVE-2020-28469",
+          "gone_from_sbom": true,
           "source": "NVD",
           "severity": "High",
           "cvss_score": 7.5,
@@ -2870,6 +2874,7 @@ expression: "render(&JsonReporter::new())"
         },
         {
           "id": "CVE-2021-23337",
+          "gone_from_sbom": true,
           "source": "NVD",
           "severity": "High",
           "cvss_score": 7.2,
@@ -2891,6 +2896,7 @@ expression: "render(&JsonReporter::new())"
         },
         {
           "id": "CVE-2022-24999",
+          "gone_from_sbom": true,
           "source": "NVD",
           "severity": "Medium",
           "cvss_score": 5.3,

@@ -42,7 +42,7 @@ language bindings provide application access to the JSON-oriented C ABI.
 ## Features
 
 - **Semantic Diffing** — Component-level change detection (added, removed, modified), dependency graph diffing, vulnerability tracking, license change analysis, and document-revision (`version`) tracking
-- **Multi-Format Support** — CycloneDX (1.4–1.7) and SPDX (2.2–2.3, 3.0) in JSON, JSON-LD, XML, tag-value, and RDF/XML with automatic format detection
+- **Multi-Format Support** — CycloneDX (1.4–1.7) in JSON and XML, SPDX 2.2–2.3 in JSON and tag-value, and SPDX 3.0 in JSON-LD, with automatic format detection. SPDX RDF/XML is recognized and refused with a hint to convert it to SPDX JSON
 - **Stdin Input** — Every analysis command accepts `-` as the input path, reading the SBOM from standard input so generated/fetched SBOMs can be piped in without temp files (e.g. `syft -o cyclonedx-json . | sbom-tools quality -`)
 - **Streaming Report Output** — Large diff reports are streamed to JSON without buffering the whole document in memory; inputs are capped at 512 MB
 - **Fuzzy Matching** — Multi-tier matching engine using exact PURL match, alias lookup, ecosystem-specific normalization, and string similarity with adaptive thresholds and LSH indexing
@@ -439,13 +439,13 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | Flag | Description |
 |------|-------------|
 | `--fail-on-change` | Exit with code 1 if changes are detected |
-| `--fail-on-vuln` | Exit with code 2 if new vulnerabilities are introduced |
+| `--fail-on-vuln` | Exit with code 2 if vulnerabilities are introduced: a component carries one that its counterpart in the old SBOM did not, or an added component carries any |
 | `--fail-on-vex-gap` | Exit with code 4 if introduced vulnerabilities lack VEX statements |
 | `--fail-on-kev` | Exit with code 6 if an introduced vulnerability is in CISA's KEV catalog (implies `--kev` enrichment) |
 | `--fail-on-ml-regression` | Exit with code 7 if a supported numeric ML metric regresses |
 | `--graph-diff` | Enable dependency graph structure diffing |
 | `--ecosystem-rules <path>` | Load custom per-ecosystem normalization rules |
-| `--fuzzy-preset <preset>` | Matching preset: `strict`, `balanced` (default), `permissive` |
+| `--fuzzy-preset <preset>` | Matching preset: `strict` (default), `balanced`, `permissive` |
 | `--enrich-vulns` | Query OSV/KEV databases for vulnerability data |
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |
 | `--vex <path>` | Apply external VEX document(s) (OpenVEX format) |
@@ -1214,9 +1214,9 @@ See [`examples/ecosystem-rules.yaml`](examples/ecosystem-rules.yaml) for a full 
 
 | Preset | Description |
 |--------|-------------|
-| `strict` | Exact matches only |
-| `balanced` | Default — uses normalization and moderate similarity thresholds |
-| `permissive` | Aggressive fuzzy matching for noisy SBOMs |
+| `strict` | Default. Pairs names that differ only in spelling details (separators, case, one character of a long name) and keeps similar names of different packages apart |
+| `balanced` | Pairs looser renames, and with them some different packages with similar names, such as `request` and `requests` |
+| `permissive` | Aggressive fuzzy matching for noisy SBOMs; expect false pairings |
 
 ## Project Structure
 

@@ -65,7 +65,7 @@ pub fn run_view(config: ViewConfig) -> Result<i32> {
         let stats = crate::pipeline::enrich_sbom(parsed.sbom_mut(), &osv_config, false);
         // `enrich_sbom` has already printed the cause to stderr.
         super::require_vuln_data(
-            config.fail_on_vuln,
+            super::VulnGates::vuln_only(config.fail_on_vuln),
             stats
                 .as_ref()
                 .is_none_or(crate::enrichment::EnrichmentStats::is_incomplete),
@@ -201,7 +201,10 @@ pub fn run_view(config: ViewConfig) -> Result<i32> {
             "Warning: enrichment requested but the 'enrichment' feature is not enabled. \
              Rebuild with: cargo build --features enrichment"
         );
-        super::require_vuln_data(config.fail_on_vuln, config.enrichment.enabled)?;
+        super::require_vuln_data(
+            super::VulnGates::vuln_only(config.fail_on_vuln),
+            config.enrichment.enabled,
+        )?;
     }
 
     // Count vulnerabilities BEFORE display filters are applied: the

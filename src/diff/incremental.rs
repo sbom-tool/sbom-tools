@@ -148,7 +148,8 @@ impl SectionHashes {
                 vuln.max_cvss_score().map(f32::to_bits).hash(&mut hasher);
                 vuln.is_kev.hash(&mut hasher);
                 vuln.epss_score.map(f64::to_bits).hash(&mut hasher);
-                let vex = vuln.vex_status.as_ref().or(comp.vex_status.as_ref());
+                // The vulnerability's own statement, as VulnerabilityDetail reads it.
+                let vex = vuln.vex_status.as_ref();
                 vex.map(|v| std::mem::discriminant(&v.status))
                     .hash(&mut hasher);
                 vex.and_then(|v| v.justification.as_ref().map(std::mem::discriminant))

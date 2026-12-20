@@ -105,18 +105,17 @@ pub fn run_diff_multi(config: MultiDiffConfig) -> Result<i32> {
     let output_mode = resolve_multi_output(&config.output)?;
     validate_post_diff_filters(&config.filtering, &config.graph_diff)?;
 
+    let gates = super::VulnGates::of(&config.behavior, &config.filtering);
+
     // Parse baseline
     let mut baseline_parsed = parse_sbom_with_context(&config.baseline, quiet)?;
     // Parse and optionally enrich targets
     let (target_sboms, target_stats) =
-        parse_and_enrich_sboms(&config.targets, &config.enrichment, &config.behavior, quiet)?;
+        parse_and_enrich_sboms(&config.targets, &config.enrichment, gates, quiet)?;
 
     // Enrich baseline
     let baseline_stats = enrich_sbom_full(baseline_parsed.sbom_mut(), &config.enrichment, quiet);
-    super::require_vuln_data(
-        config.behavior.fail_on_vuln,
-        baseline_stats.osv_missing(&config.enrichment),
-    )?;
+    super::require_vuln_data(gates, baseline_stats.osv_missing(&config.enrichment))?;
 
     tracing::info!(
         "Comparing baseline ({} components) against {} targets",
@@ -229,7 +228,7 @@ pub fn run_timeline(config: TimelineConfig) -> Result<i32> {
     let (sboms, _enrich_stats) = parse_and_enrich_sboms(
         &config.sbom_paths,
         &config.enrichment,
-        &config.behavior,
+        super::VulnGates::of(&config.behavior, &config.filtering),
         quiet,
     )?;
 
@@ -331,7 +330,7 @@ pub fn run_matrix(config: MatrixConfig) -> Result<i32> {
     let (sboms, _enrich_stats) = parse_and_enrich_sboms(
         &config.sbom_paths,
         &config.enrichment,
-        &config.behavior,
+        super::VulnGates::of(&config.behavior, &config.filtering),
         quiet,
     )?;
 
@@ -403,7 +402,7 @@ pub fn run_matrix(config: MatrixConfig) -> Result<i32> {
 fn parse_and_enrich_sboms(
     paths: &[PathBuf],
     enrichment: &crate::config::EnrichmentConfig,
-    behavior: &crate::config::BehaviorConfig,
+    gates: super::VulnGates,
     quiet: bool,
 ) -> Result<(
     Vec<NormalizedSbom>,
@@ -415,10 +414,7 @@ fn parse_and_enrich_sboms(
         sboms.push(parsed.into_sbom());
     }
     let stats = enrich_sboms(&mut sboms, enrichment, quiet);
-    super::require_vuln_data(
-        behavior.fail_on_vuln,
-        stats.iter().any(|s| s.osv_missing(enrichment)),
-    )?;
+    super::require_vuln_data(gates, stats.iter().any(|s| s.osv_missing(enrichment)))?;
     Ok((sboms, stats))
 }
 
@@ -508,7 +504,7 @@ where
 fn get_fuzzy_config(preset: &crate::config::FuzzyPreset) -> FuzzyMatchConfig {
     FuzzyMatchConfig::from_preset(preset.as_str()).unwrap_or_else(|| {
         // Enum guarantees valid preset, but from_preset may not know all variants
-        FuzzyMatchConfig::balanced()
+        FuzzyMatchConfig::default()
     })
 }
 

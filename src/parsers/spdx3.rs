@@ -1439,6 +1439,17 @@ impl Spdx3Parser {
         };
 
         let mut vuln_ref = VulnerabilityRef::new(id, source);
+        // Every other vulnerability identifier the element carries names the
+        // same vulnerability in another database. `add_alias` skips the id
+        // chosen above.
+        for other in vuln.external_identifier.iter().flatten() {
+            if matches!(
+                other.external_identifier_type.as_deref(),
+                Some("cve" | "securityOther")
+            ) {
+                vuln_ref.add_alias(&other.identifier);
+            }
+        }
         vuln_ref.description = super::capped_description(&vuln.description);
 
         // Parse published/modified times
@@ -1698,6 +1709,7 @@ fn merge_vulnerability_data(record: &mut VulnerabilityRef, incoming: &Vulnerabil
     let VulnerabilityRef {
         // Both records were converted from the same Vulnerability element.
         id: _,
+        aliases,
         source: _,
         severity,
         cvss,
@@ -1735,6 +1747,9 @@ fn merge_vulnerability_data(record: &mut VulnerabilityRef, incoming: &Vulnerabil
         if !record.cwes.contains(cwe) {
             record.cwes.push(cwe.clone());
         }
+    }
+    for alias in aliases {
+        record.add_alias(alias);
     }
     fill(&mut record.remediation, remediation.as_ref());
     fill(&mut record.description, description.as_ref());
@@ -4053,5 +4068,42 @@ mod tests {
         // A bare `type` still names the metric when no key does.
         let typed = spdx3_metric_to_entry(serde_json::json!({ "type": "F1", "value": 0.9 }));
         assert_eq!(typed.metric_type.as_deref(), Some("F1"));
+    }
+
+    /// A vulnerability element may carry several identifiers. The first one
+    /// names the record, and the others are kept as aliases so that KEV,
+    /// EPSS and VEX can match on any of them.
+    #[test]
+    fn spdx3_other_vulnerability_identifiers_become_aliases() {
+        let doc = r#"{
+          "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+          "type": "SpdxDocument", "spdxId": "urn:doc",
+          "element": [
+            {"type": "software_Package", "spdxId": "urn:pkg:lib", "name": "lib",
+             "software_packageVersion": "1.0", "software_packageUrl": "pkg:npm/lib@1.0"},
+            {"type": "security_Vulnerability", "spdxId": "urn:vuln:ghsa",
+             "name": "prototype pollution",
+             "externalIdentifier": [
+               {"type": "ExternalIdentifier", "externalIdentifierType": "securityOther",
+                "identifier": "GHSA-jf85-cpcp-j695"},
+               {"type": "ExternalIdentifier", "externalIdentifierType": "cve",
+                "identifier": "CVE-2019-10744"},
+               {"type": "ExternalIdentifier", "externalIdentifierType": "other",
+                "identifier": "internal-42"}
+             ]},
+            {"type": "Relationship", "spdxId": "urn:rel:affects",
+             "relationshipType": "AFFECTS", "from": "urn:vuln:ghsa", "to": ["urn:pkg:lib"]}
+          ]
+        }"#;
+        let sbom = Spdx3Parser::new().parse_str(doc).expect("parse");
+        let lib = spdx3_component(&sbom, "lib");
+        assert_eq!(lib.vulnerabilities.len(), 1);
+        let record = &lib.vulnerabilities[0];
+        assert_eq!(record.id, "GHSA-jf85-cpcp-j695");
+        assert_eq!(
+            record.aliases,
+            ["CVE-2019-10744"],
+            "only vulnerability identifiers become aliases"
+        );
     }
 }

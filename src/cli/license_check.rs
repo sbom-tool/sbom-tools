@@ -111,7 +111,10 @@ pub fn run_license_check(
 
     let propagation_violations = conflicts.as_deref().is_some_and(|c| !c.is_empty());
 
-    if result.denied_count > 0 || propagation_violations {
+    // `passed` is the policy's own verdict: no denied license and, under
+    // --strict, no undeclared one. Reading the denied count here instead
+    // let strict mode exit 0 with undeclared licenses.
+    if !result.passed || propagation_violations {
         Ok(exit_codes::LICENSE_VIOLATIONS)
     } else {
         Ok(exit_codes::SUCCESS)

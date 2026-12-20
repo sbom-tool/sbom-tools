@@ -9,8 +9,9 @@ use jiff::Timestamp;
 
 /// Map an OSV vulnerability to our internal `VulnerabilityRef`.
 pub fn map_osv_to_vulnerability_ref(osv: &OsvVulnerability) -> VulnerabilityRef {
-    VulnerabilityRef {
+    let mut vuln = VulnerabilityRef {
         id: osv.id.clone(),
+        aliases: Vec::new(),
         source: VulnerabilitySource::Osv,
         severity: extract_severity(&osv.severity)
             .or_else(|| extract_database_severity(osv.database_specific.as_ref())),
@@ -26,7 +27,14 @@ pub fn map_osv_to_vulnerability_ref(osv: &OsvVulnerability) -> VulnerabilityRef 
         epss_score: None, // Will be enriched by EPSS client
         epss_percentile: None,
         vex_status: None,
+    };
+    // OSV files an advisory under its own id (often GHSA) and lists the CVE
+    // as an alias. KEV and EPSS are keyed by CVE, and VEX statements usually
+    // name the CVE, so the aliases are what those lookups match on.
+    for alias in &osv.aliases {
+        vuln.add_alias(alias);
     }
+    vuln
 }
 
 /// Extract severity from OSV severity array.
@@ -381,5 +389,20 @@ mod tests {
         let osv: OsvVulnerability = serde_json::from_str(json).unwrap();
         let vuln = map_osv_to_vulnerability_ref(&osv);
         assert_eq!(vuln.severity, None);
+    }
+
+    /// OSV lists the same vulnerability's ids in other databases as
+    /// `aliases`. They are how a GHSA advisory is matched against KEV, EPSS
+    /// and a VEX statement written for the CVE.
+    #[test]
+    fn aliases_are_carried_without_repeating_the_id() {
+        let json = r#"{
+            "id": "GHSA-jf85-cpcp-j695",
+            "aliases": ["CVE-2019-10744", "ghsa-jf85-cpcp-j695", "", "CVE-2019-10744"]
+        }"#;
+        let osv: OsvVulnerability = serde_json::from_str(json).unwrap();
+        let vuln = map_osv_to_vulnerability_ref(&osv);
+        assert_eq!(vuln.id, "GHSA-jf85-cpcp-j695");
+        assert_eq!(vuln.aliases, ["CVE-2019-10744"]);
     }
 }

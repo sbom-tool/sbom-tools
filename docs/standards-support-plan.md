@@ -2,7 +2,7 @@
 
 > **Status: implemented.** CycloneDX 1.7 and SPDX 3.0 (JSON-LD) support has
 > since shipped — the parser today handles CycloneDX 1.4–1.7 (JSON/XML) and
-> SPDX 2.2/2.3 (JSON, tag-value, RDF/XML) plus SPDX 3.0 via a separate
+> SPDX 2.2/2.3 (JSON, tag-value) plus SPDX 3.0 via a separate
 > `src/parsers/spdx3.rs`. This document is retained as the historical plan;
 > statements below about "current" parser capabilities describe the state
 > before implementation. The status section immediately below is the
@@ -16,8 +16,8 @@ in [`STANDARDS_VERSIONS.md`](STANDARDS_VERSIONS.md).
 
 ### Formats — shipped
 
-CycloneDX 1.4/1.5/1.6/1.7 (JSON, XML), SPDX 2.2/2.3 (JSON, tag-value,
-RDF/XML) and SPDX 3.0 (JSON-LD), per `sbom-tools --version`.
+CycloneDX 1.4/1.5/1.6/1.7 (JSON, XML), SPDX 2.2/2.3 (JSON, tag-value)
+and SPDX 3.0 (JSON-LD), per `sbom-tools --version`.
 
 The Part 1 model work also landed: CycloneDX `citations` preserved in the
 format extensions plus `DocumentMetadata.citations_count`, the TLP

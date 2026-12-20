@@ -123,7 +123,7 @@ Save as `tools/semantic_sbom_diff.json`:
 | `library` | `RUST` | Implementation language. |
 | `platform` | Linux/Mac/Windows | Release ships binaries for all three (x86_64 + aarch64 Linux, x86_64 + aarch64 macOS, x86_64 Windows). |
 | `lifecycle` | `POST-BUILD`, `OPERATIONS` | Operates on built SBOMs; watch mode monitors operational inventory. |
-| `supportedStandards` | CycloneDX, SPDX, Package-URL | Parses CycloneDX 1.4–1.7 (JSON/XML) and SPDX 2.2/2.3 (JSON, tag-value, RDF/XML) + SPDX 3.0 (JSON-LD); component identity and matching are PURL-based. |
+| `supportedStandards` | CycloneDX, SPDX, Package-URL | Parses CycloneDX 1.4–1.7 (JSON/XML) and SPDX 2.2/2.3 (JSON, tag-value) + SPDX 3.0 (JSON-LD); component identity and matching are PURL-based. |
 | `cycloneDxVersion` | 1.4–1.7 | Parser support range (`convert --to cyclonedx` emits 1.7 JSON). |
 
 ### Notes before submitting

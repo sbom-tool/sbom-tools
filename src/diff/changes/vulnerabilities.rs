@@ -3,7 +3,7 @@
 use crate::diff::VulnerabilityDetail;
 use crate::diff::result::VexStatusChange;
 use crate::diff::traits::{ChangeComputer, ComponentMatches, VulnerabilityChangeSet};
-use crate::model::{CanonicalId, NormalizedSbom};
+use crate::model::{CanonicalId, NormalizedSbom, VexState, VulnerabilityRef};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Computes vulnerability-level changes between SBOMs.
@@ -77,14 +77,94 @@ fn compute_depths(sbom: &NormalizedSbom) -> HashMap<CanonicalId, u32> {
     depths
 }
 
+/// The form identifiers are compared in: surrounding whitespace and ASCII
+/// case do not distinguish two vulnerability ids.
+fn normalized(identifier: &str) -> String {
+    identifier.trim().to_ascii_uppercase()
+}
+
+/// Looks a vulnerability up among a set of records by any identifier it
+/// carries, its id or an alias, so `GHSA-…` with a CVE alias finds the
+/// record filed under that CVE.
+struct IdentifierIndex<'a> {
+    by_identifier: HashMap<String, &'a VulnerabilityRef>,
+}
+
+impl<'a> IdentifierIndex<'a> {
+    fn of(vulnerabilities: impl IntoIterator<Item = &'a VulnerabilityRef>) -> Self {
+        let mut by_identifier = HashMap::new();
+        for vulnerability in vulnerabilities {
+            for identifier in vulnerability.identifiers() {
+                by_identifier
+                    .entry(normalized(identifier))
+                    .or_insert(vulnerability);
+            }
+        }
+        Self { by_identifier }
+    }
+
+    fn find(&self, vulnerability: &VulnerabilityRef) -> Option<&'a VulnerabilityRef> {
+        vulnerability
+            .identifiers()
+            .find_map(|identifier| self.by_identifier.get(&normalized(identifier)).copied())
+    }
+
+    fn contains(&self, vulnerability: &VulnerabilityRef) -> bool {
+        self.find(vulnerability).is_some()
+    }
+}
+
+/// A component's vulnerabilities, one per id. When an id is listed twice the
+/// last record wins, as it always has.
+fn distinct_by_id(vulnerabilities: &[VulnerabilityRef]) -> Vec<&VulnerabilityRef> {
+    let mut last: HashMap<&str, usize> = HashMap::with_capacity(vulnerabilities.len());
+    for (position, vulnerability) in vulnerabilities.iter().enumerate() {
+        last.insert(vulnerability.id.as_str(), position);
+    }
+    vulnerabilities
+        .iter()
+        .enumerate()
+        .filter(|(position, vulnerability)| last[vulnerability.id.as_str()] == *position)
+        .map(|(_, vulnerability)| vulnerability)
+        .collect()
+}
+
+/// The VEX state a report shows for `vulnerability`: its own statement's.
+fn vex_state(vulnerability: &VulnerabilityRef) -> Option<VexState> {
+    vulnerability
+        .vex_status
+        .as_ref()
+        .map(|vex| vex.status.clone())
+}
+
 impl ChangeComputer for VulnerabilityChangeComputer {
     type ChangeSet = VulnerabilityChangeSet;
 
+    /// Classify every (vulnerability, component) pair against the component
+    /// the diff paired it with:
+    ///
+    /// - **introduced**: on a new-side component, and its old counterpart did
+    ///   not have it. An added component has no counterpart, so everything
+    ///   it carries is introduced.
+    /// - **persistent**: on a new-side component whose old counterpart had
+    ///   it too.
+    /// - **resolved**: on an old-side component, and its new counterpart
+    ///   does not have it. A removed component resolves everything it
+    ///   carried.
+    ///
+    /// Classifying by id across the whole SBOM, as this used to, reported a
+    /// newly added component with a CVE the SBOM already had elsewhere as
+    /// persistent, so `--fail-on-vuln` passed a build that had just gained a
+    /// vulnerable package. The SBOM-wide answer is kept as `new_to_sbom` on
+    /// introduced entries and `gone_from_sbom` on resolved ones.
+    ///
+    /// Two records are the same vulnerability when they share an id or an
+    /// alias.
     fn compute(
         &self,
         old: &NormalizedSbom,
         new: &NormalizedSbom,
-        _matches: &ComponentMatches,
+        matches: &ComponentMatches,
     ) -> VulnerabilityChangeSet {
         let mut result = VulnerabilityChangeSet::new();
 
@@ -92,85 +172,86 @@ impl ChangeComputer for VulnerabilityChangeComputer {
         let old_depths = compute_depths(old);
         let new_depths = compute_depths(new);
 
-        // Estimate vulnerability counts for pre-allocation
-        let old_vuln_count: usize = old
-            .components
-            .values()
-            .map(|c| c.vulnerabilities.len())
-            .sum();
-        let new_vuln_count: usize = new
-            .components
-            .values()
-            .map(|c| c.vulnerabilities.len())
-            .sum();
+        // Every identifier each SBOM knows a vulnerability by, for the
+        // SBOM-wide flags.
+        let known_to_old = IdentifierIndex::of(
+            old.components
+                .values()
+                .flat_map(|component| &component.vulnerabilities),
+        );
+        let known_to_new = IdentifierIndex::of(
+            new.components
+                .values()
+                .flat_map(|component| &component.vulnerabilities),
+        );
 
-        // Collect old vulnerabilities with depth info
-        let mut old_vulns: HashMap<String, VulnerabilityDetail> =
-            HashMap::with_capacity(old_vuln_count);
-        for (id, comp) in &old.components {
-            let depth = old_depths.get(id).copied();
-            for vuln in &comp.vulnerabilities {
-                let key = format!("{}:{}", vuln.id, id);
-                old_vulns.insert(
-                    key,
-                    VulnerabilityDetail::from_ref_with_depth(vuln, comp, depth),
-                );
-            }
-        }
+        // New component -> the old component it was paired with.
+        let counterpart_of_new: HashMap<&CanonicalId, &CanonicalId> = matches
+            .iter()
+            .filter_map(|(old_id, new_id)| new_id.as_ref().map(|new_id| (new_id, old_id)))
+            .collect();
 
-        // Collect new vulnerabilities with depth info
-        let mut new_vulns: HashMap<String, VulnerabilityDetail> =
-            HashMap::with_capacity(new_vuln_count);
-        for (id, comp) in &new.components {
-            let depth = new_depths.get(id).copied();
-            for vuln in &comp.vulnerabilities {
-                let key = format!("{}:{}", vuln.id, id);
-                new_vulns.insert(
-                    key,
-                    VulnerabilityDetail::from_ref_with_depth(vuln, comp, depth),
-                );
-            }
-        }
-
-        // Membership is by vuln ID only (component might have been
-        // renamed/matched); build each side's ID set once instead of a
-        // linear scan per entry — three O(V_old × V_new) passes cost whole
-        // seconds on vuln-heavy container-image SBOMs.
-        let old_ids: HashSet<&str> = old_vulns.values().map(|v| v.id.as_str()).collect();
-        let new_ids: HashSet<&str> = new_vulns.values().map(|v| v.id.as_str()).collect();
-
-        // Find introduced vulnerabilities (in new but not old)
-        for detail in new_vulns.values() {
-            if !old_ids.contains(detail.id.as_str()) {
-                result.introduced.push(detail.clone());
-            }
-        }
-
-        // Find resolved vulnerabilities (in old but not new)
-        for detail in old_vulns.values() {
-            if !new_ids.contains(detail.id.as_str()) {
-                result.resolved.push(detail.clone());
-            }
-        }
-
-        // Find persistent vulnerabilities (in both)
         let mut vex_changes = Vec::new();
-        for (key, detail) in &new_vulns {
-            let exists_in_old = old_ids.contains(detail.id.as_str());
-            if exists_in_old {
-                result.persistent.push(detail.clone());
+        for (new_id, component) in &new.components {
+            if component.vulnerabilities.is_empty() {
+                continue;
+            }
+            let depth = new_depths.get(new_id).copied();
+            let counterpart = counterpart_of_new
+                .get(new_id)
+                .and_then(|old_id| old.components.get(*old_id));
+            let counterpart_index =
+                counterpart.map(|counterpart| IdentifierIndex::of(&counterpart.vulnerabilities));
 
-                // Compare VEX states between old and new for this vuln+component pair
-                if let Some(old_detail) = old_vulns.get(key)
-                    && old_detail.vex_state != detail.vex_state
-                {
-                    vex_changes.push(VexStatusChange {
-                        vuln_id: detail.id.clone(),
-                        component_name: detail.component_name.clone(),
-                        old_state: old_detail.vex_state.clone(),
-                        new_state: detail.vex_state.clone(),
-                    });
+            for vulnerability in distinct_by_id(&component.vulnerabilities) {
+                let mut detail =
+                    VulnerabilityDetail::from_ref_with_depth(vulnerability, component, depth);
+                let before = counterpart_index
+                    .as_ref()
+                    .and_then(|index| index.find(vulnerability));
+                match before {
+                    Some(old_vulnerability) => {
+                        let old_state = vex_state(old_vulnerability);
+                        if old_state != detail.vex_state {
+                            vex_changes.push(VexStatusChange {
+                                vuln_id: detail.id.clone(),
+                                component_name: detail.component_name.clone(),
+                                old_state,
+                                new_state: detail.vex_state.clone(),
+                            });
+                        }
+                        result.persistent.push(detail);
+                    }
+                    None => {
+                        detail.new_to_sbom = Some(!known_to_old.contains(vulnerability));
+                        result.introduced.push(detail);
+                    }
                 }
+            }
+        }
+
+        for (old_id, component) in &old.components {
+            if component.vulnerabilities.is_empty() {
+                continue;
+            }
+            let depth = old_depths.get(old_id).copied();
+            let counterpart_index = matches
+                .get(old_id)
+                .and_then(Option::as_ref)
+                .and_then(|new_id| new.components.get(new_id))
+                .map(|counterpart| IdentifierIndex::of(&counterpart.vulnerabilities));
+
+            for vulnerability in distinct_by_id(&component.vulnerabilities) {
+                let still_there = counterpart_index
+                    .as_ref()
+                    .is_some_and(|index| index.contains(vulnerability));
+                if still_there {
+                    continue;
+                }
+                let mut detail =
+                    VulnerabilityDetail::from_ref_with_depth(vulnerability, component, depth);
+                detail.gone_from_sbom = Some(!known_to_new.contains(vulnerability));
+                result.resolved.push(detail);
             }
         }
         result.vex_changes = vex_changes;
@@ -221,7 +302,7 @@ mod tests {
 
         let mut old_sbom = NormalizedSbom::default();
         let old_id = old_comp.canonical_id.clone();
-        old_sbom.components.insert(old_id, old_comp);
+        old_sbom.components.insert(old_id.clone(), old_comp);
 
         // Build new SBOM with the same vuln but VexState::Affected
         let mut new_comp = Component::new("libfoo".to_string(), "pkg:npm/libfoo@1.0".to_string());
@@ -231,9 +312,11 @@ mod tests {
 
         let mut new_sbom = NormalizedSbom::default();
         let new_id = new_comp.canonical_id.clone();
-        new_sbom.components.insert(new_id, new_comp);
+        new_sbom.components.insert(new_id.clone(), new_comp);
 
-        let matches = ComponentMatches::new();
+        // The diff paired the two components.
+        let mut matches = ComponentMatches::new();
+        matches.insert(old_id, Some(new_id));
         let result = computer.compute(&old_sbom, &new_sbom, &matches);
 
         // The vuln should appear as persistent (present in both SBOMs)
@@ -264,7 +347,7 @@ mod tests {
 
         let mut old_sbom = NormalizedSbom::default();
         let old_id = old_comp.canonical_id.clone();
-        old_sbom.components.insert(old_id, old_comp);
+        old_sbom.components.insert(old_id.clone(), old_comp);
 
         let mut new_comp = Component::new("libbar".to_string(), "pkg:npm/libbar@2.0".to_string());
         let new_vuln = VulnerabilityRef::new("CVE-2023-5678".to_string(), VulnerabilitySource::Nvd)
@@ -273,9 +356,11 @@ mod tests {
 
         let mut new_sbom = NormalizedSbom::default();
         let new_id = new_comp.canonical_id.clone();
-        new_sbom.components.insert(new_id, new_comp);
+        new_sbom.components.insert(new_id.clone(), new_comp);
 
-        let matches = ComponentMatches::new();
+        // The diff paired the two components.
+        let mut matches = ComponentMatches::new();
+        matches.insert(old_id, Some(new_id));
         let result = computer.compute(&old_sbom, &new_sbom, &matches);
 
         assert_eq!(result.persistent.len(), 1);
@@ -297,7 +382,7 @@ mod tests {
 
         let mut old_sbom = NormalizedSbom::default();
         let old_id = old_comp.canonical_id.clone();
-        old_sbom.components.insert(old_id, old_comp);
+        old_sbom.components.insert(old_id.clone(), old_comp);
 
         // New SBOM: same vuln now has VEX status UnderInvestigation
         let mut new_comp = Component::new("libqux".to_string(), "pkg:npm/libqux@1.0".to_string());
@@ -308,9 +393,11 @@ mod tests {
 
         let mut new_sbom = NormalizedSbom::default();
         let new_id = new_comp.canonical_id.clone();
-        new_sbom.components.insert(new_id, new_comp);
+        new_sbom.components.insert(new_id.clone(), new_comp);
 
-        let matches = ComponentMatches::new();
+        // The diff paired the two components.
+        let mut matches = ComponentMatches::new();
+        matches.insert(old_id, Some(new_id));
         let result = computer.compute(&old_sbom, &new_sbom, &matches);
 
         assert_eq!(result.persistent.len(), 1);

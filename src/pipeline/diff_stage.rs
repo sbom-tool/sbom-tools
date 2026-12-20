@@ -126,6 +126,7 @@ pub fn compute_diff(
 
     // Load matching rules if specified
     let matching_rules = load_matching_rules(config)?;
+    check_ecosystem_rules_file(config)?;
 
     if !quiet {
         tracing::info!("Computing semantic diff...");
@@ -254,13 +255,36 @@ fn load_matching_rules(config: &DiffConfig) -> Result<Option<MatchingRulesConfig
                     }
                     Ok(Some(rules))
                 }
-                Err(e) => {
-                    tracing::warn!("Failed to load matching rules: {}", e);
-                    Ok(None)
-                }
+                // The run that was asked for uses these rules. Diffing
+                // without them, behind a warning, produced a different
+                // result under the same exit code.
+                Err(e) => Err(anyhow::anyhow!(
+                    "failed to load the --matching-rules file {}: {e}",
+                    rules_path.display()
+                )),
             }
         },
     )
+}
+
+/// Stop the run when the ecosystem rules file it names cannot be loaded.
+///
+/// The file's settings are not applied by the matcher yet, so this checks
+/// only that the file exists and parses: a mistyped path or a malformed file
+/// is reported now instead of being ignored in silence.
+fn check_ecosystem_rules_file(config: &DiffConfig) -> Result<()> {
+    if config.ecosystem_rules.disabled {
+        return Ok(());
+    }
+    if let Some(path) = &config.ecosystem_rules.config_file {
+        crate::matching::EcosystemRulesConfig::from_file(path).map_err(|e| {
+            anyhow::anyhow!(
+                "failed to load the --ecosystem-rules file {}: {e}",
+                path.display()
+            )
+        })?;
+    }
+    Ok(())
 }
 
 /// Print match explanations for modified components to STDERR.

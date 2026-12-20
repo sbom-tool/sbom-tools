@@ -319,7 +319,7 @@ impl ReportGenerator for SideBySideReporter {
         for comp in &result.components.modified {
             let old_text = format!(
                 "{} {}",
-                comp.name,
+                comp.renamed_from.as_deref().unwrap_or(&comp.name),
                 comp.old_version.as_deref().unwrap_or("")
             );
             let new_text = format!(
