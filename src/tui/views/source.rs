@@ -64,14 +64,10 @@ pub fn prepare_source(area: Rect, source: &mut SourceDiffState) {
     let areas = source_areas(area, source.show_detail);
     source.detail_strip_top = areas.detail.map(|detail| detail.y);
 
-    // Reset alignment if either panel's flat cache was invalidated (will be rebuilt below)
-    if !source.old_panel.flat_cache_valid || !source.new_panel.flat_cache_valid {
-        source.alignment_applied = false;
-    }
-
     // Align component panels by inserting gap placeholders. It brings both
-    // row lists up to date first; the selection, the change positions and
-    // the scroll position are then worked out from the rows as drawn.
+    // row lists up to date first, and aligns them again when either was
+    // built since; the selection, the change positions and the scroll
+    // position are then worked out from the rows as drawn.
     source.align_component_panels();
 
     prepare_source_panel(&mut source.old_panel, areas.old);

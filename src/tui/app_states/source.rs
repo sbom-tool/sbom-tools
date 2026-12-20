@@ -822,6 +822,9 @@ pub struct SourcePanelState {
     pub change_annotations: HashMap<String, SourceChangeStatus>,
     /// Viewport height in rows (set during render, used for page_up/page_down)
     pub viewport_height: usize,
+    /// How often the row list was built. A list just built has no gap rows:
+    /// the diff app aligns its two panels again when either count moved.
+    pub(crate) flat_cache_builds: u64,
     /// Horizontal scroll offset for raw mode
     pub h_scroll_offset: usize,
     /// Cached flattened tree items; rebuilt only when expanded set changes.
@@ -954,6 +957,7 @@ impl SourcePanelState {
             map_scroll_offset: 0,
             change_annotations: HashMap::new(),
             viewport_height: 20,
+            flat_cache_builds: 0,
             h_scroll_offset: 0,
             cached_flat_items: Vec::new(),
             flat_cache_valid: false,
@@ -1025,6 +1029,7 @@ impl SourcePanelState {
         self.collapse_unchanged_regions();
 
         self.flat_cache_valid = true;
+        self.flat_cache_builds += 1;
     }
 
     /// Replace long runs of unchanged items with a single placeholder.
@@ -1933,9 +1938,12 @@ pub struct SourceDiffState {
     pub detail_scroll: usize,
     /// Whether to align items across panels in diff mode by inserting gap placeholders.
     pub align_enabled: bool,
-    /// Whether alignment gaps have been inserted into the current flat caches.
-    /// Reset when either panel's flat cache is invalidated.
+    /// Whether alignment gaps have been inserted into the flat caches that
+    /// `aligned_builds` names.
     pub(crate) alignment_applied: bool,
+    /// The build counts of the old and the new panel's row lists when they
+    /// were last aligned.
+    aligned_builds: [u64; 2],
     /// Frame row where the detail bottom strip starts (set by the render
     /// path while `show_detail` is on; `None` otherwise). The mouse handler
     /// uses it to keep strip clicks from falling through to the tree lists.
@@ -1954,6 +1962,7 @@ impl SourceDiffState {
             detail_scroll: 0,
             align_enabled: true,
             alignment_applied: false,
+            aligned_builds: [0, 0],
         }
     }
 
@@ -2297,13 +2306,22 @@ impl SourceDiffState {
         if !self.align_enabled || self.old_panel.change_annotations.is_empty() {
             return;
         }
-        if self.alignment_applied {
-            return;
-        }
-
         // Ensure flat caches are built
         self.old_panel.ensure_flat_cache();
         self.new_panel.ensure_flat_cache();
+
+        // The alignment holds for the row lists it was made on. A list is
+        // built again when a frame finds it out of date, and also in the
+        // middle of a key press (switching sides opens the selected node's
+        // ancestors in the other panel), so the lists are told apart by how
+        // often each was built, not by whether one is out of date now.
+        let builds = [
+            self.old_panel.flat_cache_builds,
+            self.new_panel.flat_cache_builds,
+        ];
+        if self.alignment_applied && self.aligned_builds == builds {
+            return;
+        }
 
         // Align lists that have no gap rows. A panel whose list was not
         // rebuilt still has those of the last alignment; aligning on top of
@@ -2438,6 +2456,7 @@ impl SourceDiffState {
             }
         }
 
+        self.aligned_builds = builds;
         self.alignment_applied = true;
     }
 }

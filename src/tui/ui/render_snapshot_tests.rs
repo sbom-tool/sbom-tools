@@ -6108,7 +6108,21 @@ fn source_rows(app: &App) -> [Vec<String>; 2] {
 fn the_source_rows_after_a_key_are_those_of_a_full_rebuild() {
     use KeyCode::{Char, Down, Enter, Right};
     pin_theme();
-    let sequences: [&[KeyCode]; 20] = [
+    let sequences: [&[KeyCode]; 21] = [
+        // A node opened in one panel with the sync off, then, with it on
+        // again, the other side: the switch opens the node there, and built
+        // that panel's rows without its gap rows.
+        &[
+            Char('s'),
+            Down,
+            Down,
+            Down,
+            Down,
+            Right,
+            Down,
+            Char('s'),
+            Char('w'),
+        ],
         &[Enter],
         &[Down, Down, Down, Enter],
         &[Down, Down, Down, Down, Right],
