@@ -2,6 +2,8 @@
 //!
 //! Provides functions for parsing SBOMs with context and optional enrichment.
 
+#[cfg(feature = "enrichment")]
+use super::enrich::{EnrichmentEvent, EnrichmentSource};
 use crate::model::NormalizedSbom;
 use crate::parsers::MAX_SBOM_FILE_SIZE;
 use anyhow::{Context, Result, bail};
@@ -203,14 +205,27 @@ pub fn enrich_sbom(
     config: &crate::enrichment::OsvEnricherConfig,
     quiet: bool,
 ) -> Option<crate::enrichment::EnrichmentStats> {
+    let mut print = |event: EnrichmentEvent| event.print(quiet);
+    osv_step(
+        sbom,
+        config,
+        &mut Voice::of(EnrichmentSource::Osv, &mut print),
+    )
+}
+
+/// [`enrich_sbom`], saying what it does to `say` instead of printing it.
+#[cfg(feature = "enrichment")]
+pub(super) fn osv_step(
+    sbom: &mut NormalizedSbom,
+    config: &crate::enrichment::OsvEnricherConfig,
+    say: &mut Voice<'_>,
+) -> Option<crate::enrichment::EnrichmentStats> {
     use crate::enrichment::{OsvEnricher, VulnerabilityEnricher};
 
-    if !quiet {
-        eprintln!(
-            "Enriching SBOM with OSV vulnerability data ({} components)...",
-            sbom.component_count()
-        );
-    }
+    say.progress(format!(
+        "Enriching SBOM with OSV vulnerability data ({} components)...",
+        sbom.component_count()
+    ));
 
     match OsvEnricher::new(config.clone()) {
         Ok(enricher) => {
@@ -218,18 +233,16 @@ pub fn enrich_sbom(
             // would always fail and wrongly skip cache-served enrichment, so it
             // is bypassed: enrichment proceeds straight to the cache.
             if !crate::enrichment::source::is_offline() && !enricher.is_available() {
-                eprintln!("Warning: OSV API unavailable, skipping vulnerability enrichment");
+                say.warning("OSV API unavailable, skipping vulnerability enrichment");
                 return None;
             }
 
             match enrich_components_in_place(sbom, |comps| enricher.enrich(comps)) {
                 Ok(stats) => {
-                    if !quiet {
-                        eprintln!(
-                            "Enriched: {} components with vulns, {} total vulns found",
-                            stats.components_with_vulns, stats.total_vulns_found
-                        );
-                    }
+                    say.progress(format!(
+                        "Enriched: {} components with vulns, {} total vulns found",
+                        stats.components_with_vulns, stats.total_vulns_found
+                    ));
                     if stats.is_incomplete() {
                         let failed: Vec<_> = stats
                             .errors
@@ -242,23 +255,23 @@ pub fn enrich_sbom(
                                 )
                             })
                             .collect();
-                        eprintln!(
-                            "Warning: vulnerability enrichment is incomplete: {} OSV lookup(s) \
+                        say.warning(format!(
+                            "vulnerability enrichment is incomplete: {} OSV lookup(s) \
                              failed (first: {})",
                             failed.len(),
                             failed[0]
-                        );
+                        ));
                     }
                     Some(stats)
                 }
                 Err(e) => {
-                    eprintln!("Warning: vulnerability enrichment failed: {e}");
+                    say.warning(format!("vulnerability enrichment failed: {e}"));
                     None
                 }
             }
         }
         Err(e) => {
-            eprintln!("Warning: failed to initialize OSV enricher: {e}");
+            say.warning(format!("failed to initialize OSV enricher: {e}"));
             None
         }
     }
@@ -271,36 +284,47 @@ pub fn enrich_eol(
     config: &crate::enrichment::EolClientConfig,
     quiet: bool,
 ) -> Option<crate::enrichment::EolEnrichmentStats> {
+    let mut print = |event: EnrichmentEvent| event.print(quiet);
+    eol_step(
+        sbom,
+        config,
+        &mut Voice::of(EnrichmentSource::Eol, &mut print),
+    )
+}
+
+/// [`enrich_eol`], saying what it does to `say` instead of printing it.
+#[cfg(feature = "enrichment")]
+pub(super) fn eol_step(
+    sbom: &mut NormalizedSbom,
+    config: &crate::enrichment::EolClientConfig,
+    say: &mut Voice<'_>,
+) -> Option<crate::enrichment::EolEnrichmentStats> {
     use crate::enrichment::EolEnricher;
 
-    if !quiet {
-        eprintln!("Enriching SBOM with end-of-life data from endoflife.date...");
-    }
+    say.progress("Enriching SBOM with end-of-life data from endoflife.date...");
 
     match EolEnricher::new(config.clone()) {
         Ok(mut enricher) => {
             match enrich_components_in_place(sbom, |comps| enricher.enrich_components(comps)) {
                 Ok(stats) => {
-                    if !quiet {
-                        eprintln!(
+                    say.progress(format!(
                             "EOL enrichment: {} enriched, {} EOL, {} approaching, {} supported, {} skipped",
                             stats.components_enriched,
                             stats.eol_count,
                             stats.approaching_eol_count,
                             stats.supported_count,
                             stats.skipped_count,
-                        );
-                    }
+                        ));
                     Some(stats)
                 }
                 Err(e) => {
-                    eprintln!("Warning: EOL enrichment failed: {e}");
+                    say.warning(format!("EOL enrichment failed: {e}"));
                     None
                 }
             }
         }
         Err(e) => {
-            eprintln!("Warning: failed to initialize EOL enricher: {e}");
+            say.warning(format!("failed to initialize EOL enricher: {e}"));
             None
         }
     }
@@ -318,11 +342,24 @@ pub fn enrich_kev(
     config: &crate::enrichment::KevClientConfig,
     quiet: bool,
 ) -> Option<crate::enrichment::KevEnrichmentStats> {
+    let mut print = |event: EnrichmentEvent| event.print(quiet);
+    kev_step(
+        sbom,
+        config,
+        &mut Voice::of(EnrichmentSource::Kev, &mut print),
+    )
+}
+
+/// [`enrich_kev`], saying what it does to `say` instead of printing it.
+#[cfg(feature = "enrichment")]
+pub(super) fn kev_step(
+    sbom: &mut NormalizedSbom,
+    config: &crate::enrichment::KevClientConfig,
+    say: &mut Voice<'_>,
+) -> Option<crate::enrichment::KevEnrichmentStats> {
     use crate::enrichment::KevClient;
 
-    if !quiet {
-        eprintln!("Enriching SBOM with CISA KEV (actively exploited) catalog...");
-    }
+    say.progress("Enriching SBOM with CISA KEV (actively exploited) catalog...");
 
     let mut client = KevClient::new(config.clone());
 
@@ -340,15 +377,13 @@ pub fn enrich_kev(
 
     match client.enrich_vulnerabilities(&mut all_vulns) {
         Ok(stats) => {
-            if !quiet {
-                eprintln!(
-                    "KEV enrichment: {} matched ({} ransomware, {} overdue) from a {}-entry catalog",
-                    stats.kev_matches,
-                    stats.ransomware_related,
-                    stats.overdue_count,
-                    stats.catalog_size,
-                );
-            }
+            say.progress(format!(
+                "KEV enrichment: {} matched ({} ransomware, {} overdue) from a {}-entry catalog",
+                stats.kev_matches,
+                stats.ransomware_related,
+                stats.overdue_count,
+                stats.catalog_size,
+            ));
             // Index enriched refs by vulnerability id so we can re-apply the KEV
             // flags onto the per-component vulnerability lists.
             let mut by_id: std::collections::HashMap<String, &crate::model::VulnerabilityRef> =
@@ -369,7 +404,7 @@ pub fn enrich_kev(
             Some(stats)
         }
         Err(e) => {
-            eprintln!("Warning: KEV enrichment failed: {e}");
+            say.warning(format!("KEV enrichment failed: {e}"));
             None
         }
     }
@@ -387,11 +422,24 @@ pub fn enrich_epss(
     config: &crate::enrichment::EpssClientConfig,
     quiet: bool,
 ) -> Option<crate::enrichment::EpssEnrichmentStats> {
+    let mut print = |event: EnrichmentEvent| event.print(quiet);
+    epss_step(
+        sbom,
+        config,
+        &mut Voice::of(EnrichmentSource::Epss, &mut print),
+    )
+}
+
+/// [`enrich_epss`], saying what it does to `say` instead of printing it.
+#[cfg(feature = "enrichment")]
+pub(super) fn epss_step(
+    sbom: &mut NormalizedSbom,
+    config: &crate::enrichment::EpssClientConfig,
+    say: &mut Voice<'_>,
+) -> Option<crate::enrichment::EpssEnrichmentStats> {
     use crate::enrichment::EpssClient;
 
-    if !quiet {
-        eprintln!("Enriching SBOM with FIRST EPSS (exploit-probability) scores...");
-    }
+    say.progress("Enriching SBOM with FIRST EPSS (exploit-probability) scores...");
 
     let mut client = EpssClient::new(config.clone());
 
@@ -409,12 +457,10 @@ pub fn enrich_epss(
 
     match client.enrich_vulnerabilities(&mut all_vulns) {
         Ok(stats) => {
-            if !quiet {
-                eprintln!(
-                    "EPSS enrichment: {} matched ({} high-probability) from a {}-entry dataset",
-                    stats.epss_matches, stats.high_probability, stats.dataset_size,
-                );
-            }
+            say.progress(format!(
+                "EPSS enrichment: {} matched ({} high-probability) from a {}-entry dataset",
+                stats.epss_matches, stats.high_probability, stats.dataset_size,
+            ));
             // Index enriched refs by vulnerability id so we can re-apply the EPSS
             // scores onto the per-component vulnerability lists.
             let mut by_id: std::collections::HashMap<String, &crate::model::VulnerabilityRef> =
@@ -435,7 +481,7 @@ pub fn enrich_epss(
             Some(stats)
         }
         Err(e) => {
-            eprintln!("Warning: EPSS enrichment failed: {e}");
+            say.warning(format!("EPSS enrichment failed: {e}"));
             None
         }
     }
@@ -452,30 +498,41 @@ pub fn enrich_staleness(
     config: &crate::enrichment::RegistryConfig,
     quiet: bool,
 ) -> Option<crate::enrichment::StalenessEnrichmentStats> {
+    let mut print = |event: EnrichmentEvent| event.print(quiet);
+    staleness_step(
+        sbom,
+        config,
+        &mut Voice::of(EnrichmentSource::Staleness, &mut print),
+    )
+}
+
+/// [`enrich_staleness`], saying what it does to `say` instead of printing it.
+#[cfg(feature = "enrichment")]
+pub(super) fn staleness_step(
+    sbom: &mut NormalizedSbom,
+    config: &crate::enrichment::RegistryConfig,
+    say: &mut Voice<'_>,
+) -> Option<crate::enrichment::StalenessEnrichmentStats> {
     use crate::enrichment::StalenessEnricher;
 
-    if !quiet {
-        eprintln!("Enriching SBOM with dependency staleness data from package registries...");
-    }
+    say.progress("Enriching SBOM with dependency staleness data from package registries...");
 
     let mut enricher = StalenessEnricher::new(config.clone());
 
     match enrich_components_in_place(sbom, |comps| enricher.enrich_components(comps)) {
         Ok(stats) => {
-            if !quiet {
-                eprintln!(
+            say.progress(format!(
                     "Staleness enrichment: {} enriched, {} stale, {} abandoned, {} deprecated, {} skipped",
                     stats.components_enriched,
                     stats.stale_count,
                     stats.abandoned_count,
                     stats.deprecated_count,
                     stats.skipped_count,
-                );
-            }
+                ));
             Some(stats)
         }
         Err(e) => {
-            eprintln!("Warning: staleness enrichment failed: {e}");
+            say.warning(format!("staleness enrichment failed: {e}"));
             None
         }
     }
@@ -493,18 +550,30 @@ pub fn enrich_huggingface(
     config: &crate::enrichment::HuggingFaceConfig,
     quiet: bool,
 ) -> Option<crate::enrichment::HuggingFaceEnrichmentStats> {
+    let mut print = |event: EnrichmentEvent| event.print(quiet);
+    huggingface_step(
+        sbom,
+        config,
+        &mut Voice::of(EnrichmentSource::HuggingFace, &mut print),
+    )
+}
+
+/// [`enrich_huggingface`], saying what it does to `say` instead of printing it.
+#[cfg(feature = "enrichment")]
+pub(super) fn huggingface_step(
+    sbom: &mut NormalizedSbom,
+    config: &crate::enrichment::HuggingFaceConfig,
+    say: &mut Voice<'_>,
+) -> Option<crate::enrichment::HuggingFaceEnrichmentStats> {
     use crate::enrichment::HuggingFaceClient;
 
-    if !quiet {
-        eprintln!("Enriching ML-model components with HuggingFace Hub metadata...");
-    }
+    say.progress("Enriching ML-model components with HuggingFace Hub metadata...");
 
     let mut client = HuggingFaceClient::new(config.clone());
 
     match enrich_components_in_place(sbom, |comps| client.enrich_components(comps)) {
         Ok(stats) => {
-            if !quiet {
-                eprintln!(
+            say.progress(format!(
                     "HuggingFace enrichment: {} models resolved, {} enriched, {} weight hashes, {} tasks, {} licenses, {} PURLs added",
                     stats.models_resolved,
                     stats.models_enriched,
@@ -512,12 +581,11 @@ pub fn enrich_huggingface(
                     stats.tasks_added,
                     stats.licenses_added,
                     stats.purls_added,
-                );
-            }
+                ));
             Some(stats)
         }
         Err(e) => {
-            eprintln!("Warning: HuggingFace enrichment failed: {e}");
+            say.warning(format!("HuggingFace enrichment failed: {e}"));
             None
         }
     }
@@ -528,27 +596,23 @@ pub fn enrich_huggingface(
 fn load_and_apply_vex(
     sbom: &mut NormalizedSbom,
     vex_paths: &[std::path::PathBuf],
-    quiet: bool,
+    say: &mut Voice<'_>,
 ) -> Result<crate::enrichment::VexEnrichmentStats> {
-    if !quiet {
-        eprintln!(
-            "Enriching SBOM with VEX data from {} document(s)...",
-            vex_paths.len()
-        );
-    }
+    say.progress(format!(
+        "Enriching SBOM with VEX data from {} document(s)...",
+        vex_paths.len()
+    ));
 
     let mut enricher = crate::enrichment::VexEnricher::from_files(vex_paths)
         .map_err(|e| anyhow::anyhow!("failed to load VEX documents: {e}"))?;
     let stats = enricher.enrich_sbom(sbom);
-    if !quiet {
-        eprintln!(
-            "VEX enrichment: {} documents, {} statements, {} vulns matched, {} components",
-            stats.documents_loaded,
-            stats.statements_parsed,
-            stats.vulns_matched,
-            stats.components_with_vex,
-        );
-    }
+    say.progress(format!(
+        "VEX enrichment: {} documents, {} statements, {} vulns matched, {} components",
+        stats.documents_loaded,
+        stats.statements_parsed,
+        stats.vulns_matched,
+        stats.components_with_vex,
+    ));
     Ok(stats)
 }
 
@@ -556,13 +620,19 @@ fn load_and_apply_vex(
 ///
 /// A document that cannot be read is an error, and nothing is applied. The
 /// content hashes are then those of the SBOM with the statements on it.
+/// Progress goes to stderr unless `quiet`.
 #[cfg(feature = "enrichment")]
 pub fn apply_vex(
     sbom: &mut NormalizedSbom,
     vex_paths: &[std::path::PathBuf],
     quiet: bool,
 ) -> Result<crate::enrichment::VexEnrichmentStats> {
-    let stats = load_and_apply_vex(sbom, vex_paths, quiet)?;
+    let mut print = |event: EnrichmentEvent| event.print(quiet);
+    let stats = load_and_apply_vex(
+        sbom,
+        vex_paths,
+        &mut Voice::of(EnrichmentSource::Vex, &mut print),
+    )?;
     sbom.refresh_content_hashes();
     Ok(stats)
 }
@@ -577,16 +647,65 @@ pub fn enrich_vex(
     vex_paths: &[std::path::PathBuf],
     quiet: bool,
 ) -> Option<crate::enrichment::VexEnrichmentStats> {
+    let mut print = |event: EnrichmentEvent| event.print(quiet);
+    vex_step(
+        sbom,
+        vex_paths,
+        &mut Voice::of(EnrichmentSource::Vex, &mut print),
+    )
+}
+
+/// [`enrich_vex`], saying what it does to `say` instead of printing it.
+#[cfg(feature = "enrichment")]
+pub(super) fn vex_step(
+    sbom: &mut NormalizedSbom,
+    vex_paths: &[std::path::PathBuf],
+    say: &mut Voice<'_>,
+) -> Option<crate::enrichment::VexEnrichmentStats> {
     if vex_paths.is_empty() {
         return None;
     }
 
-    match load_and_apply_vex(sbom, vex_paths, quiet) {
+    match load_and_apply_vex(sbom, vex_paths, say) {
         Ok(stats) => Some(stats),
         Err(e) => {
-            eprintln!("Warning: {e}");
+            say.warning(e.to_string());
             None
         }
+    }
+}
+
+/// How an enrichment step speaks: each line goes to whoever listens to the
+/// run, marked with the step's source. The steps print nothing themselves.
+#[cfg(feature = "enrichment")]
+pub(super) struct Voice<'a> {
+    source: EnrichmentSource,
+    listener: &'a mut dyn FnMut(EnrichmentEvent),
+}
+
+#[cfg(feature = "enrichment")]
+impl<'a> Voice<'a> {
+    pub(super) fn of(
+        source: EnrichmentSource,
+        listener: &'a mut dyn FnMut(EnrichmentEvent),
+    ) -> Self {
+        Self { source, listener }
+    }
+
+    /// A line of progress: what is about to be asked, or what came of it.
+    fn progress(&mut self, message: impl Into<String>) {
+        (self.listener)(EnrichmentEvent::Progress {
+            source: self.source,
+            message: message.into(),
+        });
+    }
+
+    /// The source failed, or its data is incomplete.
+    fn warning(&mut self, message: impl Into<String>) {
+        (self.listener)(EnrichmentEvent::Warning {
+            source: self.source,
+            message: message.into(),
+        });
     }
 }
 

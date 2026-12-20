@@ -15,8 +15,11 @@ pub(crate) use diff_stage::load_ecosystem_rules;
 pub use diff_stage::{
     apply_post_diff_filters, compute_diff, graph_diff_config_from, validate_post_diff_filters,
 };
+#[cfg(feature = "enrichment")]
+pub use enrich::enrich_sbom_full_with;
 pub use enrich::{
-    AggregatedEnrichmentStats, EnrichmentSource, SourceOutcome, enrich_sbom_full, enrich_sboms,
+    AggregatedEnrichmentStats, EnrichmentEvent, EnrichmentSource, SourceOutcome, enrich_sbom_full,
+    enrich_sboms,
 };
 pub use output::{
     OutputTarget, auto_detect_format, should_use_color, write_output, write_output_with,

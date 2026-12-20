@@ -86,6 +86,45 @@ pub enum SourceOutcome {
     Failed,
 }
 
+/// Something an enrichment run says while it runs.
+///
+/// The run prints nothing itself. It hands each of these to its listener as
+/// it happens ([`enrich_sbom_full_with`]), so a program that uses the library
+/// decides what becomes of them; the command line prints them to stderr
+/// ([`EnrichmentEvent::print`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EnrichmentEvent {
+    /// A line of progress: a source is about to be asked, or has answered.
+    Progress {
+        /// The source the line is about
+        source: EnrichmentSource,
+        /// The line, as the command line prints it
+        message: String,
+    },
+    /// A source failed, or the data it gave is incomplete.
+    Warning {
+        /// The source the warning is about
+        source: EnrichmentSource,
+        /// The warning, without a "Warning: " prefix
+        message: String,
+    },
+}
+
+impl EnrichmentEvent {
+    /// Print the event to stderr the way the command line does: progress
+    /// unless `quiet`, a warning always, after "Warning: ".
+    pub fn print(&self, quiet: bool) {
+        match self {
+            Self::Progress { message, .. } => {
+                if !quiet {
+                    eprintln!("{message}");
+                }
+            }
+            Self::Warning { message, .. } => eprintln!("Warning: {message}"),
+        }
+    }
+}
+
 /// Aggregated enrichment statistics across all enrichment sources.
 #[derive(Debug, Default, Clone)]
 pub struct AggregatedEnrichmentStats {
@@ -306,12 +345,45 @@ fn huggingface_config(config: &EnrichmentConfig) -> crate::enrichment::HuggingFa
 ///
 /// Non-fatal: individual enrichment failures are captured as warnings,
 /// not propagated as errors. Returns stats for display in TUI/reports.
+///
+/// Progress and the cause of each failure go to stderr, progress unless
+/// `quiet`. [`enrich_sbom_full_with`] hands them to a listener instead.
 #[cfg(feature = "enrichment")]
 pub fn enrich_sbom_full(
     sbom: &mut NormalizedSbom,
     config: &EnrichmentConfig,
     quiet: bool,
 ) -> AggregatedEnrichmentStats {
+    let mut print = |event: EnrichmentEvent| event.print(quiet);
+    // A quiet run does not note that it was served from the cache alone.
+    run_sources(sbom, config, &mut print, !quiet)
+}
+
+/// [`enrich_sbom_full`] for a program that uses the library: nothing is
+/// printed. Each line of progress and each warning goes to `listener` as it
+/// happens, and the outcome of every source is in the statistics that come
+/// back.
+#[cfg(feature = "enrichment")]
+pub fn enrich_sbom_full_with(
+    sbom: &mut NormalizedSbom,
+    config: &EnrichmentConfig,
+    listener: &mut dyn FnMut(EnrichmentEvent),
+) -> AggregatedEnrichmentStats {
+    run_sources(sbom, config, listener, true)
+}
+
+/// Run every source `config` asks for on `sbom`.
+#[cfg(feature = "enrichment")]
+fn run_sources(
+    sbom: &mut NormalizedSbom,
+    config: &EnrichmentConfig,
+    listener: &mut dyn FnMut(EnrichmentEvent),
+    note_offline: bool,
+) -> AggregatedEnrichmentStats {
+    use super::parse::{
+        Voice, eol_step, epss_step, huggingface_step, kev_step, osv_step, staleness_step, vex_step,
+    };
+
     let mut stats = AggregatedEnrichmentStats::default();
 
     // Honor offline mode regardless of entry point: the process-wide switch
@@ -325,7 +397,7 @@ pub fn enrich_sbom_full(
     crate::enrichment::source::set_offline(
         crate::enrichment::source::is_offline() || config.offline,
     );
-    if config.offline && !quiet {
+    if config.offline && note_offline {
         stats
             .warnings
             .push("Offline mode: enrichment served from cache only (no network)".into());
@@ -339,35 +411,34 @@ pub fn enrich_sbom_full(
         if !source.requested(config) {
             continue;
         }
+        let say = &mut Voice::of(source, listener);
         let done = match source {
             EnrichmentSource::Osv => {
-                stats.osv =
-                    super::enrich_sbom(sbom, &super::build_enrichment_config(config), quiet);
+                stats.osv = osv_step(sbom, &super::build_enrichment_config(config), say);
                 stats.osv.is_some()
             }
             EnrichmentSource::Kev => {
-                stats.kev = super::enrich_kev(sbom, &kev_config(config), quiet);
+                stats.kev = kev_step(sbom, &kev_config(config), say);
                 stats.kev.is_some()
             }
             EnrichmentSource::Epss => {
-                stats.epss = super::enrich_epss(sbom, &epss_config(config), quiet);
+                stats.epss = epss_step(sbom, &epss_config(config), say);
                 stats.epss.is_some()
             }
             EnrichmentSource::Eol => {
-                stats.eol = super::enrich_eol(sbom, &eol_config(config), quiet);
+                stats.eol = eol_step(sbom, &eol_config(config), say);
                 stats.eol.is_some()
             }
             EnrichmentSource::Staleness => {
-                stats.staleness = super::enrich_staleness(sbom, &staleness_config(config), quiet);
+                stats.staleness = staleness_step(sbom, &staleness_config(config), say);
                 stats.staleness.is_some()
             }
             EnrichmentSource::HuggingFace => {
-                stats.huggingface =
-                    super::enrich_huggingface(sbom, &huggingface_config(config), quiet);
+                stats.huggingface = huggingface_step(sbom, &huggingface_config(config), say);
                 stats.huggingface.is_some()
             }
             EnrichmentSource::Vex => {
-                stats.vex = super::enrich_vex(sbom, &config.vex_paths, quiet);
+                stats.vex = vex_step(sbom, &config.vex_paths, say);
                 stats.vex.is_some()
             }
         };
@@ -580,6 +651,69 @@ mod tests {
             refreshed.refresh_content_hashes();
             assert_eq!(hashes(&refreshed), hashes(&parsed), "{fixture}");
         }
+    }
+
+    /// A program that uses the library hears what the command line prints:
+    /// each line of progress and each warning, marked with its source, in
+    /// the order they happen.
+    #[cfg(feature = "enrichment")]
+    #[test]
+    fn a_listener_hears_what_the_command_line_prints() {
+        let config = EnrichmentConfig::default()
+            .with_vex_paths(vec!["tests/fixtures/vex/openvex-sample.json".into()]);
+        let mut sbom = crate::pipeline::parse_sbom_with_context(
+            Path::new("tests/fixtures/demo-old.cdx.json"),
+            true,
+        )
+        .expect("fixture parses")
+        .into_sbom();
+        let mut heard = Vec::new();
+
+        let run = enrich_sbom_full_with(&mut sbom, &config, &mut |event| heard.push(event));
+
+        assert_eq!(
+            run.outcome(EnrichmentSource::Vex, &config),
+            SourceOutcome::Done
+        );
+        assert_eq!(heard.len(), 2, "{heard:?}");
+        for (event, starts_with) in heard.iter().zip([
+            "Enriching SBOM with VEX data from 1 document(s)...",
+            "VEX enrichment: 1 documents, ",
+        ]) {
+            match event {
+                EnrichmentEvent::Progress { source, message } => {
+                    assert_eq!(*source, EnrichmentSource::Vex);
+                    assert!(message.starts_with(starts_with), "{message}");
+                }
+                EnrichmentEvent::Warning { .. } => panic!("no warning was due: {event:?}"),
+            }
+        }
+    }
+
+    /// The cause of a failure reaches the listener; the statistics say that
+    /// the source failed.
+    #[cfg(feature = "enrichment")]
+    #[test]
+    fn a_listener_hears_why_a_source_failed() {
+        let config =
+            EnrichmentConfig::default().with_vex_paths(vec!["no/such/statements.json".into()]);
+        let mut sbom = NormalizedSbom::default();
+        let mut warnings = Vec::new();
+
+        let run = enrich_sbom_full_with(&mut sbom, &config, &mut |event| {
+            if let EnrichmentEvent::Warning { source, message } = event {
+                warnings.push((source, message));
+            }
+        });
+
+        assert_eq!(run.failed_sources(&config), [EnrichmentSource::Vex]);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert_eq!(warnings[0].0, EnrichmentSource::Vex);
+        assert!(
+            warnings[0].1.starts_with("failed to load VEX documents: "),
+            "{}",
+            warnings[0].1
+        );
     }
 
     /// The run records a failure in the words of the source, once.
