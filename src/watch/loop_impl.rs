@@ -33,6 +33,8 @@ use std::time::Instant;
 pub fn run_watch_loop(config: &WatchConfig) -> anyhow::Result<i32> {
     use crate::pipeline::exit_codes;
 
+    refuse_network_options_offline(config)?;
+
     let mut monitor = FileMonitor::new(config.watch_dirs.clone());
     let mut state = WatchState::new(config.max_snapshots);
     let mut sinks = build_alert_sinks(config)?;
@@ -838,6 +840,31 @@ mod tests {
             "watch HF enrichment must inject the sha256 weight hash; got {hashes:?}"
         );
     }
+}
+
+/// Offline mode means no network call. The webhook and the standards probe
+/// exist to make one, so a watch asked for both is refused before it scans
+/// anything: a watch that ran on without its alerts would look healthy and
+/// tell nobody.
+fn refuse_network_options_offline(config: &WatchConfig) -> Result<(), WatchError> {
+    #[cfg(feature = "enrichment")]
+    if config.enrichment.offline || crate::enrichment::source::is_offline() {
+        if config.webhook_url.is_some() {
+            return Err(WatchError::NetworkOptionOffline {
+                option: "--webhook",
+                does: "posts each alert to a URL",
+            });
+        }
+        if config.cra_standards_enabled {
+            return Err(WatchError::NetworkOptionOffline {
+                option: "--cra-standards",
+                does: "requests the URL of each tracked standard",
+            });
+        }
+    }
+    #[cfg(not(feature = "enrichment"))]
+    let _ = config;
+    Ok(())
 }
 
 /// Probe the curated CRA-standards catalogue and emit

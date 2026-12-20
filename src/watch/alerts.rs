@@ -314,6 +314,13 @@ impl WebhookAlertSink {
     }
 
     fn post_json(&self, payload: &serde_json::Value) -> anyhow::Result<()> {
+        // The watch loop refuses a webhook in offline mode before it starts.
+        // The switch is process-wide and can be set later; nothing is sent
+        // then either.
+        if crate::enrichment::source::is_offline() {
+            tracing::warn!("Webhook alert not sent: offline mode is on");
+            return Ok(());
+        }
         let resp = self.client.post(&self.url).json(payload).send();
         match resp {
             Ok(r) if r.status().is_success() => Ok(()),

@@ -28,4 +28,16 @@ pub enum WatchError {
 
     #[error("webhook delivery failed: {0}")]
     WebhookFailed(String),
+
+    /// An option whose only use is a network call, given in offline mode.
+    #[error(
+        "{option} {does}, and offline mode is on (--offline, SBOM_TOOLS_OFFLINE, or \
+         enrichment.offline in the config file): remove {option}, or turn offline mode off"
+    )]
+    NetworkOptionOffline {
+        /// The command-line option, as the user typed it.
+        option: &'static str,
+        /// What the option does over the network.
+        does: &'static str,
+    },
 }

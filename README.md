@@ -756,7 +756,7 @@ sbom-tools completions fish > ~/.config/fish/completions/sbom-tools.fish
 | `-v, --verbose` | Enable debug output |
 | `-q, --quiet` | Suppress non-essential output |
 | `--no-color` | Disable colored output, including the TUI and side-by-side reports (also respects a non-empty `NO_COLOR`; an empty `NO_COLOR=` counts as unset) |
-| `--offline` | Never make network calls; serve enrichment purely from cache (also settable via `SBOM_TOOLS_OFFLINE`) |
+| `--offline` | Never make network calls; serve enrichment purely from cache, and refuse the options that exist to use the network (`watch --webhook`, `watch --cra-standards`, `cra-standards-watch --check-online`, `cache warm`). Also settable via `SBOM_TOOLS_OFFLINE` |
 
 ## Interactive TUI
 

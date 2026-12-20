@@ -151,6 +151,16 @@ pub fn run_cra_standards_watch(
     check_online: bool,
     timeout_secs: u64,
 ) -> Result<()> {
+    // `--check-online` requests every catalogue URL: offline mode forbids
+    // it. The catalogue itself is compiled in and is listed either way.
+    #[cfg(feature = "enrichment")]
+    if check_online && crate::enrichment::source::is_offline() {
+        return Err(crate::watch::WatchError::NetworkOptionOffline {
+            option: "--check-online",
+            does: "requests the URL of each tracked standard",
+        }
+        .into());
+    }
     let entries = CATALOGUE.to_vec();
     let online_status = if check_online {
         Some(probe_urls(&entries, Duration::from_secs(timeout_secs)))
@@ -207,12 +217,26 @@ pub struct OnlineProbe {
     pub status: String,
 }
 
+/// The status of an entry that was not requested because offline mode is on.
+const OFFLINE_NOT_PROBED: &str = "offline: not probed";
+
 /// Fire HEAD requests at each catalogue URL with the supplied timeout.
 /// Best-effort — many of these endpoints don't accept HEAD; we report
 /// the resulting status string verbatim. No retries, no caching.
 fn probe_urls(entries: &[TrackedStandard], timeout: Duration) -> Vec<OnlineProbe> {
     #[cfg(feature = "enrichment")]
     {
+        // No request in offline mode, whoever asks: the commands refuse the
+        // option before they get here, a library caller is told per entry.
+        if crate::enrichment::source::is_offline() {
+            return entries
+                .iter()
+                .map(|s| OnlineProbe {
+                    id: s.id,
+                    status: OFFLINE_NOT_PROBED.to_string(),
+                })
+                .collect();
+        }
         let client = reqwest::blocking::Client::builder()
             .timeout(timeout)
             .user_agent(concat!("sbom-tools/", env!("CARGO_PKG_VERSION")))

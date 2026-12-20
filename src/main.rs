@@ -137,9 +137,12 @@ struct Cli {
     no_config: bool,
 
     /// Offline mode: never make network calls; enrichment is served purely from
-    /// cache (including TTL-expired entries, with a staleness warning). For
-    /// air-gapped environments. Also settable via `SBOM_TOOLS_OFFLINE`
-    /// (accepted values, case-insensitive: 1/0, true/false, yes/no, on/off).
+    /// cache (including TTL-expired entries, with a staleness warning). An
+    /// option that exists to use the network (`watch --webhook`,
+    /// `watch --cra-standards`, `cra-standards-watch --check-online`,
+    /// `cache warm`) is refused. For air-gapped environments. Also settable
+    /// via `SBOM_TOOLS_OFFLINE` (accepted values, case-insensitive: 1/0,
+    /// true/false, yes/no, on/off).
     #[arg(
         long,
         global = true,
