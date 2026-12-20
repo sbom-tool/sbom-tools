@@ -5,7 +5,7 @@ use dagger_sdk::{
     HostDirectoryOpts,
 };
 
-const RUST_VERSION: &str = "1.88.0";
+const RUST_VERSION: &str = "1.95.0";
 const TARGET_DIR: &str = "/build/target";
 const RELEASE_STATICLIB: &str = "/out/libsbom_tools_ffi.a";
 const GO_STATICLIB: &str = "/src/target/release/libsbom_tools_ffi.a";
