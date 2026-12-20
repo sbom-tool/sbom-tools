@@ -34,16 +34,19 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-      - name: Clippy (default features)
-        run: cargo clippy -- -D warnings
-      - name: Clippy (all features)
-        run: cargo clippy --all-features -- -D warnings
+      - name: Check formatting (workspace + fuzz + dagger)
+        run: |
+          cargo fmt --all -- --check
+          cargo fmt --manifest-path fuzz/Cargo.toml -- --check
+          cargo fmt --manifest-path dagger/rust-sdk/Cargo.toml -- --check
+      - name: Clippy (workspace, all targets & features)
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: ShellCheck scripts
+        run: shellcheck --severity=warning scripts/*.sh
 
-  # ── MSRV check ─────────────────────────────────────────────────
+  # ── MSRV & feature-combination check ───────────────────────────
   msrv:
-    name: MSRV (1.88)
+    name: MSRV (1.88) & Features
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -57,12 +60,24 @@ jobs:
         with:
           shared-key: msrv
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Check (no default features)
-        run: cargo check --locked --no-default-features --features ffi
-      - name: Check (all features)
-        run: cargo check --locked --all-features
+      - name: Check feature combinations (zero warnings)
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: |
+          cargo check --locked --no-default-features
+          cargo check --locked --no-default-features --features schema
+          cargo check --locked --no-default-features --features tui
+          cargo check --locked --no-default-features --features cli
+          cargo check --locked --no-default-features --features enrichment
+          cargo check --locked --no-default-features --features ffi
+          cargo check --locked --workspace --all-features
+      - name: Test library without default features
+        run: cargo test --locked --no-default-features --lib
 
   # ── Test matrix ────────────────────────────────────────────────
+  # `--all-features` adds only `ffi = []` (zero extra deps) on top of the
+  # default feature set, so running it once per runner covers both default
+  # functionality and the FFI ABI without compiling/linking all tests twice.
   test:
     name: Test (${{ matrix.os }} / ${{ matrix.toolchain }})
     runs-on: ${{ matrix.os }}
@@ -86,8 +101,6 @@ jobs:
         with:
           shared-key: ${{ matrix.toolchain }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Test (default features)
-        run: cargo test --locked --verbose
       - name: Test (all features)
         run: cargo test --locked --all-features --verbose
 
@@ -100,7 +113,8 @@ jobs:
         checks:
           - advisories
           - bans licenses sources
-    # Advisory failures are informational — don't block PRs on surprise CVEs
+    # Advisory failures are informational — unmaintained/notice items shouldn't
+    # block PRs (the `audit` job below gates on actual RustSec vulnerabilities).
     continue-on-error: ${{ matrix.checks == 'advisories' }}
     steps:
       - name: Checkout

@@ -20,7 +20,9 @@ fail() {
 # SBOM_TOOLS_PROFILE_AI_READINESS -> aiReadiness
 to_swift_case() {
   local raw="$1" out="" part lower first=1
-  for part in $(echo "$raw" | tr '_' ' '); do
+  local -a parts
+  IFS='_' read -ra parts <<<"$raw"
+  for part in "${parts[@]}"; do
     lower="$(echo "$part" | tr '[:upper:]' '[:lower:]')"
     if [ "$first" -eq 1 ]; then
       out="$lower"
@@ -40,7 +42,9 @@ python_enum_block() {
 # SBOM_TOOLS_PROFILE_AI_READINESS -> AiReadiness
 to_typescript_case() {
   local raw="$1" out="" part lower
-  for part in $(echo "$raw" | tr '_' ' '); do
+  local -a parts
+  IFS='_' read -ra parts <<<"$raw"
+  for part in "${parts[@]}"; do
     lower="$(echo "$part" | tr '[:upper:]' '[:lower:]')"
     out="${out}$(echo "${lower:0:1}" | tr '[:lower:]' '[:upper:]')${lower:1}"
   done

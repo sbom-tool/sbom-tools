@@ -96,7 +96,7 @@ fn write_vuln_sbom(dir: &Path, name: &str) -> PathBuf {
   ]
 }}"#
     );
-    std::fs::write(&path, body).unwrap();
+    std::fs::write(&path, body).expect("write test SBOM");
     path
 }
 
@@ -140,7 +140,7 @@ fn enrich_kev_writes_kev_data_into_output() {
     );
 
     // The KEV catalog was fetched (proves --kev is wired through enrich now).
-    kev_mock.assert_hits(1);
+    kev_mock.assert_calls(1);
 
     // The enriched output SBOM carries the KEV marker injected by the serializer.
     let enriched = std::fs::read_to_string(&out).expect("output SBOM written");
@@ -197,7 +197,7 @@ fn query_offline_makes_zero_network_calls() {
     );
 
     // THE BLOCKER ASSERTION: offline mode must make no network requests at all.
-    kev_mock.assert_hits(0);
+    kev_mock.assert_calls(0);
 }
 
 // ============================================================================
@@ -247,7 +247,7 @@ fn query_honors_config_file_enrichment() {
     );
 
     // The config file's enable_kev must have driven a KEV fetch.
-    kev_mock.assert_hits(1);
+    kev_mock.assert_calls(1);
 }
 
 /// A config file with `enrichment.offline: true` must suppress all network
@@ -291,7 +291,7 @@ fn query_honors_config_file_offline() {
     );
 
     // The config file's offline:true must have suppressed the KEV fetch.
-    kev_mock.assert_hits(0);
+    kev_mock.assert_calls(0);
 }
 
 // ============================================================================
@@ -342,7 +342,7 @@ fn enrich_sbom_full_cannot_disable_global_offline() {
         is_offline(),
         "enrich_sbom_full must not re-enable network egress when globally offline"
     );
-    osv_mock.assert_hits(0);
+    osv_mock.assert_calls(0);
 
     set_offline(false);
 }

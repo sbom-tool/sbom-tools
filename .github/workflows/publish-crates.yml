@@ -305,6 +305,19 @@ jobs:
           path: binaries/
           merge-multiple: true
 
+      - name: Verify release binary against generated SBOMs (dogfood)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SMOKE_DIR="$(mktemp -d)"
+          trap 'rm -rf "${SMOKE_DIR}"' EXIT
+          tar -xzf binaries/sbom-tools-linux-x86_64.tar.gz -C "${SMOKE_DIR}"
+          BIN="${SMOKE_DIR}/sbom-tools"
+          "${BIN}" --version
+          "${BIN}" --no-color view sbom-tools.cdx.json -o summary
+          "${BIN}" --no-color view sbom-tools.spdx.json -o summary
+          "${BIN}" --no-color quality sbom-tools.cdx.json -o summary
+
       - name: Combine checksums
         run: |
           cat binaries/*.sha256 | sort > checksums.sha256
@@ -499,6 +512,8 @@ jobs:
 
             def install
               system "cargo", "install", *std_cargo_args
+              generate_completions_from_executable(bin/"sbom-tools", "completions")
+              (man1/"sbom-tools.1").write Utils.safe_popen_read(bin/"sbom-tools", "man")
             end
 
             test do

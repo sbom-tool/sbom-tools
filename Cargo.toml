@@ -2,6 +2,26 @@
 members = [".", "crates/sbom-tools-ffi"]
 exclude = ["dagger/rust-sdk"]
 
+[workspace.lints.clippy]
+# Discourage unwrap() in production code; clippy.toml allows it in tests.
+unwrap_used = "warn"
+# Pedantic categories intentionally allowed for this codebase:
+# - Numeric casts in TUI layout math and statistics (values are bounded in practice)
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+# - Aspirational doc sections across large internal/public APIs
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+# - Long TUI render functions and toggle-heavy UI state structs
+too_many_lines = "allow"
+struct_excessive_bools = "allow"
+fn_params_excessive_bools = "allow"
+# - API consistency across trait-like methods and clear short names (old/new, min/mid)
+unused_self = "allow"
+similar_names = "allow"
+
 [package]
 name = "sbom-tools"
 version = "0.4.0"
@@ -13,10 +33,31 @@ readme = "README.md"
 repository = "https://github.com/sbom-tool/sbom-tools"
 keywords = ["sbom", "cyclonedx", "spdx", "diff", "security"]
 categories = ["command-line-utilities", "development-tools", "security"]
-# Keep multi-MB test fixtures out of the published crate (only used by ignored,
-# locally-run integration tests). Wildcards match the large generated SBOM.
+# Exclude non-runtime repository assets (tests, fixtures, screenshots, FFI
+# bindings, CI workflows, docs) from the published crates.io archive.
 exclude = [
-    "tests/fixtures/cyclonedx/sbom-cyclone-dx-json-*.json",
+    ".github/**",
+    "ARCHITECTURE.md",
+    "CODE_OF_CONDUCT.md",
+    "CONTRIBUTING.md",
+    "GOVERNANCE.md",
+    "RELEASE_NOTES_*.md",
+    "SECURITY.md",
+    "assets/**",
+    "benches/**",
+    "bindings/**",
+    "clippy.toml",
+    "deny.toml",
+    "docs/**",
+    "examples/**",
+    "fuzz/**",
+    "justfile",
+    "osv-scanner.toml",
+    "rust-toolchain.toml",
+    "scripts/**",
+    "src/tui/ui/snapshots/**",
+    "src/tui/view/ui/snapshots/**",
+    "tests/**",
 ]
 
 [lib]
@@ -79,20 +120,22 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 indexmap = { version = "2.14", features = ["serde"] }
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 dirs = "7.0.0"
-unicode-width = "0.2"
-schemars = "1.2"
+unicode-width = { version = "0.2", optional = true }
+schemars = { version = "1.2", optional = true }
 jiff = { version = "1", features = ["serde"] }
 
 [features]
 default = ["enrichment", "cli", "tui"]
 enrichment = ["dep:reqwest", "dep:flate2"]
+# JSON Schema generation for `.sbom-tools.yaml` (`config-schema` subcommand).
+schema = ["dep:schemars"]
 # Interactive terminal UI (ratatui + crossterm). ~60K LOC of render/event code.
-tui = ["dep:ratatui", "dep:crossterm"]
+tui = ["dep:ratatui", "dep:crossterm", "dep:unicode-width"]
 # Command handlers + binary support. The `cli` module calls into `crate::tui`,
 # and `watch` calls into `crate::cli`, so `cli` pulls in `tui`. `clap_complete`/
-# `clap_mangen` (shell completions, man page) and `ctrlc` (watch signal handling)
-# are only ever reached through `cli`.
-cli = ["tui", "dep:clap_complete", "dep:clap_mangen", "dep:ctrlc"]
+# `clap_mangen` (shell completions, man page), `schema` (`config-schema`), and
+# `ctrlc` (watch signal handling) are only ever reached through `cli`.
+cli = ["tui", "schema", "dep:clap_complete", "dep:clap_mangen", "dep:ctrlc"]
 ffi = []
 
 [dev-dependencies]
@@ -158,6 +201,9 @@ pkg-url = "{ repo }/releases/download/v{ version }/{ name }-macos-aarch64.tar.gz
 [package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
 pkg-url = "{ repo }/releases/download/v{ version }/{ name }-windows-x86_64.zip"
 pkg-fmt = "zip"
+
+[lints]
+workspace = true
 
 [profile.release]
 lto = true

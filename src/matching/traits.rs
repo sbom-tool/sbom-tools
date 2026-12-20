@@ -763,7 +763,7 @@ mod tests {
     #[test]
     fn test_match_explanation_display() {
         let explanation = MatchExplanation::matched(MatchTier::Alias, 0.95, "Known alias");
-        let display = format!("{}", explanation);
+        let display = format!("{explanation}");
         assert!(display.contains("MATCH"));
         assert!(display.contains("95%"));
     }
