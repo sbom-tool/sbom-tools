@@ -58,7 +58,7 @@ test("version returns live ABI metadata", () => {
 
 test("detectFormat preserves format details", () => {
   const result = detectFormat(fixture);
-  assert.ok(result !== null);
+  assert.ok(result);
   assert.equal(result.format_name, "CycloneDX");
   assert.equal(typeof result.confidence, "number");
   assert.ok(Array.isArray(result.warnings));
@@ -127,7 +127,7 @@ test("validateJson returns the compliance envelope", () => {
     ["cra", "ntia"],
   );
   const ntia = envelope.results[1];
-  assert.ok(ntia !== undefined);
+  assert.ok(ntia);
   assert.equal(ntia.compliant, false);
   assert.ok(ntia.violations.length > 0);
   for (const violation of ntia.violations) {
