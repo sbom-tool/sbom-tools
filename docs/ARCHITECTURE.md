@@ -50,7 +50,7 @@ The `diff` command uses the full pipeline:
 
 1. CLI parses arguments and merges config (`src/cli/`, `src/config/`).
 2. `pipeline::parse_sbom_with_context()` reads and parses both SBOMs into `ParsedSbom` (preserves raw content for TUI Source tab).
-3. Optional enrichment mutates SBOMs in-place with OSV/KEV data (`pipeline::enrich_sbom()`, feature-gated). Currently called from CLI, not pipeline.
+3. Optional enrichment mutates each SBOM in place with every source the configuration asks for (`pipeline::enrich_sbom_full()`, feature-gated; see Enrichment Flow).
 4. `pipeline::compute_diff()` builds `DiffEngine` with matching config, rules, and graph options, then diffs.
 5. `pipeline::output_report()` selects reporter format, pre-computes CRA compliance, and writes to file or stdout. For TUI output, raw content is preserved; for non-TUI, it is dropped to save memory.
 
@@ -80,7 +80,7 @@ The `query` command searches for components across multiple SBOMs:
 ```
 cli/query.rs
   -> parse_multiple_sboms() (reused from multi.rs)
-  -> Optional: enrich_sbom() / enrich_eol() (feature-gated)
+  -> Optional: pipeline::enrich_sbom_full() per SBOM (feature-gated)
   -> For each SBOM: NormalizedSbomIndex::build()
   -> QueryFilter::matches() on each component via ComponentSortKey
   -> Deduplicate by (name_lower, version), merge found_in sources
@@ -89,7 +89,7 @@ cli/query.rs
 
 Key design:
 - Reuses `parse_multiple_sboms()` and `get_sbom_name()` from `cli/multi.rs`
-- Supports optional enrichment (OSV vulns + EOL) before searching
+- Supports optional enrichment (every configured source) before searching
 - Version filter tries semver range parsing first (for `<2.17.0`), falls back to exact match
 - All filters are AND-combined; pattern filter uses `ComponentSortKey::contains()` for broad matching
 - Deduplication groups by `(name_lower, version)` and merges `found_in` sources and vulnerability IDs
@@ -97,19 +97,35 @@ Key design:
 
 ### Enrichment Flow
 
-Enrichment is feature-gated behind the `enrichment` Cargo feature. When enabled,
-the CLI layer (`src/cli/diff.rs`) constructs `OsvEnricherConfig` from `DiffConfig.enrichment`
-and calls `pipeline::enrich_sbom()` to mutate each SBOM in-place before diffing.
+Enrichment is feature-gated behind the `enrichment` Cargo feature. One function
+runs it for every command: `pipeline::enrich_sbom_full()` in
+`src/pipeline/enrich.rs`. `diff`, `view`, `vex`, `watch`, `diff-multi`,
+`timeline`, `matrix`, `quality`, `query`, `enrich` and `cache warm` all call it;
+none of them runs a source or builds a source's client itself.
 
 ```
-DiffConfig.enrichment → OsvEnricherConfig
-  → pipeline::enrich_sbom(&mut sbom, &config)
-    → OsvEnricher::new() → enricher.enrich(&mut components)
-    → Re-insert enriched components into sbom.components
+EnrichmentConfig
+  → pipeline::enrich_sbom_full(&mut sbom, &config, quiet)
+    → sets the process-wide offline switch when config.offline is set
+    → for each EnrichmentSource the config asks for, in running order:
+        OSV → KEV → EPSS → EOL → staleness → HuggingFace → VEX
+        (client settings: cache directory, TTL, cache bypass, timeout, URL override)
+    → refreshes the content hashes of the components and the document
+  → AggregatedEnrichmentStats
+      per-source statistics, warnings,
+      outcome(source, &config): NotRequested | Done | Failed
 ```
 
-The pipeline module exports `enrich_sbom()` but does not orchestrate it — the CLI is
-responsible for calling it at the right time.
+A failed source is not an error of the function: it prints the cause and the
+run records the failure. The command decides what that means. A gate that
+needs a source's data reads its outcome and stops the run with exit code 3
+when the data is missing (`cli::require_vuln_data` for OSV,
+`cli::require_kev_data` for `--fail-on-kev`); the TUIs show the failed
+sources in the footer. The `vex` command reads its own `--vex` documents
+through `pipeline::apply_vex()`, where an unreadable document is an error.
+
+A new source, client setting or gate goes into that module, so every command
+gets it.
 
 ## TUI Architecture
 
@@ -232,7 +248,6 @@ tool already loads; no new I/O surface is involved.
 ## Known Technical Debt
 
 - Multi-SBOM fleet commands (diff-multi, timeline, matrix) support enrichment but remain limited to JSON/TUI output — `-o` accepts only `auto|tui|json`, and anything else is rejected as a clap usage error before parsing begins.
-- Enrichment is orchestrated by CLI, not the pipeline module.
 - TUI has two parallel app types (DiffApp for diff modes, ViewApp for view mode) — intentionally separate but share rendering utilities.
 - SPDX 3.0 parser does not extract crypto properties (CycloneDX-only for CBOM).
 - CDXA `declarations` are normalized from CycloneDX JSON only; the XML path leaves them unparsed.

@@ -523,9 +523,54 @@ pub fn enrich_huggingface(
     }
 }
 
+/// Load the VEX documents at `vex_paths` and put their statements on `sbom`.
+#[cfg(feature = "enrichment")]
+fn load_and_apply_vex(
+    sbom: &mut NormalizedSbom,
+    vex_paths: &[std::path::PathBuf],
+    quiet: bool,
+) -> Result<crate::enrichment::VexEnrichmentStats> {
+    if !quiet {
+        eprintln!(
+            "Enriching SBOM with VEX data from {} document(s)...",
+            vex_paths.len()
+        );
+    }
+
+    let mut enricher = crate::enrichment::VexEnricher::from_files(vex_paths)
+        .map_err(|e| anyhow::anyhow!("failed to load VEX documents: {e}"))?;
+    let stats = enricher.enrich_sbom(sbom);
+    if !quiet {
+        eprintln!(
+            "VEX enrichment: {} documents, {} statements, {} vulns matched, {} components",
+            stats.documents_loaded,
+            stats.statements_parsed,
+            stats.vulns_matched,
+            stats.components_with_vex,
+        );
+    }
+    Ok(stats)
+}
+
+/// Apply the VEX documents at `vex_paths` to `sbom`.
+///
+/// A document that cannot be read is an error, and nothing is applied. The
+/// content hashes are then those of the SBOM with the statements on it.
+#[cfg(feature = "enrichment")]
+pub fn apply_vex(
+    sbom: &mut NormalizedSbom,
+    vex_paths: &[std::path::PathBuf],
+    quiet: bool,
+) -> Result<crate::enrichment::VexEnrichmentStats> {
+    let stats = load_and_apply_vex(sbom, vex_paths, quiet)?;
+    sbom.refresh_content_hashes();
+    Ok(stats)
+}
+
 /// Enrich an SBOM with VEX data from external OpenVEX documents.
 ///
-/// Returns enrichment statistics if any VEX documents were successfully loaded.
+/// Returns enrichment statistics if the VEX documents were loaded. One that
+/// cannot be read is a warning here; [`apply_vex`] makes it an error.
 #[cfg(feature = "enrichment")]
 pub fn enrich_vex(
     sbom: &mut NormalizedSbom,
@@ -536,29 +581,10 @@ pub fn enrich_vex(
         return None;
     }
 
-    if !quiet {
-        eprintln!(
-            "Enriching SBOM with VEX data from {} document(s)...",
-            vex_paths.len()
-        );
-    }
-
-    match crate::enrichment::VexEnricher::from_files(vex_paths) {
-        Ok(mut enricher) => {
-            let stats = enricher.enrich_sbom(sbom);
-            if !quiet {
-                eprintln!(
-                    "VEX enrichment: {} documents, {} statements, {} vulns matched, {} components",
-                    stats.documents_loaded,
-                    stats.statements_parsed,
-                    stats.vulns_matched,
-                    stats.components_with_vex,
-                );
-            }
-            Some(stats)
-        }
+    match load_and_apply_vex(sbom, vex_paths, quiet) {
+        Ok(stats) => Some(stats),
         Err(e) => {
-            eprintln!("Warning: failed to load VEX documents: {e}");
+            eprintln!("Warning: {e}");
             None
         }
     }

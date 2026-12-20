@@ -1018,6 +1018,19 @@ impl Default for EnrichmentConfig {
 }
 
 impl EnrichmentConfig {
+    /// Whether any source is switched on: OSV, KEV, EPSS, end-of-life,
+    /// staleness, the HuggingFace Hub, or a VEX document.
+    #[must_use]
+    pub fn any_source(&self) -> bool {
+        self.enabled
+            || self.enable_kev
+            || self.enable_epss
+            || self.enable_eol
+            || self.enable_staleness
+            || self.enable_huggingface
+            || !self.vex_paths.is_empty()
+    }
+
     /// Create an enabled enrichment config (vulnerabilities from OSV).
     #[must_use]
     pub fn osv() -> Self {

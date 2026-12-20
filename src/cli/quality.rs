@@ -156,14 +156,7 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
     // categories reflect live data rather than only the static SBOM contents.
     #[cfg(feature = "enrichment")]
     {
-        let any_enrichment = config.enrichment.enabled
-            || config.enrichment.enable_eol
-            || config.enrichment.enable_kev
-            || config.enrichment.enable_epss
-            || config.enrichment.enable_staleness
-            || config.enrichment.enable_huggingface
-            || !config.enrichment.vex_paths.is_empty();
-        if any_enrichment {
+        if config.enrichment.any_source() {
             let stats =
                 crate::pipeline::enrich_sbom_full(parsed.sbom_mut(), &config.enrichment, false);
             for warning in &stats.warnings {

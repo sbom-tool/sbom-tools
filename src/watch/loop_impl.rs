@@ -155,7 +155,7 @@ pub fn run_watch_loop(config: &WatchConfig) -> anyhow::Result<i32> {
         let should_enrich = state
             .last_enrichment
             .is_none_or(|t| t.elapsed() >= config.enrich_interval);
-        if should_enrich && config.enrichment.enabled {
+        if should_enrich && config.enrichment.any_source() {
             run_enrichment_cycle(config, &mut state, &mut sinks);
         }
 
@@ -192,104 +192,18 @@ pub fn run_watch_loop(config: &WatchConfig) -> anyhow::Result<i32> {
     }
 }
 
-/// Enrich an SBOM in place with OSV/KEV/EPSS/EOL/staleness/HuggingFace/VEX data
-/// per the watch config.
+/// Enrich an SBOM in place with every source the watch configuration asks
+/// for, the way every command does ([`crate::pipeline::enrich_sbom_full`]).
 ///
-/// `bypass_cache` forces fresh data (used by periodic enrichment cycles);
-/// otherwise the configured cache behavior applies.
+/// `bypass_cache` forces fresh data from every source (used by periodic
+/// enrichment cycles); otherwise the configured cache behavior applies.
 #[cfg(feature = "enrichment")]
 fn enrich_watched_sbom(sbom: &mut NormalizedSbom, config: &WatchConfig, bypass_cache: bool) {
-    let mut osv_config = crate::pipeline::build_enrichment_config(&config.enrichment);
-    osv_config.bypass_cache = osv_config.bypass_cache || bypass_cache;
-    crate::pipeline::enrich_sbom(sbom, &osv_config, true);
-
-    if config.enrichment.enable_kev {
-        let mut kev_config = crate::enrichment::KevClientConfig {
-            cache_dir: config
-                .enrichment
-                .cache_dir
-                .clone()
-                .unwrap_or_else(crate::pipeline::dirs::kev_cache_dir),
-            cache_ttl: std::time::Duration::from_secs(config.enrichment.cache_ttl_hours * 3600),
-            bypass_cache,
-            timeout: std::time::Duration::from_secs(config.enrichment.timeout_secs),
-            ..Default::default()
-        };
-        if let Some(ref url) = config.enrichment.kev_url {
-            kev_config.kev_url = url.clone();
-        }
-        crate::pipeline::enrich_kev(sbom, &kev_config, true);
-    }
-
-    if config.enrichment.enable_epss {
-        let mut epss_config = crate::enrichment::EpssClientConfig {
-            cache_dir: config
-                .enrichment
-                .cache_dir
-                .clone()
-                .unwrap_or_else(crate::pipeline::dirs::epss_cache_dir),
-            cache_ttl: std::time::Duration::from_secs(config.enrichment.cache_ttl_hours * 3600),
-            bypass_cache,
-            timeout: std::time::Duration::from_secs(config.enrichment.timeout_secs),
-            ..Default::default()
-        };
-        if let Some(ref url) = config.enrichment.epss_url {
-            epss_config.epss_url = url.clone();
-        }
-        crate::pipeline::enrich_epss(sbom, &epss_config, true);
-    }
-
-    if config.enrichment.enable_eol {
-        let eol_config = crate::enrichment::EolClientConfig {
-            cache_dir: config
-                .enrichment
-                .cache_dir
-                .clone()
-                .unwrap_or_else(crate::pipeline::dirs::eol_cache_dir),
-            cache_ttl: std::time::Duration::from_secs(config.enrichment.cache_ttl_hours * 3600),
-            bypass_cache,
-            timeout: std::time::Duration::from_secs(config.enrichment.timeout_secs),
-            ..Default::default()
-        };
-        crate::pipeline::enrich_eol(sbom, &eol_config, true);
-    }
-
-    if config.enrichment.enable_staleness {
-        let staleness_config = crate::enrichment::RegistryConfig {
-            cache_dir: config
-                .enrichment
-                .cache_dir
-                .clone()
-                .unwrap_or_else(crate::pipeline::dirs::staleness_cache_dir),
-            cache_ttl: std::time::Duration::from_secs(config.enrichment.cache_ttl_hours * 3600),
-            bypass_cache,
-            timeout: std::time::Duration::from_secs(config.enrichment.timeout_secs),
-            ..Default::default()
-        };
-        crate::pipeline::enrich_staleness(sbom, &staleness_config, true);
-    }
-
-    if config.enrichment.enable_huggingface {
-        let mut hf_config = crate::enrichment::HuggingFaceConfig {
-            cache_dir: config
-                .enrichment
-                .cache_dir
-                .clone()
-                .unwrap_or_else(crate::pipeline::dirs::huggingface_cache_dir),
-            cache_ttl: std::time::Duration::from_secs(config.enrichment.cache_ttl_hours * 3600),
-            bypass_cache,
-            timeout: std::time::Duration::from_secs(config.enrichment.timeout_secs),
-            ..Default::default()
-        };
-        if let Some(ref url) = config.enrichment.huggingface_url {
-            hf_config.api_url = url.clone();
-        }
-        crate::pipeline::enrich_huggingface(sbom, &hf_config, true);
-    }
-
-    if !config.enrichment.vex_paths.is_empty() {
-        crate::pipeline::enrich_vex(sbom, &config.enrichment.vex_paths, true);
-    }
+    let mut enrichment = config.enrichment.clone();
+    enrichment.bypass_cache |= bypass_cache;
+    // Quiet: a watch reports through its alert sinks. A source that fails
+    // still says why on stderr.
+    crate::pipeline::enrich_sbom_full(sbom, &enrichment, true);
 }
 
 /// Parse and record the initial state of a discovered SBOM (no diff).
@@ -306,9 +220,10 @@ fn process_initial(path: &Path, config: &WatchConfig, state: &mut WatchState) {
             #[cfg_attr(not(feature = "enrichment"), allow(unused_mut))]
             let mut sbom = parsed.into_sbom();
 
-            // Enrich on initial scan when enrichment is configured
+            // Enrich on initial scan when a source is configured: any of
+            // them, not only OSV.
             #[cfg(feature = "enrichment")]
-            if config.enrichment.enabled {
+            if config.enrichment.any_source() {
                 enrich_watched_sbom(&mut sbom, config, false);
                 entry.last_enriched = Some(Instant::now());
             }
@@ -357,7 +272,7 @@ fn process_sbom_change(
             let mut new_sbom = parsed.into_sbom();
 
             #[cfg(feature = "enrichment")]
-            if config.enrichment.enabled {
+            if config.enrichment.any_source() {
                 enrich_watched_sbom(&mut new_sbom, config, false);
                 entry.last_enriched = Some(Instant::now());
             }
@@ -793,6 +708,41 @@ mod tests {
             cra_standards_interval: Duration::from_secs(1),
             cra_standards_timeout: Duration::from_secs(1),
         }
+    }
+
+    /// `watch --vex doc` without `--enrich-vulns` did not apply the document:
+    /// the watch ran every source, or none, on the OSV switch alone.
+    #[test]
+    fn a_vex_document_is_applied_without_osv_enrichment() {
+        let enrichment = EnrichmentConfig::default()
+            .with_vex_paths(vec!["tests/fixtures/vex/openvex-sample.json".into()]);
+        let config = watch_config(enrichment);
+        let mut state = WatchState::new(10);
+        let path = Path::new("tests/fixtures/demo-old.cdx.json");
+
+        process_initial(path, &config, &mut state);
+
+        let sbom = state.sboms[path]
+            .current_sbom
+            .as_ref()
+            .expect("the SBOM was parsed");
+        let statuses: Vec<_> = sbom
+            .components
+            .values()
+            .flat_map(|component| &component.vulnerabilities)
+            .filter(|vulnerability| vulnerability.id == "CVE-2021-23337")
+            .map(|vulnerability| {
+                vulnerability
+                    .vex_status
+                    .as_ref()
+                    .map(|vex| vex.status.clone())
+            })
+            .collect();
+        assert_eq!(
+            statuses,
+            [Some(crate::model::VexState::NotAffected)],
+            "the document says the SBOM's lodash is not affected"
+        );
     }
 
     /// Regression: `watch --huggingface` (enable_huggingface) was accepted but

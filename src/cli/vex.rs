@@ -39,93 +39,33 @@ pub fn run_vex(config: VexConfig, action: VexAction) -> Result<i32> {
     #[cfg_attr(not(feature = "enrichment"), allow(unused_mut))]
     let mut parsed = crate::pipeline::parse_sbom_with_context(&config.sbom_path, quiet)?;
 
-    // Apply enrichment if configured
-    #[cfg(feature = "enrichment")]
-    {
-        if config.enrichment.enabled {
-            let osv_config = crate::pipeline::build_enrichment_config(&config.enrichment);
-            let stats = crate::pipeline::enrich_sbom(parsed.sbom_mut(), &osv_config, quiet);
-            // `enrich_sbom` has already printed the cause to stderr.
-            require_vuln_data_for_verdict(
-                &config,
-                &action,
-                stats
-                    .as_ref()
-                    .is_none_or(crate::enrichment::EnrichmentStats::is_incomplete),
-            )?;
-        }
-        if config.enrichment.enable_eol {
-            let eol_config = crate::enrichment::EolClientConfig {
-                cache_dir: config
-                    .enrichment
-                    .cache_dir
-                    .clone()
-                    .unwrap_or_else(crate::pipeline::dirs::eol_cache_dir),
-                cache_ttl: std::time::Duration::from_secs(config.enrichment.cache_ttl_hours * 3600),
-                bypass_cache: config.enrichment.bypass_cache,
-                timeout: std::time::Duration::from_secs(config.enrichment.timeout_secs),
-                ..Default::default()
-            };
-            crate::pipeline::enrich_eol(parsed.sbom_mut(), &eol_config, quiet);
-        }
-    }
+    // Every source the configuration asks for, the way every command
+    // enriches. The VEX documents of this command are `config.vex_paths`,
+    // read below, where one that cannot be read stops the run.
+    let sources = crate::config::EnrichmentConfig {
+        vex_paths: Vec::new(),
+        ..config.enrichment.clone()
+    };
+    let enrichment = crate::pipeline::enrich_sbom_full(parsed.sbom_mut(), &sources, quiet);
+    super::warn_enrichment_unavailable(&enrichment);
+    // A source that failed has said why on stderr.
+    require_vuln_data_for_verdict(&config, &action, enrichment.osv_missing(&sources))?;
 
     // Apply external VEX documents. A missing or malformed --vex document is
     // a hard error (exit 3): silently continuing would let CI believe the VEX
     // statements were applied when they were not.
     #[cfg(feature = "enrichment")]
     if !config.vex_paths.is_empty() {
-        if !quiet {
-            eprintln!(
-                "Enriching SBOM with VEX data from {} document(s)...",
-                config.vex_paths.len()
-            );
-        }
-        let mut enricher = crate::enrichment::VexEnricher::from_files(&config.vex_paths)
-            .map_err(|e| anyhow::anyhow!("failed to load VEX documents: {e}"))?;
-        let stats = enricher.enrich_sbom(parsed.sbom_mut());
-        if !quiet {
-            eprintln!(
-                "VEX enrichment: {} documents, {} statements, {} vulns matched, {} components",
-                stats.documents_loaded,
-                stats.statements_parsed,
-                stats.vulns_matched,
-                stats.components_with_vex,
-            );
-        }
+        crate::pipeline::apply_vex(parsed.sbom_mut(), &config.vex_paths, quiet)?;
     }
-
-    // This flow calls the step-level enrichers directly (not
-    // enrich_sbom_full), so refresh content hashes here too: enrichment
-    // mutates vulnerability/VEX content after parse-time hashes were
-    // computed, and Component.content_hash is a serialized field.
-    #[cfg(feature = "enrichment")]
-    if config.enrichment.enabled || config.enrichment.enable_eol || !config.vex_paths.is_empty() {
-        let sbom = parsed.sbom_mut();
-        for comp in sbom.components.values_mut() {
-            comp.calculate_content_hash();
-        }
-        sbom.calculate_content_hash();
-    }
-
+    // --vex must not silently no-op: CI would believe the VEX documents
+    // were applied. Hard error instead.
     #[cfg(not(feature = "enrichment"))]
-    {
-        // --vex must not silently no-op: CI would believe the VEX documents
-        // were applied. Hard error instead.
-        if !config.vex_paths.is_empty() {
-            anyhow::bail!(
-                "--vex requires the 'enrichment' feature, which is not enabled in this build. \
-                 Rebuild with: cargo build --features enrichment"
-            );
-        }
-        // Warn if other enrichment was requested but the feature is not enabled
-        if config.enrichment.enabled || config.enrichment.enable_eol {
-            eprintln!(
-                "Warning: enrichment requested but the 'enrichment' feature is not enabled. \
-                 Rebuild with: cargo build --features enrichment"
-            );
-            require_vuln_data_for_verdict(&config, &action, config.enrichment.enabled)?;
-        }
+    if !config.vex_paths.is_empty() {
+        anyhow::bail!(
+            "--vex requires the 'enrichment' feature, which is not enabled in this build. \
+             Rebuild with: cargo build --features enrichment"
+        );
     }
 
     match action {
