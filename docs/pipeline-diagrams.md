@@ -93,7 +93,7 @@ flowchart TD
     H -->|no| Z5
 
     G --> G1[Jaro-Winkler + Levenshtein, weighted]
-    G1 --> G2["max with token similarity and 0.85x phonetic similarity"]
+    G1 --> G2["max with token similarity"]
     G2 --> G3[Version match boost]
     G3 --> G4[Cap at 0.99 when names differ]
 ```

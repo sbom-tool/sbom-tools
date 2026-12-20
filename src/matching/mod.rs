@@ -418,7 +418,12 @@ impl FuzzyMatcher {
         // Token-based similarity (catches reordered names like "react-dom" vs "dom-react")
         let token_score = Self::compute_token_similarity(&name_a, &name_b);
 
-        // Phonetic similarity (catches typos like "color" vs "colour")
+        // Phonetic (Soundex) agreement. Reported in the explanation as
+        // supporting evidence only: it never raises the score. Two package
+        // names that share a Soundex code are as likely to be different
+        // packages as the same one (`glob`/`gulp`, `request`/`requests`), and
+        // look-alike names share a code by construction, so letting it lift
+        // a pair to a threshold merged unrelated and typosquatted packages.
         let phonetic_score = Self::compute_phonetic_similarity(&name_a, &name_b);
 
         // Weighted combination of character-based scores
@@ -427,9 +432,10 @@ impl FuzzyMatcher {
             lev_score * self.config.levenshtein_weight,
         );
 
-        // Use the MAXIMUM of character, token, and phonetic scores
-        // This allows each method to catch different types of variations
-        let combined = char_score.max(token_score).max(phonetic_score * 0.85);
+        // Use the MAXIMUM of the character and token scores: each catches a
+        // different kind of variation (typos and separators; reordered
+        // tokens).
+        let combined = char_score.max(token_score);
 
         // Version-aware boost (semantic version similarity)
         let version_boost =
@@ -879,16 +885,19 @@ impl ComponentMatcher for FuzzyMatcher {
                         raw_score: breakdown.token_score,
                         weighted_score: breakdown.token_score,
                         description: format!(
-                            "Jaccard on name tokens = {:.2}; final = max(char blend {:.2}, token, phonetic × 0.85)",
+                            "Jaccard on name tokens = {:.2}; final = max(char blend {:.2}, token)",
                             breakdown.token_score, breakdown.char_score
                         ),
                     })
                     .with_score_component(ScoreComponent {
                         name: "Phonetic".to_string(),
-                        weight: 0.85,
+                        weight: 0.0,
                         raw_score: breakdown.phonetic_score,
-                        weighted_score: breakdown.phonetic_score * 0.85,
-                        description: format!("Soundex similarity = {:.2}", breakdown.phonetic_score),
+                        weighted_score: 0.0,
+                        description: format!(
+                            "Soundex similarity = {:.2} (supporting evidence only; not part of the score)",
+                            breakdown.phonetic_score
+                        ),
                     });
 
                 if breakdown.version_boost > 0.0 {
@@ -1386,6 +1395,63 @@ mod tests {
             "Phonetically similar names should match: {}",
             score
         );
+    }
+
+    /// Names that share a Soundex code and little else: the character and
+    /// token evidence of each pair is below every preset threshold. Each pair
+    /// is two different packages.
+    const SOUNDEX_TWINS: [(&str, &str); 4] = [
+        ("glob", "gulp"),    // G410
+        ("tape", "tabby"),   // T100
+        ("lodash", "ledge"), // L320
+        ("chalk", "cloak"),  // C420
+    ];
+
+    /// Soundex agreement alone must not make a match under any preset.
+    /// `glob` and `gulp` used to score exactly the balanced threshold (0.85)
+    /// on their shared code and were reported as one modified component.
+    #[test]
+    fn phonetic_agreement_alone_reaches_no_preset_threshold() {
+        for (name_a, name_b) in SOUNDEX_TWINS {
+            assert_eq!(
+                string_similarity::compute_phonetic_similarity(name_a, name_b),
+                1.0,
+                "{name_a} and {name_b} are meant to share a Soundex code"
+            );
+            let a = Component::new(name_a.to_string(), format!("{name_a}-id"));
+            let b = Component::new(name_b.to_string(), format!("{name_b}-id"));
+            for config in [
+                FuzzyMatchConfig::strict(),
+                FuzzyMatchConfig::balanced(),
+                FuzzyMatchConfig::permissive(),
+            ] {
+                let threshold = config.threshold;
+                let score = FuzzyMatcher::new(config).match_components(&a, &b);
+                assert!(
+                    score < threshold,
+                    "{name_a} vs {name_b} scored {score} at threshold {threshold}"
+                );
+            }
+        }
+    }
+
+    /// The fuzzy score comes from the character and token evidence only: a
+    /// shared Soundex code adds nothing to it.
+    #[test]
+    fn phonetic_agreement_does_not_raise_the_fuzzy_score() {
+        let matcher = FuzzyMatcher::new(FuzzyMatchConfig::balanced());
+        for (name_a, name_b) in SOUNDEX_TWINS {
+            let a = Component::new(name_a.to_string(), format!("{name_a}-id"));
+            let b = Component::new(name_b.to_string(), format!("{name_b}-id"));
+            let breakdown = matcher.fuzzy_breakdown(&a, &b, false);
+            assert_eq!(breakdown.phonetic_score, 1.0);
+            let evidence = breakdown.char_score.max(breakdown.token_score);
+            assert!(
+                (breakdown.total - (evidence + breakdown.version_boost).min(1.0)).abs() < 1e-9,
+                "{name_a} vs {name_b}: total {} but character/token evidence {evidence}",
+                breakdown.total
+            );
+        }
     }
 
     fn comp(name: &str, eco: Option<crate::model::Ecosystem>, version: &str) -> Component {
