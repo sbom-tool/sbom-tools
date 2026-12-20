@@ -2381,6 +2381,60 @@ fn diff_kev_and_vex_gap_gates_do_not_pass_when_osv_is_unreachable() {
     }
 }
 
+/// `vex status|filter --actionable-only` and `query --affected-by` answer
+/// from the vulnerability list. With OSV enrichment requested and
+/// unreachable, the list is short: "no actionable vulnerabilities" and "no
+/// component is affected" were reported for an SBOM nobody had looked up.
+#[cfg(feature = "enrichment")]
+#[test]
+fn vex_and_query_verdicts_do_not_pass_when_osv_is_unreachable() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (_, sbom) = write_pair_without_vulnerabilities(dir.path());
+    let sbom = sbom.to_str().unwrap();
+
+    let cases: [(&[&str], &str); 3] = [
+        (
+            &["vex", "status", sbom, "--actionable-only"],
+            "--actionable-only",
+        ),
+        (
+            &["vex", "filter", sbom, "--actionable-only"],
+            "--actionable-only",
+        ),
+        (
+            &["query", "--affected-by", "CVE-2021-44228", sbom],
+            "--affected-by",
+        ),
+    ];
+    for (args, flag) in cases {
+        let output = run_with_unreachable_osv(args);
+        assert_eq!(
+            output.status.code(),
+            Some(3),
+            "{args:?} with no OSV data is an operational error\nstderr: {}",
+            stderr(&output)
+        );
+        assert!(
+            stderr(&output).contains(&format!("{flag} requires vulnerability data")),
+            "{args:?} stderr: {}",
+            stderr(&output)
+        );
+    }
+
+    // Without a verdict that depends on the list, a failed enrichment stays
+    // a warning.
+    let ungated: [&[&str]; 2] = [&["vex", "status", sbom], &["query", "lodash", sbom]];
+    for args in ungated {
+        let output = run_with_unreachable_osv(args);
+        assert_ne!(
+            output.status.code(),
+            Some(3),
+            "{args:?} stderr: {}",
+            stderr(&output)
+        );
+    }
+}
+
 #[cfg(feature = "enrichment")]
 #[test]
 fn multi_sbom_fail_on_vuln_does_not_pass_when_osv_is_unreachable() {

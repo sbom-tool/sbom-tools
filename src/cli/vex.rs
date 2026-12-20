@@ -43,7 +43,15 @@ pub fn run_vex(config: VexConfig, action: VexAction) -> Result<i32> {
     {
         if config.enrichment.enabled {
             let osv_config = crate::pipeline::build_enrichment_config(&config.enrichment);
-            crate::pipeline::enrich_sbom(parsed.sbom_mut(), &osv_config, quiet);
+            let stats = crate::pipeline::enrich_sbom(parsed.sbom_mut(), &osv_config, quiet);
+            // `enrich_sbom` has already printed the cause to stderr.
+            require_vuln_data_for_verdict(
+                &config,
+                &action,
+                stats
+                    .as_ref()
+                    .is_none_or(crate::enrichment::EnrichmentStats::is_incomplete),
+            )?;
         }
         if config.enrichment.enable_eol {
             let eol_config = crate::enrichment::EolClientConfig {
@@ -115,6 +123,7 @@ pub fn run_vex(config: VexConfig, action: VexAction) -> Result<i32> {
                 "Warning: enrichment requested but the 'enrichment' feature is not enabled. \
                  Rebuild with: cargo build --features enrichment"
             );
+            require_vuln_data_for_verdict(&config, &action, config.enrichment.enabled)?;
         }
     }
 
@@ -124,6 +133,32 @@ pub fn run_vex(config: VexConfig, action: VexAction) -> Result<i32> {
         VexAction::Filter => run_vex_filter(parsed.sbom(), &config),
         VexAction::Export(format) => run_vex_export(parsed.sbom(), &config, format),
     }
+}
+
+/// Stop a `status` or `filter` run whose `--actionable-only` verdict cannot
+/// be judged.
+///
+/// The verdict is "no actionable vulnerability" (exit 0) or "some" (exit 1).
+/// With `--enrich-vulns`, the list it is read from is what OSV adds. When
+/// OSV could not be queried, or a lookup failed, the list is short and the
+/// verdict would be "none" for an SBOM nobody looked up. That is an
+/// operational error (exit 3), as it is for `diff --fail-on-vuln`. Without
+/// the verdict the failed enrichment stays a warning.
+fn require_vuln_data_for_verdict(
+    config: &VexConfig,
+    action: &VexAction,
+    osv_missing: bool,
+) -> Result<()> {
+    let has_verdict =
+        config.actionable_only && matches!(action, VexAction::Status | VexAction::Filter);
+    if has_verdict && osv_missing {
+        anyhow::bail!(
+            "--actionable-only requires vulnerability data: --enrich-vulns was requested but \
+             OSV data is missing or incomplete (see the warning above for the cause; if running \
+             offline, pre-populate the cache first)"
+        );
+    }
+    Ok(())
 }
 
 /// Emit a CSAF v2.0 (or future) advisory document derived from the SBOM's

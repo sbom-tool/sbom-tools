@@ -458,7 +458,7 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
 
     // Optionally enrich with vulnerability data
     #[cfg(feature = "enrichment")]
-    let sboms = enrich_if_needed(sboms, &config.enrichment)?;
+    let sboms = enrich_if_needed(sboms, &config.enrichment, &filter)?;
 
     let mut total_components = 0;
     let mut sbom_summaries = Vec::with_capacity(sboms.len());
@@ -643,11 +643,24 @@ fn build_query_match(component: &Component, source: SbomSource) -> QueryMatch {
 fn enrich_if_needed(
     mut sboms: Vec<NormalizedSbom>,
     config: &crate::config::EnrichmentConfig,
+    filter: &QueryFilter,
 ) -> Result<Vec<NormalizedSbom>> {
     // Delegate to the central pipeline so OSV / KEV / EOL / staleness / VEX are
     // all sequenced consistently with the other commands.
     for sbom in &mut sboms {
-        crate::pipeline::enrich_sbom_full(sbom, config, false);
+        let stats = crate::pipeline::enrich_sbom_full(sbom, config, false);
+        // `--affected-by` answers from the vulnerabilities OSV adds. When
+        // OSV could not be queried, or a lookup failed, "no component is
+        // affected" would be reported for an SBOM nobody looked up: an
+        // operational error (exit 3), not a result. The pipeline has already
+        // printed the cause.
+        if filter.affected_by.is_some() && stats.osv_missing(config) {
+            bail!(
+                "--affected-by requires vulnerability data: --enrich-vulns was requested but \
+                 OSV data is missing or incomplete (see the warning above for the cause; if \
+                 running offline, pre-populate the cache first)"
+            );
+        }
     }
     Ok(sboms)
 }
