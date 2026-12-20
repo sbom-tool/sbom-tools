@@ -543,7 +543,7 @@ mod tests {
                 file: None,
                 report_types: crate::reports::ReportType::All,
                 no_color: false,
-                streaming: crate::config::StreamingConfig::default(),
+                streaming: None,
                 export_template: None,
                 sarif_base: None,
                 sarif_category: None,

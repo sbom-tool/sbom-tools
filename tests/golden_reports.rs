@@ -11,17 +11,15 @@
 //! and time-relative SLA/age strings) are redacted via `insta` filters before
 //! snapshotting so the baselines stay stable across machines and releases.
 //!
-//! The streaming JSON and NDJSON writers are snapshotted SEPARATELY from
-//! `JsonReporter`. The streaming JSON schema intentionally differs from the
-//! buffered `JsonReporter` schema today (different key layout, no CRA block);
-//! pinning both makes that fork visible and locked so neither side drifts
-//! silently.
+//! The NDJSON writer is snapshotted separately from `JsonReporter`: it is a
+//! different format, one record per line. The JSON report has one layout,
+//! whether it is returned as a string or written to a writer.
 
 use sbom_tools::model::NormalizedSbom;
 use sbom_tools::reports::{
     CsvReporter, HtmlReporter, JsonReporter, MarkdownReporter, NdjsonWriter, ReportConfig,
     ReportGenerator, ReportType, SarifArtifact, SarifArtifactLocation, SarifOptions, SarifReporter,
-    SideBySideReporter, StreamingJsonWriter, SummaryReporter, TableReporter,
+    SideBySideReporter, SummaryReporter, TableReporter,
 };
 use sbom_tools::{DiffEngine, DiffResult, parse_sbom_str};
 
@@ -218,21 +216,7 @@ fn golden_sidebyside_report() {
     });
 }
 
-// ── Streaming writers (snapshotted separately from JsonReporter) ─────────────
-
-#[test]
-fn golden_streaming_json_report() {
-    let (diff, old, new) = demo_diff();
-    let config = stable_config();
-    let mut buf = Vec::new();
-    StreamingJsonWriter::new(&mut buf, true)
-        .write_diff_report(&diff, &old, &new, &config)
-        .expect("streaming JSON must succeed");
-    let output = String::from_utf8(buf).expect("streaming JSON must be UTF-8");
-    redacted_settings().bind(|| {
-        insta::assert_snapshot!("streaming_json", output);
-    });
-}
+// ── NDJSON writer (snapshotted separately from JsonReporter) ────────────────
 
 #[test]
 fn golden_ndjson_report() {
@@ -250,77 +234,77 @@ fn golden_ndjson_report() {
 
 // ── Validity regression guards ──────────────────────────────────────────────
 
-/// Both the buffered `JsonReporter` and the `StreamingJsonWriter` MUST emit
-/// JSON that round-trips through a strict parser. This pins the streaming
-/// trailing-comma fix (an unconditional `,` after the summary section used to
-/// produce invalid JSON when no report sections were selected).
+/// The JSON report written to a writer is the report returned as a string,
+/// byte for byte: there is one layout, and writing it as it is produced
+/// does not change it.
 #[test]
-fn json_outputs_are_valid_json() {
+fn the_json_report_written_to_a_writer_is_the_report_returned_as_a_string() {
     let (diff, old, new) = demo_diff();
     let config = stable_config();
 
-    let buffered = JsonReporter::new()
-        .generate_diff_report(&diff, &old, &new, &config)
-        .expect("buffered JSON must succeed");
-    serde_json::from_str::<serde_json::Value>(&buffered)
-        .expect("JsonReporter output must be valid JSON");
+    for reporter in [JsonReporter::new(), JsonReporter::new().pretty(false)] {
+        let returned = reporter
+            .generate_diff_report(&diff, &old, &new, &config)
+            .expect("the report as a string");
+        let mut written = Vec::new();
+        reporter
+            .write_diff_report(&diff, &old, &new, &config, &mut written)
+            .expect("the report to a writer");
+        let written = String::from_utf8(written).expect("UTF-8");
 
-    let mut buf = Vec::new();
-    StreamingJsonWriter::new(&mut buf, true)
-        .write_diff_report(&diff, &old, &new, &config)
-        .expect("streaming JSON must succeed");
-    let streamed = String::from_utf8(buf).expect("streaming JSON must be UTF-8");
-    serde_json::from_str::<serde_json::Value>(&streamed)
-        .expect("StreamingJsonWriter output must be valid JSON");
-}
-
-/// Regression guard for the streaming trailing-comma bug: with an EMPTY report
-/// selection only `metadata` + `summary` are emitted, so the summary must NOT
-/// carry a trailing comma. Before the fix this produced invalid JSON.
-#[test]
-fn streaming_json_valid_with_no_sections_selected() {
-    let (diff, old, new) = demo_diff();
-    let config = ReportConfig::with_types(vec![]);
-
-    // Pretty and compact must both round-trip.
-    for pretty in [true, false] {
-        let mut buf = Vec::new();
-        StreamingJsonWriter::new(&mut buf, pretty)
-            .write_diff_report(&diff, &old, &new, &config)
-            .expect("streaming JSON must succeed");
-        let streamed = String::from_utf8(buf).expect("streaming JSON must be UTF-8");
-        let value: serde_json::Value = serde_json::from_str(&streamed).unwrap_or_else(|e| {
-            panic!(
-                "streaming JSON with no sections must be valid (pretty={pretty}): {e}\n{streamed}"
-            )
-        });
-        // Only metadata + summary, no section arrays.
-        assert!(value.get("metadata").is_some());
-        assert!(value.get("summary").is_some());
-        assert!(value.get("components_added").is_none());
+        // `generated_at` is read from the clock in each call.
+        let parse = |report: &str| -> serde_json::Value {
+            let mut value: serde_json::Value =
+                serde_json::from_str(report).expect("the report is valid JSON");
+            value["metadata"]
+                .as_object_mut()
+                .expect("metadata")
+                .remove("generated_at");
+            value
+        };
+        assert_eq!(parse(&written), parse(&returned));
+        assert_eq!(written.len(), returned.len());
     }
 }
 
-/// Per-section selections must each yield valid JSON (every section can be the
-/// last one written, so each must correctly omit its trailing comma).
+/// Every selection of report sections is valid JSON with the same top-level
+/// keys: a section that is not selected is left out of `reports`, and
+/// nothing else moves.
 #[test]
-fn streaming_json_valid_for_each_single_section() {
+fn the_json_report_keeps_its_layout_for_every_selection_of_sections() {
     let (diff, old, new) = demo_diff();
-    for section in [
-        ReportType::Components,
-        ReportType::Vulnerabilities,
-        ReportType::Dependencies,
-        ReportType::Licenses,
-    ] {
-        let config = ReportConfig::with_types(vec![section]);
-        let mut buf = Vec::new();
-        StreamingJsonWriter::new(&mut buf, true)
-            .write_diff_report(&diff, &old, &new, &config)
-            .expect("streaming JSON must succeed");
-        let streamed = String::from_utf8(buf).expect("streaming JSON must be UTF-8");
-        serde_json::from_str::<serde_json::Value>(&streamed).unwrap_or_else(|e| {
-            panic!("streaming JSON for {section:?} must be valid: {e}\n{streamed}")
-        });
+    let selections = [
+        vec![],
+        vec![ReportType::Components],
+        vec![ReportType::Vulnerabilities],
+        vec![ReportType::Dependencies],
+        vec![ReportType::Licenses],
+        vec![ReportType::All],
+    ];
+    for selection in selections {
+        let config = ReportConfig::with_types(selection.clone());
+        for pretty in [true, false] {
+            let report = JsonReporter::new()
+                .pretty(pretty)
+                .generate_diff_report(&diff, &old, &new, &config)
+                .expect("the report");
+            let value: serde_json::Value = serde_json::from_str(&report).unwrap_or_else(|e| {
+                panic!("{selection:?} (pretty={pretty}) is not valid JSON: {e}\n{report}")
+            });
+            let mut keys: Vec<&str> = value
+                .as_object()
+                .expect("an object")
+                .keys()
+                .map(String::as_str)
+                .collect();
+            keys.sort_unstable();
+            assert_eq!(
+                keys,
+                ["cra_compliance", "metadata", "reports", "summary"],
+                "{selection:?}"
+            );
+            assert!(value.get("components_added").is_none(), "{selection:?}");
+        }
     }
 }
 

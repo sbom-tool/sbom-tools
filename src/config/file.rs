@@ -252,6 +252,9 @@ impl AppConfig {
         if other.output.cra_violations {
             self.output.cra_violations = true;
         }
+        if other.output.streaming.is_some() {
+            self.output.streaming.clone_from(&other.output.streaming);
+        }
 
         // Filtering config
         if other.filtering.only_changes {

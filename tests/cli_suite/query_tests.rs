@@ -1,7 +1,7 @@
 //! Integration tests for the multi-SBOM query command.
 
 use sbom_tools::cli::{QueryFilter, run_query};
-use sbom_tools::config::{EnrichmentConfig, OutputConfig, QueryConfig, StreamingConfig};
+use sbom_tools::config::{EnrichmentConfig, OutputConfig, QueryConfig};
 use sbom_tools::reports::ReportFormat;
 use std::path::{Path, PathBuf};
 
@@ -19,7 +19,7 @@ fn base_config(paths: Vec<PathBuf>) -> QueryConfig {
             file: None,
             report_types: sbom_tools::reports::ReportType::All,
             no_color: true,
-            streaming: StreamingConfig::default(),
+            streaming: None,
             export_template: None,
             sarif_base: None,
             sarif_category: None,

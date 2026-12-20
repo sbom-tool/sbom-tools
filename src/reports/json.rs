@@ -8,6 +8,7 @@ use crate::utils::time::TimestampExt as _;
 use jiff::Timestamp;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::io::Write;
 
 /// JSON report generator
 pub struct JsonReporter {
@@ -58,6 +59,21 @@ impl ReportGenerator for JsonReporter {
         new_sbom: &NormalizedSbom,
         config: &ReportConfig,
     ) -> Result<String, ReportError> {
+        let mut json = Vec::new();
+        self.write_diff_report(result, old_sbom, new_sbom, config, &mut json)?;
+        String::from_utf8(json).map_err(|e| ReportError::SerializationError(e.to_string()))
+    }
+
+    /// The report goes to the writer as it is serialized: it is never one
+    /// string in memory, whatever its size.
+    fn write_diff_report(
+        &self,
+        result: &DiffResult,
+        old_sbom: &NormalizedSbom,
+        new_sbom: &NormalizedSbom,
+        config: &ReportConfig,
+        writer: &mut dyn Write,
+    ) -> Result<(), ReportError> {
         let old_cra = config.old_cra_compliance_or_bare(old_sbom);
         let new_cra = config.new_cra_compliance_or_bare(new_sbom);
         let cra_compliance = CraCompliance {
@@ -159,14 +175,23 @@ impl ReportGenerator for JsonReporter {
             },
         };
 
-        let json = if self.pretty {
-            serde_json::to_string_pretty(&report)
+        // The serializer writes token by token. A buffer of its own turns
+        // those into one call through the `dyn Write` per 64 KiB.
+        let mut out = std::io::BufWriter::with_capacity(64 * 1024, writer);
+        if self.pretty {
+            serde_json::to_writer_pretty(&mut out, &report)
         } else {
-            serde_json::to_string(&report)
+            serde_json::to_writer(&mut out, &report)
         }
-        .map_err(|e| ReportError::SerializationError(e.to_string()))?;
-
-        Ok(json)
+        .map_err(|e| {
+            if e.is_io() {
+                ReportError::IoError(e.into())
+            } else {
+                ReportError::SerializationError(e.to_string())
+            }
+        })?;
+        out.flush()?;
+        Ok(())
     }
 
     fn generate_view_report(
