@@ -558,11 +558,7 @@ fn run_enrichment_cycle(
                 None => continue,
             };
 
-            let old_vuln_ids: std::collections::HashSet<String> = sbom
-                .components
-                .values()
-                .flat_map(|c| c.vulnerabilities.iter().map(|v| v.id.clone()))
-                .collect();
+            let known_before = KnownVulns::of(sbom);
 
             // Bypass caches so enrichment cycles see fresh data
             enrich_watched_sbom(sbom, config, true);
@@ -572,12 +568,7 @@ fn run_enrichment_cycle(
             entry.eol_count = count_eol(sbom);
 
             // Detect newly discovered vulns
-            let new_vuln_ids: Vec<String> = sbom
-                .components
-                .values()
-                .flat_map(|c| c.vulnerabilities.iter().map(|v| v.id.clone()))
-                .filter(|id| !old_vuln_ids.contains(id))
-                .collect();
+            let new_vuln_ids = known_before.newly_discovered(sbom);
 
             if !new_vuln_ids.is_empty() {
                 for sink in sinks.iter_mut() {
@@ -591,6 +582,61 @@ fn run_enrichment_cycle(
 
     if !config.quiet {
         tracing::info!("Enrichment cycle complete");
+    }
+}
+
+/// The vulnerabilities each component of an SBOM carried before an
+/// enrichment pass, by every identifier they were known by.
+#[cfg(feature = "enrichment")]
+struct KnownVulns {
+    by_component: HashMap<crate::model::CanonicalId, std::collections::HashSet<String>>,
+}
+
+#[cfg(feature = "enrichment")]
+impl KnownVulns {
+    fn identifier(identifier: &str) -> String {
+        identifier.trim().to_ascii_uppercase()
+    }
+
+    fn of(sbom: &NormalizedSbom) -> Self {
+        Self {
+            by_component: sbom
+                .components
+                .iter()
+                .map(|(id, component)| {
+                    let known = component
+                        .vulnerabilities
+                        .iter()
+                        .flat_map(|vuln| vuln.identifiers().map(Self::identifier))
+                        .collect();
+                    (id.clone(), known)
+                })
+                .collect(),
+        }
+    }
+
+    /// The ids of the vulnerabilities some component of `sbom` carries now
+    /// and did not carry before, each once, sorted.
+    ///
+    /// The comparison is per component, the same rule the diff uses for
+    /// "introduced": a CVE the SBOM already had on one component is still a
+    /// discovery when enrichment finds it on another. A vulnerability the
+    /// component already carried under another of its identifiers is not.
+    fn newly_discovered(&self, sbom: &NormalizedSbom) -> Vec<String> {
+        let mut discovered = std::collections::BTreeSet::new();
+        for (id, component) in &sbom.components {
+            let known = self.by_component.get(id);
+            for vuln in &component.vulnerabilities {
+                let was_known = known.is_some_and(|known| {
+                    vuln.identifiers()
+                        .any(|identifier| known.contains(&Self::identifier(identifier)))
+                });
+                if !was_known {
+                    discovered.insert(vuln.id.clone());
+                }
+            }
+        }
+        discovered.into_iter().collect()
     }
 }
 
@@ -648,6 +694,71 @@ mod tests {
     use crate::model::{Component, ComponentType, MlModelInfo};
     use httpmock::prelude::*;
     use std::time::Duration;
+
+    fn watched_sbom(components: &[(&str, &[&str])]) -> NormalizedSbom {
+        use crate::model::{VulnerabilityRef, VulnerabilitySource};
+        let mut sbom = NormalizedSbom::default();
+        for (name, vulnerabilities) in components {
+            let mut component = Component::new((*name).to_string(), format!("{name}@1.0.0"));
+            for id in *vulnerabilities {
+                component.vulnerabilities.push(VulnerabilityRef::new(
+                    (*id).to_string(),
+                    VulnerabilitySource::Osv,
+                ));
+            }
+            sbom.add_component(component);
+        }
+        sbom
+    }
+
+    /// An enrichment pass reports a CVE on a second component. The SBOM
+    /// already had that CVE on the first, so the old SBOM-wide check raised
+    /// no alert for a newly vulnerable component.
+    #[test]
+    fn a_known_cve_found_on_another_component_is_newly_discovered() {
+        let before = watched_sbom(&[("lodash", &["CVE-2021-23337"]), ("lodash-es", &[])]);
+        let after = watched_sbom(&[
+            ("lodash", &["CVE-2021-23337"]),
+            ("lodash-es", &["CVE-2021-23337"]),
+        ]);
+        assert_eq!(
+            KnownVulns::of(&before).newly_discovered(&after),
+            ["CVE-2021-23337"]
+        );
+    }
+
+    #[test]
+    fn nothing_is_newly_discovered_when_enrichment_changes_nothing() {
+        let sbom = watched_sbom(&[("lodash", &["CVE-2021-23337"]), ("express", &[])]);
+        assert!(KnownVulns::of(&sbom).newly_discovered(&sbom).is_empty());
+    }
+
+    /// One id per alert, however many components gained it, in a fixed order.
+    #[test]
+    fn newly_discovered_ids_are_distinct_and_sorted() {
+        let before = watched_sbom(&[("a", &[]), ("b", &[]), ("c", &[])]);
+        let after = watched_sbom(&[
+            ("a", &["CVE-2024-0002"]),
+            ("b", &["CVE-2024-0002", "CVE-2024-0001"]),
+            ("c", &[]),
+        ]);
+        assert_eq!(
+            KnownVulns::of(&before).newly_discovered(&after),
+            ["CVE-2024-0001", "CVE-2024-0002"]
+        );
+    }
+
+    /// OSV refiling a CVE under its GHSA id, with the CVE as an alias, is
+    /// not a discovery.
+    #[test]
+    fn a_vulnerability_now_named_by_an_alias_is_not_newly_discovered() {
+        let before = watched_sbom(&[("lodash", &["CVE-2021-23337"])]);
+        let mut after = watched_sbom(&[("lodash", &["GHSA-35jh-r3h4-6jhm"])]);
+        for component in after.components.values_mut() {
+            component.vulnerabilities[0].add_alias("CVE-2021-23337");
+        }
+        assert!(KnownVulns::of(&before).newly_discovered(&after).is_empty());
+    }
 
     fn hf_model_body() -> serde_json::Value {
         serde_json::json!({
