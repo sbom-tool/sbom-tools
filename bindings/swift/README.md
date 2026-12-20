@@ -45,18 +45,19 @@ Then add to your target dependencies:
 
 ### Prerequisites
 
-- Swift 5.9+ (macOS 13+, iOS 16+, or equivalent)
-- Rust toolchain (for building the underlying `libsbom_tools.a`)
+- Swift 5.10+ (macOS 13+, iOS 16+, or equivalent)
+- Rust toolchain (for building the underlying `libsbom_tools_ffi.a`)
 
 ### Building the Library
 
-The native library is built automatically by SPM during first use. If you need to rebuild:
+Build the native static library before building or testing the Swift package:
 
 ```bash
 # From the repository root
 cargo build -p sbom-tools-ffi --release
 
-# Swift Package will link against target/*/release/libsbom_tools.a
+# Swift Package will link against target/release/libsbom_tools_ffi.a
+# (or target/<triple>/release/libsbom_tools_ffi.a)
 ```
 
 ## Quick Start

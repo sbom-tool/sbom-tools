@@ -1,42 +1,12 @@
-# OSV-Scanner configuration for sbom-tools
+# OSV-Scanner configuration for sbom-tools (repository root)
 #
-# This project contains SBOM test fixtures with intentionally old/vulnerable
-# package versions (npm, pypi, maven, gem, composer) for testing the diff
-# and analysis features. These are NOT actual dependencies — they are data
-# files parsed by the tool. Only Rust (Cargo.lock) dependencies are real.
-
-# Ignore all non-Rust ecosystem packages found in test fixtures
-[[PackageOverrides]]
-ecosystem = "npm"
-ignore = true
-reason = "SBOM test fixture data, not actual dependencies"
-
-[[PackageOverrides]]
-ecosystem = "PyPI"
-ignore = true
-reason = "SBOM test fixture data, not actual dependencies"
-
-[[PackageOverrides]]
-ecosystem = "Maven"
-ignore = true
-reason = "SBOM test fixture data, not actual dependencies"
-
-[[PackageOverrides]]
-ecosystem = "RubyGems"
-ignore = true
-reason = "SBOM test fixture data, not actual dependencies"
-
-[[PackageOverrides]]
-ecosystem = "Packagist"
-ignore = true
-reason = "SBOM test fixture data, not actual dependencies"
-
-[[PackageOverrides]]
-ecosystem = "Go"
-ignore = true
-reason = "SBOM test fixture data, not actual dependencies"
-
-[[PackageOverrides]]
-ecosystem = "NuGet"
-ignore = true
-reason = "SBOM test fixture data, not actual dependencies"
+# Real project dependencies live in:
+#   - Rust:    /Cargo.lock, /fuzz/Cargo.lock, /dagger/rust-sdk/Cargo.lock
+#   - Go:      /bindings/go/go.mod
+#   - Node.js: /bindings/nodejs/package-lock.json
+#   - Python:  /bindings/python/pyproject.toml
+#
+# Intentionally vulnerable SBOM test fixtures are ignored locally via
+# per-directory `osv-scanner.toml` files next to each fixture directory
+# (e.g. `tests/fixtures/*/osv-scanner.toml`, `bindings/*/fixtures/osv-scanner.toml`)
+# rather than globally here, so real binding lockfiles are never masked.

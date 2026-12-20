@@ -302,6 +302,7 @@ fn process_initial(path: &Path, config: &WatchConfig, state: &mut WatchState) {
 
     match crate::pipeline::parse_sbom_with_context(path, true) {
         Ok(parsed) => {
+            #[cfg_attr(not(feature = "enrichment"), allow(unused_mut))]
             let mut sbom = parsed.into_sbom();
 
             // Enrich on initial scan when enrichment is configured
@@ -351,6 +352,7 @@ fn process_sbom_change(
 
     match crate::pipeline::parse_sbom_with_context(path, true) {
         Ok(parsed) => {
+            #[cfg_attr(not(feature = "enrichment"), allow(unused_mut))]
             let mut new_sbom = parsed.into_sbom();
 
             #[cfg(feature = "enrichment")]

@@ -8,9 +8,7 @@ Pure-Python `ctypes` bindings for the existing
 
 Start with the [project overview](../../docs/PROJECT_OVERVIEW.md) and
 [user journeys](../../docs/USER_JOURNEYS.md) to understand where Python fits in
-the scientist and developer workflows. Those documents are introduced by
-[PR #276](https://github.com/sbom-tool/sbom-tools/pull/276) and must land before
-these relative links resolve on the upstream default branch.
+the scientist and developer workflows.
 
 The package does not change Rust behavior or implement its own SBOM logic.
 When troubleshooting, include the output of `version()` in bug reports so the

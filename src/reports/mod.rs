@@ -265,6 +265,20 @@ pub fn create_reporter_with_options(
 #[cfg(test)]
 mod factory_tests {
     use super::{ReportConfig, ReportFormat, create_reporter_with_options};
+    use crate::diff::{DiffEngine, DiffResult};
+    use crate::model::NormalizedSbom;
+    use crate::parsers::parse_sbom_str;
+
+    fn demo_diff() -> (DiffResult, NormalizedSbom, NormalizedSbom) {
+        let old = parse_sbom_str(include_str!("../../tests/fixtures/demo-old.cdx.json"))
+            .expect("demo-old fixture must parse");
+        let new = parse_sbom_str(include_str!("../../tests/fixtures/demo-new.cdx.json"))
+            .expect("demo-new fixture must parse");
+        let result = DiffEngine::new()
+            .diff(&old, &new)
+            .expect("demo diff must succeed");
+        (result, old, new)
+    }
 
     /// The factory must honour `use_color` for EVERY colored format.
     ///
@@ -274,7 +288,7 @@ mod factory_tests {
     /// was simply never called.
     #[test]
     fn colorable_formats_honour_use_color_false() {
-        let (diff, old, new) = crate::tui::test_support::demo_diff();
+        let (diff, old, new) = demo_diff();
         let config = ReportConfig::default();
 
         for format in [
@@ -295,7 +309,7 @@ mod factory_tests {
     /// The colored path still works — the fix must not disable colors outright.
     #[test]
     fn side_by_side_still_colors_when_enabled() {
-        let (diff, old, new) = crate::tui::test_support::demo_diff();
+        let (diff, old, new) = demo_diff();
         let report = create_reporter_with_options(ReportFormat::SideBySide, true)
             .generate_diff_report(&diff, &old, &new, &ReportConfig::default())
             .expect("report generation must succeed");
