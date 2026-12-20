@@ -66,17 +66,16 @@ pub(crate) enum GroupedVulnRow {
     Item(usize),
 }
 
-/// The row at `selected` in the grouped Vulnerabilities table.
+/// The groups of the Vulnerabilities table when it is grouped by component,
+/// in the order the table shows them: components in the order they first
+/// appear in `items`, sorted by their worst severity. A group is the
+/// component's name and the indices of its vulnerabilities in `items`.
 ///
-/// The one walk of that table for everything that resolves a cursor
-/// position (enter, navigation to the component, copy): components in the
-/// order they first appear in `items`, sorted by their worst severity, each
-/// header followed by its vulnerabilities when the group is expanded.
-pub(crate) fn grouped_vulnerability_row(
-    items: &[DiffVulnItem<'_>],
-    is_expanded: impl Fn(&str) -> bool,
-    selected: usize,
-) -> Option<GroupedVulnRow> {
+/// The one walk of that table: its rows, how many there are, and the row
+/// under the cursor are all read from this.
+pub(crate) fn vulnerability_groups<'a>(
+    items: &'a [DiffVulnItem<'_>],
+) -> Vec<(&'a str, Vec<usize>)> {
     use crate::tui::shared::vulnerabilities::severity_rank;
 
     let mut groups: Vec<(&str, Vec<usize>)> = Vec::new();
@@ -98,6 +97,19 @@ pub(crate) fn grouped_vulnerability_row(
             .min()
             .unwrap_or(99)
     });
+    groups
+}
+
+/// The row at `selected` in the grouped Vulnerabilities table: each group's
+/// header (see [`vulnerability_groups`]) followed by its vulnerabilities
+/// when the group is expanded. For everything that resolves a cursor
+/// position (enter, navigation to the component, copy).
+pub(crate) fn grouped_vulnerability_row(
+    items: &[DiffVulnItem<'_>],
+    is_expanded: impl Fn(&str) -> bool,
+    selected: usize,
+) -> Option<GroupedVulnRow> {
+    let groups = vulnerability_groups(items);
 
     let mut pos = 0;
     for (name, members) in &groups {

@@ -5741,6 +5741,13 @@ fn vulnerabilities_yank_copies_the_row_under_the_cursor_when_grouped() {
     }
     assert_eq!(headers, names.len(), "one header a component");
     assert!(ids >= 1, "an open group shows its vulnerabilities");
+    // The table's row count, which bounds the cursor, is read from the same
+    // groups as its rows: it is the number of rows the cursor resolved.
+    assert_eq!(
+        crate::tui::views::count_grouped_items(&app),
+        headers + ids,
+        "the row count is the number of rows"
+    );
 }
 
 /// `y` on the Licenses tab copies the licence of the row the cursor is on,
