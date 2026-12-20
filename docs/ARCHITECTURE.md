@@ -121,6 +121,11 @@ The TUI has two independent app types:
 
 Both app types share rendering utilities in `src/tui/shared/` (quality charts, component info, theme) and use `RenderContext` for read-only frame preparation.
 
+The two apps are separate by design: the view app is not being ported onto the diff app's trait. What they share is data preparation and row resolution, in `src/tui/shared/`, not an app type. Two rules hold in both:
+
+- **A row is resolved in one place.** The cursor is a position in the table as it is shown (filtered, sorted, grouped, split in panes), never an index into the model's lists. Whatever acts on the cursor (the highlight, the detail panel, Enter, copy, export, the mouse) asks the same function for the row there, for example `grouped_vulnerability_row` and `views::licenses::selected_license`. Three diff tabs copied another row than the one shown because copy indexed the diff's lists instead.
+- **The keys that are not about a tab do the same in both.** Help, export, legend, search, Esc and quit are compared between the apps by `the_two_apps_answer_the_shared_keys_alike`.
+
 Color is resolved once at startup by `theme::startup_theme(no_color_flag, prefs_name)`: either the `--no-color` flag *or* a non-empty `NO_COLOR` environment variable forces the monochrome theme regardless of the saved preference, and monochrome is sticky — the `T` theme rotation cannot reintroduce hue for those users. `NO_COLOR=` (empty) counts as unset, matching the check the CLI applies to log and report output, so one invocation cannot be monochrome in one surface and colored in another.
 
 ## Invariants and Conventions
@@ -142,7 +147,7 @@ Color is resolved once at startup by `theme::startup_theme(no_color_flag, prefs_
 - Similarity/deviation scales are fixed and test-pinned: `DiffResult.semantic_score` is **0-100** (single-diff scale), `MatrixResult::similarity_scores` is **0-1** (`semantic_score / 100`), and multi-SBOM `deviation_scores`/`max_deviation` are **0-1** (`1 - similarity`).
 - Multi-SBOM aggregation (variable/inconsistent/divergent/evolution entries) is keyed by the **version-stripped logical purl**, so a version bump is one component with a version spread rather than an Added + Removed pair.
 - Absence of data is never rendered as absence of risk: an empty vulnerability list, a document with no crypto assets, and an unavailable graph diff each render as an explicit "no data" state, not as a clean/100% result.
-- TUI layers should align selection/sort with the same source lists.
+- A TUI cursor is a position in the table as shown; every reader of it resolves the row through the same function (see TUI Architecture).
 - Builders use `with_*` naming and `mut self -> Self` pattern.
 - Error handling: thiserror for library code, anyhow for CLI.
 - No `&String`, `&Vec<T>`, `Box<dyn Error>`, or production panics.
