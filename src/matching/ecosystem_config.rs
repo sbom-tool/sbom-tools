@@ -61,6 +61,11 @@ pub struct NormalizationConfig {
     /// dropped, so that a module is the same package across major versions.
     pub strip_version_suffix: bool,
 
+    /// Whether a name may be given without its leading path elements
+    /// (`gin-gonic/gin` for the Go module `github.com/gin-gonic/gin`) by a
+    /// component that has no PURL. At least two elements must be left.
+    pub shortened_path: bool,
+
     /// How a scoped name (`@scope/name`) is normalised.
     pub scope_handling: ScopeHandling,
 }
@@ -103,6 +108,7 @@ struct NormalizationFile {
     equivalent_chars: Option<Vec<Vec<String>>>,
     collapse_separators: Option<bool>,
     strip_version_suffix: Option<bool>,
+    shortened_path: Option<bool>,
     scope_handling: Option<ScopeHandling>,
 }
 
@@ -169,6 +175,7 @@ impl EcosystemRulesConfig {
                 NormalizationConfig {
                     case_sensitive: true,
                     strip_version_suffix: true,
+                    shortened_path: true,
                     ..NormalizationConfig::default()
                 },
             ),
@@ -246,6 +253,7 @@ impl EcosystemRulesConfig {
                 equivalent_chars,
                 collapse_separators,
                 strip_version_suffix,
+                shortened_path,
                 scope_handling,
             } = ecosystem.normalization;
             if let Some(value) = case_sensitive {
@@ -259,6 +267,9 @@ impl EcosystemRulesConfig {
             }
             if let Some(value) = strip_version_suffix {
                 target.strip_version_suffix = value;
+            }
+            if let Some(value) = shortened_path {
+                target.shortened_path = value;
             }
             if let Some(value) = scope_handling {
                 target.scope_handling = value;
@@ -382,6 +393,9 @@ mod tests {
 
         assert!(normalization(&config, "maven").case_sensitive);
         assert!(normalization(&config, "golang").strip_version_suffix);
+        // A shortened module path is Go's alone.
+        assert!(normalization(&config, "golang").shortened_path);
+        assert!(!normalization(&config, "maven").shortened_path);
     }
 
     /// A setting the file names replaces the built-in value; every setting

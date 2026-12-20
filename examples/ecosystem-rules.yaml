@@ -63,6 +63,10 @@ ecosystems:
       # Whether a trailing major-version element (/v2, /v3, ...) is dropped,
       # so that a module is the same package across major versions.
       strip_version_suffix: true
+      # Whether a component without a PURL may give a module path without
+      # its leading elements: gin-gonic/gin for github.com/gin-gonic/gin.
+      # At least two elements must be left.
+      shortened_path: true
 
   nuget:
     normalization:

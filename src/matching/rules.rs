@@ -3,7 +3,7 @@
 //! Applies the per-ecosystem rules of [`EcosystemRulesConfig`] to a package
 //! name, so that two spellings of one package compare equal.
 
-use crate::model::Ecosystem;
+use crate::model::{Component, Ecosystem};
 use regex::Regex;
 
 use super::ecosystem_config::{
@@ -32,6 +32,57 @@ impl EcosystemRules {
     /// The built-in rules with the settings of a rules file applied.
     pub fn from_file(path: &std::path::Path) -> Result<Self, ConfigError> {
         Ok(Self::with_config(EcosystemRulesConfig::from_file(path)?))
+    }
+
+    /// Whether `a` and `b` name one package once each name has its
+    /// namespace in front of it (see [`Component::qualified_name`]): a Maven
+    /// group folded into the name, or a Go module path split into a group
+    /// and a name.
+    ///
+    /// A component without a PURL may also give the path without its
+    /// leading elements, where its counterpart's ecosystem allows that
+    /// (`shortened_path`).
+    #[must_use]
+    pub fn same_qualified_name(&self, a: &Component, b: &Component) -> bool {
+        // The namespace goes in front, so two names that are one qualified
+        // name end in the same element. Nearly every pair fails here,
+        // before anything is allocated.
+        let last = |name: &str| name.rsplit(['/', ':']).next().unwrap_or(name).len();
+        let (tail_a, tail_b) = (last(&a.name), last(&b.name));
+        if tail_a != tail_b
+            || !a.name[a.name.len() - tail_a..]
+                .eq_ignore_ascii_case(&b.name[b.name.len() - tail_b..])
+        {
+            return false;
+        }
+        let name_a = a.qualified_name().to_ascii_lowercase();
+        let name_b = b.qualified_name().to_ascii_lowercase();
+        name_a == name_b
+            || self.is_shortened(a, &name_a, b, &name_b)
+            || self.is_shortened(b, &name_b, a, &name_a)
+    }
+
+    /// Whether `short_name` is `long_name` without its leading elements:
+    /// cut at an element, with two or more left, by a component that has no
+    /// PURL to say which package it is.
+    fn is_shortened(
+        &self,
+        long: &Component,
+        long_name: &str,
+        short: &Component,
+        short_name: &str,
+    ) -> bool {
+        let allowed = long
+            .ecosystem
+            .as_ref()
+            .and_then(|ecosystem| self.config.ecosystems.get(&Self::ecosystem_key(ecosystem)))
+            .is_some_and(|config| config.normalization.shortened_path);
+        allowed
+            && short.identifiers.purl.is_none()
+            && short_name.contains('/')
+            && long_name
+                .strip_suffix(short_name)
+                .is_some_and(|leading| leading.ends_with('/'))
     }
 
     /// Get the underlying configuration
@@ -178,6 +229,73 @@ impl Default for EcosystemRules {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn package(name: &str, group: Option<&str>, purl: Option<&str>) -> Component {
+        let mut component = Component::new(name.to_string(), name.to_string());
+        component.group = group.map(ToString::to_string);
+        match purl {
+            Some(purl) => component.with_purl(purl.to_string()),
+            None => component,
+        }
+    }
+
+    #[test]
+    fn a_namespace_in_the_name_or_beside_it_is_one_name() {
+        let rules = EcosystemRules::new();
+        let split = package("commons-lang3", Some("org.apache.commons"), None);
+        let folded = package("org.apache.commons:commons-lang3", None, None);
+        assert!(rules.same_qualified_name(&split, &folded));
+        assert!(rules.same_qualified_name(&folded, &split));
+
+        // Case is not what tells two packages apart here.
+        let shouting = package("Org.Apache.Commons:Commons-Lang3", None, None);
+        assert!(rules.same_qualified_name(&split, &shouting));
+
+        // Another group is another package.
+        let other = package("org.mortbay.jetty:commons-lang3", None, None);
+        assert!(!rules.same_qualified_name(&split, &other));
+    }
+
+    #[test]
+    fn a_go_module_path_may_lose_its_leading_elements() {
+        let rules = EcosystemRules::new();
+        let gin = package(
+            "github.com/gin-gonic/gin",
+            None,
+            Some("pkg:golang/github.com/gin-gonic/gin@v1.9.1"),
+        );
+        let shortened = package("gin-gonic/gin", None, None);
+        assert!(rules.same_qualified_name(&gin, &shortened));
+        assert!(rules.same_qualified_name(&shortened, &gin));
+
+        // One element is left, or the cut is inside an element.
+        assert!(!rules.same_qualified_name(&gin, &package("gin", None, None)));
+        assert!(!rules.same_qualified_name(&gin, &package("onic/gin", None, None)));
+        // A component with a PURL says which package it is.
+        let elsewhere = package(
+            "gin-gonic/gin",
+            None,
+            Some("pkg:golang/gitlab.com/gin-gonic/gin@v1.9.1"),
+        );
+        assert!(!rules.same_qualified_name(&gin, &elsewhere));
+        // The rule is Go's: a Maven name is not shortened.
+        let maven = package(
+            "commons-lang3",
+            Some("org.apache/commons"),
+            Some("pkg:maven/org.apache/commons/commons-lang3@3.12.0"),
+        );
+        assert!(!rules.same_qualified_name(&maven, &package("commons/commons-lang3", None, None)));
+
+        // And it can be switched off.
+        let mut config = EcosystemRulesConfig::builtin();
+        config
+            .ecosystems
+            .get_mut("golang")
+            .expect("built-in Go rules")
+            .normalization
+            .shortened_path = false;
+        assert!(!EcosystemRules::with_config(config).same_qualified_name(&gin, &shortened));
+    }
 
     #[test]
     fn test_pypi_normalization() {

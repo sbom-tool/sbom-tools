@@ -23,6 +23,11 @@ pub struct NormalizedEntry {
     pub prefix: String,
     /// Trigrams (3-character substrings) for fuzzy matching
     pub trigrams: Vec<String>,
+    /// The names a component with a namespace can be found by: its
+    /// qualified name ([`Component::qualified_name`]) in lower case, and
+    /// that name without its leading elements while two or more are left.
+    /// Empty for a name without a namespace.
+    pub qualified_names: Vec<String>,
 }
 
 /// Index for efficient component candidate lookup.
@@ -41,6 +46,11 @@ pub struct ComponentIndex {
     by_prefix: HashMap<String, Vec<Arc<CanonicalId>>>,
     /// Trigram -> list of component IDs containing that trigram
     by_trigram: HashMap<String, Vec<Arc<CanonicalId>>>,
+    /// Qualified name -> the components that go by it. Two spellings of
+    /// one package (`commons-lang3` in a group, and
+    /// `org.apache.commons:commons-lang3`) share no prefix and differ in
+    /// length by more than the other lookups allow.
+    by_qualified_name: HashMap<String, Vec<Arc<CanonicalId>>>,
     /// Pre-computed normalized data for each component
     entries: HashMap<Arc<CanonicalId>, NormalizedEntry>,
     /// All component IDs (for fallback)
@@ -57,6 +67,7 @@ impl ComponentIndex {
         let mut by_ecosystem: HashMap<String, Vec<Arc<CanonicalId>>> = HashMap::new();
         let mut by_prefix: HashMap<String, Vec<Arc<CanonicalId>>> = HashMap::new();
         let mut by_trigram: HashMap<String, Vec<Arc<CanonicalId>>> = HashMap::new();
+        let mut by_qualified_name: HashMap<String, Vec<Arc<CanonicalId>>> = HashMap::new();
         let mut entries: HashMap<Arc<CanonicalId>, NormalizedEntry> = HashMap::new();
         let mut all_ids: Vec<Arc<CanonicalId>> = Vec::new();
 
@@ -89,6 +100,13 @@ impl ComponentIndex {
                     .push(Arc::clone(&arc_id));
             }
 
+            for name in &entry.qualified_names {
+                by_qualified_name
+                    .entry(name.clone())
+                    .or_default()
+                    .push(Arc::clone(&arc_id));
+            }
+
             entries.insert(Arc::clone(&arc_id), entry);
             all_ids.push(arc_id);
         }
@@ -97,6 +115,7 @@ impl ComponentIndex {
             by_ecosystem,
             by_prefix,
             by_trigram,
+            by_qualified_name,
             entries,
             all_ids,
         }
@@ -137,7 +156,27 @@ impl ComponentIndex {
             ecosystem,
             prefix,
             trigrams,
+            qualified_names: Self::qualified_names(comp),
         }
+    }
+
+    /// The names a component with a namespace can be found by: see
+    /// [`NormalizedEntry::qualified_names`].
+    fn qualified_names(comp: &Component) -> Vec<String> {
+        let name = comp.qualified_name().to_ascii_lowercase();
+        if !name.contains('/') {
+            return Vec::new();
+        }
+        let mut names = vec![name.clone()];
+        let mut rest = name.as_str();
+        while let Some((_, shorter)) = rest.split_once('/') {
+            if !shorter.contains('/') {
+                break;
+            }
+            names.push(shorter.to_string());
+            rest = shorter;
+        }
+        names
     }
 
     /// Compute trigrams (3-character substrings) for a normalized name.
@@ -283,6 +322,17 @@ impl ComponentIndex {
         // Pre-compute the source trigram set once for ranking within buckets.
         let source_trigrams: HashSet<&str> =
             source_entry.trigrams.iter().map(String::as_str).collect();
+
+        // Priority 0: the components that go by one of the source's
+        // qualified names. No length filter: the two spellings of one
+        // package differ by the length of the namespace.
+        for name in &source_entry.qualified_names {
+            for id in self.by_qualified_name.get(name).into_iter().flatten() {
+                if id.as_ref() != source_id && seen.insert(Arc::clone(id)) {
+                    candidates.push(Arc::clone(id));
+                }
+            }
+        }
 
         // Priority 1: Same ecosystem candidates.
         //
@@ -1059,6 +1109,7 @@ mod tests {
                 "das".to_string(),
                 "ash".to_string(),
             ],
+            qualified_names: Vec::new(),
         };
 
         let entry_b = NormalizedEntry {
@@ -1076,6 +1127,7 @@ mod tests {
                 "h-e".to_string(),
                 "-es".to_string(),
             ],
+            qualified_names: Vec::new(),
         };
 
         let similarity = ComponentIndex::trigram_similarity(&entry_a, &entry_b);
@@ -1098,6 +1150,7 @@ mod tests {
             ecosystem: None,
             prefix: "rea".to_string(),
             trigrams: vec!["rea".to_string(), "eac".to_string(), "act".to_string()],
+            qualified_names: Vec::new(),
         };
 
         let diff_similarity = ComponentIndex::trigram_similarity(&entry_a, &entry_c);

@@ -1213,6 +1213,8 @@ Ecosystem rules decide when two spellings are one package name: `python_dateutil
 
 No other location is searched. Each setting in the file replaces the built-in value of that setting, and everything the file leaves out keeps it. The file sets name normalisation only; an unknown key, or a section the format does not have, is an error. [`examples/ecosystem-rules.yaml`](examples/ecosystem-rules.yaml) spells out the built-in rules.
 
+The rules also put the namespace of a package in one place before two names are compared, since producers do not agree on where it goes. A Maven artifact is `commons-lang3` in the group `org.apache.commons` in one SBOM and `org.apache.commons:commons-lang3` in another; a Go module is `github.com/gin-gonic/gin`, or `gin` in the group `github.com/gin-gonic`. These are one package, paired as one and not reported as a rename. A Go component that has no PURL may also give its module path without the host (`gin-gonic/gin`); set `shortened_path: false` under `golang` to switch that off.
+
 `--no-ecosystem-rules` (or `ecosystem_rules.disabled: true`) switches the step off: names are then compared as written, by the fuzzy matcher alone.
 
 To declare that two differently named packages are the same one, use a matching rules file (`--matching-rules <path>`) instead:

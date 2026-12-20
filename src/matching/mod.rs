@@ -266,7 +266,12 @@ impl FuzzyMatcher {
         // neighbors (~0.95) outbid a component's own exact-name counterpart
         // in the assignment. The anchor is tier-level rather than inside the
         // fuzzy scorer so it holds in multi-field mode too.
-        if self.config.use_ecosystem_rules && self.ecosystem_normalized_names_equal(a, b) {
+        if self.config.use_ecosystem_rules
+            && (self.ecosystem_normalized_names_equal(a, b)
+                // The namespace of a package in the name, in the group, or
+                // in the PURL alone: one package, spelled three ways.
+                || (!identical_names && self.ecosystem_rules.same_qualified_name(a, b)))
+        {
             return ScoredPair {
                 score: 1.0,
                 outcome: TierOutcome::EcosystemRule,
