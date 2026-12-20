@@ -185,11 +185,6 @@ jobs:
           toolchain: stable
           targets: ${{ matrix.target }}
 
-      - name: Add cross-compilation target
-        # rust-toolchain.toml overrides the dtolnay action's toolchain,
-        # so we must explicitly add the target for the pinned toolchain
-        run: rustup target add ${{ matrix.target }}
-
       - name: Cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -304,6 +299,19 @@ jobs:
           pattern: binary-*
           path: binaries/
           merge-multiple: true
+
+      - name: Verify release binary against generated SBOMs (dogfood)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SMOKE_DIR="$(mktemp -d)"
+          trap 'rm -rf "${SMOKE_DIR}"' EXIT
+          tar -xzf binaries/sbom-tools-linux-x86_64.tar.gz -C "${SMOKE_DIR}"
+          BIN="${SMOKE_DIR}/sbom-tools"
+          "${BIN}" --version
+          "${BIN}" --no-color view sbom-tools.cdx.json -o summary
+          "${BIN}" --no-color view sbom-tools.spdx.json -o summary
+          "${BIN}" --no-color quality sbom-tools.cdx.json -o summary
 
       - name: Combine checksums
         run: |
@@ -499,6 +507,8 @@ jobs:
 
             def install
               system "cargo", "install", *std_cargo_args
+              generate_completions_from_executable(bin/"sbom-tools", "completions")
+              (man1/"sbom-tools.1").write Utils.safe_popen_read(bin/"sbom-tools", "man")
             end
 
             test do

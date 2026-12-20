@@ -960,32 +960,34 @@ mod diff_alignment {
     /// recompute silently omitted Integrity/Provenance regressions).
     #[test]
     fn quality_tab_renders_engine_delta() {
-        let mut result = DiffResult::default();
         // overall_score_delta 0.0: both fixture SBOMs are empty, so the tab
         // only trusts the engine delta when it matches the displayed 0-point
         // transition (profile-mismatch guard in render_diff_quality).
-        result.quality_delta = Some(crate::diff::QualityDelta {
-            overall_score_delta: 0.0,
-            old_grade: None,
-            new_grade: None,
-            category_deltas: vec![
-                crate::diff::CategoryDelta {
-                    category: "Integrity".to_string(),
-                    old_score: 80.0,
-                    new_score: 60.0,
-                    delta: -20.0,
-                },
-                crate::diff::CategoryDelta {
-                    category: "Licenses".to_string(),
-                    old_score: 50.0,
-                    new_score: 70.0,
-                    delta: 20.0,
-                },
-            ],
-            regressions: vec!["Provenance".to_string(), "Integrity".to_string()],
-            improvements: vec!["Licenses".to_string()],
-            violation_count_delta: 2,
-        });
+        let result = DiffResult {
+            quality_delta: Some(crate::diff::QualityDelta {
+                overall_score_delta: 0.0,
+                old_grade: None,
+                new_grade: None,
+                category_deltas: vec![
+                    crate::diff::CategoryDelta {
+                        category: "Integrity".to_string(),
+                        old_score: 80.0,
+                        new_score: 60.0,
+                        delta: -20.0,
+                    },
+                    crate::diff::CategoryDelta {
+                        category: "Licenses".to_string(),
+                        old_score: 50.0,
+                        new_score: 70.0,
+                        delta: 20.0,
+                    },
+                ],
+                regressions: vec!["Provenance".to_string(), "Integrity".to_string()],
+                improvements: vec!["Licenses".to_string()],
+                violation_count_delta: 2,
+            }),
+            ..Default::default()
+        };
         let mut app = app_with_result(result, TabKind::Quality);
         let text = render_tab_text(&mut app, 120, 40);
         assert!(
@@ -4211,19 +4213,21 @@ fn quality_tab_distrusts_engine_delta_mismatching_displayed_reports() {
     use crate::model::NormalizedSbom;
 
     pin_theme();
-    let mut result = DiffResult::default();
     // Both fixture SBOMs are empty, so the displayed transition is 0.0 points.
     // 42.0 mismatches far beyond the 0.75 tolerance; the constructor backfill
     // only fires on None, so this pipeline value survives to the guard.
-    result.quality_delta = Some(QualityDelta {
-        overall_score_delta: 42.0,
-        old_grade: None,
-        new_grade: None,
-        category_deltas: vec![],
-        regressions: vec!["Integrity".to_string()],
-        improvements: vec![],
-        violation_count_delta: 3,
-    });
+    let result = DiffResult {
+        quality_delta: Some(QualityDelta {
+            overall_score_delta: 42.0,
+            old_grade: None,
+            new_grade: None,
+            category_deltas: vec![],
+            regressions: vec!["Integrity".to_string()],
+            improvements: vec![],
+            violation_count_delta: 3,
+        }),
+        ..Default::default()
+    };
     let mut app = App::new_diff(
         result,
         NormalizedSbom::default(),
@@ -4265,16 +4269,18 @@ fn quality_headline_branches_on_rounded_delta() {
     use crate::model::NormalizedSbom;
 
     pin_theme();
-    let mut result = DiffResult::default();
-    result.quality_delta = Some(QualityDelta {
-        overall_score_delta: 5.4,
-        old_grade: None,
-        new_grade: None,
-        category_deltas: vec![],
-        regressions: vec![],
-        improvements: vec![],
-        violation_count_delta: 0,
-    });
+    let result = DiffResult {
+        quality_delta: Some(QualityDelta {
+            overall_score_delta: 5.4,
+            old_grade: None,
+            new_grade: None,
+            category_deltas: vec![],
+            regressions: vec![],
+            improvements: vec![],
+            violation_count_delta: 0,
+        }),
+        ..Default::default()
+    };
     let mut app = App::new_diff(
         result,
         NormalizedSbom::default(),

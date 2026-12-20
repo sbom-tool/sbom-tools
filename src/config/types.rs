@@ -4,6 +4,7 @@
 
 use crate::matching::FuzzyMatchConfig;
 use crate::reports::{ReportFormat, ReportType};
+#[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -26,7 +27,8 @@ use std::path::PathBuf;
 /// (matches the CRA-sidecar precedent). Because the JSON Schema is generated
 /// from these types via `schemars`, `additionalProperties: false` follows
 /// automatically.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct AppConfig {
     /// Matching configuration (thresholds, presets)
@@ -171,7 +173,8 @@ impl AppConfigBuilder {
 // ============================================================================
 
 /// TUI theme name
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum ThemeName {
     /// Dark theme (default)
@@ -219,9 +222,8 @@ impl std::str::FromStr for ThemeName {
 }
 
 /// Fuzzy matching preset
-#[derive(
-    Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, clap::ValueEnum,
-)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum FuzzyPreset {
     /// Strict matching (default; fewer false pairings)
@@ -284,7 +286,8 @@ impl std::fmt::Display for FuzzyPreset {
 // ============================================================================
 
 /// TUI preferences that persist across sessions.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct TuiPreferences {
     /// Theme name
     pub theme: ThemeName,
@@ -341,7 +344,8 @@ impl TuiPreferences {
 // ============================================================================
 
 /// TUI-specific configuration.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct TuiConfig {
     /// Theme name
@@ -351,7 +355,7 @@ pub struct TuiConfig {
     /// Enable mouse support
     pub mouse_enabled: bool,
     /// Initial matching threshold for TUI threshold tuning
-    #[schemars(range(min = 0.0, max = 1.0))]
+    #[cfg_attr(feature = "schema", schemars(range(min = 0.0, max = 1.0)))]
     pub initial_threshold: f64,
 }
 
@@ -576,7 +580,8 @@ pub struct VexConfig {
 // ============================================================================
 
 /// Output-related configuration
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct OutputConfig {
     /// Output format
@@ -652,12 +657,13 @@ impl OutputConfig {
 /// When streaming is enabled, the tool uses streaming parsers and reporters
 /// to avoid loading entire SBOMs into memory. This is essential for SBOMs
 /// with thousands of components.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct StreamingConfig {
     /// Enable streaming mode automatically for files larger than this threshold (in bytes).
     /// Default: 10 MB (`10_485_760` bytes)
-    #[schemars(range(min = 0))]
+    #[cfg_attr(feature = "schema", schemars(range(min = 0)))]
     pub threshold_bytes: u64,
     /// Force streaming mode regardless of file size.
     /// Useful for testing or when processing stdin.
@@ -723,14 +729,15 @@ impl StreamingConfig {
 }
 
 /// Matching and comparison configuration
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct MatchingConfig {
     /// Fuzzy matching preset. Defaults to [`FuzzyPreset::Strict`].
     pub fuzzy_preset: FuzzyPreset,
     /// Custom matching threshold (overrides preset)
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(range(min = 0.0, max = 1.0))]
+    #[cfg_attr(feature = "schema", schemars(range(min = 0.0, max = 1.0)))]
     pub threshold: Option<f64>,
     /// Include unchanged components in output
     pub include_unchanged: bool,
@@ -756,7 +763,8 @@ impl MatchingConfig {
 }
 
 /// Filtering options for diff results
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FilterConfig {
     /// Only show items with changes
@@ -774,7 +782,8 @@ pub struct FilterConfig {
 }
 
 /// Behavior flags for diff operations
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct BehaviorConfig {
     /// Exit with code 2 if new vulnerabilities are introduced
@@ -793,7 +802,8 @@ pub struct BehaviorConfig {
 }
 
 /// Graph-aware diffing configuration
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct GraphAwareDiffConfig {
     /// Enable graph-aware diffing
@@ -826,7 +836,8 @@ impl GraphAwareDiffConfig {
 }
 
 /// Custom matching rules configuration
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct MatchingRulesPathConfig {
     /// Path to matching rules YAML file
@@ -837,7 +848,8 @@ pub struct MatchingRulesPathConfig {
 }
 
 /// Ecosystem-specific rules configuration
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct EcosystemRulesConfig {
     /// Path to ecosystem rules configuration file
@@ -863,7 +875,8 @@ pub struct EcosystemRulesConfig {
 /// the `--pqc-*` value names), so every CLI spelling works in the file too;
 /// invalid values are rejected at config-validation time with the list of
 /// valid options.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct ComplianceConfig {
     /// Default standard(s) for `validate --standard`
@@ -876,7 +889,7 @@ pub struct ComplianceConfig {
     pub profile: Option<String>,
     /// Default `quality --min-score` gate (0-100)
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(range(min = 0.0, max = 100.0))]
+    #[cfg_attr(feature = "schema", schemars(range(min = 0.0, max = 100.0)))]
     pub min_score: Option<f32>,
     /// Default for `validate --fail-on-warning`
     pub fail_on_warning: bool,
@@ -918,7 +931,8 @@ pub struct ComplianceConfig {
 ///
 /// This configuration is always defined regardless of the `enrichment` feature flag.
 /// When the feature is disabled, the configuration is silently ignored at runtime.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct EnrichmentConfig {
     /// Enable enrichment (if false, no enrichment is performed)
@@ -926,10 +940,10 @@ pub struct EnrichmentConfig {
     /// Enrichment provider ("osv", "nvd", etc.)
     pub provider: String,
     /// Cache time-to-live in hours
-    #[schemars(range(min = 1))]
+    #[cfg_attr(feature = "schema", schemars(range(min = 1)))]
     pub cache_ttl_hours: u64,
     /// Maximum concurrent requests
-    #[schemars(range(min = 1))]
+    #[cfg_attr(feature = "schema", schemars(range(min = 1)))]
     pub max_concurrent: usize,
     /// Cache directory for vulnerability data
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -937,7 +951,7 @@ pub struct EnrichmentConfig {
     /// Bypass cache and fetch fresh vulnerability data
     pub bypass_cache: bool,
     /// API timeout in seconds
-    #[schemars(range(min = 1))]
+    #[cfg_attr(feature = "schema", schemars(range(min = 1)))]
     pub timeout_secs: u64,
     /// Enable end-of-life detection via endoflife.date API
     pub enable_eol: bool,

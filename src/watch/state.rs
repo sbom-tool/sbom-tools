@@ -110,6 +110,7 @@ pub(crate) struct SbomMonitorState {
     pub name: String,
     pub current_sbom: Option<NormalizedSbom>,
     pub last_parsed: Option<Instant>,
+    #[cfg_attr(not(feature = "enrichment"), allow(dead_code))]
     pub last_enriched: Option<Instant>,
     pub diff_history: VecDeque<DiffSnapshot>,
     pub vuln_count: usize,

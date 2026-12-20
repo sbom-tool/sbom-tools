@@ -438,14 +438,10 @@ mod tests {
         assert!(
             json["product_tree"]["full_product_names"]
                 .as_array()
-                .map_or(true, |a| a.is_empty()),
+                .is_none_or(Vec::is_empty),
             "components without PURL must not appear in product_tree"
         );
         // No products → no product_status entries → no vulnerabilities surfaced
-        assert!(
-            json["vulnerabilities"]
-                .as_array()
-                .map_or(true, |a| a.is_empty())
-        );
+        assert!(json["vulnerabilities"].as_array().is_none_or(Vec::is_empty));
     }
 }

@@ -2196,9 +2196,11 @@ mod tests {
 
     #[test]
     fn spdx_file_components_are_excluded_from_denominators() {
-        let mut doc = DocumentMetadata::default();
-        doc.format = SbomFormat::Spdx;
-        doc.spec_version = "2.3".to_string();
+        let doc = DocumentMetadata {
+            format: SbomFormat::Spdx,
+            spec_version: "2.3".to_string(),
+            ..Default::default()
+        };
         let mut sbom = NormalizedSbom::new(doc);
         let pkg = Component::new("pkg".to_string(), "SPDXRef-pkg".to_string())
             .with_version("1.0".to_string());
@@ -2221,9 +2223,11 @@ mod tests {
 
     /// An SPDX document of `spec_version` with the given components.
     fn spdx_sbom(spec_version: &str, comps: Vec<Component>) -> NormalizedSbom {
-        let mut doc = DocumentMetadata::default();
-        doc.format = SbomFormat::Spdx;
-        doc.spec_version = spec_version.to_string();
+        let doc = DocumentMetadata {
+            format: SbomFormat::Spdx,
+            spec_version: spec_version.to_string(),
+            ..Default::default()
+        };
         let mut sbom = NormalizedSbom::new(doc);
         for c in comps {
             sbom.add_component(c);

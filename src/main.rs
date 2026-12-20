@@ -2,11 +2,7 @@
 //!
 //! A format-agnostic SBOM comparison tool for `CycloneDX` and SPDX formats.
 
-#![allow(
-    clippy::too_many_lines,
-    clippy::struct_excessive_bools,
-    clippy::needless_pass_by_value
-)]
+#![allow(clippy::needless_pass_by_value)]
 
 mod cli_config;
 

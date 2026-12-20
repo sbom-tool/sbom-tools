@@ -1,6 +1,7 @@
 //! Report type definitions.
 
 use clap::ValueEnum;
+#[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -10,9 +11,8 @@ use serde::{Deserialize, Serialize};
 /// so a hand-written config file can use the same values the CLI documents.
 /// The historical PascalCase variant names are kept as aliases so existing
 /// config files (`format: Json`) keep loading.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize, JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum ReportFormat {
@@ -82,9 +82,8 @@ impl std::fmt::Display for ReportFormat {
 }
 
 /// Types of reports that can be generated
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize, JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum ReportType {
     /// All report types
     #[default]

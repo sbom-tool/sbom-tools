@@ -3040,7 +3040,7 @@ mod tests {
         assert!(!is_inverse_dependency("CONTAINS"));
     }
 
-    fn edge_between<'a>(sbom: &'a NormalizedSbom, from_name: &str, to_name: &str) -> bool {
+    fn edge_between(sbom: &NormalizedSbom, from_name: &str, to_name: &str) -> bool {
         let id = |name: &str| {
             sbom.components
                 .iter()

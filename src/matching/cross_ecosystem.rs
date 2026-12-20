@@ -618,7 +618,7 @@ mod tests {
         let db = CrossEcosystemDb::with_builtin_mappings();
         let stats = db.stats();
 
-        println!("{}", stats);
+        println!("{stats}");
         assert!(
             stats.ecosystems_covered >= 4,
             "Should cover major ecosystems"

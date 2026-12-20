@@ -158,6 +158,9 @@ pub const SPDX3_SBOM_TYPE_NOT_READ: &str = "open gap: the SPDX 3 parser does not
      software_sbomType, as the registry advice says, so no SPDX 3 document declares a \
      lifecycle phase";
 
+/// `(type, url, (alg, content) pairs)` for an external reference with hashes.
+pub type HashedExternalRef = (String, String, Vec<(String, String)>);
+
 /// One component of a [`SbomFixture`]: a CycloneDX `components[]` entry
 /// (or `metadata.component` for the primary), an SPDX package.
 #[derive(Debug, Clone)]
@@ -191,7 +194,7 @@ pub struct ComponentFixture {
     pub external_refs: Vec<(String, String)>,
     /// External references that carry `hashes[]`, rendered after
     /// [`Self::external_refs`]: `(type, url, (alg, content) pairs)`.
-    pub hashed_external_refs: Vec<(String, String, Vec<(String, String)>)>,
+    pub hashed_external_refs: Vec<HashedExternalRef>,
     /// SPDX license ids rendered as `{"license": {"id": …}}` entries (the
     /// SPDX declared licence).
     pub licenses: Vec<String>,
