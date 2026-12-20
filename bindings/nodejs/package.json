@@ -23,7 +23,7 @@
     "koffi": "^3.5.0"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.12",
     "typescript": "^7.0.2"
   }
 }
