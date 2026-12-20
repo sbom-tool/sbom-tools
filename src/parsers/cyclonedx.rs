@@ -1370,6 +1370,14 @@ impl CycloneDxParser {
             }
         });
         let mut vuln_ref = VulnerabilityRef::new(id, source);
+        // `references` are the same vulnerability's ids in other databases.
+        // Keep them: KEV and EPSS are keyed by CVE id, and a VEX statement
+        // may name any of them. `add_alias` skips the record's own id.
+        for reference in vuln.references.iter().flatten() {
+            if let Some(alias) = &reference.id {
+                vuln_ref.add_alias(alias);
+            }
+        }
         vuln_ref.description = super::capped_description(&vuln.description);
 
         // Parse CVSS scores
@@ -7386,5 +7394,45 @@ mod tests {
                 .map(|t| map_cdx_external_ref_type(t))
                 .collect::<Vec<_>>()
         );
+    }
+
+    /// CycloneDX `references` are the same vulnerability's ids in other
+    /// databases. They are kept as aliases so that KEV, EPSS and VEX can
+    /// match on any of them, and the record's own id is never repeated.
+    #[test]
+    fn vulnerability_references_become_aliases() {
+        let sbom = parse_json(
+            r#"{"bomFormat":"CycloneDX","specVersion":"1.6",
+                "components":[{"type":"library","bom-ref":"c","name":"lib","version":"1.0"}],
+                "vulnerabilities":[
+                    {"id":"GHSA-jf85-cpcp-j695","source":{"name":"GHSA"},
+                     "references":[
+                        {"id":"CVE-2019-10744","source":{"name":"NVD"}},
+                        {"id":"ghsa-jf85-cpcp-j695","source":{"name":"GHSA"}},
+                        {"source":{"name":"NVD"}},
+                        {"id":"CVE-2019-10744","source":{"name":"OSV"}}],
+                     "affects":[{"ref":"c"}]},
+                    {"references":[
+                        {"id":"GHSA-p6mc-m468-83gw","source":{"name":"GHSA"}},
+                        {"id":"CVE-2020-8203","source":{"name":"NVD"}}],
+                     "affects":[{"ref":"c"}]}
+                ]}"#,
+        );
+        let comp = component(&sbom, "lib");
+        let first = comp
+            .vulnerabilities
+            .iter()
+            .find(|v| v.id == "GHSA-jf85-cpcp-j695")
+            .expect("first vulnerability");
+        assert_eq!(first.aliases, ["CVE-2019-10744"]);
+
+        // With no id, the first reference names the record and the rest
+        // become its aliases.
+        let second = comp
+            .vulnerabilities
+            .iter()
+            .find(|v| v.id == "GHSA-p6mc-m468-83gw")
+            .expect("second vulnerability");
+        assert_eq!(second.aliases, ["CVE-2020-8203"]);
     }
 }

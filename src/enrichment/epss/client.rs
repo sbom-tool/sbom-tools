@@ -203,8 +203,8 @@ impl EpssClient {
 
     /// Enrich vulnerabilities with EPSS scores.
     ///
-    /// Sets `epss_score` / `epss_percentile` on every CVE-identified
-    /// [`VulnerabilityRef`] that matches the dataset.
+    /// Sets `epss_score` / `epss_percentile` on every [`VulnerabilityRef`]
+    /// whose id or alias is a CVE id in the dataset.
     pub fn enrich_vulnerabilities(
         &mut self,
         vulnerabilities: &mut [VulnerabilityRef],
@@ -225,12 +225,16 @@ impl EpssClient {
         for vuln in vulnerabilities.iter_mut() {
             stats.vulns_checked += 1;
 
-            // EPSS is keyed strictly by CVE id.
-            if !vuln.id.to_uppercase().starts_with("CVE-") {
-                continue;
-            }
+            // EPSS is keyed strictly by CVE id. A vulnerability filed under
+            // another scheme (OSV reports GHSA ids) is scored through its CVE
+            // aliases; when several have a score, the highest is kept, so an
+            // advisory covering two CVEs is never reported as the safer one.
+            let entry = vuln
+                .cve_ids()
+                .filter_map(|cve_id| scores.get(cve_id))
+                .max_by(|a, b| a.score.total_cmp(&b.score));
 
-            if let Some(entry) = scores.get(&vuln.id) {
+            if let Some(entry) = entry {
                 vuln.epss_score = Some(entry.score);
                 vuln.epss_percentile = Some(entry.percentile);
                 stats.epss_matches += 1;
@@ -423,5 +427,40 @@ mod tests {
         assert_eq!(vulns[0].epss_percentile, Some(0.99));
         // Non-CVE id is skipped.
         assert!(vulns[1].epss_score.is_none());
+    }
+
+    /// EPSS is keyed by CVE id. A GHSA-identified vulnerability is scored
+    /// through its CVE alias; when several CVE identifiers have a score, the
+    /// highest one is kept.
+    #[test]
+    fn epss_matches_through_a_cve_alias() {
+        let temp_dir = TempDir::new().unwrap();
+        let mut client = EpssClient::new(test_config(&temp_dir));
+        client.scores = Some(EpssScores::from_csv(
+            "#model_version:v1,score_date:2024-01-15\ncve,epss,percentile\n\
+             CVE-2019-10744,0.02,0.80\nCVE-2020-8203,0.61,0.97\n",
+        ));
+
+        let mut one_alias =
+            VulnerabilityRef::new("GHSA-jf85-cpcp-j695".to_string(), VulnerabilitySource::Osv);
+        one_alias.add_alias("cve-2019-10744");
+        let mut two_aliases =
+            VulnerabilityRef::new("GHSA-p6mc-m468-83gw".to_string(), VulnerabilitySource::Osv);
+        two_aliases.add_alias("CVE-2019-10744");
+        two_aliases.add_alias("CVE-2020-8203");
+        let mut no_score =
+            VulnerabilityRef::new("GHSA-0000-0000-0000".to_string(), VulnerabilitySource::Osv);
+        no_score.add_alias("CVE-2000-0001");
+        let mut vulns = vec![one_alias, two_aliases, no_score];
+
+        let stats = client.enrich_vulnerabilities(&mut vulns).unwrap();
+        assert_eq!(stats.vulns_checked, 3);
+        assert_eq!(stats.epss_matches, 2);
+        assert_eq!(stats.high_probability, 1);
+        assert_eq!(vulns[0].epss_score, Some(0.02));
+        assert_eq!(vulns[0].epss_percentile, Some(0.80));
+        assert_eq!(vulns[1].epss_score, Some(0.61), "the highest score wins");
+        assert_eq!(vulns[1].epss_percentile, Some(0.97));
+        assert!(vulns[2].epss_score.is_none());
     }
 }

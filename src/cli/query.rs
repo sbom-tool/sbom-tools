@@ -195,12 +195,14 @@ impl QueryFilter {
         }
     }
 
+    /// Whether the component carries `vuln_id`, under that id or as an
+    /// alias: OSV files most advisories under a GHSA id, so a search for the
+    /// CVE has to look at the aliases.
     fn matches_vuln(&self, component: &Component, vuln_id: &str) -> bool {
-        let id_upper = vuln_id.to_uppercase();
         component
             .vulnerabilities
             .iter()
-            .any(|v| v.id.to_uppercase() == id_upper)
+            .any(|v| v.is_known_as(vuln_id))
     }
 
     fn matches_crypto_type(&self, component: &Component, crypto_type: &str) -> bool {
@@ -983,6 +985,26 @@ mod tests {
         let comp2 = make_component("log4j-core", "2.17.0", None);
         let key2 = ComponentSortKey::from_component(&comp2);
         assert!(!filter.matches(&comp2, &key2));
+    }
+
+    /// OSV files Log4Shell under its GHSA id with the CVE as an alias. A
+    /// search for the CVE must find the component; it compared ids only.
+    #[test]
+    fn affected_by_matches_a_vulnerability_through_its_alias() {
+        let filter = QueryFilter {
+            affected_by: Some("cve-2021-44228".to_string()),
+            ..Default::default()
+        };
+
+        let mut comp = make_component("log4j-core", "2.14.1", None);
+        let mut advisory = crate::model::VulnerabilityRef::new(
+            "GHSA-jfh8-c2jp-5v3q".to_string(),
+            crate::model::VulnerabilitySource::Osv,
+        );
+        advisory.add_alias("CVE-2021-44228");
+        comp.vulnerabilities.push(advisory);
+        let key = ComponentSortKey::from_component(&comp);
+        assert!(filter.matches(&comp, &key));
     }
 
     #[test]
