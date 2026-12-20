@@ -51,11 +51,11 @@ fn elements_checked_follow_the_standards_scope() {
     sbom.add_component(file);
     let mut aes = Component::new("AES-256-GCM".to_string(), "aes-ref".to_string());
     aes.component_type = ComponentType::Cryptographic;
-    aes.crypto_properties = Some(CryptoProperties::new(CryptoAssetType::Algorithm));
+    aes.crypto_properties = Some(Box::new(CryptoProperties::new(CryptoAssetType::Algorithm)));
     sbom.add_component(aes);
     let mut model = Component::new("model".to_string(), "model-ref".to_string());
     model.component_type = ComponentType::MachineLearningModel;
-    model.ml_model = Some(MlModelInfo::default());
+    model.ml_model = Some(Box::new(MlModelInfo::default()));
     sbom.add_component(model);
 
     let checked = |level| checker(level).check(&sbom).elements_checked;

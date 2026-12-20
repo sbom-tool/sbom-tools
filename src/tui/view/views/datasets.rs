@@ -105,7 +105,7 @@ pub fn render_datasets(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         .as_ref()
         .map(super::without_generic_dataset_type);
     let mut ml_lines =
-        render_ml_dataset_lines(comp.ml_model.as_ref(), dataset.as_ref(), panels[1].width);
+        render_ml_dataset_lines(comp.ml_model.as_deref(), dataset.as_ref(), panels[1].width);
     super::relabel_ml_section_header(&mut ml_lines, "Dataset");
     lines.extend(ml_lines);
 

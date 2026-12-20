@@ -1239,7 +1239,7 @@ fn crypto_header_surfaces_danger_counts_at_80_cols() {
     let mut add = |name: &str, cp: CryptoProperties| {
         let mut c = Component::new(name.to_string(), format!("{name}-ref"));
         c.component_type = crate::model::ComponentType::Cryptographic;
-        c.crypto_properties = Some(cp);
+        c.crypto_properties = Some(Box::new(cp));
         sbom.components
             .insert(CanonicalId::from_name_version(name, None), c);
     };
@@ -1650,9 +1650,9 @@ fn pqc_cnsa_cell_ignores_non_error_violations() {
         let mut sbom = NormalizedSbom::default();
         let mut comp = Component::new("ALGO-X".to_string(), "algo-x-ref".to_string());
         comp.component_type = crate::model::ComponentType::Cryptographic;
-        comp.crypto_properties = Some(crate::model::CryptoProperties::new(
+        comp.crypto_properties = Some(Box::new(crate::model::CryptoProperties::new(
             crate::model::CryptoAssetType::Algorithm,
-        ));
+        )));
         sbom.components
             .insert(CanonicalId::from_name_version("ALGO-X", None), comp);
         let mut app = ViewApp::new(sbom, "", crate::model::BomProfile::Cbom);
@@ -1807,11 +1807,11 @@ fn crypto_header_renders_all_clear_when_no_danger_metrics() {
     // Level 5 => quantum-safe (not QVuln); name is not weak-by-name; Kem is
     // not the hybrid Combiner primitive; no certs/keys exist — so every
     // CryptographyMetrics danger counter stays 0.
-    comp.crypto_properties = Some(
+    comp.crypto_properties = Some(Box::new(
         CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(
             AlgorithmProperties::new(CryptoPrimitive::Kem).with_nist_quantum_security_level(5),
         ),
-    );
+    ));
     sbom.components
         .insert(CanonicalId::from_name_version("ML-KEM-1024", None), comp);
     let mut app = ViewApp::new(sbom, "", crate::model::BomProfile::Cbom);

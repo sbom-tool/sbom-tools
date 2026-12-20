@@ -1208,7 +1208,7 @@ mod tests {
                     &[]
                 }
                 ComparedField::MlModel => {
-                    changed.ml_model = Some(MlModelInfo::default());
+                    changed.ml_model = Some(Box::new(MlModelInfo::default()));
                     &["ml_model"]
                 }
                 ComparedField::Dataset => {
@@ -1217,7 +1217,7 @@ mod tests {
                 }
                 ComparedField::CryptoProperties => {
                     changed.crypto_properties =
-                        Some(CryptoProperties::new(CryptoAssetType::Algorithm));
+                        Some(Box::new(CryptoProperties::new(CryptoAssetType::Algorithm)));
                     &["crypto_properties"]
                 }
             };
@@ -1348,14 +1348,14 @@ mod tests {
         let mut old = Component::new("model".to_string(), "model@1".to_string());
         let mut new = old.clone();
 
-        old.ml_model = Some(MlModelInfo {
+        old.ml_model = Some(Box::new(MlModelInfo {
             quantization: Some("fp32".to_string()),
             ..MlModelInfo::default()
-        });
-        new.ml_model = Some(MlModelInfo {
+        }));
+        new.ml_model = Some(Box::new(MlModelInfo {
             quantization: Some("int4".to_string()),
             ..MlModelInfo::default()
-        });
+        }));
 
         let (changes, total_cost) = computer.compute_field_changes(&old, &new);
 
@@ -1373,18 +1373,18 @@ mod tests {
         let mut old = Component::new("model".to_string(), "model@1".to_string());
         let mut new = old.clone();
 
-        old.ml_model = Some(MlModelInfo {
+        old.ml_model = Some(Box::new(MlModelInfo {
             architecture_family: Some("cnn".to_string()),
             architecture_name: Some("resnet".to_string()),
             task: Some("computer-vision".to_string()),
             ..MlModelInfo::default()
-        });
-        new.ml_model = Some(MlModelInfo {
+        }));
+        new.ml_model = Some(Box::new(MlModelInfo {
             architecture_family: Some("transformer".to_string()),
             architecture_name: Some("bert".to_string()),
             task: Some("nlp".to_string()),
             ..MlModelInfo::default()
-        });
+        }));
 
         let (changes, _) = computer.compute_field_changes(&old, &new);
 
@@ -1402,7 +1402,7 @@ mod tests {
         let mut old = Component::new("model".to_string(), "model@1".to_string());
         let mut new = old.clone();
 
-        old.ml_model = Some(MlModelInfo {
+        old.ml_model = Some(Box::new(MlModelInfo {
             training_datasets: vec![
                 DatasetRef {
                     reference: Some("ds-imagenet".to_string()),
@@ -1416,15 +1416,15 @@ mod tests {
                 },
             ],
             ..MlModelInfo::default()
-        });
-        new.ml_model = Some(MlModelInfo {
+        }));
+        new.ml_model = Some(Box::new(MlModelInfo {
             training_datasets: vec![DatasetRef {
                 reference: Some("ds-imagenet".to_string()),
                 name: Some("imagenet".to_string()),
                 purl: None,
             }],
             ..MlModelInfo::default()
-        });
+        }));
 
         let (changes, total_cost) = computer.compute_field_changes(&old, &new);
 
@@ -1526,7 +1526,7 @@ mod tests {
         fn crypto_component(name: &str, asset_type: CryptoAssetType) -> Component {
             let mut c = Component::new(name.to_string(), format!("crypto/{name}"));
             c.component_type = ComponentType::Cryptographic;
-            c.crypto_properties = Some(CryptoProperties::new(asset_type));
+            c.crypto_properties = Some(Box::new(CryptoProperties::new(asset_type)));
             c.calculate_content_hash();
             c
         }
@@ -1534,12 +1534,12 @@ mod tests {
         // Old side: a certificate, a private key, and a library.
         let cert = crypto_component("web-cert", CryptoAssetType::Certificate);
         let mut key = crypto_component("tls-key", CryptoAssetType::RelatedCryptoMaterial);
-        key.crypto_properties = Some(
+        key.crypto_properties = Some(Box::new(
             CryptoProperties::new(CryptoAssetType::RelatedCryptoMaterial)
                 .with_related_crypto_material_properties(RelatedCryptoMaterialProperties::new(
                     CryptoMaterialType::PrivateKey,
                 )),
-        );
+        ));
         key.calculate_content_hash();
         let mut lib_old = Component::new("lodash".to_string(), "pkg:npm/lodash@1".to_string());
         lib_old.version = Some("1.0.0".to_string());

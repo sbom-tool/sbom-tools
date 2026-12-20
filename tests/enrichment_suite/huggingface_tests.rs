@@ -42,7 +42,7 @@ fn hf_ml_component(purl: &str) -> Component {
         .with_purl(purl.to_string())
         .with_version("1.0.0".to_string());
     c.component_type = ComponentType::MachineLearningModel;
-    c.ml_model = Some(MlModelInfo::default());
+    c.ml_model = Some(Box::new(MlModelInfo::default()));
     c
 }
 

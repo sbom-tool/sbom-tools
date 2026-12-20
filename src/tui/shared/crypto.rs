@@ -560,24 +560,24 @@ mod tests {
     fn quantum_indicator_unknown_level_is_question_mark() {
         crate::tui::test_support::pin_theme();
         let mut comp = Component::new("AES-256".to_string(), "aes-ref".to_string());
-        comp.crypto_properties = Some(
+        comp.crypto_properties = Some(Box::new(
             CryptoProperties::new(CryptoAssetType::Algorithm)
                 .with_algorithm_properties(AlgorithmProperties::new(CryptoPrimitive::BlockCipher)),
-        );
+        ));
         assert_eq!(quantum_indicator(&comp).content, "?");
 
-        comp.crypto_properties = Some(
+        comp.crypto_properties = Some(Box::new(
             CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(
                 AlgorithmProperties::new(CryptoPrimitive::Pke).with_nist_quantum_security_level(0),
             ),
-        );
+        ));
         assert_eq!(quantum_indicator(&comp).content, "V");
 
-        comp.crypto_properties = Some(
+        comp.crypto_properties = Some(Box::new(
             CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(
                 AlgorithmProperties::new(CryptoPrimitive::Kem).with_nist_quantum_security_level(3),
             ),
-        );
+        ));
         assert_eq!(quantum_indicator(&comp).content, "Q");
 
         // No crypto properties at all: also '?'.
@@ -616,9 +616,9 @@ mod tests {
             comp.component_type = crate::model::ComponentType::Cryptographic;
             let mut algo = AlgorithmProperties::new(primitive);
             algo.nist_quantum_security_level = level;
-            comp.crypto_properties = Some(
+            comp.crypto_properties = Some(Box::new(
                 CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(algo),
-            );
+            ));
             let id = comp.canonical_id.clone();
             sbom.components.insert(id, comp);
         }
@@ -723,8 +723,9 @@ mod tests {
         let mut algo = AlgorithmProperties::new(CryptoPrimitive::BlockCipher)
             .with_nist_quantum_security_level(1);
         algo.mode = Some(CryptoMode::Ecb);
-        comp.crypto_properties =
-            Some(CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(algo));
+        comp.crypto_properties = Some(Box::new(
+            CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(algo),
+        ));
         assert_eq!(
             quantum_indicator(&comp).content,
             "!",
@@ -808,10 +809,10 @@ mod tests {
     fn quantum_indicator_weak_by_name_is_exclamation() {
         crate::tui::test_support::pin_theme();
         let mut comp = Component::new("MD5".to_string(), "md5-ref".to_string());
-        comp.crypto_properties = Some(
+        comp.crypto_properties = Some(Box::new(
             CryptoProperties::new(CryptoAssetType::Algorithm)
                 .with_algorithm_properties(AlgorithmProperties::new(CryptoPrimitive::Hash)),
-        );
+        ));
         assert_eq!(
             quantum_indicator(&comp).content,
             "!",
@@ -821,11 +822,11 @@ mod tests {
 
         // Weakness outranks quantum safety: even with a PQC security level
         // the weak arm is checked first, so MD5 still reads '!' not 'Q'.
-        comp.crypto_properties = Some(
+        comp.crypto_properties = Some(Box::new(
             CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(
                 AlgorithmProperties::new(CryptoPrimitive::Hash).with_nist_quantum_security_level(3),
             ),
-        );
+        ));
         assert_eq!(
             quantum_indicator(&comp).content,
             "!",

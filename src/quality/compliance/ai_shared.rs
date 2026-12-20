@@ -301,7 +301,7 @@ mod tests {
             name: None,
             purl: None,
         });
-        model.ml_model = Some(ml);
+        model.ml_model = Some(Box::new(ml));
         let model_id = model.canonical_id.clone();
         add(&mut sbom, model);
         assert!(declares_training_datasets(
@@ -330,7 +330,7 @@ mod tests {
         let mut sbom = NormalizedSbom::default();
         let mut app = component("sentiment-model");
         app.component_type = ComponentType::Application;
-        app.ml_model = Some(MlModelInfo::default());
+        app.ml_model = Some(Box::new(MlModelInfo::default()));
         add(&mut sbom, app);
 
         let scope = ai_bom_scope(&sbom);

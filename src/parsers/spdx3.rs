@@ -785,7 +785,7 @@ impl Spdx3Parser {
                     .map(spdx3_metric_to_entry)
                     .collect();
 
-                comp.ml_model = Some(crate::model::MlModelInfo {
+                comp.ml_model = Some(Box::new(crate::model::MlModelInfo {
                     // ai_typeOfModel is a free-string list; treat the first as the
                     // family (cross-format approximation — see metadata.rs docs).
                     architecture_family: pkg
@@ -807,7 +807,7 @@ impl Spdx3Parser {
                     // training_datasets are linked via TRAINED_ON relationships in
                     // SPDX (populated in process_relationship), not an inline field.
                     ..Default::default()
-                });
+                }));
             }
             PackageKind::Dataset => {
                 comp.component_type = ComponentType::Data;

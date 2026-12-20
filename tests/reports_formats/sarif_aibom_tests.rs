@@ -39,7 +39,7 @@ fn ml_component(configure: impl FnOnce(&mut MlModelInfo, &mut Component)) -> Com
     component.component_type = ComponentType::MachineLearningModel;
     let mut ml = MlModelInfo::default();
     configure(&mut ml, &mut component);
-    component.ml_model = Some(ml);
+    component.ml_model = Some(Box::new(ml));
     component
 }
 

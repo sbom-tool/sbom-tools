@@ -1045,7 +1045,7 @@ mod tests {
         let mut component = Component::new("bert-base".to_string(), "ml-model-1".to_string())
             .with_version("1.0.0".to_string());
         component.component_type = ComponentType::MachineLearningModel;
-        component.ml_model = Some(MlModelInfo {
+        component.ml_model = Some(Box::new(MlModelInfo {
             architecture_family: Some("transformer".to_string()),
             training_datasets: vec![crate::model::DatasetRef {
                 reference: None,
@@ -1056,7 +1056,7 @@ mod tests {
             model_card_url: Some("https://example.test/model-card".to_string()),
             limitations: Some("Only validated for English text".to_string()),
             ..MlModelInfo::default()
-        });
+        }));
         // A weight hash satisfies the AI-010 integrity check.
         component.hashes.push(crate::model::Hash::new(
             crate::model::HashAlgorithm::Sha256,

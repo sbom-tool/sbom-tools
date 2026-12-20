@@ -792,7 +792,7 @@ impl CycloneDxParser {
                 }
             }
 
-            comp.ml_model = Some(ml_info);
+            comp.ml_model = Some(Box::new(ml_info));
         }
 
         // Set dataset metadata (CycloneDX 1.5+). Per spec `component.data` is an array of
@@ -825,7 +825,7 @@ impl CycloneDxParser {
 
         // Set cryptographic properties (1.6+)
         if let Some(cdx_crypto) = &cdx.crypto_properties {
-            comp.crypto_properties = Some(Self::convert_crypto_properties(cdx_crypto));
+            comp.crypto_properties = Some(Box::new(Self::convert_crypto_properties(cdx_crypto)));
         }
 
         comp.calculate_content_hash();

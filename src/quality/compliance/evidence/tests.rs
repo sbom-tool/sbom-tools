@@ -1792,13 +1792,13 @@ fn a_component_is_classified_once_as_the_crypto_checks_classify_it() {
     };
     let mut aes = component("AES-GCM");
     aes.component_type = ComponentType::Cryptographic;
-    aes.crypto_properties = Some(
+    aes.crypto_properties = Some(Box::new(
         CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(
             AlgorithmProperties::new(CryptoPrimitive::Ae)
                 .with_algorithm_family("AES".to_string())
                 .with_classical_security_level(256),
         ),
-    );
+    ));
     // A component without crypto properties is classified by its name, as
     // the target of a crypto reference is.
     let sbom = sbom_of(vec![
@@ -1848,7 +1848,7 @@ fn the_ai_scope_lists_models_datasets_and_suspects_by_position() {
     let lib = typed("lib", ComponentType::Library);
     let model = typed("model", ComponentType::MachineLearningModel);
     let mut described = typed("described", ComponentType::Application);
-    described.ml_model = Some(MlModelInfo::default());
+    described.ml_model = Some(Box::new(MlModelInfo::default()));
     let mut dataset = typed("dataset", ComponentType::Data);
     dataset.dataset = Some(DatasetInfo::default());
     // A model with dataset evidence is in both lists and counts once.
@@ -1897,14 +1897,14 @@ fn a_model_declares_training_datasets_in_its_card_or_by_nesting_one() {
     let depending = typed("depending", ComponentType::MachineLearningModel);
     let config_only = typed("config-only", ComponentType::MachineLearningModel);
     let mut carded = typed("carded", ComponentType::MachineLearningModel);
-    carded.ml_model = Some(MlModelInfo {
+    carded.ml_model = Some(Box::new(MlModelInfo {
         training_datasets: vec![DatasetRef {
             reference: Some("ds".to_string()),
             name: None,
             purl: None,
         }],
         ..MlModelInfo::default()
-    });
+    }));
     let mut data = typed("data", ComponentType::Data);
     data.dataset = Some(DatasetInfo::default());
     let config = typed("config", ComponentType::Data);
@@ -1933,7 +1933,7 @@ fn each_ai_profile_keeps_its_own_documentation_reading() {
     let model = |name: &str, ml: MlModelInfo| {
         let mut c = component(name);
         c.component_type = ComponentType::MachineLearningModel;
-        c.ml_model = Some(ml);
+        c.ml_model = Some(Box::new(ml));
         c
     };
     let ethics = model(
@@ -3168,7 +3168,7 @@ fn crypto_facts_agree_with_the_classifier_and_the_index_on_every_fixture() {
             assert_eq!(view.classical_bits(), classical_bits_of(comp), "{at}");
             assert_eq!(
                 view.crypto_properties().map(std::ptr::from_ref),
-                comp.crypto_properties.as_ref().map(std::ptr::from_ref),
+                comp.crypto_properties.as_deref().map(std::ptr::from_ref),
                 "{at}"
             );
         }

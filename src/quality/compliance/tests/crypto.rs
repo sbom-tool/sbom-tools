@@ -18,8 +18,9 @@ fn make_crypto_sbom(algos: &[(&str, &str, Option<&str>, Option<u8>)]) -> Normali
         if let Some(level) = ql {
             algo = algo.with_nist_quantum_security_level(*level);
         }
-        c.crypto_properties =
-            Some(CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(algo));
+        c.crypto_properties = Some(Box::new(
+            CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(algo),
+        ));
         sbom.add_component(c);
     }
     sbom
@@ -304,19 +305,19 @@ fn cnsa2_classifies_without_algorithm_family() {
     // RSA via OID only.
     let mut rsa = crate::model::Component::new("RSA-2048".into(), "algo-1".into());
     rsa.component_type = ComponentType::Cryptographic;
-    rsa.crypto_properties = Some(
+    rsa.crypto_properties = Some(Box::new(
         CryptoProperties::new(CryptoAssetType::Algorithm)
             .with_oid("1.2.840.113549.1.1.1".into())
             .with_algorithm_properties(AlgorithmProperties::new(CryptoPrimitive::Pke)),
-    );
+    ));
     sbom.add_component(rsa);
     // AES-128 via name only.
     let mut aes = crate::model::Component::new("AES-128-CBC".into(), "algo-2".into());
     aes.component_type = ComponentType::Cryptographic;
-    aes.crypto_properties = Some(
+    aes.crypto_properties = Some(Box::new(
         CryptoProperties::new(CryptoAssetType::Algorithm)
             .with_algorithm_properties(AlgorithmProperties::new(CryptoPrimitive::BlockCipher)),
-    );
+    ));
     sbom.add_component(aes);
 
     let result = checker(ComplianceLevel::Cnsa2).check(&sbom);
@@ -379,7 +380,7 @@ fn make_protocol_sbom(version: &str, suite_name: &str, suite_algos: &[&str]) -> 
     let mut sbom = NormalizedSbom::default();
     let mut c = crate::model::Component::new("tls-endpoint".into(), "proto-1".into());
     c.component_type = ComponentType::Cryptographic;
-    c.crypto_properties = Some(
+    c.crypto_properties = Some(Box::new(
         CryptoProperties::new(CryptoAssetType::Protocol).with_protocol_properties(
             ProtocolProperties::new(ProtocolType::Tls)
                 .with_version(version.to_string())
@@ -389,7 +390,7 @@ fn make_protocol_sbom(version: &str, suite_name: &str, suite_algos: &[&str]) -> 
                     ..CipherSuite::default()
                 }]),
         ),
-    );
+    ));
     sbom.add_component(c);
     sbom
 }
@@ -498,11 +499,11 @@ fn protocol_resolves_cipher_suite_algorithm_refs() {
     let mut sbom = make_protocol_sbom("1.3", "OPAQUE_SUITE_1", &["suite-algo-7"]);
     let mut rsa = crate::model::Component::new("legacy-kx".into(), "suite-algo-7".into());
     rsa.component_type = ComponentType::Cryptographic;
-    rsa.crypto_properties = Some(
+    rsa.crypto_properties = Some(Box::new(
         CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(
             AlgorithmProperties::new(CryptoPrimitive::Pke).with_algorithm_family("RSA".into()),
         ),
-    );
+    ));
     sbom.add_component(rsa);
 
     let cnsa = checker(ComplianceLevel::Cnsa2).check(&sbom);
@@ -527,21 +528,21 @@ fn make_cert_sbom(sig_ref: &str, algo_family: Option<&str>) -> NormalizedSbom {
     if let Some(family) = algo_family {
         let mut algo = crate::model::Component::new("sig-algorithm".into(), sig_ref.into());
         algo.component_type = ComponentType::Cryptographic;
-        algo.crypto_properties = Some(
+        algo.crypto_properties = Some(Box::new(
             CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(
                 AlgorithmProperties::new(CryptoPrimitive::Signature)
                     .with_algorithm_family(family.to_string()),
             ),
-        );
+        ));
         sbom.add_component(algo);
     }
     let mut cert = crate::model::Component::new("server-cert".into(), "cert-1".into());
     cert.component_type = ComponentType::Cryptographic;
-    cert.crypto_properties = Some(
+    cert.crypto_properties = Some(Box::new(
         CryptoProperties::new(CryptoAssetType::Certificate).with_certificate_properties(
             CertificateProperties::new().with_signature_algorithm_ref(sig_ref.to_string()),
         ),
-    );
+    ));
     sbom.add_component(cert);
     sbom
 }
@@ -613,12 +614,12 @@ fn cnsa2_key_material_alone_does_not_satisfy_inventory_gate() {
     let mut sbom = NormalizedSbom::default();
     let mut key = crate::model::Component::new("some-key".into(), "key-1".into());
     key.component_type = ComponentType::Cryptographic;
-    key.crypto_properties = Some(
+    key.crypto_properties = Some(Box::new(
         CryptoProperties::new(CryptoAssetType::RelatedCryptoMaterial)
             .with_related_crypto_material_properties(
                 RelatedCryptoMaterialProperties::new(CryptoMaterialType::PublicKey).with_size(2048),
             ),
-    );
+    ));
     sbom.add_component(key);
 
     let result = checker(ComplianceLevel::Cnsa2).check(&sbom);
@@ -727,10 +728,10 @@ fn name_fallback_reports_most_severe_token() {
         let mut sbom = NormalizedSbom::default();
         let mut c = crate::model::Component::new(name.into(), "algo-1".into());
         c.component_type = ComponentType::Cryptographic;
-        c.crypto_properties = Some(
+        c.crypto_properties = Some(Box::new(
             CryptoProperties::new(CryptoAssetType::Algorithm)
                 .with_algorithm_properties(AlgorithmProperties::new(CryptoPrimitive::Signature)),
-        );
+        ));
         sbom.add_component(c);
 
         let cnsa = checker(ComplianceLevel::Cnsa2).check(&sbom);
@@ -816,10 +817,10 @@ fn protocol_without_evidence_is_flagged_by_both_standards() {
     let mut sbom = NormalizedSbom::default();
     let mut c = crate::model::Component::new("ssh-endpoint".into(), "proto-1".into());
     c.component_type = ComponentType::Cryptographic;
-    c.crypto_properties = Some(
+    c.crypto_properties = Some(Box::new(
         CryptoProperties::new(CryptoAssetType::Protocol)
             .with_protocol_properties(ProtocolProperties::new(ProtocolType::Ssh)),
-    );
+    ));
     sbom.add_component(c);
 
     for (level, rule, severity) in [
@@ -877,7 +878,7 @@ fn ikev2_opaque_transform_refs_are_flagged_by_both_standards() {
     let mut sbom = NormalizedSbom::default();
     let mut c = crate::model::Component::new("ipsec-tunnel".into(), "proto-1".into());
     c.component_type = ComponentType::Cryptographic;
-    c.crypto_properties = Some(
+    c.crypto_properties = Some(Box::new(
         CryptoProperties::new(CryptoAssetType::Protocol).with_protocol_properties(
             ProtocolProperties::new(ProtocolType::Ikev2).with_ikev2_transform_types(
                 Ikev2TransformTypes {
@@ -890,7 +891,7 @@ fn ikev2_opaque_transform_refs_are_flagged_by_both_standards() {
                 },
             ),
         ),
-    );
+    ));
     sbom.add_component(c);
 
     for (level, rule, severity) in [
@@ -995,24 +996,24 @@ fn protocol_ref_resolution_keeps_declared_security_level() {
         let mut sbom = NormalizedSbom::default();
         let mut aes = crate::model::Component::new("aes-gcm-cipher".into(), "algo-aes".into());
         aes.component_type = ComponentType::Cryptographic;
-        aes.crypto_properties = Some(
+        aes.crypto_properties = Some(Box::new(
             CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(
                 AlgorithmProperties::new(CryptoPrimitive::Ae)
                     .with_algorithm_family("AES".into())
                     .with_classical_security_level(classical_level)
                     .with_nist_quantum_security_level(5),
             ),
-        );
+        ));
         sbom.add_component(aes);
         let mut proto = crate::model::Component::new("tls-endpoint".into(), "proto-1".into());
         proto.component_type = ComponentType::Cryptographic;
-        proto.crypto_properties = Some(
+        proto.crypto_properties = Some(Box::new(
             CryptoProperties::new(CryptoAssetType::Protocol).with_protocol_properties(
                 ProtocolProperties::new(ProtocolType::Tls)
                     .with_version("1.3".into())
                     .with_crypto_ref_array(vec!["algo-aes".into()]),
             ),
-        );
+        ));
         sbom.add_component(proto);
         sbom
     };

@@ -1593,13 +1593,13 @@ mod tests {
         // Add a weak crypto component (MD5 algorithm)
         let mut comp = Component::new("MD5".to_string(), "md5-ref".to_string());
         comp.component_type = ComponentType::Cryptographic;
-        comp.crypto_properties = Some(
+        comp.crypto_properties = Some(Box::new(
             CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(
                 AlgorithmProperties::new(CryptoPrimitive::Hash)
                     .with_algorithm_family("MD5".to_string())
                     .with_nist_quantum_security_level(0),
             ),
-        );
+        ));
         sbom.components
             .insert(CanonicalId::from_name_version("md5", None), comp);
 
@@ -1627,7 +1627,9 @@ mod tests {
         let mut sbom = NormalizedSbom::default();
         let mut comp = Component::new("tls-cert".to_string(), "cert-ref".to_string());
         comp.component_type = ComponentType::Cryptographic;
-        comp.crypto_properties = Some(CryptoProperties::new(CryptoAssetType::Certificate));
+        comp.crypto_properties = Some(Box::new(CryptoProperties::new(
+            CryptoAssetType::Certificate,
+        )));
         sbom.components
             .insert(CanonicalId::from_name_version("tls-cert", None), comp);
 
@@ -1696,7 +1698,7 @@ mod tests {
         let mut component =
             Component::new(name.to_string(), bom_ref.to_string()).with_version("1.0.0".to_string());
         component.component_type = ComponentType::MachineLearningModel;
-        component.ml_model = Some(ml);
+        component.ml_model = Some(Box::new(ml));
         component.extensions.raw = Some(raw);
         component
     }
@@ -1724,7 +1726,7 @@ mod tests {
         let mut component = Component::new("sentiment-model".to_string(), "ml-1".to_string())
             .with_version("1.0.0".to_string());
         component.component_type = ComponentType::Application;
-        component.ml_model = Some(MlModelInfo::default());
+        component.ml_model = Some(Box::new(MlModelInfo::default()));
         sbom.add_component(component);
 
         let report = QualityScorer::new(ScoringProfile::AiReadiness).score(&sbom);

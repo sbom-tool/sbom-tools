@@ -1244,7 +1244,7 @@ mod tests {
                     .with_nist_quantum_security_level(level),
             );
         }
-        c.crypto_properties = Some(props);
+        c.crypto_properties = Some(Box::new(props));
         c
     }
 

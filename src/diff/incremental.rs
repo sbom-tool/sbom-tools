@@ -1736,27 +1736,27 @@ mod tests {
         use crate::model::{DatasetRef, MetricEntry, MlModelInfo};
         let with_training = {
             let mut c = rich_comp("m", "1.0.0");
-            c.ml_model = Some(MlModelInfo {
+            c.ml_model = Some(Box::new(MlModelInfo {
                 training_datasets: vec![DatasetRef {
                     reference: Some("a".to_string()),
                     name: None,
                     purl: None,
                 }],
                 ..MlModelInfo::default()
-            });
+            }));
             c.calculate_content_hash();
             c
         };
         let with_metric = {
             let mut c = rich_comp("m", "1.0.0");
-            c.ml_model = Some(MlModelInfo {
+            c.ml_model = Some(Box::new(MlModelInfo {
                 performance_metrics: vec![MetricEntry {
                     metric_type: Some("a".to_string()),
                     value: None,
                     slice: None,
                 }],
                 ..MlModelInfo::default()
-            });
+            }));
             c.calculate_content_hash();
             c
         };

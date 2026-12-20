@@ -764,7 +764,7 @@ mod tests {
             .with_purl("pkg:huggingface/google-bert/bert-base-uncased@1.0.0".to_string())
             .with_version("1.0.0".to_string());
         model.component_type = ComponentType::MachineLearningModel;
-        model.ml_model = Some(MlModelInfo::default());
+        model.ml_model = Some(Box::new(MlModelInfo::default()));
 
         let mut sbom = NormalizedSbom::default();
         sbom.add_component(model);

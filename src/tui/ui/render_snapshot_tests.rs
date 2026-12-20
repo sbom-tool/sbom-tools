@@ -571,7 +571,7 @@ mod diff_alignment {
             .with_version("1.0.0".to_string());
         model.component_type = ComponentType::MachineLearningModel;
         // Bare ML metadata: Annex IV documentation gaps are present.
-        model.ml_model = Some(MlModelInfo::default());
+        model.ml_model = Some(Box::new(MlModelInfo::default()));
         sbom.components.insert(model.canonical_id.clone(), model);
         sbom
     }
@@ -676,17 +676,17 @@ mod diff_alignment {
         let mut old = Component::new("model-a".to_string(), "model-a".to_string())
             .with_version("1.0.0".to_string());
         old.component_type = ComponentType::MachineLearningModel;
-        old.ml_model = Some(MlModelInfo {
+        old.ml_model = Some(Box::new(MlModelInfo {
             training_datasets: vec![DatasetRef {
                 reference: Some("dataset-1".to_string()),
                 name: Some("reviews".to_string()),
                 purl: None,
             }],
             ..MlModelInfo::default()
-        });
+        }));
 
         let mut new = old.clone();
-        new.ml_model = Some(MlModelInfo::default());
+        new.ml_model = Some(Box::new(MlModelInfo::default()));
 
         let mut change = crate::diff::ComponentChange::modified(&old, &new, Vec::new(), 0);
         change.field_changes = vec![FieldChange {
