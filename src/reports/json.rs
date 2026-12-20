@@ -676,9 +676,11 @@ struct VulnerabilityView {
     /// KEV catalog metadata (due date, ransomware flag, ...).
     #[serde(skip_serializing_if = "Option::is_none")]
     kev_info: Option<KevInfoView>,
-    /// VEX status when an applicable VEX statement is attached.
+    /// VEX status when an applicable VEX statement is attached: the object
+    /// the normalized model has (`status`, `justification`,
+    /// `action_statement`, `impact_statement`, `responses`, `detail`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    vex_status: Option<String>,
+    vex_status: Option<crate::model::VexStatus>,
     /// Short description, when supplied by the source.
     #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<String>,
@@ -723,7 +725,7 @@ impl From<&VulnerabilityRef> for VulnerabilityView {
                 due_date: rfc3339(k.due_date),
                 known_ransomware_use: k.known_ransomware_use,
             }),
-            vex_status: v.vex_status.as_ref().map(|s| format!("{s:?}")),
+            vex_status: v.vex_status.clone(),
             description: v.description.clone(),
             published: v.published.map(rfc3339),
             modified: v.modified.map(rfc3339),

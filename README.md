@@ -927,7 +927,10 @@ Which JSON payloads are a compatibility contract, and how firm it is
 - **`view -o json` is a projection, not the normalized model.** It emits a
   `summary` block plus, per component, `name`, `version`, `ecosystem`,
   `licenses`, `supplier`, `dependency_kind`, `vulnerability_count`,
-  `vulnerabilities[]`, and optional EOL fields. Domain detail such as
+  `vulnerabilities[]`, and optional EOL fields. A vulnerability's
+  `vex_status` is the normalized model's object (`status`, `justification`,
+  `action_statement`, `impact_statement`, `responses`, `detail`), absent
+  when it has no VEX statement. Domain detail such as
   `crypto_properties`, `ml_model`, or `dataset` is **not** included.
 - **The full normalized document comes from `convert --to normalized`** (or
   the ABI / bindings `parse` calls — the two are byte-identical, pinned by
