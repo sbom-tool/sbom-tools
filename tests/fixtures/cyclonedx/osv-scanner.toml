@@ -1,5 +1,8 @@
 # These are SBOM test fixtures, not actual dependencies.
-# Ignore all non-Rust ecosystem packages found by osv-scanner.
+# Ignore every package osv-scanner finds in them: the crate's real
+# dependencies are in the Cargo.lock files, which no config here covers.
+# osv-scanner reads the config next to the file it scans, so each fixture
+# directory needs its own copy.
 
 [[PackageOverrides]]
 ecosystem = "npm"
@@ -33,5 +36,10 @@ reason = "SBOM test fixture data, not actual dependencies"
 
 [[PackageOverrides]]
 ecosystem = "NuGet"
+ignore = true
+reason = "SBOM test fixture data, not actual dependencies"
+
+[[PackageOverrides]]
+ecosystem = "crates.io"
 ignore = true
 reason = "SBOM test fixture data, not actual dependencies"
