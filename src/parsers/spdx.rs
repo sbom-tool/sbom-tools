@@ -423,6 +423,14 @@ impl SpdxParser {
             })
             .collect();
 
+        // The map of components grows once, not by doubling as they arrive:
+        // a doubling holds the old and the new table at once.
+        sbom.components.reserve(
+            spdx.packages.as_ref().map_or(0, Vec::len)
+                + spdx.files.as_ref().map_or(0, Vec::len)
+                + spdx.snippets.as_ref().map_or(0, Vec::len),
+        );
+
         // Convert packages to components
         let mut package_ids: HashSet<String> = HashSet::new();
         if let Some(packages) = &spdx.packages {
@@ -908,7 +916,9 @@ impl SpdxParser {
         comp.description = pkg.description.clone().or_else(|| pkg.summary.clone());
         comp.copyright.clone_from(&pkg.copyright_text);
 
-        comp.calculate_content_hash();
+        // The content hash is computed when the document is complete
+        // (`refresh_content_hashes`): vulnerabilities, scopes and licences
+        // stated elsewhere in it are part of what is hashed.
         comp
     }
 
@@ -935,7 +945,9 @@ impl SpdxParser {
         }
         comp.copyright.clone_from(&file.copyright_text);
 
-        comp.calculate_content_hash();
+        // The content hash is computed when the document is complete
+        // (`refresh_content_hashes`): vulnerabilities, scopes and licences
+        // stated elsewhere in it are part of what is hashed.
         comp
     }
 
@@ -963,7 +975,9 @@ impl SpdxParser {
         }
         comp.copyright.clone_from(&snippet.copyright_text);
 
-        comp.calculate_content_hash();
+        // The content hash is computed when the document is complete
+        // (`refresh_content_hashes`): vulnerabilities, scopes and licences
+        // stated elsewhere in it are part of what is hashed.
         comp
     }
 }

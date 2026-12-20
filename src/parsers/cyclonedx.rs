@@ -828,7 +828,9 @@ impl CycloneDxParser {
             comp.crypto_properties = Some(Box::new(Self::convert_crypto_properties(cdx_crypto)));
         }
 
-        comp.calculate_content_hash();
+        // The content hash is computed when the document is complete
+        // (`refresh_content_hashes`): vulnerabilities, scopes and licences
+        // stated elsewhere in it are part of what is hashed.
         comp
     }
 
@@ -1271,7 +1273,9 @@ impl CycloneDxParser {
             }
         }
 
-        comp.calculate_content_hash();
+        // The content hash is computed when the document is complete
+        // (`refresh_content_hashes`): vulnerabilities, scopes and licences
+        // stated elsewhere in it are part of what is hashed.
         comp
     }
 

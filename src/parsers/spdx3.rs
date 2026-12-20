@@ -324,6 +324,11 @@ impl Spdx3Parser {
         // Convert packages to components
         let mut id_map: HashMap<String, CanonicalId> = HashMap::new();
 
+        // The map of components grows once, not by doubling as they arrive:
+        // a doubling holds the old and the new table at once.
+        sbom.components
+            .reserve(packages.len() + files.len() + snippets.len());
+
         for (pkg, kind) in &packages {
             let mut comp = self.convert_package(pkg, *kind, &agent_map);
             let spdx_id = pkg.spdx_id.clone().unwrap_or_else(|| comp.name.clone());
@@ -855,7 +860,9 @@ impl Spdx3Parser {
             PackageKind::Software => {}
         }
 
-        comp.calculate_content_hash();
+        // The content hash is computed when the document is complete
+        // (`refresh_content_hashes`): vulnerabilities, scopes and licences
+        // stated elsewhere in it are part of what is hashed.
         comp
     }
 
@@ -882,7 +889,9 @@ impl Spdx3Parser {
         comp.copyright.clone_from(&file.copyright_text);
         comp.description.clone_from(&file.description);
 
-        comp.calculate_content_hash();
+        // The content hash is computed when the document is complete
+        // (`refresh_content_hashes`): vulnerabilities, scopes and licences
+        // stated elsewhere in it are part of what is hashed.
         comp
     }
 
@@ -920,7 +929,9 @@ impl Spdx3Parser {
 
         comp.copyright.clone_from(&snippet.copyright_text);
 
-        comp.calculate_content_hash();
+        // The content hash is computed when the document is complete
+        // (`refresh_content_hashes`): vulnerabilities, scopes and licences
+        // stated elsewhere in it are part of what is hashed.
         comp
     }
 
