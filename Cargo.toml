@@ -33,10 +33,31 @@ readme = "README.md"
 repository = "https://github.com/sbom-tool/sbom-tools"
 keywords = ["sbom", "cyclonedx", "spdx", "diff", "security"]
 categories = ["command-line-utilities", "development-tools", "security"]
-# Keep multi-MB test fixtures out of the published crate (only used by ignored,
-# locally-run integration tests). Wildcards match the large generated SBOM.
+# Exclude non-runtime repository assets (tests, fixtures, screenshots, FFI
+# bindings, CI workflows, docs) from the published crates.io archive.
 exclude = [
-    "tests/fixtures/cyclonedx/sbom-cyclone-dx-json-*.json",
+    ".github/**",
+    "ARCHITECTURE.md",
+    "CODE_OF_CONDUCT.md",
+    "CONTRIBUTING.md",
+    "GOVERNANCE.md",
+    "RELEASE_NOTES_*.md",
+    "SECURITY.md",
+    "assets/**",
+    "benches/**",
+    "bindings/**",
+    "clippy.toml",
+    "deny.toml",
+    "docs/**",
+    "examples/**",
+    "fuzz/**",
+    "justfile",
+    "osv-scanner.toml",
+    "rust-toolchain.toml",
+    "scripts/**",
+    "src/tui/ui/snapshots/**",
+    "src/tui/view/ui/snapshots/**",
+    "tests/**",
 ]
 
 [lib]
@@ -99,20 +120,22 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 indexmap = { version = "2.14", features = ["serde"] }
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 dirs = "7.0.0"
-unicode-width = "0.2"
-schemars = "1.2"
+unicode-width = { version = "0.2", optional = true }
+schemars = { version = "1.2", optional = true }
 jiff = { version = "1", features = ["serde"] }
 
 [features]
 default = ["enrichment", "cli", "tui"]
 enrichment = ["dep:reqwest", "dep:flate2"]
+# JSON Schema generation for `.sbom-tools.yaml` (`config-schema` subcommand).
+schema = ["dep:schemars"]
 # Interactive terminal UI (ratatui + crossterm). ~60K LOC of render/event code.
-tui = ["dep:ratatui", "dep:crossterm"]
+tui = ["dep:ratatui", "dep:crossterm", "dep:unicode-width"]
 # Command handlers + binary support. The `cli` module calls into `crate::tui`,
 # and `watch` calls into `crate::cli`, so `cli` pulls in `tui`. `clap_complete`/
-# `clap_mangen` (shell completions, man page) and `ctrlc` (watch signal handling)
-# are only ever reached through `cli`.
-cli = ["tui", "dep:clap_complete", "dep:clap_mangen", "dep:ctrlc"]
+# `clap_mangen` (shell completions, man page), `schema` (`config-schema`), and
+# `ctrlc` (watch signal handling) are only ever reached through `cli`.
+cli = ["tui", "schema", "dep:clap_complete", "dep:clap_mangen", "dep:ctrlc"]
 ffi = []
 
 [dev-dependencies]

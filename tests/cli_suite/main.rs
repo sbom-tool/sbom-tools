@@ -1,0 +1,15 @@
+//! Consolidated integration test harness: `cli_suite`.
+
+#[path = "../common/json_schema.rs"]
+mod json_schema;
+
+mod cli_contract_tests;
+mod cli_standard_alias_tests;
+mod config_flag_tests;
+mod json_view_vulnerabilities_tests;
+mod multi_flag_tests;
+mod query_tests;
+mod showcase_cli_tests;
+mod stdin_input_tests;
+mod vex_tests;
+mod watch_tests;

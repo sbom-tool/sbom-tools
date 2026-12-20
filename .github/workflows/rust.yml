@@ -65,6 +65,7 @@ jobs:
           RUSTFLAGS: "-D warnings"
         run: |
           cargo check --locked --no-default-features
+          cargo check --locked --no-default-features --features schema
           cargo check --locked --no-default-features --features tui
           cargo check --locked --no-default-features --features cli
           cargo check --locked --no-default-features --features enrichment
