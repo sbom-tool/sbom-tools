@@ -65,12 +65,9 @@ as_of: 2026-10-12T00:00:00Z
   E SBOM-EO14028-SUPPLIER  - (2/2)
   W SBOM-EO14028-DISCLOSURE  -
   W SBOM-EO14028-INTEGRITY  - (1/2)
-[Cnsa2] NON-COMPLIANT · E8 W0 I0
+[Cnsa2] NON-COMPLIANT · E5 W0 I0
   E SBOM-CNSA2-ALG-003  crypto/algorithm/ml-kem-768
   E SBOM-CNSA2-ALG-004  crypto/algorithm/ml-dsa-65
-  E SBOM-CNSA2-ALG-007  crypto/algorithm/ml-dsa-65
-  E SBOM-CNSA2-ALG-007  crypto/algorithm/ml-kem-768
-  E SBOM-CNSA2-ALG-007  crypto/algorithm/slh-dsa-shake-128f
   E SBOM-CNSA2-ALG-008  crypto/algorithm/sha3-256
   E SBOM-CNSA2-ALG-008  crypto/algorithm/slh-dsa-sha2-256s
   E SBOM-CNSA2-ALG-008  crypto/algorithm/slh-dsa-shake-128f

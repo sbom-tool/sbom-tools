@@ -42,10 +42,11 @@ use super::evidence::ComponentView;
 use super::pqc_calendar::{CalendarVerdict, PkUse};
 use super::*;
 use crate::model::{
-    AlgorithmClass, AlgorithmClassification, AlgorithmProperties, CertificateProperties,
-    CipherSuite, Component, CryptoAssetType, CryptoPrimitive, CryptoProperties, HybridParts,
-    Ikev2Transform, Ikev2TransformKind, Ikev2TransformTypes, PqcKind, ProtocolProperties,
-    ProtocolType, TlsRegistryEntry, classify_algorithm, classify_algorithm_names,
+    AlgorithmClass, AlgorithmClassification, AlgorithmIdentity, AlgorithmProperties,
+    AlgorithmVariant, CertificateProperties, CipherSuite, Component, CryptoAssetType,
+    CryptoPrimitive, CryptoProperties, HybridParts, Ikev2Transform, Ikev2TransformKind,
+    Ikev2TransformTypes, ParameterSetStatus, PqcKind, ProtocolProperties, ProtocolType,
+    TlsRegistryEntry, classify_algorithm, classify_algorithm_identity, classify_algorithm_names,
     classify_algorithm_names_guarded, ikev2_key_exchange_group, is_tls_grease, tls_named_group,
     tls_signature_scheme, worst_classification,
 };
@@ -65,27 +66,56 @@ enum CnsaVerdict {
     Unknown,
 }
 
-/// Classify the algorithm identity of a crypto-asset component.
+/// The algorithm identity of a crypto-asset component: its classification,
+/// and the contradiction between the fields that name it, if any.
 ///
 /// A declared hybrid combiner (`primitive: combiner`) whose identity names
 /// no hybrid takes the one its name names, when the two agree: the family
 /// "Hybrid-KEM" (no CycloneDX family) or "ML-KEM" (one of its parts) with
 /// the name "X25519-ML-KEM-768" is that hybrid. A declared part keeps its
-/// declared parameter set, as a declared family always does.
-pub(crate) fn classify_crypto_component(comp: &Component) -> AlgorithmClassification {
+/// declared parameter set, as a declared family always does. A combiner
+/// names its parts in several fields by design, so it carries no
+/// contradiction.
+pub(crate) fn crypto_component_identity(comp: &Component) -> AlgorithmIdentity {
     let cp = comp.crypto_properties.as_ref();
     let algo = cp.and_then(|c| c.algorithm_properties.as_ref());
-    let cls = classify_algorithm(
+    let identity = classify_algorithm_identity(
         algo.and_then(|a| a.algorithm_family.as_deref()),
         Some(&comp.name),
         cp.and_then(|c| c.oid.as_deref()),
         algo.and_then(|a| a.parameter_set_identifier.as_deref()),
         algo.and_then(|a| a.elliptic_curve.as_deref()),
     );
-    if cls.class == AlgorithmClass::Hybrid || !algo.is_some_and(AlgorithmProperties::is_hybrid_pqc)
-    {
-        return cls;
+    if !algo.is_some_and(AlgorithmProperties::is_hybrid_pqc) {
+        return identity;
     }
+    // A combiner is read by its most authoritative field: its family names
+    // one part and its name both, which is no contradiction.
+    let primary = match identity.conflict {
+        Some(conflict) => conflict
+            .readings
+            .into_iter()
+            .next()
+            .map_or(identity.classification, |(_, first)| first),
+        None => identity.classification,
+    };
+    let classification = if primary.class == AlgorithmClass::Hybrid {
+        primary
+    } else {
+        combiner_classification(comp, primary)
+    };
+    AlgorithmIdentity {
+        classification,
+        conflict: None,
+    }
+}
+
+/// The classification of a declared hybrid combiner whose identity names
+/// no hybrid: the hybrid its name names, when the two agree.
+fn combiner_classification(
+    comp: &Component,
+    cls: AlgorithmClassification,
+) -> AlgorithmClassification {
     let named = classify_algorithm_names_guarded(&comp.name)
         .into_iter()
         .find_map(|m| m.hybrid.map(|parts| *parts));
@@ -466,6 +496,41 @@ fn cnsa2_verdict(cls: &AlgorithmClassification, classical_bits: Option<u32>) -> 
                 cls.label()
             ),
         },
+        // The submission a standard replaced is not the standard: CNSA 2.0
+        // names ML-KEM (FIPS 203) and ML-DSA (FIPS 204), which do not
+        // interoperate with round-3 Kyber and Dilithium.
+        C::PostQuantum(kind @ (PqcKind::MlKem | PqcKind::MlDsa))
+            if cls.variant == Some(AlgorithmVariant::PreStandard) =>
+        {
+            let (rule_id, required) = if kind == PqcKind::MlKem {
+                ("SBOM-CNSA2-ALG-003", "ML-KEM-1024 (FIPS 203)")
+            } else {
+                ("SBOM-CNSA2-ALG-004", "ML-DSA-87 (FIPS 204)")
+            };
+            CnsaVerdict::NotApproved {
+                rule_id,
+                detail: format!(
+                    "uses {}, the submission the standard replaced (read as {}); CNSA 2.0 \
+                     requires {required}",
+                    cls.pre_standard_name()
+                        .unwrap_or("a pre-standard algorithm"),
+                    cls.label()
+                ),
+            }
+        }
+        // NSA's CNSA 2.0 certificate profile: "HashML-DSA is not permitted"
+        // (draft-jenkins-cnsa2-pkix-profile-05 §4); where hashing must
+        // happen elsewhere, the external-μ form of pure ML-DSA may be used.
+        C::PostQuantum(PqcKind::MlDsa) if cls.variant == Some(AlgorithmVariant::PreHash) => {
+            CnsaVerdict::NotApproved {
+                rule_id: "SBOM-CNSA2-ALG-004",
+                detail: format!(
+                    "uses {}, the pre-hash form of ML-DSA, which CNSA 2.0 does not permit; it \
+                     requires pure ML-DSA-87",
+                    cls.label()
+                ),
+            }
+        }
         C::PostQuantum(kind) => match kind {
             PqcKind::MlKem => match cls.parameter.as_deref() {
                 Some("1024") => CnsaVerdict::Approved,
@@ -493,9 +558,42 @@ fn cnsa2_verdict(cls: &AlgorithmClassification, classical_bits: Option<u32>) -> 
                         .to_string(),
                 },
             },
-            // SP 800-208 stateful hash-based signatures are CNSA 2.0 approved
-            // (the mandated firmware/software-signing algorithms).
-            PqcKind::Lms | PqcKind::Xmss | PqcKind::Hss => CnsaVerdict::Approved,
+            // The SP 800-208 single-tree schemes are CNSA 2.0 approved (the
+            // mandated firmware/software-signing algorithms), with any of
+            // the parameter sets SP 800-208 approves.
+            PqcKind::Lms | PqcKind::Xmss => match cls.parameter_set_status() {
+                ParameterSetStatus::NotDefined { defined } => CnsaVerdict::NotApproved {
+                    rule_id: "SBOM-CNSA2-ALG-004",
+                    detail: format!(
+                        "uses {}, which is no SP 800-208 parameter set ({defined})",
+                        cls.label()
+                    ),
+                },
+                ParameterSetStatus::Defined | ParameterSetStatus::Unchecked => {
+                    CnsaVerdict::Approved
+                }
+            },
+            // Not the multi-tree ones: NSA's CNSA 2.0 FAQ answers that "the
+            // multi-tree algorithms HSS and XMSSMT are not allowed" (as
+            // wolfSSL and Entrust quote it; the FAQ itself was not read).
+            PqcKind::Hss | PqcKind::XmssMt => {
+                let (single, one_level) = if kind == PqcKind::Hss {
+                    (
+                        "LMS",
+                        " (an HSS of one level is LMS, and is declared as LMS)",
+                    )
+                } else {
+                    ("XMSS", "")
+                };
+                CnsaVerdict::NotApproved {
+                    rule_id: "SBOM-CNSA2-ALG-004",
+                    detail: format!(
+                        "uses {}, the multi-tree form of {single}; of the SP 800-208 schemes \
+                         CNSA 2.0 allows the single-tree LMS and XMSS only{one_level}",
+                        cls.label()
+                    ),
+                }
+            }
             PqcKind::SlhDsa => CnsaVerdict::NotApproved {
                 rule_id: "SBOM-CNSA2-ALG-008",
                 detail: "uses SLH-DSA, which is NIST-approved (FIPS 205) but not part of \
@@ -583,6 +681,18 @@ fn cnsa2_hybrid_verdict(cls: &AlgorithmClassification, parts: &HybridParts) -> C
 /// Why a recognized post-quantum part keeps a hybrid off the CNSA 2.0
 /// allowlist.
 fn cnsa2_hybrid_pq_problem(pq: &AlgorithmClassification) -> String {
+    if let Some(submission) = pq.pre_standard_name() {
+        return format!(
+            "{submission} (read as {}) is the submission the standard replaced",
+            pq.label()
+        );
+    }
+    if pq.variant == Some(AlgorithmVariant::PreHash) {
+        return format!(
+            "{} is the pre-hash form, which CNSA 2.0 does not permit",
+            pq.label()
+        );
+    }
     let (required, family) = match pq.class {
         AlgorithmClass::PostQuantum(PqcKind::MlKem) => ("ML-KEM-1024", "ML-KEM"),
         AlgorithmClass::PostQuantum(PqcKind::MlDsa) => ("ML-DSA-87", "ML-DSA"),
@@ -1215,6 +1325,222 @@ fn cipher_suite_detail(suite: &CipherSuite) -> String {
     }
 }
 
+// ════════════════════════════════════════════════════════════════════
+// Declarations that contradict the algorithm
+// ════════════════════════════════════════════════════════════════════
+
+/// The NIST security category of a classified algorithm, where its
+/// standard states one for the parameter set: FIPS 203 §8 (ML-KEM),
+/// FIPS 204 Table 1 (ML-DSA), FIPS 205 Table 2 (SLH-DSA), and the AES key
+/// sizes that define categories 1, 3 and 5.
+fn security_category(cls: &AlgorithmClassification) -> Option<u8> {
+    use AlgorithmClass::PostQuantum as Pq;
+    let parameter = cls.parameter.as_deref()?;
+    match cls.class {
+        Pq(PqcKind::MlKem) => match parameter {
+            "512" => Some(1),
+            "768" => Some(3),
+            "1024" => Some(5),
+            _ => None,
+        },
+        Pq(PqcKind::MlDsa) => match parameter {
+            "44" => Some(2),
+            "65" => Some(3),
+            "87" => Some(5),
+            _ => None,
+        },
+        Pq(PqcKind::SlhDsa) if cls.parameter_set_status() == ParameterSetStatus::Defined => {
+            ["128", "192", "256"]
+                .iter()
+                .zip([1, 3, 5])
+                .find_map(|(bits, category)| parameter.contains(bits).then_some(category))
+        }
+        AlgorithmClass::Symmetric if cls.family.as_deref() == Some("AES") => match parameter {
+            "128" => Some(1),
+            "192" => Some(3),
+            "256" => Some(5),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// How a declared `nistQuantumSecurityLevel` contradicts the algorithm the
+/// asset is classified as, as a phrase that completes "… declares
+/// nistQuantumSecurityLevel N, but …"; `None` when the two can both be
+/// right, or the classification says nothing of the level.
+///
+/// The classification decides what the algorithm is; the declared level
+/// is a claim about it. A level that contradicts a classified algorithm is
+/// a faulty declaration, not a property of the algorithm: ML-KEM-1024
+/// declared at level 0 is not quantum-vulnerable, and RSA-2048 declared at
+/// level 5 is not quantum-safe. A PQ/T hybrid is read by its post-quantum
+/// part.
+///
+/// A post-quantum parameter set fixes its category, so a level that
+/// differs either way says the two fields describe different parameter
+/// sets. A symmetric cipher is held only to a level it does not reach, or
+/// to level 0: AES-256 is widely declared at level 1, which claims less
+/// than the cipher gives and misleads nobody.
+fn level_contradiction(cls: &AlgorithmClassification, declared: u8) -> Option<String> {
+    use AlgorithmClass as C;
+    let subject = pqc_subject(cls);
+    if let Some(category) = security_category(subject) {
+        let contradicts = if subject.class == C::Symmetric {
+            declared == 0 || declared > category
+        } else {
+            declared != category
+        };
+        return contradicts.then(|| format!("{} is security category {category}", subject.label()));
+    }
+    match subject.class {
+        C::PostQuantum(_) if declared == 0 => Some(format!(
+            "{} is a post-quantum algorithm, which level 0 (quantum-vulnerable) denies",
+            subject.label()
+        )),
+        C::Sha2 | C::Sha3 if declared == 0 && digest_bits(subject).is_some_and(|b| b >= 256) => {
+            Some(format!(
+                "{} is no quantum-vulnerable algorithm (level 0)",
+                subject.label()
+            ))
+        }
+        C::ClassicalQuantumVulnerable if declared > 0 => Some(format!(
+            "{} is quantum-vulnerable (level 0), whatever its key size",
+            subject.label()
+        )),
+        _ => None,
+    }
+}
+
+/// What a declared `primitive` contradicts in the algorithm, as a phrase
+/// that completes "… is declared as the primitive P, but …": a signature
+/// scheme declared as a KEM, a KEM or key agreement declared as a
+/// signature. Only the families that do one thing are judged; RSA, a bare
+/// curve and the symmetric primitives serve several uses.
+fn primitive_contradiction(
+    cls: &AlgorithmClassification,
+    primitive: &CryptoPrimitive,
+) -> Option<String> {
+    use CryptoPrimitive as P;
+    if cls.hybrid.is_some() || cls.construction.is_some() {
+        return None;
+    }
+    let family = cls.family.as_deref()?;
+    let signs = matches!(
+        family,
+        "ML-DSA"
+            | "SLH-DSA"
+            | "FN-DSA"
+            | "LMS"
+            | "HSS"
+            | "XMSS"
+            | "XMSS^MT"
+            | "ECDSA"
+            | "EDDSA"
+            | "ED25519"
+            | "ED448"
+            | "DSA"
+    );
+    let establishes = matches!(
+        family,
+        "ML-KEM" | "ECDH" | "X25519" | "X448" | "DH" | "MQV" | "ECMQV"
+    );
+    // What the declaration says the asset does.
+    let declared_signs = matches!(primitive, P::Signature);
+    let declared_establishes = matches!(primitive, P::Kem | P::KeyAgree | P::Pke);
+    let declared_symmetric = matches!(
+        primitive,
+        P::Ae | P::BlockCipher | P::StreamCipher | P::Hash | P::Mac | P::Xof
+    );
+    if signs && (declared_establishes || declared_symmetric) {
+        Some(format!("{} is a signature scheme", cls.label()))
+    } else if establishes && (declared_signs || declared_symmetric) {
+        Some(format!("{} is a key-establishment scheme", cls.label()))
+    } else {
+        None
+    }
+}
+
+/// A contradiction in how an algorithm asset identifies itself.
+struct Contradiction {
+    /// Whether the asset's fields name different algorithms, so that which
+    /// algorithm it is cannot be told; else the primitive alone is off.
+    which_algorithm: bool,
+    /// The contradiction, as a sentence without its subject.
+    sentence: String,
+    /// What was read, for the finding's `observed`.
+    observed: String,
+}
+
+/// The contradictions in how an algorithm asset identifies itself: the
+/// fields that name different algorithms, and a primitive the algorithm
+/// cannot be.
+fn identity_contradictions(
+    comp: &ComponentView<'_, '_>,
+    cp: &CryptoProperties,
+) -> Vec<Contradiction> {
+    let mut found = Vec::new();
+    if let Some(conflict) = comp.algorithm_conflict() {
+        // The most severe reading is judged; among readings of one
+        // severity, the one of the most authoritative field.
+        let judged = comp.algorithm();
+        let why = match conflict.readings.first() {
+            Some((source, first)) if first == judged => {
+                format!("as its {} names it", source.field())
+            }
+            _ => "the most severe of them".to_string(),
+        };
+        found.push(Contradiction {
+            which_algorithm: true,
+            sentence: format!(
+                "names different algorithms in its fields ({}); it is judged as {}, {why}",
+                conflict.describe(),
+                judged.label()
+            ),
+            observed: conflict.describe(),
+        });
+    }
+    if let Some(algo) = &cp.algorithm_properties
+        && let Some(but) = primitive_contradiction(comp.algorithm(), &algo.primitive)
+    {
+        found.push(Contradiction {
+            which_algorithm: false,
+            sentence: format!("is declared as the primitive {}, but {but}", algo.primitive),
+            observed: format!("{} as {}", comp.algorithm().label(), algo.primitive),
+        });
+    }
+    found
+}
+
+/// A finding on one algorithm asset, with the fields every such finding
+/// shares.
+fn algorithm_finding(
+    comp: &ComponentView<'_, '_>,
+    severity: ViolationSeverity,
+    rule_id: &'static str,
+    requirement: &str,
+    message: String,
+    observed_value: Option<String>,
+) -> Violation {
+    Violation {
+        severity,
+        category: ViolationCategory::CryptographyInfo,
+        message,
+        element: Some(comp.name().to_string()),
+        requirement: requirement.to_string(),
+        rule_id,
+        component_id: Some(comp.canonical_id().value().to_string()),
+        counts: None,
+        standard_refs: Cow::Borrowed(&[]),
+        remediation: None,
+        finding_detail: None,
+        severity_override: None,
+        deadline: None,
+        field: None,
+        observed: observed_value,
+    }
+}
+
 /// Finding details of the PROTO-002 findings that judge a protocol's IKEv2
 /// transforms and its crypto references as a whole (one each per protocol,
 /// beside one per cipher suite).
@@ -1390,11 +1716,22 @@ impl ComplianceChecker {
         }
     }
 
-    /// Evaluate a single algorithm asset against the CNSA 2.0 allowlist plus
-    /// the declared-quantum-level rules (ALG-006/ALG-007). Returns whether
-    /// the asset was judged — classified, or declared quantum-vulnerable —
-    /// which is what the CNSA2-000 inventory gate counts. Deadline mode
-    /// (`calendar`) dates a rejected CNSA 1.0 algorithm.
+    /// Evaluate a single algorithm asset against the CNSA 2.0 allowlist.
+    /// Returns whether the asset was judged — classified, or declared
+    /// quantum-vulnerable — which is what the CNSA2-000 inventory gate
+    /// counts. Deadline mode (`calendar`) dates a rejected CNSA 1.0
+    /// algorithm.
+    ///
+    /// The classification decides; what the asset declares beside it is
+    /// checked against it. A declared `nistQuantumSecurityLevel` that
+    /// contradicts the algorithm is a Warning (ALG-007), never a verdict:
+    /// CNSA 2.0 lists algorithms and parameter sets, not security
+    /// categories, and it approves every SP 800-208 parameter set of LMS
+    /// and XMSS, the 192-bit ones included. Only an asset that cannot be
+    /// classified is judged by its declaration: level 0 says it is
+    /// quantum-vulnerable (ALG-006). Fields that name different algorithms
+    /// leave open which one the asset is, so it cannot be shown to comply
+    /// (ALG-CONFLICT).
     fn check_cnsa2_algorithm(
         comp: &ComponentView<'_, '_>,
         cp: &CryptoProperties,
@@ -1402,84 +1739,12 @@ impl ComplianceChecker {
         violations: &mut Vec<Violation>,
     ) -> bool {
         let cls = comp.algorithm();
+        let algo = cp.algorithm_properties.as_ref();
+        let ql = algo.and_then(|a| a.nist_quantum_security_level);
+        let classical_bits = algo.and_then(|a| a.classical_security_level);
+        let declared_vulnerable = ql == Some(0);
 
-        // Declared-quantum-level rules. Symmetric/hash primitives are allowed
-        // at lower declared levels (Grover, not Shor).
-        if let Some(algo) = &cp.algorithm_properties
-            && let Some(ql) = algo.nist_quantum_security_level
-            && ql < 5
-        {
-            let is_symmetric_or_hash = matches!(
-                algo.primitive,
-                crate::model::CryptoPrimitive::Ae
-                    | crate::model::CryptoPrimitive::BlockCipher
-                    | crate::model::CryptoPrimitive::Hash
-                    | crate::model::CryptoPrimitive::Mac
-                    | crate::model::CryptoPrimitive::Kdf
-            );
-            if !is_symmetric_or_hash {
-                if ql == 0 {
-                    // Classified classical families already get the
-                    // family-based ALG-006 below — don't double-report.
-                    if cls.class != AlgorithmClass::ClassicalQuantumVulnerable {
-                        violations.push(Violation {
-                            severity: ViolationSeverity::Error,
-                            category: ViolationCategory::CryptographyInfo,
-                            message: format!(
-                                "'{}' is quantum-vulnerable (level {}), must migrate to PQC",
-                                comp.name(),
-                                ql
-                            ),
-                            element: Some(comp.name().to_string()),
-                            requirement: "CNSA 2.0 PQC Migration".to_string(),
-                            rule_id: "SBOM-CNSA2-ALG-006",
-                            component_id: Some(comp.canonical_id().value().to_string()),
-                            counts: None,
-                            standard_refs: Cow::Borrowed(&[]),
-                            remediation: None,
-                            finding_detail: None,
-                            severity_override: None,
-                            deadline: None,
-                            field: None,
-                            observed: None,
-                        });
-                    }
-                } else {
-                    violations.push(Violation {
-                        severity: ViolationSeverity::Error,
-                        category: ViolationCategory::CryptographyInfo,
-                        message: format!(
-                            "'{}' quantum level {} < 5, CNSA 2.0 requires Level 5",
-                            comp.name(),
-                            ql
-                        ),
-                        element: Some(comp.name().to_string()),
-                        requirement: "CNSA 2.0 Level 5".to_string(),
-                        rule_id: "SBOM-CNSA2-ALG-007",
-                        component_id: Some(comp.canonical_id().value().to_string()),
-                        counts: None,
-                        standard_refs: Cow::Borrowed(&[]),
-                        remediation: None,
-                        finding_detail: None,
-                        severity_override: None,
-                        deadline: None,
-                        field: None,
-                        observed: None,
-                    });
-                }
-            }
-        }
-
-        let classical_bits = cp
-            .algorithm_properties
-            .as_ref()
-            .and_then(|a| a.classical_security_level);
-        let declared_vulnerable = cp
-            .algorithm_properties
-            .as_ref()
-            .and_then(|a| a.nist_quantum_security_level)
-            == Some(0);
-        match cnsa2_verdict(cls, classical_bits) {
+        let judged = match cnsa2_verdict(cls, classical_bits) {
             CnsaVerdict::Approved => true,
             CnsaVerdict::NotApproved { rule_id, detail } => {
                 // Deadline mode: a CNSA 1.0 algorithm keeps its place until
@@ -1491,77 +1756,114 @@ impl ComplianceChecker {
                     None,
                 );
                 violations.push(Violation {
-                    severity: calendared.severity,
-                    category: ViolationCategory::CryptographyInfo,
-                    message: format!("'{}' {detail}{}", comp.name(), calendared.note),
-                    element: Some(comp.name().to_string()),
-                    requirement: cnsa2_requirement(rule_id).to_string(),
-                    rule_id,
-                    component_id: Some(comp.canonical_id().value().to_string()),
-                    counts: None,
-                    standard_refs: Cow::Borrowed(&[]),
-                    remediation: None,
-                    finding_detail: None,
-                    severity_override: None,
                     deadline: calendared.deadline,
-                    field: None,
-                    observed: observed(&cls.label()),
+                    ..algorithm_finding(
+                        comp,
+                        calendared.severity,
+                        rule_id,
+                        cnsa2_requirement(rule_id),
+                        format!("'{}' {detail}{}", comp.name(), calendared.note),
+                        observed(&cls.label()),
+                    )
                 });
                 true
             }
-            CnsaVerdict::Unknown => {
-                // A declared level-0 asset already produced the ALG-006 Error
-                // above, which judges it; a second finding would be noise.
-                // Otherwise fail closed: CNSA 2.0 is an allowlist, so an
-                // algorithm that cannot be identified cannot be shown to
-                // comply.
-                if !declared_vulnerable {
-                    let hybrid = cp
-                        .algorithm_properties
-                        .as_ref()
-                        .is_some_and(crate::model::AlgorithmProperties::is_hybrid_pqc);
-                    let what = if let Some(parts) = cls.hybrid_parts() {
-                        let unidentified = if parts.post_quantum.class == AlgorithmClass::Unknown {
-                            &parts.post_quantum
-                        } else {
-                            &parts.classical
-                        };
-                        format!(
-                            "is a hybrid ({}) whose part {} cannot be identified",
-                            cls.label(),
-                            unidentified.label()
-                        )
-                    } else if hybrid {
-                        "is a hybrid combiner whose component algorithms cannot be identified"
-                            .to_string()
-                    } else {
-                        "cannot be classified (no recognizable algorithm family, OID, or name)"
-                            .to_string()
-                    };
-                    violations.push(Violation {
-                        severity: ViolationSeverity::Error,
-                        category: ViolationCategory::CryptographyInfo,
-                        message: format!(
-                            "'{}' {what}, so it cannot be shown to be on the CNSA 2.0 allowlist",
-                            comp.name()
-                        ),
-                        element: Some(comp.name().to_string()),
-                        requirement: "CNSA 2.0: algorithm identification".to_string(),
-                        rule_id: "SBOM-CNSA2-ALG-UNKNOWN",
-                        component_id: Some(comp.canonical_id().value().to_string()),
-                        counts: None,
-                        standard_refs: Cow::Borrowed(&[]),
-                        remediation: None,
-                        finding_detail: None,
-                        severity_override: None,
-                        deadline: None,
-                        field: None,
-                        observed: observed_identity(cp),
-                    });
-                }
-                declared_vulnerable
+            // Nothing identifies the algorithm. A declared level 0 judges
+            // it: the asset says it is quantum-vulnerable.
+            CnsaVerdict::Unknown if declared_vulnerable => {
+                violations.push(algorithm_finding(
+                    comp,
+                    ViolationSeverity::Error,
+                    "SBOM-CNSA2-ALG-006",
+                    "CNSA 2.0 PQC Migration",
+                    format!(
+                        "'{}' is declared quantum-vulnerable (nistQuantumSecurityLevel 0), must \
+                         migrate to a CNSA 2.0 approved algorithm",
+                        comp.name()
+                    ),
+                    None,
+                ));
+                true
             }
+            // Otherwise fail closed: CNSA 2.0 is an allowlist, so an
+            // algorithm that cannot be identified cannot be shown to comply.
+            CnsaVerdict::Unknown => {
+                let hybrid = algo.is_some_and(AlgorithmProperties::is_hybrid_pqc);
+                let what = if let Some(parts) = cls.hybrid_parts() {
+                    let unidentified = if parts.post_quantum.class == AlgorithmClass::Unknown {
+                        &parts.post_quantum
+                    } else {
+                        &parts.classical
+                    };
+                    format!(
+                        "is a hybrid ({}) whose part {} cannot be identified",
+                        cls.label(),
+                        unidentified.label()
+                    )
+                } else if hybrid {
+                    "is a hybrid combiner whose component algorithms cannot be identified"
+                        .to_string()
+                } else {
+                    "cannot be classified (no recognizable algorithm family, OID, or name)"
+                        .to_string()
+                };
+                violations.push(algorithm_finding(
+                    comp,
+                    ViolationSeverity::Error,
+                    "SBOM-CNSA2-ALG-UNKNOWN",
+                    "CNSA 2.0: algorithm identification",
+                    format!(
+                        "'{}' {what}, so it cannot be shown to be on the CNSA 2.0 allowlist",
+                        comp.name()
+                    ),
+                    observed_identity(cp),
+                ));
+                false
+            }
+        };
+
+        // ALG-CONFLICT: the asset contradicts itself. Fields that name
+        // different algorithms fail closed, as an unidentified one does; a
+        // primitive the algorithm cannot be is a faulty declaration.
+        for contradiction in identity_contradictions(comp, cp) {
+            let (severity, consequence) = if contradiction.which_algorithm {
+                (
+                    ViolationSeverity::Error,
+                    ", so it cannot be shown to be on the CNSA 2.0 allowlist",
+                )
+            } else {
+                (ViolationSeverity::Warning, "")
+            };
+            violations.push(algorithm_finding(
+                comp,
+                severity,
+                "SBOM-CNSA2-ALG-CONFLICT",
+                "CNSA 2.0: algorithm identification",
+                format!("'{}' {}{consequence}", comp.name(), contradiction.sentence),
+                observed(&contradiction.observed),
+            ));
         }
+
+        // ALG-007: the declared quantum security level contradicts the
+        // algorithm.
+        if let Some(ql) = ql
+            && let Some(but) = level_contradiction(cls, ql)
+        {
+            violations.push(algorithm_finding(
+                comp,
+                ViolationSeverity::Warning,
+                "SBOM-CNSA2-ALG-007",
+                "CNSA 2.0: declared quantum security level",
+                format!(
+                    "'{}' declares nistQuantumSecurityLevel {ql}, but {but}; the verdict follows \
+                     the algorithm, not the declaration",
+                    comp.name()
+                ),
+                observed(&format!("level {ql} on {}", cls.label())),
+            ));
+        }
+
+        judged
     }
 
     /// Evaluate a protocol asset under CNSA 2.0: TLS 1.3 required, and every
@@ -2229,11 +2531,12 @@ impl ComplianceChecker {
         // algorithm regardless of key size, so the classification alone is
         // authoritative — including via OID, elliptic-curve field, or name
         // when algorithmFamily is absent (CycloneDX 1.6). A declared level 0
-        // also fires, unless the asset is already reported as Broken or as a
-        // 112-bit hash (PQC-HASH-001): such a hash's level 0 is the
-        // collision security category IR 8547 Table 8 gives it, "< 1".
+        // judges only an asset nothing else identifies: on a classified
+        // algorithm it is a claim, checked by PQC-013 below (ML-KEM-1024
+        // and AES-256 declared at level 0 were reported as
+        // quantum-vulnerable).
         let classical = cls.class == AlgorithmClass::ClassicalQuantumVulnerable;
-        if classical || (ql == Some(0) && cls.class != AlgorithmClass::Broken && !hash_112) {
+        if classical || (ql == Some(0) && subject.class == AlgorithmClass::Unknown) {
             let shown = if cls.family.is_some() {
                 cls.label()
             } else {
@@ -2291,6 +2594,91 @@ impl ComplianceChecker {
                 field: None,
                 observed: None,
             });
+        }
+
+        // PQC-013: the declared quantum security level contradicts the
+        // algorithm.
+        if let Some(ql) = ql
+            && let Some(but) = level_contradiction(cls, ql)
+        {
+            violations.push(algorithm_finding(
+                comp,
+                ViolationSeverity::Warning,
+                "SBOM-PQC-013",
+                "IR 8547: quantum assessment consistent",
+                format!(
+                    "'{}' declares nistQuantumSecurityLevel {ql}, but {but}; the verdict follows \
+                     the algorithm, not the declaration",
+                    comp.name()
+                ),
+                observed(&format!("level {ql} on {}", cls.label())),
+            ));
+        }
+
+        // PQC-ALG-PARAM: a parameter set the algorithm's standard does not
+        // define ("ML-KEM-2048", "ML-DSA-99") names no approved algorithm.
+        let undefined_set = match subject.parameter_set_status() {
+            ParameterSetStatus::NotDefined { defined } => Some(defined),
+            ParameterSetStatus::Defined | ParameterSetStatus::Unchecked => None,
+        };
+        if let Some(defined) = undefined_set {
+            violations.push(algorithm_finding(
+                comp,
+                ViolationSeverity::Warning,
+                "SBOM-PQC-ALG-PARAM",
+                "FIPS 203/204/205, SP 800-208: parameter set",
+                format!(
+                    "'{}' names {}, which is no parameter set of its standard ({defined}); \
+                     unable to verify PQC readiness",
+                    comp.name(),
+                    subject.label()
+                ),
+                observed(&subject.label()),
+            ));
+        }
+
+        // PQC-ALG-DRAFT: a post-quantum algorithm NIST has not standardized
+        // in the form the asset names. FN-DSA is selected and FIPS 206 is
+        // not final (IR 8547 lists no FN-DSA); a round-3 submission is not
+        // the standard that replaced it, and the two do not interoperate.
+        let not_standardized = if subject.class == AlgorithmClass::PostQuantum(PqcKind::FnDsa) {
+            Some(format!(
+                "uses {} (Falcon), which NIST has selected and not yet standardized (FIPS 206 \
+                 is not final)",
+                subject.label()
+            ))
+        } else {
+            subject.pre_standard_name().map(|submission| {
+                format!(
+                    "is named as {submission} (read as {}), the submission the standard \
+                     replaced: the two do not interoperate, so declare the standardized \
+                     algorithm if that is what is in use",
+                    subject.label()
+                )
+            })
+        };
+        if let Some(what) = &not_standardized {
+            violations.push(algorithm_finding(
+                comp,
+                ViolationSeverity::Warning,
+                "SBOM-PQC-ALG-DRAFT",
+                "IR 8547: approved post-quantum algorithms",
+                format!("'{}' {what}", comp.name()),
+                observed(&subject.label()),
+            ));
+        }
+
+        // PQC-ALG-CONFLICT: the asset contradicts itself; it is judged by
+        // the most severe reading of its fields.
+        for contradiction in identity_contradictions(comp, cp) {
+            violations.push(algorithm_finding(
+                comp,
+                ViolationSeverity::Warning,
+                "SBOM-PQC-ALG-CONFLICT",
+                "IR 8547: algorithm identification",
+                format!("'{}' {}", comp.name(), contradiction.sentence),
+                observed(&contradiction.observed),
+            ));
         }
 
         // PQC-005: broken/disallowed algorithms per SP 800-131A, via the
@@ -2401,13 +2789,17 @@ impl ComplianceChecker {
         }
 
         // PQC-009: approved PQC, a passed check. FIPS 203/204/205 finals and
-        // the SP 800-208 stateful hash-based signatures both qualify; FN-DSA
-        // (Falcon) is recognized but not yet standardized, so it passes no
+        // the SP 800-208 stateful hash-based signatures both qualify; an
+        // algorithm that is not standardized as named (PQC-ALG-DRAFT) or
+        // names no parameter set of its standard (PQC-ALG-PARAM) passes no
         // approval.
-        if let AlgorithmClass::PostQuantum(kind) = cls.class {
+        let approvable = not_standardized.is_none() && undefined_set.is_none();
+        if let AlgorithmClass::PostQuantum(kind) = cls.class
+            && approvable
+        {
             let approval = match kind {
                 PqcKind::MlKem | PqcKind::MlDsa | PqcKind::SlhDsa => Some("FIPS 203/204/205"),
-                PqcKind::Lms | PqcKind::Xmss | PqcKind::Hss => {
+                PqcKind::Lms | PqcKind::Xmss | PqcKind::Hss | PqcKind::XmssMt => {
                     Some("SP 800-208 stateful hash-based signature")
                 }
                 PqcKind::FnDsa => None,
@@ -2438,12 +2830,13 @@ impl ComplianceChecker {
             AlgorithmClass::PostQuantum(PqcKind::MlKem) => Some("FIPS 203"),
             AlgorithmClass::PostQuantum(PqcKind::MlDsa) => Some("FIPS 204"),
             AlgorithmClass::PostQuantum(PqcKind::SlhDsa) => Some("FIPS 205"),
-            AlgorithmClass::PostQuantum(PqcKind::Lms | PqcKind::Xmss | PqcKind::Hss) => {
-                Some("SP 800-208")
-            }
+            AlgorithmClass::PostQuantum(
+                PqcKind::Lms | PqcKind::Xmss | PqcKind::Hss | PqcKind::XmssMt,
+            ) => Some("SP 800-208"),
             _ => None,
         };
         if let Some(approval) = approval
+            && approvable
             && (cls.class == AlgorithmClass::Hybrid || combiner)
         {
             let message = if cls.class == AlgorithmClass::Hybrid {

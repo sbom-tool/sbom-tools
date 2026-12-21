@@ -26,8 +26,8 @@ source: tests/compliance_snapshots.rs
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
@@ -44,8 +44,8 @@ source: tests/compliance_snapshots.rs
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
@@ -62,8 +62,8 @@ source: tests/compliance_snapshots.rs
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
@@ -80,26 +80,26 @@ source: tests/compliance_snapshots.rs
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
               "id": "SBOM-CNSA2-ALG-004",
               "name": "Cnsa2SignatureAlgorithm",
               "shortDescription": {
-                "text": "CNSA 2.0: digital signatures must be ML-DSA-87 or SP 800-208 stateful hash-based signatures"
+                "text": "CNSA 2.0: digital signatures must be pure ML-DSA-87 or the SP 800-208 single-tree schemes LMS and XMSS"
               },
               "fullDescription": {
-                "text": "CNSA 2.0: digital signatures must be ML-DSA-87 or SP 800-208 stateful hash-based signatures. References: CNSA 2.0: CNSSP 15."
+                "text": "CNSA 2.0: digital signatures must be pure ML-DSA-87 or the SP 800-208 single-tree schemes LMS and XMSS. References: CNSA 2.0: CNSSP 15."
               },
               "defaultConfiguration": {
                 "level": "error"
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
@@ -116,8 +116,8 @@ source: tests/compliance_snapshots.rs
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
@@ -134,26 +134,26 @@ source: tests/compliance_snapshots.rs
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
               "id": "SBOM-CNSA2-ALG-007",
               "name": "Cnsa2QuantumSecurityLevel",
               "shortDescription": {
-                "text": "CNSA 2.0: declared quantum security level below Level 5"
+                "text": "CNSA 2.0: declared quantum security level contradicts the algorithm"
               },
               "fullDescription": {
-                "text": "CNSA 2.0: declared quantum security level below Level 5. References: CNSA 2.0: CNSSP 15."
+                "text": "CNSA 2.0: declared quantum security level contradicts the algorithm. References: CNSA 2.0: CNSSP 15."
               },
               "defaultConfiguration": {
-                "level": "error"
+                "level": "warning"
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Under CNSA 2.0 and NIST PQC alike, the verdict follows the algorithm, not the declared level. Correct nistQuantumSecurityLevel, or the algorithm identity if that is what is wrong. The level is the NIST security category of the algorithm as parameterized: 1, 3 and 5 for ML-KEM-512, -768 and -1024 (FIPS 203) and for AES-128, -192 and -256; 2, 3 and 5 for ML-DSA-44, -65 and -87 (FIPS 204); 0 for an algorithm a quantum computer breaks, such as RSA, DH and elliptic-curve schemes of any size.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Under CNSA 2.0 and NIST PQC alike, the verdict follows the algorithm, not the declared level. Correct nistQuantumSecurityLevel, or the algorithm identity if that is what is wrong. The level is the NIST security category of the algorithm as parameterized: 1, 3 and 5 for ML-KEM-512, -768 and -1024 (FIPS 203) and for AES-128, -192 and -256; 2, 3 and 5 for ML-DSA-44, -65 and -87 (FIPS 204); 0 for an algorithm a quantum computer breaks, such as RSA, DH and elliptic-curve schemes of any size.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
@@ -170,8 +170,26 @@ source: tests/compliance_snapshots.rs
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+              }
+            },
+            {
+              "id": "SBOM-CNSA2-ALG-CONFLICT",
+              "name": "Cnsa2ContradictoryAlgorithm",
+              "shortDescription": {
+                "text": "CNSA 2.0: the asset's fields name different algorithms, so it cannot be shown to be on the allowlist"
+              },
+              "fullDescription": {
+                "text": "CNSA 2.0: the asset's fields name different algorithms, so it cannot be shown to be on the allowlist. References: CNSA 2.0: CNSSP 15."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
+              "help": {
+                "text": "An asset whose fields name different algorithms cannot be shown to be on the CNSA 2.0 allowlist or NIST-approved. Make the asset's algorithmFamily, parameterSetIdentifier, oid, ellipticCurve, primitive and name describe one algorithm. Until they do, the asset is judged by the most severe algorithm any of them names. A name counts when it is nothing but an algorithm name (\"RSA-2048\"); a descriptive name does not.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "An asset whose fields name different algorithms cannot be shown to be on the CNSA 2.0 allowlist or NIST-approved. Make the asset's algorithmFamily, parameterSetIdentifier, oid, ellipticCurve, primitive and name describe one algorithm. Until they do, the asset is judged by the most severe algorithm any of them names. A name counts when it is nothing but an algorithm name (\"RSA-2048\"); a descriptive name does not.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
@@ -188,8 +206,8 @@ source: tests/compliance_snapshots.rs
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
@@ -206,8 +224,8 @@ source: tests/compliance_snapshots.rs
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
@@ -224,8 +242,8 @@ source: tests/compliance_snapshots.rs
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
@@ -242,8 +260,8 @@ source: tests/compliance_snapshots.rs
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
@@ -260,8 +278,8 @@ source: tests/compliance_snapshots.rs
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
@@ -278,8 +296,8 @@ source: tests/compliance_snapshots.rs
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
@@ -409,6 +427,24 @@ source: tests/compliance_snapshots.rs
               }
             },
             {
+              "id": "SBOM-PQC-013",
+              "name": "PqcQuantumAssessmentContradicts",
+              "shortDescription": {
+                "text": "NIST PQC: declared quantum security level (nistQuantumSecurityLevel) contradicts the algorithm"
+              },
+              "fullDescription": {
+                "text": "NIST PQC: declared quantum security level (nistQuantumSecurityLevel) contradicts the algorithm. References: NIST PQC: FIPS 203/204/205; NIST PQC: IR 8547."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "help": {
+                "text": "Under CNSA 2.0 and NIST PQC alike, the verdict follows the algorithm, not the declared level. Correct nistQuantumSecurityLevel, or the algorithm identity if that is what is wrong. The level is the NIST security category of the algorithm as parameterized: 1, 3 and 5 for ML-KEM-512, -768 and -1024 (FIPS 203) and for AES-128, -192 and -256; 2, 3 and 5 for ML-DSA-44, -65 and -87 (FIPS 204); 0 for an algorithm a quantum computer breaks, such as RSA, DH and elliptic-curve schemes of any size.\n\nReferences:\n- NIST PQC: FIPS 203/204/205 (https://csrc.nist.gov/projects/post-quantum-cryptography)\n- NIST PQC: IR 8547 (https://csrc.nist.gov/projects/post-quantum-cryptography)",
+                "markdown": "Under CNSA 2.0 and NIST PQC alike, the verdict follows the algorithm, not the declared level. Correct nistQuantumSecurityLevel, or the algorithm identity if that is what is wrong. The level is the NIST security category of the algorithm as parameterized: 1, 3 and 5 for ML-KEM-512, -768 and -1024 (FIPS 203) and for AES-128, -192 and -256; 2, 3 and 5 for ML-DSA-44, -65 and -87 (FIPS 204); 0 for an algorithm a quantum computer breaks, such as RSA, DH and elliptic-curve schemes of any size.\n\n**References**\n\n- [NIST PQC: FIPS 203/204/205](<https://csrc.nist.gov/projects/post-quantum-cryptography>)\n- [NIST PQC: IR 8547](<https://csrc.nist.gov/projects/post-quantum-cryptography>)"
+              }
+            },
+            {
               "id": "SBOM-PQC-ALG-UNKNOWN",
               "name": "PqcUnclassifiableAlgorithm",
               "shortDescription": {
@@ -424,6 +460,60 @@ source: tests/compliance_snapshots.rs
               "help": {
                 "text": "Declare the asset's algorithm identity (algorithmFamily, OID, or a recognizable name), make bom-refs resolvable within the SBOM, and use parseable protocol versions so signature algorithms, cipher suites, and protocol references can be verified for PQC readiness.\n\nReferences:\n- NIST PQC: IR 8547 (https://csrc.nist.gov/projects/post-quantum-cryptography)",
                 "markdown": "Declare the asset's algorithm identity (algorithmFamily, OID, or a recognizable name), make bom-refs resolvable within the SBOM, and use parseable protocol versions so signature algorithms, cipher suites, and protocol references can be verified for PQC readiness.\n\n**References**\n\n- [NIST PQC: IR 8547](<https://csrc.nist.gov/projects/post-quantum-cryptography>)"
+              }
+            },
+            {
+              "id": "SBOM-PQC-ALG-PARAM",
+              "name": "PqcUndefinedParameterSet",
+              "shortDescription": {
+                "text": "NIST PQC: parameter set that the algorithm's standard does not define — readiness cannot be verified"
+              },
+              "fullDescription": {
+                "text": "NIST PQC: parameter set that the algorithm's standard does not define — readiness cannot be verified. References: NIST PQC: FIPS 203/204/205; NIST PQC: SP 800-208."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "help": {
+                "text": "State a parameter set the standard defines: ML-KEM-512, -768 or -1024 (FIPS 203); ML-DSA-44, -65 or -87 (FIPS 204); SLH-DSA over SHA2 or SHAKE at 128, 192 or 256 bits, small or fast (FIPS 205); LMS and XMSS over SHA-256 or SHAKE256 with 256-bit or 192-bit outputs (SP 800-208). XMSS over SHA-512 or SHAKE128, which RFC 8391 names, is not approved by SP 800-208.\n\nReferences:\n- NIST PQC: FIPS 203/204/205 (https://csrc.nist.gov/projects/post-quantum-cryptography)\n- NIST PQC: SP 800-208 (https://csrc.nist.gov/projects/post-quantum-cryptography)",
+                "markdown": "State a parameter set the standard defines: ML-KEM-512, -768 or -1024 (FIPS 203); ML-DSA-44, -65 or -87 (FIPS 204); SLH-DSA over SHA2 or SHAKE at 128, 192 or 256 bits, small or fast (FIPS 205); LMS and XMSS over SHA-256 or SHAKE256 with 256-bit or 192-bit outputs (SP 800-208). XMSS over SHA-512 or SHAKE128, which RFC 8391 names, is not approved by SP 800-208.\n\n**References**\n\n- [NIST PQC: FIPS 203/204/205](<https://csrc.nist.gov/projects/post-quantum-cryptography>)\n- [NIST PQC: SP 800-208](<https://csrc.nist.gov/projects/post-quantum-cryptography>)"
+              }
+            },
+            {
+              "id": "SBOM-PQC-ALG-DRAFT",
+              "name": "PqcNotStandardized",
+              "shortDescription": {
+                "text": "NIST PQC: post-quantum algorithm that is not a NIST standard as named (FN-DSA; round-3 Kyber, Dilithium, SPHINCS+)"
+              },
+              "fullDescription": {
+                "text": "NIST PQC: post-quantum algorithm that is not a NIST standard as named (FN-DSA; round-3 Kyber, Dilithium, SPHINCS+). References: NIST PQC: FIPS 203/204/205; NIST PQC: IR 8547."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "help": {
+                "text": "Move to the standardized algorithm: ML-KEM (FIPS 203) for CRYSTALS-Kyber, ML-DSA (FIPS 204) for CRYSTALS-Dilithium, SLH-DSA (FIPS 205) for SPHINCS+. The standards changed the round-3 submissions, so the two do not interoperate; if the implementation already is the standard, name it so. FN-DSA (Falcon) is selected by NIST, but FIPS 206 is not final: plan for the final standard and do not rely on a draft implementation.\n\nReferences:\n- NIST PQC: FIPS 203/204/205 (https://csrc.nist.gov/projects/post-quantum-cryptography)\n- NIST PQC: IR 8547 (https://csrc.nist.gov/projects/post-quantum-cryptography)",
+                "markdown": "Move to the standardized algorithm: ML-KEM (FIPS 203) for CRYSTALS-Kyber, ML-DSA (FIPS 204) for CRYSTALS-Dilithium, SLH-DSA (FIPS 205) for SPHINCS+. The standards changed the round-3 submissions, so the two do not interoperate; if the implementation already is the standard, name it so. FN-DSA (Falcon) is selected by NIST, but FIPS 206 is not final: plan for the final standard and do not rely on a draft implementation.\n\n**References**\n\n- [NIST PQC: FIPS 203/204/205](<https://csrc.nist.gov/projects/post-quantum-cryptography>)\n- [NIST PQC: IR 8547](<https://csrc.nist.gov/projects/post-quantum-cryptography>)"
+              }
+            },
+            {
+              "id": "SBOM-PQC-ALG-CONFLICT",
+              "name": "PqcContradictoryAlgorithm",
+              "shortDescription": {
+                "text": "NIST PQC: the asset's fields name different algorithms, or a primitive the algorithm cannot be"
+              },
+              "fullDescription": {
+                "text": "NIST PQC: the asset's fields name different algorithms, or a primitive the algorithm cannot be. References: NIST PQC: IR 8547."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "help": {
+                "text": "An asset whose fields name different algorithms cannot be shown to be on the CNSA 2.0 allowlist or NIST-approved. Make the asset's algorithmFamily, parameterSetIdentifier, oid, ellipticCurve, primitive and name describe one algorithm. Until they do, the asset is judged by the most severe algorithm any of them names. A name counts when it is nothing but an algorithm name (\"RSA-2048\"); a descriptive name does not.\n\nReferences:\n- NIST PQC: IR 8547 (https://csrc.nist.gov/projects/post-quantum-cryptography)",
+                "markdown": "An asset whose fields name different algorithms cannot be shown to be on the CNSA 2.0 allowlist or NIST-approved. Make the asset's algorithmFamily, parameterSetIdentifier, oid, ellipticCurve, primitive and name describe one algorithm. Until they do, the asset is judged by the most severe algorithm any of them names. A name counts when it is nothing but an algorithm name (\"RSA-2048\"); a descriptive name does not.\n\n**References**\n\n- [NIST PQC: IR 8547](<https://csrc.nist.gov/projects/post-quantum-cryptography>)"
               }
             },
             {
@@ -476,8 +566,8 @@ source: tests/compliance_snapshots.rs
               },
               "helpUri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
               "help": {
-                "text": "Re-issue the certificate with a NIST-approved post-quantum signature algorithm (FIPS 204 ML-DSA, FIPS 205 SLH-DSA, or SP 800-208 LMS/XMSS/HSS).\n\nReferences:\n- NIST PQC: IR 8547 (https://csrc.nist.gov/projects/post-quantum-cryptography)",
-                "markdown": "Re-issue the certificate with a NIST-approved post-quantum signature algorithm (FIPS 204 ML-DSA, FIPS 205 SLH-DSA, or SP 800-208 LMS/XMSS/HSS).\n\n**References**\n\n- [NIST PQC: IR 8547](<https://csrc.nist.gov/projects/post-quantum-cryptography>)"
+                "text": "Re-issue the certificate with a NIST-approved post-quantum signature algorithm (FIPS 204 ML-DSA, FIPS 205 SLH-DSA, or SP 800-208 LMS/XMSS/HSS/XMSS^MT).\n\nReferences:\n- NIST PQC: IR 8547 (https://csrc.nist.gov/projects/post-quantum-cryptography)",
+                "markdown": "Re-issue the certificate with a NIST-approved post-quantum signature algorithm (FIPS 204 ML-DSA, FIPS 205 SLH-DSA, or SP 800-208 LMS/XMSS/HSS/XMSS^MT).\n\n**References**\n\n- [NIST PQC: IR 8547](<https://csrc.nist.gov/projects/post-quantum-cryptography>)"
               }
             },
             {
@@ -596,53 +686,6 @@ source: tests/compliance_snapshots.rs
       ],
       "results": [
         {
-          "ruleId": "SBOM-CNSA2-ALG-007",
-          "ruleIndex": 7,
-          "level": "error",
-          "message": {
-            "text": "CNSA 2.0: 'ML-KEM-768' quantum level 3 < 5, CNSA 2.0 requires Level 5 (Requirement: CNSA 2.0 Level 5) [Element: ML-KEM-768]"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "tests/fixtures/cyclonedx/cbom-1.7.cdx.json",
-                  "uriBaseId": "SRCROOT"
-                },
-                "region": {
-                  "startLine": 79
-                }
-              },
-              "logicalLocations": [
-                {
-                  "name": "crypto/algorithm/ml-kem-768",
-                  "kind": "component"
-                }
-              ]
-            }
-          ],
-          "partialFingerprints": {
-            "sbomToolsFinding/v1": "db8f934f12fe2eaff03bc623c9fa787719457ddd229d310c0845f3e428146537",
-            "primaryLocationLineHash": "db8f934f12fe2eaf:1"
-          },
-          "properties": {
-            "findingKey": "cnsa2|SBOM-CNSA2-ALG-007|crypto/algorithm/ml-kem-768",
-            "findingId": "sbomtools:v1:db8f934f12fe2eaf",
-            "severity": "Error",
-            "ruleId": "SBOM-CNSA2-ALG-007",
-            "componentId": "crypto/algorithm/ml-kem-768",
-            "standardRefs": [
-              {
-                "standard": "Cnsa2",
-                "id": "CNSSP 15",
-                "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-              }
-            ],
-            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
-            "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-          }
-        },
-        {
           "ruleId": "SBOM-CNSA2-ALG-003",
           "ruleIndex": 3,
           "level": "error",
@@ -686,54 +729,7 @@ source: tests/compliance_snapshots.rs
                 "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
               }
             ],
-            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
-            "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-          }
-        },
-        {
-          "ruleId": "SBOM-CNSA2-ALG-007",
-          "ruleIndex": 7,
-          "level": "error",
-          "message": {
-            "text": "CNSA 2.0: 'ML-DSA-65' quantum level 3 < 5, CNSA 2.0 requires Level 5 (Requirement: CNSA 2.0 Level 5) [Element: ML-DSA-65]"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "tests/fixtures/cyclonedx/cbom-1.7.cdx.json",
-                  "uriBaseId": "SRCROOT"
-                },
-                "region": {
-                  "startLine": 119
-                }
-              },
-              "logicalLocations": [
-                {
-                  "name": "crypto/algorithm/ml-dsa-65",
-                  "kind": "component"
-                }
-              ]
-            }
-          ],
-          "partialFingerprints": {
-            "sbomToolsFinding/v1": "326a99536d9bc8784f74309216045a862f1c254b0026db68833c382204071143",
-            "primaryLocationLineHash": "326a99536d9bc878:1"
-          },
-          "properties": {
-            "findingKey": "cnsa2|SBOM-CNSA2-ALG-007|crypto/algorithm/ml-dsa-65",
-            "findingId": "sbomtools:v1:326a99536d9bc878",
-            "severity": "Error",
-            "ruleId": "SBOM-CNSA2-ALG-007",
-            "componentId": "crypto/algorithm/ml-dsa-65",
-            "standardRefs": [
-              {
-                "standard": "Cnsa2",
-                "id": "CNSSP 15",
-                "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-              }
-            ],
-            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
           }
         },
@@ -781,7 +777,7 @@ source: tests/compliance_snapshots.rs
                 "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
               }
             ],
-            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
           }
         },
@@ -829,7 +825,7 @@ source: tests/compliance_snapshots.rs
                 "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
               }
             ],
-            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
           }
         },
@@ -877,54 +873,7 @@ source: tests/compliance_snapshots.rs
                 "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
               }
             ],
-            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
-            "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-          }
-        },
-        {
-          "ruleId": "SBOM-CNSA2-ALG-007",
-          "ruleIndex": 7,
-          "level": "error",
-          "message": {
-            "text": "CNSA 2.0: 'X25519-ML-KEM-768' quantum level 3 < 5, CNSA 2.0 requires Level 5 (Requirement: CNSA 2.0 Level 5) [Element: X25519-ML-KEM-768]"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "tests/fixtures/cyclonedx/cbom-1.7.cdx.json",
-                  "uriBaseId": "SRCROOT"
-                },
-                "region": {
-                  "startLine": 216
-                }
-              },
-              "logicalLocations": [
-                {
-                  "name": "crypto/algorithm/hybrid-kem",
-                  "kind": "component"
-                }
-              ]
-            }
-          ],
-          "partialFingerprints": {
-            "sbomToolsFinding/v1": "ee8a3c54afb74d2d70023a172a76876daf91efb6d0e630d44d7fc65854d5488b",
-            "primaryLocationLineHash": "ee8a3c54afb74d2d:1"
-          },
-          "properties": {
-            "findingKey": "cnsa2|SBOM-CNSA2-ALG-007|crypto/algorithm/hybrid-kem",
-            "findingId": "sbomtools:v1:ee8a3c54afb74d2d",
-            "severity": "Error",
-            "ruleId": "SBOM-CNSA2-ALG-007",
-            "componentId": "crypto/algorithm/hybrid-kem",
-            "standardRefs": [
-              {
-                "standard": "Cnsa2",
-                "id": "CNSSP 15",
-                "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-              }
-            ],
-            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
           }
         },
@@ -972,7 +921,7 @@ source: tests/compliance_snapshots.rs
                 "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
               }
             ],
-            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
           }
         },
@@ -1020,13 +969,13 @@ source: tests/compliance_snapshots.rs
                 "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
               }
             ],
-            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
           }
         },
         {
           "ruleId": "SBOM-CNSA2-PROTO-002",
-          "ruleIndex": 13,
+          "ruleIndex": 14,
           "level": "error",
           "message": {
             "text": "CNSA 2.0: Protocol 'TLS 1.3 (PQC Hybrid)' cipher suite 'TLS_AES_256_GCM_SHA384_ML_KEM_768' includes non-CNSA 2.0 algorithms: X25519 + ML-KEM-768, ML-KEM-768 (Requirement: CNSA 2.0 Protocol) [Element: TLS 1.3 (PQC Hybrid)]"
@@ -1068,13 +1017,13 @@ source: tests/compliance_snapshots.rs
                 "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
               }
             ],
-            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
           }
         },
         {
           "ruleId": "SBOM-CNSA2-PROTO-002",
-          "ruleIndex": 13,
+          "ruleIndex": 14,
           "level": "error",
           "message": {
             "text": "CNSA 2.0: Protocol 'TLS 1.3 (PQC Hybrid)' cipher suite 'TLS_AES_256_GCM_SHA384' includes non-CNSA 2.0 algorithms: ECDH (Requirement: CNSA 2.0 Protocol) [Element: TLS 1.3 (PQC Hybrid)]"
@@ -1116,13 +1065,13 @@ source: tests/compliance_snapshots.rs
                 "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
               }
             ],
-            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remediation": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
           }
         },
         {
           "ruleId": "SBOM-PQC-001",
-          "ruleIndex": 16,
+          "ruleIndex": 17,
           "level": "error",
           "message": {
             "text": "NIST PQC Readiness: 'X25519' (ECDH) is quantum-vulnerable and must migrate to PQC (IR 8547) (Requirement: IR 8547: quantum-vulnerable) [Element: X25519]"
@@ -1175,7 +1124,7 @@ source: tests/compliance_snapshots.rs
         },
         {
           "ruleId": "SBOM-PQC-001",
-          "ruleIndex": 16,
+          "ruleIndex": 17,
           "level": "error",
           "message": {
             "text": "NIST PQC Readiness: 'ECDSA-P521' (ECDSA) is quantum-vulnerable and must migrate to PQC (IR 8547) (Requirement: IR 8547: quantum-vulnerable) [Element: ECDSA-P521]"
@@ -1228,7 +1177,7 @@ source: tests/compliance_snapshots.rs
         },
         {
           "ruleId": "SBOM-PQC-PROTO-002",
-          "ruleIndex": 28,
+          "ruleIndex": 33,
           "level": "error",
           "message": {
             "text": "NIST PQC Readiness: Protocol 'TLS 1.3 (PQC Hybrid)' cipher suite 'TLS_AES_256_GCM_SHA384' includes broken or quantum-vulnerable algorithms: ECDH (quantum-vulnerable) (Requirement: IR 8547 / SP 800-131A: protocol algorithms) [Element: TLS 1.3 (PQC Hybrid)]"
@@ -1295,11 +1244,11 @@ source: tests/compliance_snapshots.rs
             "profile": "CNSA 2.0",
             "compliant": false,
             "applicable": true,
-            "errorCount": 11,
+            "errorCount": 8,
             "warningCount": 0,
             "infoCount": 0,
             "passedCount": 0,
-            "overallScore": 30.0
+            "overallScore": 34.0
           },
           {
             "standard": "pqc",

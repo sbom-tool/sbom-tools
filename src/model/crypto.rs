@@ -1720,10 +1720,44 @@ pub enum PqcKind {
     FnDsa,
     /// SP 800-208 Leighton-Micali signature system.
     Lms,
-    /// SP 800-208 eXtended Merkle signature scheme.
+    /// SP 800-208 eXtended Merkle signature scheme, one tree.
     Xmss,
-    /// SP 800-208 hierarchical signature system.
+    /// SP 800-208 hierarchical signature system: LMS trees in several
+    /// levels.
     Hss,
+    /// SP 800-208 multi-tree XMSS (XMSS^MT).
+    XmssMt,
+}
+
+/// How an algorithm departs from the standardized form its family names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum AlgorithmVariant {
+    /// Named as the submission the standard replaced: CRYSTALS-Kyber for
+    /// ML-KEM, CRYSTALS-Dilithium for ML-DSA, SPHINCS+ for SLH-DSA, Falcon
+    /// for FN-DSA. The final standards changed the algorithms, so the two
+    /// do not interoperate.
+    PreStandard,
+    /// The pre-hash form of a signature scheme: HashML-DSA (FIPS 204 §5.4)
+    /// or HashSLH-DSA (FIPS 205 §10.2).
+    PreHash,
+}
+
+/// Whether the parameter set of a classification is one its standard
+/// defines ([`AlgorithmClassification::parameter_set_status`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ParameterSetStatus {
+    /// A parameter set of the standard.
+    Defined,
+    /// Not one: `defined` names the sets the standard has.
+    NotDefined {
+        /// The parameter sets the standard defines, as a phrase.
+        defined: &'static str,
+    },
+    /// No parameter set is stated, the family has no closed list, or the
+    /// parameter is written in a form that is not read.
+    Unchecked,
 }
 
 /// Coarse security class produced by [`classify_algorithm`].
@@ -1830,6 +1864,10 @@ pub struct AlgorithmClassification {
     /// [`AlgorithmClass::Hybrid`]. `family`, `parameter` and `construction`
     /// describe single algorithms, so a hybrid leaves them `None`.
     pub hybrid: Option<Box<HybridParts>>,
+    /// How the algorithm departs from the standardized form of `family`,
+    /// if it does: "Kyber768" is ML-KEM-768 named as the round-3 submission,
+    /// "HashML-DSA-87" the pre-hash form of ML-DSA-87.
+    pub variant: Option<AlgorithmVariant>,
 }
 
 impl AlgorithmClassification {
@@ -1842,6 +1880,7 @@ impl AlgorithmClassification {
             class: AlgorithmClass::Unknown,
             construction: None,
             hybrid: None,
+            variant: None,
         }
     }
 
@@ -1864,6 +1903,7 @@ impl AlgorithmClassification {
                 classical,
                 post_quantum,
             })),
+            variant: None,
         }
     }
 
@@ -1905,12 +1945,73 @@ impl AlgorithmClassification {
         let Some(family) = self.family.as_deref() else {
             return "unclassified".to_string();
         };
+        let prefix = match self.variant {
+            Some(AlgorithmVariant::PreHash) => "Hash",
+            _ => "",
+        };
         match (family, self.parameter.as_deref()) {
             // "SHA-2" + 384 reads better as "SHA-384".
             ("SHA-2", Some(p)) => format!("SHA-{p}"),
             ("SHA-3", Some(p)) => format!("SHA3-{p}"),
-            (f, Some(p)) => format!("{f}-{p}"),
-            (f, None) => f.to_string(),
+            (f, Some(p)) => format!("{prefix}{f}-{p}"),
+            (f, None) => format!("{prefix}{f}"),
+        }
+    }
+
+    /// The name of the submission a [`AlgorithmVariant::PreStandard`]
+    /// classification was named as, or `None` for any other.
+    #[must_use]
+    pub fn pre_standard_name(&self) -> Option<&'static str> {
+        if self.variant != Some(AlgorithmVariant::PreStandard) {
+            return None;
+        }
+        match self.class {
+            AlgorithmClass::PostQuantum(PqcKind::MlKem) => Some("CRYSTALS-Kyber"),
+            AlgorithmClass::PostQuantum(PqcKind::MlDsa) => Some("CRYSTALS-Dilithium"),
+            AlgorithmClass::PostQuantum(PqcKind::SlhDsa) => Some("SPHINCS+"),
+            AlgorithmClass::PostQuantum(PqcKind::FnDsa) => Some("Falcon"),
+            _ => None,
+        }
+    }
+
+    /// Whether the parameter set is one the family's standard defines:
+    /// FIPS 203 (ML-KEM-512, -768, -1024), FIPS 204 (ML-DSA-44, -65, -87),
+    /// FIPS 205 (the twelve SLH-DSA-SHA2 and SLH-DSA-SHAKE sets) and, for a
+    /// parameter written as RFC 8391 or RFC 8554 names it, SP 800-208 (XMSS
+    /// and LMS over SHA-256 or SHAKE256 with 256-bit or 192-bit outputs).
+    /// A pre-standard name is not checked: its sets are its submission's.
+    #[must_use]
+    pub fn parameter_set_status(&self) -> ParameterSetStatus {
+        use ParameterSetStatus as S;
+        let AlgorithmClass::PostQuantum(kind) = self.class else {
+            return S::Unchecked;
+        };
+        if self.variant == Some(AlgorithmVariant::PreStandard) {
+            return S::Unchecked;
+        }
+        let Some(parameter) = self.parameter.as_deref() else {
+            return S::Unchecked;
+        };
+        let known = |sets: &[&str], defined: &'static str| {
+            if sets.contains(&parameter.trim()) {
+                S::Defined
+            } else {
+                S::NotDefined { defined }
+            }
+        };
+        match kind {
+            PqcKind::MlKem => known(
+                &["512", "768", "1024"],
+                "FIPS 203 defines ML-KEM-512, ML-KEM-768 and ML-KEM-1024",
+            ),
+            PqcKind::MlDsa => known(
+                &["44", "65", "87"],
+                "FIPS 204 defines ML-DSA-44, ML-DSA-65 and ML-DSA-87",
+            ),
+            PqcKind::SlhDsa => slh_dsa_parameter_status(parameter),
+            PqcKind::Xmss | PqcKind::XmssMt => xmss_parameter_status(parameter),
+            PqcKind::Lms | PqcKind::Hss => lms_parameter_status(parameter),
+            PqcKind::FnDsa => S::Unchecked,
         }
     }
 
@@ -1922,6 +2023,119 @@ impl AlgorithmClassification {
             class: family_class(family),
             construction: None,
             hybrid: None,
+            variant: None,
+        }
+    }
+
+    /// A primitive classification of what an alias names: its family, and
+    /// the variant the alias implies.
+    fn of_alias((family, parameter, note): (&'static str, Option<String>, AliasNote)) -> Self {
+        Self {
+            variant: note.variant(),
+            ..Self::primitive(family, parameter)
+        }
+    }
+}
+
+/// A parameter-set string in one spelling: uppercase, every separator an
+/// underscore, without the family name it may begin with
+/// ("SLH-DSA-SHA2-128s" → "SHA2_128S", "XMSSMT-SHA2_20/2_256" →
+/// "SHA2_20_2_256").
+fn normalized_parameter_set(parameter: &str, prefixes: &[&str]) -> String {
+    let mut text: String = parameter
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_uppercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    for prefix in prefixes {
+        if let Some(rest) = text.strip_prefix(prefix) {
+            text = rest.trim_start_matches('_').to_string();
+            break;
+        }
+    }
+    text
+}
+
+/// FIPS 205 Table 2: SLH-DSA over SHA2 or SHAKE, at 128, 192 or 256 bits,
+/// small ("s") or fast ("f"). A bare security size ("128") or size and
+/// letter ("128s") names a set of either hash.
+fn slh_dsa_parameter_status(parameter: &str) -> ParameterSetStatus {
+    let text = normalized_parameter_set(parameter, &["SLH_DSA", "SLHDSA"]);
+    let size = text
+        .strip_prefix("SHA2_")
+        .or_else(|| text.strip_prefix("SHAKE_"))
+        .unwrap_or(&text);
+    let size = size
+        .strip_suffix('S')
+        .or_else(|| size.strip_suffix('F'))
+        .unwrap_or(size);
+    if matches!(size, "128" | "192" | "256") {
+        ParameterSetStatus::Defined
+    } else {
+        ParameterSetStatus::NotDefined {
+            defined: "FIPS 205 defines SLH-DSA over SHA2 or SHAKE at 128, 192 or 256 bits, \
+                      each small (s) or fast (f)",
+        }
+    }
+}
+
+/// SP 800-208 §5: XMSS and XMSS^MT over SHA-256 or SHAKE256, with 256-bit
+/// or 192-bit outputs. RFC 8391 also names sets over SHA-512 and SHAKE128
+/// ("XMSS-SHA2_10_512", "XMSS-SHAKE_10_256"), which SP 800-208 does not
+/// approve. Only a parameter written as RFC 8391 writes it is read:
+/// `<function>_<height>[/<layers>]_<bits>`.
+fn xmss_parameter_status(parameter: &str) -> ParameterSetStatus {
+    let text = normalized_parameter_set(parameter, &["XMSSMT", "XMSS_MT", "XMSS"]);
+    let mut fields = text.split('_');
+    let function = fields.next().unwrap_or_default();
+    let numbers: Vec<&str> = fields.collect();
+    let numeric = numbers
+        .iter()
+        .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    if !matches!(function, "SHA2" | "SHAKE" | "SHAKE256")
+        || !numeric
+        || !(2..=3).contains(&numbers.len())
+    {
+        return ParameterSetStatus::Unchecked;
+    }
+    let bits = numbers.last().copied().unwrap_or_default();
+    if matches!(function, "SHA2" | "SHAKE256") && matches!(bits, "256" | "192") {
+        ParameterSetStatus::Defined
+    } else {
+        ParameterSetStatus::NotDefined {
+            defined: "SP 800-208 approves XMSS over SHA-256 or SHAKE256 with 256-bit or 192-bit \
+                      outputs",
+        }
+    }
+}
+
+/// SP 800-208 §4: LMS over SHA-256 or SHAKE256 with 32-byte or 24-byte
+/// outputs and a tree of height 5, 10, 15, 20 or 25. Only a parameter
+/// written as RFC 8554 writes it is read: `<function>_M<bytes>_H<height>`.
+fn lms_parameter_status(parameter: &str) -> ParameterSetStatus {
+    let text = normalized_parameter_set(parameter, &["HSS", "LMS"]);
+    let fields: Vec<&str> = text.split('_').collect();
+    let [function, bytes, height] = fields.as_slice() else {
+        return ParameterSetStatus::Unchecked;
+    };
+    if !matches!(*function, "SHA256" | "SHAKE" | "SHAKE256")
+        || !bytes.starts_with('M')
+        || !height.starts_with('H')
+    {
+        return ParameterSetStatus::Unchecked;
+    }
+    if matches!(*bytes, "M32" | "M24") && matches!(*height, "H5" | "H10" | "H15" | "H20" | "H25") {
+        ParameterSetStatus::Defined
+    } else {
+        ParameterSetStatus::NotDefined {
+            defined: "SP 800-208 approves LMS over SHA-256 or SHAKE256 with 32-byte or 24-byte \
+                      outputs and a height of 5, 10, 15, 20 or 25",
         }
     }
 }
@@ -1962,14 +2176,39 @@ fn family_class(canonical: &str) -> AlgorithmClass {
         "LMS" => C::PostQuantum(PqcKind::Lms),
         "XMSS" => C::PostQuantum(PqcKind::Xmss),
         "HSS" => C::PostQuantum(PqcKind::Hss),
+        "XMSS^MT" => C::PostQuantum(PqcKind::XmssMt),
         _ => C::Unknown,
     }
 }
 
+/// What an alias says beyond the family it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AliasNote {
+    /// The family's own name.
+    Plain,
+    /// The name of the round-3 submission the standard replaced.
+    Round3,
+    /// Round-3 Dilithium, whose parameter sets 2, 3 and 5 became ML-DSA-44,
+    /// -65 and -87.
+    Round3Dilithium,
+    /// The pre-hash form of the signature scheme.
+    PreHash,
+}
+
+impl AliasNote {
+    const fn variant(self) -> Option<AlgorithmVariant> {
+        match self {
+            Self::Plain => None,
+            Self::Round3 | Self::Round3Dilithium => Some(AlgorithmVariant::PreStandard),
+            Self::PreHash => Some(AlgorithmVariant::PreHash),
+        }
+    }
+}
+
 /// Alias table: normalized token → (canonical family, implied parameter,
-/// is-round-3-Dilithium). Tokens are uppercased with `_`, ` `, `/`, and `.`
-/// already mapped to `-` by [`normalize_algo_token`].
-fn alias_lookup(token: &str) -> Option<(&'static str, Option<&'static str>, bool)> {
+/// what the alias says beyond the family). Tokens are uppercased with `_`,
+/// ` `, `/`, and `.` already mapped to `-` by [`normalize_algo_token`].
+fn alias_lookup(token: &str) -> Option<(&'static str, Option<&'static str>, AliasNote)> {
     let hit: (&'static str, Option<&'static str>) = match token {
         // Broken / legacy.
         "MD2" => ("MD2", None),
@@ -2126,20 +2365,38 @@ fn alias_lookup(token: &str) -> Option<(&'static str, Option<&'static str>, bool
         "SHA3-256" => ("SHA-3", Some("256")),
         "SHA3-384" => ("SHA-3", Some("384")),
         "SHA3-512" => ("SHA-3", Some("512")),
-        // Post-quantum (final and round-3 names).
-        "ML-KEM" | "MLKEM" | "KYBER" | "CRYSTALS-KYBER" => ("ML-KEM", None),
+        // Post-quantum, by the names of the standards.
+        "ML-KEM" | "MLKEM" => ("ML-KEM", None),
         "ML-DSA" | "MLDSA" => ("ML-DSA", None),
+        "SLH-DSA" | "SLHDSA" => ("SLH-DSA", None),
+        "FN-DSA" | "FNDSA" => ("FN-DSA", None),
+        // The submissions the standards replaced: the family is the
+        // standard's, and the classification records the older name.
+        "KYBER" | "CRYSTALS-KYBER" => return Some(("ML-KEM", None, AliasNote::Round3)),
         "DILITHIUM" | "CRYSTALS-DILITHIUM" => {
-            return Some(("ML-DSA", None, true));
+            return Some(("ML-DSA", None, AliasNote::Round3Dilithium));
         }
-        "SLH-DSA" | "SLHDSA" | "SPHINCS" | "SPHINCS+" | "SPHINCSPLUS" => ("SLH-DSA", None),
-        "FALCON" | "FN-DSA" | "FNDSA" => ("FN-DSA", None),
+        "SPHINCS" | "SPHINCS+" | "SPHINCSPLUS" => {
+            return Some(("SLH-DSA", None, AliasNote::Round3));
+        }
+        "FALCON" => return Some(("FN-DSA", None, AliasNote::Round3)),
+        // The pre-hash forms (FIPS 204 §5.4, FIPS 205 §10.2).
+        "HASHML-DSA" | "HASH-ML-DSA" | "HASHMLDSA" => {
+            return Some(("ML-DSA", None, AliasNote::PreHash));
+        }
+        "HASHSLH-DSA" | "HASH-SLH-DSA" | "HASHSLHDSA" => {
+            return Some(("SLH-DSA", None, AliasNote::PreHash));
+        }
+        // SP 800-208. "HSS/LMS" is the name RFC 8554 gives the scheme as a
+        // whole, a single LMS tree included, so it reads as LMS; HSS alone
+        // and XMSS^MT name the multi-tree forms.
         "LMS" | "HSS-LMS" | "LMS-HSS" => ("LMS", None),
-        "XMSS" | "XMSS-MT" | "XMSSMT" => ("XMSS", None),
+        "XMSS" => ("XMSS", None),
         "HSS" => ("HSS", None),
+        "XMSS-MT" | "XMSSMT" | "XMSS^MT" => ("XMSS^MT", None),
         _ => return None,
     };
-    Some((hit.0, hit.1, false))
+    Some((hit.0, hit.1, AliasNote::Plain))
 }
 
 /// Uppercase and map separator characters (`_`, ` `, `/`, `.`) to `-`.
@@ -2190,43 +2447,48 @@ fn is_brainpool_curve(token: &str) -> bool {
 /// span): direct alias, then trailing `-<digits>` size split, then a trailing
 /// digit run without separator ("AES128").
 fn classify_token(token: &str) -> Option<(&'static str, Option<String>)> {
+    classify_token_noted(token).map(|(family, parameter, _)| (family, parameter))
+}
+
+/// [`classify_token`], with what the alias says beyond the family.
+fn classify_token_noted(token: &str) -> Option<(&'static str, Option<String>, AliasNote)> {
     let t = normalize_algo_token(token);
 
-    let finish = |family: &'static str, param: Option<String>, dilithium: bool| {
-        let param = if dilithium {
+    let finish = |family: &'static str, param: Option<String>, note: AliasNote| {
+        let param = if note == AliasNote::Round3Dilithium {
             param.map(|p| map_dilithium_param(&p))
         } else {
             param
         };
-        Some((family, param))
+        Some((family, param, note))
     };
 
-    if let Some((family, param, dilithium)) = alias_lookup(&t) {
-        return finish(family, param.map(str::to_string), dilithium);
+    if let Some((family, param, note)) = alias_lookup(&t) {
+        return finish(family, param.map(str::to_string), note);
     }
 
     // Brainpool named curves ("brainpoolP256r1", "brainpoolP384t1", …):
     // the whole RFC 5639 family is classical elliptic-curve crypto.
     if is_brainpool_curve(&t) {
-        return Some(("EC", None));
+        return Some(("EC", None, AliasNote::Plain));
     }
 
     // SEC 2, ANSI X9.62 and X9.63 named curves ("secp112r1", "sect571k1",
     // "prime239v3", "c2pnb163v1", "ansip521r1"): classical EC crypto too.
     if is_secg_or_x9_curve(&t) {
-        return Some(("EC", Some(t.to_ascii_lowercase())));
+        return Some(("EC", Some(t.to_ascii_lowercase()), AliasNote::Plain));
     }
 
     // Trailing "-<digits>" size: "ML-KEM-1024", "AES-128", "RSA-2048", "KYBER-768".
     if let Some((base, digits)) = t.rsplit_once('-')
         && !digits.is_empty()
         && digits.bytes().all(|b| b.is_ascii_digit())
-        && let Some((family, param, dilithium)) = alias_lookup(base)
+        && let Some((family, param, note)) = alias_lookup(base)
     {
         let param = param
             .map(str::to_string)
             .or_else(|| Some(digits.to_string()));
-        return finish(family, param, dilithium);
+        return finish(family, param, note);
     }
 
     // Trailing digit run without separator: "AES128", "KYBER768", "RSA2048".
@@ -2235,11 +2497,11 @@ fn classify_token(token: &str) -> Option<(&'static str, Option<String>)> {
     let digit_start = t.len() - t.bytes().rev().take_while(u8::is_ascii_digit).count();
     if digit_start > 0 && digit_start < t.len() {
         let (alpha, digits) = t.split_at(digit_start);
-        if let Some((family, param, dilithium)) = alias_lookup(alpha.trim_end_matches('-')) {
+        if let Some((family, param, note)) = alias_lookup(alpha.trim_end_matches('-')) {
             let param = param
                 .map(str::to_string)
                 .or_else(|| Some(digits.to_string()));
-            return finish(family, param, dilithium);
+            return finish(family, param, note);
         }
     }
 
@@ -2323,6 +2585,7 @@ fn bare_construction(chain: &[&'static str]) -> AlgorithmClassification {
         class: AlgorithmClass::Symmetric,
         construction: Some(chain.join("-")),
         hybrid: None,
+        variant: None,
     }
 }
 
@@ -2547,8 +2810,7 @@ fn concatenated_hybrid(token: &str, guarded: bool) -> Option<AlgorithmClassifica
         if guarded && is_overgeneric_span(s) {
             return None;
         }
-        classify_token(s)
-            .map(|(family, parameter)| AlgorithmClassification::primitive(family, parameter))
+        classify_token_noted(s).map(AlgorithmClassification::of_alias)
     };
     token
         .char_indices()
@@ -2570,9 +2832,17 @@ fn adjacent_hybrid(
 ) -> Option<(AlgorithmClassification, usize)> {
     use AlgorithmClass as C;
     // The single algorithm starting at token `at`, and its length.
-    let primitive_at = |at: usize| match longest_hit(tokens.get(at..)?, guarded) {
+    let primitive_at = |at: usize| match full_hit(tokens.get(at..)?, guarded) {
         Some((NameHit::Primitive(cls), len)) if cls.class != C::Hybrid => Some((cls, len)),
         _ => None,
+    };
+    // The token after the word that joins the two parts, when one is at
+    // `at` ("X25519 with ML-KEM-768", "ECDH P-384 plus ML-KEM-1024"), as the
+    // glued "X25519withML-KEM-768" joins them. "And" does not: it also
+    // lists algorithms that are used apart.
+    let past_connector = |at: usize| {
+        let joined = matches!(tokens.get(at).copied(), Some("WITH" | "PLUS"));
+        at + usize::from(joined)
     };
     // A classical part ending at token `end`, sized by the curve named next.
     let with_curve = |cls: AlgorithmClassification, end: usize| {
@@ -2593,12 +2863,14 @@ fn adjacent_hybrid(
     match first.class {
         C::ClassicalQuantumVulnerable => {
             let (classical, end) = with_curve(first.clone(), span);
+            let end = past_connector(end);
             let (pq, len) = primitive_at(end)?;
             Some((hybrid_of(classical, pq)?, end + len))
         }
         C::PostQuantum(_) => {
-            let (classical, len) = primitive_at(span)?;
-            let (classical, end) = with_curve(classical, span + len);
+            let at = past_connector(span);
+            let (classical, len) = primitive_at(at)?;
+            let (classical, end) = with_curve(classical, at + len);
             Some((hybrid_of(classical, first.clone())?, end))
         }
         _ => None,
@@ -2753,22 +3025,140 @@ fn longest_hit(tokens: &[&str], guarded: bool) -> Option<(NameHit, usize)> {
         if let Some(construction) = construction_alias(&joined) {
             return Some((NameHit::Construction(construction), span));
         }
-        if let Some((family, parameter)) = classify_token(&joined) {
+        if let Some(hit) = classify_token_noted(&joined) {
             if guarded && is_overgeneric_span(&joined) {
                 continue;
             }
-            let cls = AlgorithmClassification::primitive(family, parameter);
+            let cls = AlgorithmClassification::of_alias(hit);
             return Some((NameHit::Primitive(cls), span));
         }
     }
     concatenated_hybrid(first, guarded).map(|cls| (NameHit::Primitive(cls), 1))
 }
 
+/// [`longest_hit`], read as far as the mention goes:
+///
+/// - the pre-hash form named with a separate "Hash" ("Hash-ML-DSA-87",
+///   "id-hash-ml-dsa-87-with-sha512"), and the digest it is named with;
+/// - the parameter set that follows a hash-based signature scheme
+///   ("SLH-DSA-SHA2-128s", "LMS_SHA256_M32_H10", "XMSS-SHA2_10_256"). The
+///   hash function in it is part of the set, not an algorithm of its own:
+///   read apart, "SLH-DSA-SHA2-128s" was judged as an unsized SHA-2.
+fn full_hit(tokens: &[&str], guarded: bool) -> Option<(NameHit, usize)> {
+    use AlgorithmClass::PostQuantum as Pq;
+    let (mut cls, mut span) = match tokens.split_first() {
+        Some((&"HASH", rest)) => match longest_hit(rest, guarded) {
+            Some((NameHit::Primitive(mut cls), span))
+                if cls.variant.is_none()
+                    && matches!(cls.class, Pq(PqcKind::MlDsa | PqcKind::SlhDsa)) =>
+            {
+                cls.variant = Some(AlgorithmVariant::PreHash);
+                (cls, span + 1)
+            }
+            _ => return longest_hit(tokens, guarded),
+        },
+        _ => match longest_hit(tokens, guarded)? {
+            (NameHit::Primitive(cls), span) => (cls, span),
+            construction => return Some(construction),
+        },
+    };
+    let rest = &tokens[span..];
+    if let Pq(kind) = cls.class {
+        let hash_based = matches!(
+            kind,
+            PqcKind::SlhDsa | PqcKind::Lms | PqcKind::Hss | PqcKind::Xmss | PqcKind::XmssMt
+        );
+        if hash_based
+            && cls.parameter.is_none()
+            && let Some((parameter, len)) = parameter_set_after(kind, rest, guarded)
+        {
+            cls.parameter = Some(parameter);
+            span += len;
+        } else if cls.variant == Some(AlgorithmVariant::PreHash) {
+            span += digest_after(rest, guarded);
+        }
+    }
+    Some((NameHit::Primitive(cls), span))
+}
+
+/// The length of the hash function named at the start of `tokens`, after
+/// an optional "WITH": the tokens of one SHA-2 or SHA-3 mention, or 0.
+fn digest_after(tokens: &[&str], guarded: bool) -> usize {
+    let with = usize::from(tokens.first() == Some(&"WITH"));
+    match longest_hit(&tokens[with..], guarded) {
+        Some((NameHit::Primitive(hash), len))
+            if matches!(hash.class, AlgorithmClass::Sha2 | AlgorithmClass::Sha3)
+                && hash.construction.is_none() =>
+        {
+            with + len
+        }
+        _ => 0,
+    }
+}
+
+/// The parameter set named right after a hash-based signature scheme, and
+/// the tokens it spans: its hash function, then its sizes ("SHA2", "128S";
+/// "SHA256", "M32", "H10"; "SHA2", "20", "2", "256"). SLH-DSA may give the
+/// size alone ("128s"). The set is returned with its tokens joined by `_`.
+fn parameter_set_after(kind: PqcKind, tokens: &[&str], guarded: bool) -> Option<(String, usize)> {
+    let is_size = |t: &str| {
+        let digits = t.bytes().take_while(u8::is_ascii_digit).count();
+        match &t.as_bytes()[digits..] {
+            [] => digits > 0,
+            [b'S' | b'F'] => digits > 0,
+            _ => false,
+        }
+    };
+    let is_field = |t: &str| {
+        is_size(t)
+            || matches!(t, "ROBUST" | "SIMPLE")
+            || (t.len() > 1
+                && matches!(t.as_bytes()[0], b'M' | b'H' | b'N' | b'W')
+                && t[1..].bytes().all(|b| b.is_ascii_digit()))
+    };
+    let mut len = digest_after(tokens, guarded);
+    if len == 0 {
+        // Round-3 SPHINCS+ also ran over Haraka, which is no alias.
+        let named = tokens.first() == Some(&"HARAKA");
+        let sized = kind == PqcKind::SlhDsa && tokens.first().is_some_and(|t| is_size(t));
+        if !named && !sized {
+            return None;
+        }
+        len = usize::from(named);
+    }
+    let fields = tokens[len..]
+        .iter()
+        .take(4)
+        .take_while(|t| is_field(t))
+        .count();
+    len += fields;
+    let start = usize::from(tokens.first() == Some(&"WITH"));
+    let set = &tokens[start..len];
+    // As the standards spell them: "SHA2-128s" (FIPS 205), "SHA2_10_256"
+    // (RFC 8391), "SHA256_M32_H10" (RFC 8554).
+    let spelled = if kind == PqcKind::SlhDsa {
+        set.iter()
+            .map(|t| {
+                let digits = t.bytes().take_while(u8::is_ascii_digit).count();
+                if digits > 0 {
+                    t.to_ascii_lowercase()
+                } else {
+                    (*t).to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("-")
+    } else {
+        set.join("_")
+    };
+    Some((spelled, len))
+}
+
 /// The next mention at the start of `tokens`: the longest recognized span,
 /// joined with the mentions right after it when together they name a PQ/T
 /// hybrid ("X25519-ML-KEM-768", "ECDH_P384_ML_KEM_1024").
 fn next_hit(tokens: &[&str], guarded: bool) -> Option<(NameHit, usize)> {
-    let (hit, span) = longest_hit(tokens, guarded)?;
+    let (hit, span) = full_hit(tokens, guarded)?;
     if let NameHit::Primitive(first) = &hit
         && let Some((hybrid, len)) = adjacent_hybrid(first, span, tokens, guarded)
     {
@@ -2798,10 +3188,12 @@ fn push_unique(out: &mut Vec<AlgorithmClassification>, cls: AlgorithmClassificat
 /// The tokens of an uppercased name: split on any non-alphanumeric
 /// character but `+`, and on a `+` between two names ("X25519+MLKEM768";
 /// "SPHINCS+" keeps its trailing one), with glued JCA `Mac` names split too.
+/// A `+` standing alone joins two names ("X25519 + ML-KEM-768") and is no
+/// token.
 fn name_tokens(upper: &str) -> Vec<&str> {
     upper
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '+'))
-        .filter(|t| !t.is_empty())
+        .filter(|t| !t.bytes().all(|b| b == b'+'))
         .flat_map(split_infix_plus)
         .flat_map(split_glued_hmac)
         .collect()
@@ -3022,13 +3414,15 @@ fn classify_oid(oid: &str) -> Option<(&'static str, Option<String>)> {
     if let Some(rest) = o.strip_prefix("2.16.840.1.101.3.4.4.")
         && let Ok(n) = rest.parse::<u32>()
     {
+        // The registry has three: an arc beyond them names no ML-KEM
+        // parameter set, and so no algorithm that can be judged.
         let param = match n {
-            1 => Some("512"),
-            2 => Some("768"),
-            3 => Some("1024"),
-            _ => None,
+            1 => "512",
+            2 => "768",
+            3 => "1024",
+            _ => return None,
         };
-        return Some(("ML-KEM", param.map(str::to_string)));
+        return Some(("ML-KEM", Some(param.to_string())));
     }
     // NIST signature-algorithm arc: 2.16.840.1.101.3.4.3.<n>.
     if let Some(rest) = o.strip_prefix("2.16.840.1.101.3.4.3.")
@@ -3141,9 +3535,21 @@ fn oid_classification(oid: &str) -> Option<AlgorithmClassification> {
     composite_oid(oid)
         .or_else(|| classify_construction_oid(oid))
         .or_else(|| {
-            classify_oid(oid)
-                .map(|(family, parameter)| AlgorithmClassification::primitive(family, parameter))
+            classify_oid(oid).map(|(family, parameter)| AlgorithmClassification {
+                variant: pre_hash_oid(oid).then_some(AlgorithmVariant::PreHash),
+                ..AlgorithmClassification::primitive(family, parameter)
+            })
         })
+}
+
+/// Whether an OID of the NIST signature arc names a pre-hash form:
+/// id-hash-ml-dsa-44/65/87-with-sha512 (32–34) and the twelve
+/// id-hash-slh-dsa-* (35–46), per the NIST CSOR registry.
+fn pre_hash_oid(oid: &str) -> bool {
+    oid.trim()
+        .strip_prefix("2.16.840.1.101.3.4.3.")
+        .and_then(|arc| arc.parse::<u32>().ok())
+        .is_some_and(|arc| (32..=46).contains(&arc))
 }
 
 /// Classify a cryptographic algorithm from whatever identity a CBOM provides.
@@ -3180,7 +3586,11 @@ fn oid_classification(oid: &str) -> Option<AlgorithmClassification> {
 /// The explicit `parameter_set` (CycloneDX `parameterSetIdentifier`) fills the
 /// parameter when the identity source did not carry one; failing that, the
 /// component name is mined for a size of the same family ("AES" + name
-/// "AES-256-GCM" → 256). The CycloneDX `primitive` field is deliberately not
+/// "AES-256-GCM" → 256).
+///
+/// When the fields name different algorithms, the classification is the
+/// most severe of their readings, not the most authoritative one: see
+/// [`classify_algorithm_identity`], which also returns the contradiction. The CycloneDX `primitive` field is deliberately not
 /// used for classification — it cannot distinguish, say, ML-DSA from ECDSA,
 /// and callers that need primitive-based decisions (symmetric-vs-asymmetric
 /// severity) already have it.
@@ -3192,7 +3602,377 @@ pub fn classify_algorithm(
     parameter_set: Option<&str>,
     elliptic_curve: Option<&str>,
 ) -> AlgorithmClassification {
-    let fill_parameter = |mut cls: AlgorithmClassification| {
+    classify_algorithm_identity(family, name, oid, parameter_set, elliptic_curve).classification
+}
+
+/// The field of a CBOM algorithm asset a reading of its identity comes
+/// from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum IdentitySource {
+    /// `algorithmFamily`.
+    Family,
+    /// `oid`.
+    Oid,
+    /// `ellipticCurve` (or the `curve` it deprecates).
+    Curve,
+    /// The component name.
+    Name,
+}
+
+impl IdentitySource {
+    /// The name of the field, as CycloneDX spells it.
+    #[must_use]
+    pub const fn field(self) -> &'static str {
+        match self {
+            Self::Family => "algorithmFamily",
+            Self::Oid => "oid",
+            Self::Curve => "ellipticCurve",
+            Self::Name => "name",
+        }
+    }
+}
+
+/// The fields of one algorithm asset naming different algorithms: the
+/// family "ML-DSA" on an asset named "RSA-2048", an RSA OID beside the
+/// family "ML-KEM", the name "ML-KEM-768" beside the parameter set 1024.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentityConflict {
+    /// What each field names, in the order of authority
+    /// [`classify_algorithm`] gives the fields.
+    pub readings: Vec<(IdentitySource, AlgorithmClassification)>,
+}
+
+impl IdentityConflict {
+    /// The readings as a phrase: "algorithmFamily names ML-DSA-87, name
+    /// names RSA-2048".
+    #[must_use]
+    pub fn describe(&self) -> String {
+        self.readings
+            .iter()
+            .map(|(source, cls)| format!("{} names {}", source.field(), cls.label()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// What a CBOM says an algorithm asset is: its classification, and the
+/// contradiction between its fields when they name different algorithms.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlgorithmIdentity {
+    /// The classification: of a consistent asset, the reading of its most
+    /// authoritative field; of a contradictory one, the most severe reading
+    /// ([`AlgorithmClass::severity_rank`]), so that a classical or broken
+    /// algorithm cannot hide behind a field that names an approved one.
+    pub classification: AlgorithmClassification,
+    /// The contradiction, if the fields name different algorithms.
+    pub conflict: Option<IdentityConflict>,
+}
+
+/// [`classify_algorithm`], with the contradiction between the asset's
+/// fields when they name different algorithms.
+///
+/// Each field that names an algorithm is read on its own: the family (with
+/// the parameter set), the OID, the elliptic curve, and the name when the
+/// name is nothing but one algorithm ("RSA-2048", "ML-KEM-768",
+/// "AES-128-GCM"; a descriptive name such as "key exchange" or "RSA key
+/// for the legacy API" is no reading). Two readings agree when they name
+/// one family, or one names what the other is an instance of (a curve and
+/// ECDSA, X25519 and ECDH, a hybrid and one of its parts), and state no
+/// two different sizes.
+///
+/// A name or OID that names the same family more exactly completes the
+/// classification instead of contradicting it: the pre-hash or
+/// pre-standard form ("HashML-DSA-87" or "Kyber768" beside a family that
+/// CycloneDX has no finer name for), and the multi-tree form of a
+/// hash-based signature ("XMSS^MT" beside the family "XMSS").
+#[must_use]
+pub fn classify_algorithm_identity(
+    family: Option<&str>,
+    name: Option<&str>,
+    oid: Option<&str>,
+    parameter_set: Option<&str>,
+    elliptic_curve: Option<&str>,
+) -> AlgorithmIdentity {
+    let (mut primary, source) =
+        primary_classification(family, name, oid, parameter_set, elliptic_curve);
+
+    let mut readings: Vec<(IdentitySource, AlgorithmClassification)> = Vec::new();
+    if let Some(source) = source {
+        readings.push((source, primary.clone()));
+    }
+    if source != Some(IdentitySource::Oid)
+        && let Some(cls) = trimmed(oid).and_then(oid_classification)
+    {
+        readings.push((IdentitySource::Oid, cls));
+    }
+    if source != Some(IdentitySource::Curve)
+        && let Some(cls) = trimmed(elliptic_curve).and_then(curve_reading)
+    {
+        readings.push((IdentitySource::Curve, cls));
+    }
+    if source != Some(IdentitySource::Name)
+        && let Some(cls) = name.and_then(sole_algorithm_name)
+    {
+        readings.push((IdentitySource::Name, cls));
+    }
+
+    // A finer name for the same family completes the primary reading.
+    for (_, other) in readings.iter().skip(1) {
+        if other.family != primary.family
+            && !is_multi_tree_of(other, &primary)
+            && !is_multi_tree_of(&primary, other)
+        {
+            continue;
+        }
+        if primary.variant.is_none() && other.variant.is_some() && other.family == primary.family {
+            primary.variant = other.variant;
+        }
+        if is_multi_tree_of(other, &primary) {
+            primary.family.clone_from(&other.family);
+            primary.class = other.class;
+        }
+    }
+    refine_multi_tree_by_parameter(&mut primary);
+    drop_family_from_parameter(&mut primary);
+    if let Some(first) = readings.first_mut() {
+        first.1 = primary.clone();
+    }
+
+    let contradictory = readings
+        .iter()
+        .enumerate()
+        .any(|(i, (_, a))| readings[i + 1..].iter().any(|(_, b)| !readings_agree(a, b)));
+    if !contradictory {
+        return AlgorithmIdentity {
+            classification: primary,
+            conflict: None,
+        };
+    }
+    let classification =
+        worst_classification(readings.iter().map(|(_, cls)| cls.clone()).collect())
+            .unwrap_or(primary);
+    AlgorithmIdentity {
+        classification,
+        conflict: Some(IdentityConflict { readings }),
+    }
+}
+
+/// A field's text without the space around it, or `None` when nothing is
+/// left.
+fn trimmed(text: Option<&str>) -> Option<&str> {
+    text.map(str::trim).filter(|t| !t.is_empty())
+}
+
+/// Whether `finer` is the multi-tree form of the single-tree scheme
+/// `plain` names: HSS of LMS, XMSS^MT of XMSS.
+fn is_multi_tree_of(finer: &AlgorithmClassification, plain: &AlgorithmClassification) -> bool {
+    use AlgorithmClass::PostQuantum as Pq;
+    matches!(
+        (finer.class, plain.class),
+        (Pq(PqcKind::Hss), Pq(PqcKind::Lms)) | (Pq(PqcKind::XmssMt), Pq(PqcKind::Xmss))
+    )
+}
+
+/// A single-tree classification whose parameter set names the multi-tree
+/// scheme ("XMSSMT-SHA2_20/2_256" under the family XMSS, "HSS…" under LMS)
+/// is that scheme: CycloneDX has one family for both.
+fn refine_multi_tree_by_parameter(cls: &mut AlgorithmClassification) {
+    use AlgorithmClass::PostQuantum as Pq;
+    let Some(parameter) = cls.parameter.as_deref() else {
+        return;
+    };
+    let text = normalized_parameter_set(parameter, &[]);
+    match cls.class {
+        Pq(PqcKind::Xmss) if text.starts_with("XMSSMT") || text.starts_with("XMSS_MT") => {
+            cls.family = Some("XMSS^MT".to_string());
+            cls.class = Pq(PqcKind::XmssMt);
+        }
+        Pq(PqcKind::Lms) if text.starts_with("HSS") => {
+            cls.family = Some("HSS".to_string());
+            cls.class = Pq(PqcKind::Hss);
+        }
+        _ => {}
+    }
+}
+
+/// A hash-based signature's parameter set without the scheme's name in
+/// front ("XMSS-SHA2_10_256" → "SHA2_10_256", "SLH-DSA-SHA2-128s" →
+/// "SHA2-128s"): the family already says it, and the label would say it
+/// twice.
+fn drop_family_from_parameter(cls: &mut AlgorithmClassification) {
+    use AlgorithmClass::PostQuantum as Pq;
+    const NAMES: &[&str] = &[
+        "SLH-DSA", "SLHDSA", "XMSSMT", "XMSS-MT", "XMSS^MT", "XMSS", "LMS", "HSS",
+    ];
+    if !matches!(
+        cls.class,
+        Pq(PqcKind::SlhDsa | PqcKind::Lms | PqcKind::Hss | PqcKind::Xmss | PqcKind::XmssMt)
+    ) {
+        return;
+    }
+    let Some(parameter) = cls.parameter.as_deref().map(str::trim) else {
+        return;
+    };
+    let rest = NAMES.iter().find_map(|name| {
+        let head = parameter.get(..name.len())?;
+        let rest = parameter.get(name.len()..)?;
+        (head.eq_ignore_ascii_case(name) && rest.starts_with(['-', '_', '/', ' ']))
+            .then(|| rest[1..].trim().to_string())
+    });
+    if let Some(rest) = rest.filter(|r| !r.is_empty()) {
+        cls.parameter = Some(rest);
+    }
+}
+
+/// What an elliptic-curve field names, when it names a curve: classical
+/// elliptic-curve crypto over it ("secg/secp256r1", "nist/P-384",
+/// "curve25519"). A value that names no curve is no reading.
+fn curve_reading(curve: &str) -> Option<AlgorithmClassification> {
+    let last = curve.rsplit('/').next().unwrap_or(curve);
+    classify_token_noted(last)
+        .map(AlgorithmClassification::of_alias)
+        .filter(|cls| cls.class == AlgorithmClass::ClassicalQuantumVulnerable)
+}
+
+/// The algorithm a component name names when the name is nothing but that:
+/// one mention (a hybrid counts as one) from its first token on, followed
+/// at most by sizes and by the names of modes and paddings ("RSA-2048",
+/// "AES-128-GCM", "X25519MLKEM768"). A name with any other word is a
+/// description, which may mention an algorithm the asset is not.
+fn sole_algorithm_name(name: &str) -> Option<AlgorithmClassification> {
+    const QUALIFIERS: &[&str] = &[
+        "GCM",
+        "CBC",
+        "CTR",
+        "ECB",
+        "CCM",
+        "CFB",
+        "CFB8",
+        "CFB128",
+        "OFB",
+        "XTS",
+        "KW",
+        "KWP",
+        "SIV",
+        "OCB",
+        "EAX",
+        "PSS",
+        "OAEP",
+        "PKCS1",
+        "PKCS5",
+        "PKCS7",
+        "MGF1",
+        "NOPADDING",
+    ];
+    let upper = name.to_uppercase();
+    let tokens = name_tokens(&upper);
+    let Some((NameHit::Primitive(cls), span)) = next_hit(&tokens, true) else {
+        return None;
+    };
+    // A keyed construction that names no primitive names no algorithm.
+    if cls.family.is_none() && cls.hybrid.is_none() {
+        return None;
+    }
+    tokens[span..]
+        .iter()
+        .all(|t| t.bytes().all(|b| b.is_ascii_digit()) || QUALIFIERS.contains(t))
+        .then_some(cls)
+}
+
+/// Whether two readings of one asset can both be right: one family (or a
+/// family and what it is an instance of), and no two different sizes.
+fn readings_agree(a: &AlgorithmClassification, b: &AlgorithmClassification) -> bool {
+    use AlgorithmClass as C;
+    if a.class == C::Unknown || b.class == C::Unknown {
+        return true;
+    }
+    // A hybrid agrees with a reading of either of its parts.
+    match (a.hybrid_parts(), b.hybrid_parts()) {
+        (Some(x), Some(y)) => {
+            return readings_agree(&x.classical, &y.classical)
+                && readings_agree(&x.post_quantum, &y.post_quantum);
+        }
+        (Some(parts), None) | (None, Some(parts)) => {
+            let single = if a.hybrid.is_some() { b } else { a };
+            return readings_agree(&parts.classical, single)
+                || readings_agree(&parts.post_quantum, single);
+        }
+        (None, None) => {}
+    }
+    // A keyed construction that names no primitive says nothing of it.
+    let (Some(fa), Some(fb)) = (a.family.as_deref(), b.family.as_deref()) else {
+        return true;
+    };
+    if !families_agree(fa, fb) && !(a.class == C::Sha3 && b.class == C::Sha3) {
+        return false;
+    }
+    // One family, two sizes: "ML-KEM-768" beside the parameter set 1024.
+    match (a.parameter_bits(), b.parameter_bits()) {
+        (Some(x), Some(y)) if fa == fb => x == y,
+        _ => true,
+    }
+}
+
+/// Whether two canonical families can name one algorithm: the same family,
+/// a bare curve and anything built on curves, X25519 or X448 and ECDH,
+/// Ed25519 or Ed448 and EdDSA, and a hash-based signature scheme and its
+/// multi-tree form.
+fn families_agree(a: &str, b: &str) -> bool {
+    const ON_CURVES: &[&str] = &[
+        "ECDH",
+        "ECDSA",
+        "ECIES",
+        "ECMQV",
+        "EDDSA",
+        "ED25519",
+        "ED448",
+        "X25519",
+        "X448",
+        "SM2",
+        "GOST-R-34.10",
+        "BLS",
+    ];
+    const SAME: &[&[&str]] = &[
+        &["ECDH", "X25519", "X448"],
+        &["EDDSA", "ED25519", "ED448"],
+        &["LMS", "HSS"],
+        &["XMSS", "XMSS^MT"],
+    ];
+    a == b
+        || (a == "EC" && ON_CURVES.contains(&b))
+        || (b == "EC" && ON_CURVES.contains(&a))
+        || SAME
+            .iter()
+            .any(|group| group.contains(&a) && group.contains(&b))
+}
+
+/// The classification of an asset by its most authoritative field, and the
+/// field it comes from (see [`classify_algorithm`] for the order).
+fn primary_classification(
+    family: Option<&str>,
+    name: Option<&str>,
+    oid: Option<&str>,
+    parameter_set: Option<&str>,
+    elliptic_curve: Option<&str>,
+) -> (AlgorithmClassification, Option<IdentitySource>) {
+    // The declared parameter set, as the family `cls` reads it: a set that
+    // repeats the family ("ML-KEM-768", "AES-256") is its size, and round-3
+    // Dilithium's sets 2, 3 and 5 are ML-DSA-44, -65 and -87.
+    let declared_parameter = |cls: &AlgorithmClassification, dilithium: bool| {
+        let set = parameter_set.map(str::trim).filter(|p| !p.is_empty())?;
+        if let Some((family, Some(size), _)) = classify_token_noted(set)
+            && Some(family) == cls.family.as_deref()
+        {
+            return Some(size);
+        }
+        Some(if dilithium {
+            map_dilithium_param(set)
+        } else {
+            set.to_string()
+        })
+    };
+    let fill_parameter = |mut cls: AlgorithmClassification, dilithium: bool| {
         // A hybrid's parts carry their own parameters.
         if cls.class == AlgorithmClass::Hybrid {
             return cls;
@@ -3208,10 +3988,7 @@ pub fn classify_algorithm(
                 .unwrap_or(cls);
         }
         if cls.parameter.is_none() {
-            cls.parameter = parameter_set
-                .map(str::trim)
-                .filter(|p| !p.is_empty())
-                .map(str::to_string);
+            cls.parameter = declared_parameter(&cls, dilithium);
         }
         // Last resort: mine the component name for a size carried alongside
         // the same family ("AES" + "AES-256-GCM" → 256).
@@ -3235,16 +4012,22 @@ pub fn classify_algorithm(
         if normalize_algo_token(f) == "SHA"
             && let Some(p @ ("224" | "256" | "384" | "512")) = parameter_set.map(str::trim)
         {
-            return AlgorithmClassification::primitive("SHA-2", Some(p.to_string()));
+            return (
+                AlgorithmClassification::primitive("SHA-2", Some(p.to_string())),
+                Some(IdentitySource::Family),
+            );
         }
-        if let Some((canonical, parameter)) = classify_token(f) {
-            return fill_parameter(AlgorithmClassification::primitive(canonical, parameter));
+        if let Some(hit) = classify_token_noted(f) {
+            let dilithium = hit.2 == AliasNote::Round3Dilithium;
+            return (
+                fill_parameter(AlgorithmClassification::of_alias(hit), dilithium),
+                Some(IdentitySource::Family),
+            );
         }
     } else if let Some(o) = oid.map(str::trim).filter(|o| !o.is_empty()) {
-        // 2. OID (only consulted when no family is declared: a recognized
-        //    family is authoritative over the OID).
+        // 2. OID (the first reading when no family is declared).
         if let Some(cls) = oid_classification(o) {
-            return fill_parameter(cls);
+            return (fill_parameter(cls, false), Some(IdentitySource::Oid));
         }
     }
 
@@ -3253,7 +4036,7 @@ pub fn classify_algorithm(
         && let Some(o) = oid.map(str::trim).filter(|o| !o.is_empty())
         && let Some(cls) = oid_classification(o)
     {
-        return fill_parameter(cls);
+        return (fill_parameter(cls, false), Some(IdentitySource::Oid));
     }
 
     // 3. Family declared but not a single recognizable token: token-scan
@@ -3266,12 +4049,15 @@ pub fn classify_algorithm(
     if let Some(f) = family.map(str::trim).filter(|f| !f.is_empty())
         && let Some(cls) = worst_classification(classify_algorithm_names(f))
     {
-        return fill_parameter(cls);
+        return (fill_parameter(cls, false), Some(IdentitySource::Family));
     }
 
     // 4. A named elliptic curve is authoritative that this is EC crypto.
     if let Some(curve) = elliptic_curve.map(str::trim).filter(|c| !c.is_empty()) {
-        return AlgorithmClassification::primitive("EC", Some(curve.to_string()));
+        return (
+            AlgorithmClassification::primitive("EC", Some(curve.to_string())),
+            Some(IdentitySource::Curve),
+        );
     }
 
     // 5. Guarded name fallback: only when family and OID are both absent,
@@ -3282,13 +4068,16 @@ pub fn classify_algorithm(
         && let Some(n) = name
         && let Some(cls) = worst_classification(classify_algorithm_names_guarded(n))
     {
-        return fill_parameter(cls);
+        return (fill_parameter(cls, false), Some(IdentitySource::Name));
     }
 
-    AlgorithmClassification {
-        parameter: parameter_set.map(str::to_string),
-        ..AlgorithmClassification::unknown()
-    }
+    (
+        AlgorithmClassification {
+            parameter: parameter_set.map(str::to_string),
+            ..AlgorithmClassification::unknown()
+        },
+        None,
+    )
 }
 
 /// `construction` built on the primitive `text` names ("SHA-384",
@@ -3998,6 +4787,402 @@ mod tests {
                 .map(|c| c.class),
             Some(AlgorithmClass::PostQuantum(PqcKind::SlhDsa))
         );
+    }
+
+    /// The label of what the five identity fields classify as, and whether
+    /// they contradict each other.
+    fn identity(
+        family: Option<&str>,
+        name: Option<&str>,
+        oid: Option<&str>,
+        parameter: Option<&str>,
+    ) -> (String, bool) {
+        let id = classify_algorithm_identity(family, name, oid, parameter, None);
+        (id.classification.label(), id.conflict.is_some())
+    }
+
+    /// A round-3 name is read as the family that replaced it and marked as
+    /// the submission, by family, by name and with CRYSTALS in front. The
+    /// Dilithium levels 2, 3 and 5 are ML-DSA-44, -65 and -87.
+    #[test]
+    fn round_3_names_are_marked_as_the_submission() {
+        for (family, name, parameter, label, submission) in [
+            (
+                Some("Kyber"),
+                None,
+                Some("768"),
+                "ML-KEM-768",
+                "CRYSTALS-Kyber",
+            ),
+            (
+                None,
+                Some("Kyber1024"),
+                None,
+                "ML-KEM-1024",
+                "CRYSTALS-Kyber",
+            ),
+            (
+                None,
+                Some("CRYSTALS-Kyber-512"),
+                None,
+                "ML-KEM-512",
+                "CRYSTALS-Kyber",
+            ),
+            (
+                Some("Dilithium"),
+                None,
+                Some("5"),
+                "ML-DSA-87",
+                "CRYSTALS-Dilithium",
+            ),
+            (
+                None,
+                Some("Dilithium3"),
+                None,
+                "ML-DSA-65",
+                "CRYSTALS-Dilithium",
+            ),
+            (
+                None,
+                Some("Dilithium2"),
+                None,
+                "ML-DSA-44",
+                "CRYSTALS-Dilithium",
+            ),
+            (None, Some("Falcon-512"), None, "FN-DSA-512", "Falcon"),
+        ] {
+            let cls = classify_algorithm(family, name, None, parameter, None);
+            let at = format!("{family:?} {name:?} {parameter:?}");
+            assert_eq!(cls.label(), label, "{at}");
+            assert_eq!(cls.variant, Some(AlgorithmVariant::PreStandard), "{at}");
+            assert_eq!(cls.pre_standard_name(), Some(submission), "{at}");
+            // Its parameter sets are its submission's, not the standard's.
+            assert_eq!(
+                cls.parameter_set_status(),
+                ParameterSetStatus::Unchecked,
+                "{at}"
+            );
+        }
+        let sphincs =
+            classify_algorithm(None, Some("SPHINCS+-SHA256-128s-robust"), None, None, None);
+        assert_eq!(sphincs.class, AlgorithmClass::PostQuantum(PqcKind::SlhDsa));
+        assert_eq!(sphincs.pre_standard_name(), Some("SPHINCS+"));
+        // The standardized names carry no mark.
+        for name in ["ML-KEM-768", "ML-DSA-87", "SLH-DSA-SHA2-128s", "FN-DSA-512"] {
+            let cls = classify_algorithm(None, Some(name), None, None, None);
+            assert_eq!(cls.variant, None, "{name}");
+            assert_eq!(cls.pre_standard_name(), None, "{name}");
+        }
+    }
+
+    /// HashML-DSA is ML-DSA in its pre-hash form, by name in each spelling
+    /// and by its OIDs; it was read as the classical DSA ("DSA-87").
+    #[test]
+    fn pre_hash_signatures_are_their_scheme_not_dsa() {
+        for name in [
+            "HashML-DSA-87",
+            "Hash-ML-DSA-87",
+            "HashML-DSA-87-with-SHA512",
+            "id-hash-ml-dsa-87-with-sha512",
+        ] {
+            let cls = classify_algorithm(None, Some(name), None, None, None);
+            assert_eq!(
+                cls.class,
+                AlgorithmClass::PostQuantum(PqcKind::MlDsa),
+                "{name}"
+            );
+            assert_eq!(cls.parameter.as_deref(), Some("87"), "{name}");
+            assert_eq!(cls.variant, Some(AlgorithmVariant::PreHash), "{name}");
+            assert_eq!(cls.label(), "HashML-DSA-87", "{name}");
+        }
+        let family = classify_algorithm(Some("HashML-DSA"), None, None, Some("87"), None);
+        assert_eq!(family.label(), "HashML-DSA-87");
+        // FIPS 204: sigAlgs 17-19 are pure ML-DSA, 32-34 HashML-DSA.
+        let pure = classify_algorithm(None, None, Some("2.16.840.1.101.3.4.3.19"), None, None);
+        assert_eq!((pure.label().as_str(), pure.variant), ("ML-DSA-87", None));
+        let hashed = classify_algorithm(None, None, Some("2.16.840.1.101.3.4.3.34"), None, None);
+        assert_eq!(hashed.label(), "HashML-DSA-87");
+        assert_eq!(hashed.variant, Some(AlgorithmVariant::PreHash));
+        let slh = classify_algorithm(None, Some("HashSLH-DSA-SHA2-128s"), None, None, None);
+        assert_eq!(slh.class, AlgorithmClass::PostQuantum(PqcKind::SlhDsa));
+        assert_eq!(slh.variant, Some(AlgorithmVariant::PreHash));
+    }
+
+    /// The multi-tree forms are told from the single-tree ones: by family,
+    /// by name, and by a parameter set under the family CycloneDX has
+    /// ("XMSS", "LMS"). HSS/LMS, RFC 8554's name for the scheme and the name
+    /// of its only OID, stays LMS: it also holds a single-level LMS.
+    #[test]
+    fn multi_tree_hash_based_signatures_are_told_apart() {
+        use PqcKind::{Hss, Lms, Xmss, XmssMt};
+        for (family, name, oid, parameter, kind) in [
+            (Some("XMSS"), None, None, Some("XMSS-SHA2_10_256"), Xmss),
+            (
+                Some("XMSS"),
+                None,
+                None,
+                Some("XMSSMT-SHA2_20/2_256"),
+                XmssMt,
+            ),
+            (Some("XMSS^MT"), None, None, None, XmssMt),
+            (None, Some("XMSSMT-SHAKE_20/2_256"), None, None, XmssMt),
+            (Some("XMSS"), Some("XMSS^MT"), None, None, XmssMt),
+            (Some("LMS"), None, None, Some("LMS_SHA256_M24_H10"), Lms),
+            (Some("LMS"), None, None, Some("HSS-LMS_SHA256_M32_H10"), Hss),
+            (Some("HSS"), None, None, None, Hss),
+            (None, Some("HSS"), None, None, Hss),
+            (None, Some("HSS/LMS"), None, None, Lms),
+            (None, None, Some("1.2.840.113549.1.9.16.3.17"), None, Lms),
+        ] {
+            let id = classify_algorithm_identity(family, name, oid, parameter, None);
+            let at = format!("{family:?} {name:?} {oid:?} {parameter:?}");
+            assert_eq!(
+                id.classification.class,
+                AlgorithmClass::PostQuantum(kind),
+                "{at}"
+            );
+            assert!(id.conflict.is_none(), "{at}: {:?}", id.conflict);
+        }
+    }
+
+    /// A parameter set is checked against the closed list of its standard.
+    #[test]
+    fn parameter_sets_are_checked_against_their_standard() {
+        let status = |family: &str, parameter: &str| {
+            classify_algorithm(Some(family), None, None, Some(parameter), None)
+                .parameter_set_status()
+        };
+        for (family, parameter) in [
+            ("ML-KEM", "512"),
+            ("ML-KEM", "768"),
+            ("ML-KEM", "1024"),
+            ("ML-KEM", "ML-KEM-1024"),
+            ("ML-DSA", "44"),
+            ("ML-DSA", "65"),
+            ("ML-DSA", "87"),
+            ("SLH-DSA", "SHA2-128s"),
+            ("SLH-DSA", "SHAKE-256f"),
+            ("SLH-DSA", "SLH-DSA-SHA2-192f"),
+            ("XMSS", "XMSS-SHA2_10_256"),
+            ("XMSS", "XMSS-SHAKE256_20_192"),
+            ("XMSS", "XMSSMT-SHA2_20/2_256"),
+            ("LMS", "LMS_SHA256_M32_H10"),
+            ("LMS", "LMS_SHA256_M24_H10"),
+            ("LMS", "LMS_SHAKE_M24_H15"),
+        ] {
+            assert_eq!(
+                status(family, parameter),
+                ParameterSetStatus::Defined,
+                "{family} {parameter}"
+            );
+        }
+        for (family, parameter) in [
+            ("ML-KEM", "2048"),
+            ("ML-KEM", "256"),
+            ("ML-DSA", "99"),
+            ("ML-DSA", "5"),
+            ("SLH-DSA", "bogus-999"),
+            ("SLH-DSA", "SHA2-512s"),
+            // RFC 8391 names them; SP 800-208 does not approve them.
+            ("XMSS", "XMSS-SHA2_10_512"),
+            ("XMSS", "XMSS-SHAKE_10_256"),
+        ] {
+            assert!(
+                matches!(
+                    status(family, parameter),
+                    ParameterSetStatus::NotDefined { .. }
+                ),
+                "{family} {parameter}: {:?}",
+                status(family, parameter)
+            );
+        }
+        // Nothing stated, or a family without a closed list: not checked.
+        for cls in [
+            classify_algorithm(Some("ML-KEM"), None, None, None, None),
+            classify_algorithm(Some("LMS"), None, None, None, None),
+            classify_algorithm(Some("AES"), None, None, Some("512"), None),
+            classify_algorithm(Some("FN-DSA"), None, None, Some("512"), None),
+        ] {
+            assert_eq!(
+                cls.parameter_set_status(),
+                ParameterSetStatus::Unchecked,
+                "{cls:?}"
+            );
+        }
+        // An ML-KEM arc FIPS 203 does not assign names nothing.
+        let unassigned = classify_algorithm(None, None, Some("2.16.840.1.101.3.4.4.9"), None, None);
+        assert_eq!(unassigned.class, AlgorithmClass::Unknown);
+    }
+
+    /// Fields that name different algorithms are a contradiction, and the
+    /// asset is classified as the most severe of them, so a classical
+    /// algorithm cannot hide behind a field that names an approved one.
+    #[test]
+    fn fields_that_name_different_algorithms_contradict() {
+        // (family, name, oid, parameter) → the classification
+        for (family, name, oid, parameter, label) in [
+            (
+                Some("ML-DSA"),
+                Some("RSA-2048"),
+                None,
+                Some("87"),
+                "RSA-2048",
+            ),
+            (
+                Some("ML-KEM"),
+                Some("Totally-Not-RSA"),
+                Some("1.2.840.113549.1.1.1"),
+                Some("1024"),
+                "RSA",
+            ),
+            (
+                Some("ML-KEM"),
+                Some("ML-KEM-768"),
+                None,
+                Some("1024"),
+                "ML-KEM-1024",
+            ),
+            (
+                Some("AES"),
+                Some("AES-256-GCM"),
+                None,
+                Some("128"),
+                "AES-128",
+            ),
+            (Some("SHA-2"), Some("MD5"), None, Some("384"), "MD5"),
+        ] {
+            let id = classify_algorithm_identity(family, name, oid, parameter, None);
+            let at = format!("{family:?} {name:?} {oid:?} {parameter:?}");
+            let conflict = id.conflict.unwrap_or_else(|| panic!("{at}: no conflict"));
+            assert!(conflict.readings.len() >= 2, "{at}");
+            assert_eq!(id.classification.label(), label, "{at}");
+            assert!(
+                conflict.describe().contains("algorithmFamily names "),
+                "{at}"
+            );
+        }
+        let conflict =
+            classify_algorithm_identity(Some("ML-DSA"), Some("RSA-2048"), None, Some("87"), None)
+                .conflict
+                .expect("conflict");
+        assert_eq!(
+            conflict.describe(),
+            "algorithmFamily names ML-DSA-87, name names RSA-2048"
+        );
+    }
+
+    /// Fields that describe one algorithm agree: a name that repeats or
+    /// narrows the family, a curve beside ECDSA, an OID of the family, and
+    /// any name that is more than an algorithm name.
+    #[test]
+    fn fields_that_describe_one_algorithm_agree() {
+        for (family, name, oid, parameter) in [
+            (
+                Some("ML-DSA"),
+                Some("ML-DSA-87"),
+                Some("2.16.840.1.101.3.4.3.19"),
+                Some("87"),
+            ),
+            (Some("ML-DSA"), Some("ml-dsa-87-signing"), None, Some("87")),
+            (
+                Some("ML-DSA"),
+                Some("Firmware signing, replaces RSA-2048"),
+                None,
+                Some("87"),
+            ),
+            (
+                Some("ML-DSA"),
+                Some("RSA key for the legacy API"),
+                None,
+                Some("87"),
+            ),
+            (
+                Some("AES"),
+                Some("AES-256-GCM"),
+                Some("2.16.840.1.101.3.4.1.46"),
+                Some("256"),
+            ),
+            (Some("AES"), Some("AES"), None, Some("256")),
+            (Some("SHA-2"), Some("SHA-384"), None, Some("384")),
+            (Some("RSA"), Some("RSA-PSS"), None, Some("3072")),
+            (Some("ML-KEM"), Some("Kyber768"), None, Some("768")),
+            (Some("ML-DSA"), Some("HashML-DSA-87"), None, Some("87")),
+            (Some("ECDH"), Some("X25519"), None, None),
+            (Some("EdDSA"), Some("Ed25519"), None, None),
+            (None, Some("key exchange"), None, None),
+        ] {
+            let at = format!("{family:?} {name:?} {oid:?} {parameter:?}");
+            assert!(!identity(family, name, oid, parameter).1, "{at}");
+        }
+        // A curve beside the scheme that uses it.
+        let ecdsa = classify_algorithm_identity(
+            Some("ECDSA"),
+            Some("ECDSA-P384"),
+            None,
+            None,
+            Some("secp384r1"),
+        );
+        assert!(ecdsa.conflict.is_none(), "{:?}", ecdsa.conflict);
+        // A finer name completes the family it agrees with.
+        assert_eq!(
+            identity(Some("ML-KEM"), Some("Kyber768"), None, Some("768")).0,
+            "ML-KEM-768"
+        );
+        let kyber = classify_algorithm(Some("ML-KEM"), Some("Kyber768"), None, Some("768"), None);
+        assert_eq!(kyber.variant, Some(AlgorithmVariant::PreStandard));
+        let hashed = classify_algorithm(
+            Some("ML-DSA"),
+            Some("HashML-DSA-87"),
+            None,
+            Some("87"),
+            None,
+        );
+        assert_eq!(hashed.label(), "HashML-DSA-87");
+    }
+
+    /// The two parts of a hybrid may be joined by a plus sign with spaces
+    /// around it, or by "with" or "plus"; "and" lists algorithms used
+    /// apart, so it joins nothing.
+    #[test]
+    fn spaced_hybrid_names_are_hybrids() {
+        for (name, label) in [
+            ("X25519+ML-KEM-768", "X25519 + ML-KEM-768"),
+            ("X25519 + ML-KEM-768", "X25519 + ML-KEM-768"),
+            ("X25519 with ML-KEM-768", "X25519 + ML-KEM-768"),
+            ("X25519 plus ML-KEM-768", "X25519 + ML-KEM-768"),
+            ("ECDH P-384 + ML-KEM-1024", "ECDH-P-384 + ML-KEM-1024"),
+            ("ECDSA P-384 + ML-DSA-87", "ECDSA-P-384 + ML-DSA-87"),
+        ] {
+            let cls = classify_algorithm(None, Some(name), None, None, None);
+            assert_eq!(cls.class, AlgorithmClass::Hybrid, "{name}");
+            assert_eq!(cls.label(), label, "{name}");
+        }
+        let apart = classify_algorithm(None, Some("X25519 and ML-KEM-768"), None, None, None);
+        assert_eq!(apart.class, AlgorithmClass::ClassicalQuantumVulnerable);
+    }
+
+    /// A hash-based signature keeps the parameter set its name carries: the
+    /// name "SLH-DSA-SHA2-128s" was read as an unsized SHA-2.
+    #[test]
+    fn hash_based_signature_names_keep_their_parameter_set() {
+        for (name, label) in [
+            ("SLH-DSA-SHA2-128s", "SLH-DSA-SHA2-128s"),
+            ("SLH-DSA-SHAKE-256f", "SLH-DSA-SHAKE-256f"),
+            ("XMSS-SHA2_10_256", "XMSS-SHA2_10_256"),
+            ("LMS_SHA256_M32_H10", "LMS-SHA256_M32_H10"),
+        ] {
+            let cls = classify_algorithm(None, Some(name), None, None, None);
+            assert!(
+                matches!(cls.class, AlgorithmClass::PostQuantum(_)),
+                "{name}: {cls:?}"
+            );
+            assert_eq!(cls.label(), label, "{name}");
+            assert_eq!(
+                cls.parameter_set_status(),
+                ParameterSetStatus::Defined,
+                "{name}"
+            );
+        }
     }
 
     #[test]

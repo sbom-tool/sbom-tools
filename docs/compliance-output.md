@@ -323,6 +323,14 @@ no transition (MD5, DES, RSA below 2048 bits, SHA-1 signatures), one IR 8547
 does not list (DSA, SM2), one that is not CNSA 1.0 either, ECB mode, and
 every finding about evidence the checks cannot read (an unidentified
 algorithm, a missing `nistQuantumSecurityLevel`, an empty inventory).
+
+A finding about what the CBOM declares, not about an algorithm's schedule,
+is the same in both modes and carries no deadline: a quantum security level
+that contradicts the algorithm (`SBOM-CNSA2-ALG-007`, `SBOM-PQC-013`),
+fields that name different algorithms (`SBOM-CNSA2-ALG-CONFLICT`,
+`SBOM-PQC-ALG-CONFLICT`), a parameter set its standard does not define
+(`SBOM-PQC-ALG-PARAM`), and a post-quantum algorithm that is not a NIST
+standard as named (`SBOM-PQC-ALG-DRAFT`).
 `--pqc-profile` and `--cnsa-category` need `--pqc-mode deadline`; without
 it either is a usage error (exit `3`). Like the other
 [inputs of a run](#inputs-of-a-run), the three flags are taken by every

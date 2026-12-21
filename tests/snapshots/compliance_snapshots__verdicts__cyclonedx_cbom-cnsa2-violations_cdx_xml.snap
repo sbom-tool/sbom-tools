@@ -69,7 +69,7 @@ as_of: 2026-10-12T00:00:00Z
   E SBOM-EO14028-SUPPLIER  - (2/2)
   W SBOM-EO14028-DISCLOSURE  -
   W SBOM-EO14028-INTEGRITY  - (2/2)
-[Cnsa2] NON-COMPLIANT · E17 W0 I0
+[Cnsa2] NON-COMPLIANT · E13 W1 I0
   E SBOM-CNSA2-ALG-001  crypto/algorithm/aes-128-gcm
   E SBOM-CNSA2-ALG-001  crypto/algorithm/aes-192-cbc
   E SBOM-CNSA2-ALG-002  crypto/algorithm/sha-256
@@ -80,19 +80,17 @@ as_of: 2026-10-12T00:00:00Z
   E SBOM-CNSA2-ALG-006  crypto/algorithm/ecdh-p256
   E SBOM-CNSA2-ALG-006  crypto/algorithm/ecdsa-p256
   E SBOM-CNSA2-ALG-006  crypto/algorithm/rsa-2048
-  E SBOM-CNSA2-ALG-007  crypto/algorithm/ml-dsa-44
-  E SBOM-CNSA2-ALG-007  crypto/algorithm/ml-dsa-65
-  E SBOM-CNSA2-ALG-007  crypto/algorithm/ml-kem-512
-  E SBOM-CNSA2-ALG-007  crypto/algorithm/ml-kem-768
   E SBOM-CNSA2-CERT-001  crypto/certificate/rsa-signed
   E SBOM-CNSA2-PROTO-001  crypto/protocol/tls12-legacy
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls12-legacy
-[NistPqc] NON-COMPLIANT · E5 W0 I0 P4
+  W SBOM-CNSA2-ALG-007  crypto/algorithm/ml-dsa-44
+[NistPqc] NON-COMPLIANT · E5 W1 I0 P4
   E SBOM-PQC-001  crypto/algorithm/ecdh-p256
   E SBOM-PQC-001  crypto/algorithm/ecdsa-p256
   E SBOM-PQC-001  crypto/algorithm/rsa-2048
   E SBOM-PQC-CERT-001  crypto/certificate/rsa-signed
   E SBOM-PQC-PROTO-002  crypto/protocol/tls12-legacy
+  W SBOM-PQC-013  crypto/algorithm/ml-dsa-44
   P SBOM-PQC-009  crypto/algorithm/ml-dsa-44
   P SBOM-PQC-009  crypto/algorithm/ml-dsa-65
   P SBOM-PQC-009  crypto/algorithm/ml-kem-512

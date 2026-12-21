@@ -1,6 +1,5 @@
 //! Registry-driven per-rule matrix for `ComplianceLevel::Cnsa2` (NSA CNSA
-//! 2.0 allowlist). The Error-level SBOM-CNSA2-ALG-007 (declared quantum
-//! level below 5) was previously never asserted.
+//! 2.0 allowlist).
 //!
 //! Every rule id in `CNSA2_SARIF_RULE_IDS` gets a firing fixture and a
 //! silent fixture (a CycloneDX 1.6 CBOM, in JSON and in XML, through the
@@ -216,7 +215,24 @@ fn cnsa2_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
                         .quantum_level(3),
                 );
             }),
+        )
+        // The round-3 submission is not FIPS 203, whatever its size.
+        .with_firing(
+            "CRYSTALS-Kyber at 1024, the submission ML-KEM replaced",
+            Sev::Error,
+            broken(|s| {
+                replace(
+                    s,
+                    "algo-mlkem1024",
+                    CryptoAssetFixture::algorithm("algo-mlkem1024", "Kyber")
+                        .primitive("kem")
+                        .parameter_set("1024")
+                        .quantum_level(5),
+                );
+            }),
         ),
+        // Signatures: pure ML-DSA-87, or single-tree LMS or XMSS with an
+        // SP 800-208 parameter set.
         RuleEntry::tested(
             "SBOM-CNSA2-ALG-004",
             Sev::Error,
@@ -224,6 +240,109 @@ fn cnsa2_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
                 s.crypto_mut("algo-mldsa87").algorithm_mut().parameter_set = Some("65".to_string())
             }),
             base(),
+        )
+        .with_firing(
+            "HashML-DSA-87, the pre-hash form, by OID",
+            Sev::Error,
+            broken(|s| {
+                replace(
+                    s,
+                    "algo-mldsa87",
+                    CryptoAssetFixture::unidentified_algorithm("algo-mldsa87")
+                        .primitive("signature")
+                        .oid("2.16.840.1.101.3.4.3.34")
+                        .quantum_level(5),
+                );
+            }),
+        )
+        .with_firing(
+            "HashML-DSA-87 by name",
+            Sev::Error,
+            broken(|s| {
+                replace(
+                    s,
+                    "algo-mldsa87",
+                    CryptoAssetFixture::unidentified_algorithm("algo-mldsa87")
+                        .named("HashML-DSA-87")
+                        .primitive("signature")
+                        .quantum_level(5),
+                );
+            }),
+        )
+        .with_firing(
+            "CRYSTALS-Dilithium5, the submission ML-DSA replaced",
+            Sev::Error,
+            broken(|s| {
+                replace(
+                    s,
+                    "algo-mldsa87",
+                    CryptoAssetFixture::algorithm("algo-mldsa87", "Dilithium")
+                        .primitive("signature")
+                        .parameter_set("5")
+                        .quantum_level(5),
+                );
+            }),
+        )
+        .with_firing(
+            "HSS, the multi-tree form of LMS",
+            Sev::Error,
+            broken(|s| {
+                s.crypto_assets
+                    .push(CryptoAssetFixture::algorithm("algo-hss", "HSS").primitive("signature"));
+            }),
+        )
+        .with_firing(
+            "XMSS^MT, named by its parameter set under the family XMSS",
+            Sev::Error,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-xmssmt", "XMSS")
+                        .primitive("signature")
+                        .parameter_set("XMSSMT-SHA2_20/2_256"),
+                );
+            }),
+        )
+        .with_firing(
+            "XMSS over SHA-512, which SP 800-208 does not approve",
+            Sev::Error,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-xmss", "XMSS")
+                        .primitive("signature")
+                        .parameter_set("XMSS-SHA2_10_512"),
+                );
+            }),
+        )
+        .with_silent(
+            "LMS with SHA-256/192, declared at level 3",
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-lms", "LMS")
+                        .primitive("signature")
+                        .parameter_set("LMS_SHA256_M24_H10")
+                        .quantum_level(3),
+                );
+            }),
+        )
+        .with_silent(
+            "single-tree XMSS with an SP 800-208 parameter set",
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-xmss", "XMSS")
+                        .primitive("signature")
+                        .parameter_set("XMSS-SHA2_10_256"),
+                );
+            }),
+        )
+        .with_silent(
+            "HSS/LMS by its only OID, which also names a single-level LMS",
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::unidentified_algorithm("algo-lms")
+                        .primitive("signature")
+                        .oid("1.2.840.113549.1.9.16.3.17"),
+                );
+            }),
         ),
         RuleEntry::tested(
             "SBOM-CNSA2-ALG-005",
@@ -333,17 +452,114 @@ fn cnsa2_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
                 s.deadline = Some(DeadlineFixture::nist(BEFORE_2031));
             }),
         ),
-        // An allowlisted family declared below Level 5 (symmetric and hash
-        // primitives are exempt: Grover, not Shor).
+        // A declared quantum level that contradicts the algorithm is a
+        // faulty declaration: the verdict follows the algorithm.
         RuleEntry::tested(
             "SBOM-CNSA2-ALG-007",
-            Sev::Error,
+            Sev::Warning,
             broken(|s| {
                 s.crypto_mut("algo-mlkem1024").algorithm_mut().quantum_level = Some(3);
             }),
             broken(|s| {
-                // Silent: a block cipher declared at level 1 is exempt.
+                // Silent: a block cipher declared below its category claims
+                // less than it gives.
                 s.crypto_mut("algo-aes256").algorithm_mut().quantum_level = Some(1);
+            }),
+        )
+        .with_firing(
+            "AES-256 declared quantum-vulnerable",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_mut("algo-aes256").algorithm_mut().quantum_level = Some(0);
+            }),
+        )
+        .with_firing(
+            "RSA-3072 declared at level 5",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-rsa", "RSA")
+                        .primitive("signature")
+                        .parameter_set("3072")
+                        .quantum_level(5),
+                );
+            }),
+        )
+        .with_silent(
+            "LMS with SHA-256/192 declared at level 3",
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-lms", "LMS")
+                        .primitive("signature")
+                        .parameter_set("LMS_SHA256_M24_H10")
+                        .quantum_level(3),
+                );
+            }),
+        ),
+        // Fields that name different algorithms: which one the asset is
+        // cannot be told. A primitive the algorithm cannot be is a Warning.
+        RuleEntry::tested(
+            "SBOM-CNSA2-ALG-CONFLICT",
+            Sev::Error,
+            broken(|s| {
+                replace(
+                    s,
+                    "algo-mldsa87",
+                    CryptoAssetFixture::algorithm("algo-mldsa87", "ML-DSA")
+                        .named("RSA-2048")
+                        .primitive("signature")
+                        .parameter_set("87")
+                        .quantum_level(5),
+                );
+            }),
+            base(),
+        )
+        .with_firing(
+            "family ML-KEM beside the OID of RSA",
+            Sev::Error,
+            broken(|s| {
+                replace(
+                    s,
+                    "algo-mlkem1024",
+                    CryptoAssetFixture::algorithm("algo-mlkem1024", "ML-KEM")
+                        .primitive("kem")
+                        .parameter_set("1024")
+                        .oid("1.2.840.113549.1.1.1")
+                        .quantum_level(5),
+                );
+            }),
+        )
+        .with_departing_firing(
+            "ML-DSA-87 declared as a KEM",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_mut("algo-mldsa87").algorithm_mut().primitive = Some("kem".to_string());
+            }),
+        )
+        .with_silent(
+            "a name that describes the asset's use",
+            broken(|s| {
+                replace(
+                    s,
+                    "algo-mldsa87",
+                    CryptoAssetFixture::algorithm("algo-mldsa87", "ML-DSA")
+                        .named("Firmware signing, replaces RSA-2048")
+                        .primitive("signature")
+                        .parameter_set("87")
+                        .quantum_level(5),
+                );
+            }),
+        )
+        .with_silent(
+            "a combiner names its parts in its family and its name",
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-hybrid", "ML-KEM")
+                        .named("ECDH-P384-ML-KEM-1024")
+                        .primitive("combiner")
+                        .parameter_set("1024")
+                        .quantum_level(5),
+                );
             }),
         ),
         // Recognized but not on the allowlist.
