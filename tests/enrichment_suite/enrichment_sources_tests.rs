@@ -73,6 +73,10 @@ fn sbom_tools(home: &Path) -> Command {
         .env("HOME", home)
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_CACHE_HOME", home.join("cache"))
+        // The KEV catalog is one file in the platform cache. Windows reads
+        // %LOCALAPPDATA%, not XDG_CACHE_HOME, so parallel tests on one runner
+        // otherwise share that file and a later run never asks the feed.
+        .env("LOCALAPPDATA", home.join("cache"))
         .env_remove("SBOM_TOOLS_OFFLINE")
         .env_remove("SBOM_TOOLS_KEV_URL")
         .stdin(Stdio::null())
