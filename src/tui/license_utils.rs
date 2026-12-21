@@ -37,6 +37,13 @@ impl SpdxExpression {
             return Self::And(Box::new(Self::parse(left)), Box::new(Self::parse(right)));
         }
 
+        // An expression wholly in parentheses is what they hold. Without
+        // this the operators inside stay hidden, and `(MIT OR Apache-2.0)`
+        // is one license with a long name.
+        if let Some(inner) = enclosed_in_parentheses(expr) {
+            return Self::parse(inner);
+        }
+
         // Handle WITH exception
         if let Some(pos) = find_ignoring_ascii_case(expr, " WITH ") {
             let license = expr[..pos].trim().to_string();
@@ -90,6 +97,22 @@ fn find_operator(expr: &str, op: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// What the parentheses hold, when `expr` begins with a `(` and the `)`
+/// that closes it is the last character.
+fn enclosed_in_parentheses(expr: &str) -> Option<&str> {
+    let inner = expr.strip_prefix('(')?.strip_suffix(')')?;
+    let mut depth = 0;
+    for c in inner.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 0 => return None,
+            ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    (depth == 0).then_some(inner)
 }
 
 /// The byte position of the first `op` in `expr`, in either case.
@@ -587,8 +610,46 @@ mod tests {
         // An operator inside parentheses does not split the outer one.
         assert_eq!(
             SpdxExpression::parse("(Ä OR B) AND C"),
-            SpdxExpression::And(license("Ä OR B"), license("C"))
+            SpdxExpression::And(
+                Box::new(SpdxExpression::Or(license("Ä"), license("B"))),
+                license("C")
+            )
         );
+    }
+
+    /// A choice in parentheses is a choice: `(MIT OR Apache-2.0) AND
+    /// BSD-3-Clause` lets the reader pick one of two. The parentheses hid
+    /// the operator, and what they held was kept as one license name.
+    #[test]
+    fn a_choice_in_parentheses_is_a_choice() {
+        let license = |name: &str| Box::new(SpdxExpression::License(name.to_string()));
+
+        assert!(SpdxExpression::parse("(MIT OR Apache-2.0)").is_choice());
+        assert!(SpdxExpression::parse("((MIT OR Apache-2.0))").is_choice());
+        assert!(SpdxExpression::parse("(MIT OR Apache-2.0) AND BSD-3-Clause").is_choice());
+        assert!(SpdxExpression::parse("BSD-3-Clause AND (MIT OR Apache-2.0)").is_choice());
+        assert!(!SpdxExpression::parse("(MIT AND Apache-2.0)").is_choice());
+        assert!(!SpdxExpression::parse("(GPL-2.0-only WITH Classpath-exception-2.0)").is_choice());
+
+        assert_eq!(
+            SpdxExpression::parse("(MIT OR Apache-2.0) AND BSD-3-Clause"),
+            SpdxExpression::And(
+                Box::new(SpdxExpression::Or(license("MIT"), license("Apache-2.0"))),
+                license("BSD-3-Clause")
+            )
+        );
+        assert_eq!(
+            SpdxExpression::parse("(GPL-2.0-only WITH Classpath-exception-2.0)"),
+            SpdxExpression::WithException {
+                license: "GPL-2.0-only".to_string(),
+                exception: "Classpath-exception-2.0".to_string(),
+            }
+        );
+
+        // Parentheses that do not enclose the whole text are dropped from
+        // its ends, as before.
+        assert_eq!(SpdxExpression::parse("(MIT"), *license("MIT"));
+        assert_eq!(SpdxExpression::parse("(A)(B)"), *license("A)(B"));
     }
 
     #[test]
