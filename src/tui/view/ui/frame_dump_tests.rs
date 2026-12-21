@@ -427,3 +427,64 @@ fn the_dependencies_tab_shows_a_hash_value_that_is_not_ascii() {
     let shown = format!("a{}...{}z", "é".repeat(7), "é".repeat(7));
     assert!(text.contains(&shown), "wanted {shown} in:\n{text}");
 }
+
+/// Every tab draws a document whose text is not ASCII, at every size and
+/// while the selection moves. A view that cuts a string at a byte position
+/// goes down inside a character of more than one byte: in a name, a
+/// version, a digest, a description.
+#[test]
+fn every_tab_draws_a_document_whose_text_is_not_ascii() {
+    use crate::tui::test_support::with_text_that_is_not_ascii;
+
+    let moves = [
+        KeyCode::Down,
+        KeyCode::Down,
+        KeyCode::Enter,
+        KeyCode::Right,
+        KeyCode::Down,
+        KeyCode::Tab,
+        KeyCode::Down,
+        KeyCode::PageDown,
+        KeyCode::End,
+        KeyCode::Up,
+        KeyCode::Left,
+        KeyCode::Home,
+        // A search for text that is not ASCII, and a correction of it.
+        KeyCode::Char('/'),
+        KeyCode::Char('é'),
+        KeyCode::Char('í'),
+        KeyCode::Backspace,
+        KeyCode::Enter,
+        KeyCode::Down,
+        KeyCode::Esc,
+    ];
+    let sizes = [(40, 12), (80, 24), (120, 40), (200, 60)];
+    let fixtures = [
+        ("demo", DEMO_NEW),
+        ("vulnerabilities", WITH_VULNS),
+        ("stress", STRESS_SBOM),
+        ("cbom", CBOM),
+        ("weak crypto", CBOM_WEAK),
+        ("ai-bom", AIBOM_BSI),
+        ("dataset", HF_DATASET_AIBOM),
+    ];
+
+    for (label, fixture) in fixtures {
+        for free_text_only in [true, false] {
+            let src = with_text_that_is_not_ascii(fixture, free_text_only);
+            let profile = BomProfile::detect(&parse_sbom_str(&src).expect("the document parses"));
+            for &tab in ViewTab::tabs_for_profile(profile) {
+                let mut app = view_app(&src, Some(tab));
+                for (w, h) in sizes {
+                    let text = frame(&mut app, w, h);
+                    assert!(!text.is_empty(), "{label}, {tab:?} at {w}x{h}");
+                }
+                for code in moves {
+                    handle_key_event(&mut app, key(code));
+                    frame(&mut app, 120, 40);
+                    frame(&mut app, 40, 12);
+                }
+            }
+        }
+    }
+}
