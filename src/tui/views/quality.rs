@@ -46,15 +46,25 @@ fn render_diff_quality(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
 
     use crate::tui::app_states::QualityViewMode;
 
+    // Size the Summary chart to fit all rows (11 AI checks need 14 rows;
+    // standard ≤8 categories keep the 12-row baseline) while reserving at
+    // least 8 rows for recommendations.
+    let row_count = new_report
+        .or(old_report)
+        .map_or(8, |r| shared::profile_category_rows(r).len());
+    let max_chart_h = area.height.saturating_sub(5 + 8).max(8);
+    let chart_h = (row_count as u16 + 3).max(12).min(max_chart_h);
+
     match ctx.quality.view_mode {
         QualityViewMode::Summary => {
-            // Compact terminals (80x24 -> 19 content rows) need balanced
-            // heights so Category Scores show real rows instead of "+7 more".
+            // Tall terminals grow the chart so all 11 AI checks fit.
+            // Compact terminals (80x24, about 19 content rows) keep the
+            // shorter chart so Category Scores show real rows.
             let constraints = if area.height >= 25 {
                 [
-                    Constraint::Length(5),  // Compact header (2 gauges + separator + 2 border)
-                    Constraint::Length(12), // Category bar chart
-                    Constraint::Min(8),     // Linked recommendations
+                    Constraint::Length(5),       // Compact header (2 gauges + separator + 2 border)
+                    Constraint::Length(chart_h), // Category bar chart
+                    Constraint::Min(8),          // Linked recommendations
                 ]
             } else {
                 [
@@ -300,8 +310,9 @@ fn render_category_bar_chart(
     // Sort by new score DESCENDING (best at top, worst at bottom)
     categories.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
 
-    let title = if new.profile == crate::quality::ScoringProfile::AiReadiness {
-        " AI Readiness Checks (pass/fail) "
+    let is_ai = new.profile == crate::quality::ScoringProfile::AiReadiness;
+    let title = if is_ai {
+        " AI Readiness Checks (pass rate) "
     } else {
         " Category Scores "
     };
@@ -313,16 +324,15 @@ fn render_category_bar_chart(
     frame.render_widget(block, area);
 
     // Render using absolute column positions for guaranteed alignment.
-    // Column layout (relative to inner.x):
-    //   col_name  = 1       (14 chars)  Category name
-    //   col_bar   = 16      (20 chars)  Bar chart ████░░░░
-    //   col_old   = 37      (5 chars)   Old score " 89%"
-    //   col_new   = 43      (5 chars)   New score " 92%"
-    //   col_delta = 49      (5 chars)   Delta "▲+3" or empty
-    //   col_wt    = 55      (7 chars)   Weight "×20%"
-    //   col_warn  = 63      (5 chars)   Warning badge
+    // Standard categories fit in 14 chars; AI check labels include their
+    // "AI-001: " ID prefix and expand dynamically when horizontal room allows.
     let col_name: u16 = 1;
-    let col_bar: u16 = 16;
+    let name_width: usize = if is_ai && inner.width >= 76 {
+        (inner.width as usize).saturating_sub(56).clamp(14, 34)
+    } else {
+        14
+    };
+    let col_bar: u16 = col_name + name_width as u16 + 1;
     let bar_width: u16 = 20;
     let col_old = col_bar + bar_width + 1;
     let col_new = col_old + 6;
@@ -386,7 +396,11 @@ fn render_category_bar_chart(
         buf.set_string(
             x + col_name,
             y,
-            format!("{:<14}", widgets::truncate_str(name, 14)),
+            format!(
+                "{:<width$}",
+                widgets::truncate_str(name, name_width),
+                width = name_width
+            ),
             Style::default().fg(name_color).bold(),
         );
 
@@ -987,5 +1001,77 @@ fn add_change_reasons(lines: &mut Vec<Line>, qd: &QualityDelta) {
                 ),
             ]));
         }
+    }
+}
+
+#[cfg(test)]
+mod ai_quality_diff_tests {
+    use super::*;
+    use crate::diff::DiffEngine;
+    use crate::model::{Component, ComponentType, FairnessAssessment, MlModelInfo, NormalizedSbom};
+    use crate::quality::{QualityScorer, ScoringProfile};
+    use crate::tui::App;
+    use crate::tui::test_support::{pin_theme, render_to_text};
+
+    fn multi_model_aibom(second_has_fairness: bool) -> NormalizedSbom {
+        let mut sbom = NormalizedSbom::default();
+        for (name, has_fairness) in [("model-alpha", true), ("model-beta", second_has_fairness)] {
+            let mut c = Component::new(name.to_string(), name.to_string())
+                .with_version("1.0.0".to_string());
+            c.component_type = ComponentType::MachineLearningModel;
+            c.ml_model = Some(Box::new(MlModelInfo {
+                architecture_family: Some("transformer".to_string()),
+                model_card_url: Some(format!("https://example.test/{name}")),
+                fairness: if has_fairness {
+                    vec![FairnessAssessment {
+                        group_at_risk: Some("general".to_string()),
+                        ..Default::default()
+                    }]
+                } else {
+                    vec![]
+                },
+                ..Default::default()
+            }));
+            sbom.add_component(c);
+        }
+        sbom
+    }
+
+    #[test]
+    fn diff_quality_renders_all_eleven_ai_checks_with_partial_pass_rates() {
+        pin_theme();
+        let old = multi_model_aibom(false);
+        let new = multi_model_aibom(true);
+        let mut diff = DiffEngine::new().diff(&old, &new).expect("diff");
+        let old_q = QualityScorer::new(ScoringProfile::AiReadiness).score(&old);
+        let new_q = QualityScorer::new(ScoringProfile::AiReadiness).score(&new);
+        diff.quality_delta = Some(QualityDelta::from_reports(&old_q, &new_q));
+
+        let mut app = App::new_diff(diff, old, new, "", "");
+        app.data.old_quality = Some(old_q);
+        app.data.new_quality = Some(new_q);
+        let ctx = RenderContext::from_app(&app);
+
+        let text = render_to_text(120, 40, |frame| {
+            render_quality(frame, Rect::new(0, 0, 120, 40), &ctx);
+        });
+
+        for id in [
+            "AI-001", "AI-002", "AI-003", "AI-004", "AI-005", "AI-006", "AI-007", "AI-008",
+            "AI-009", "AI-010", "AI-011",
+        ] {
+            assert!(
+                text.contains(id),
+                "all 11 AI checks must render without clipping at 120x40; missing {id}:\n{text}"
+            );
+        }
+        assert!(
+            !text.contains("more (enlarge terminal)"),
+            "11 AI checks must fit at 120x40 without overflow banner:\n{text}"
+        );
+        assert!(
+            text.contains("50%") && text.contains("100%") && text.contains("+50"),
+            "AI-005 partial pass rate (50% -> 100%, +50) must render:\n{text}"
+        );
     }
 }

@@ -9,6 +9,9 @@ sbom-tools  VIEW  │ bsi-aibom-complete-app │ CycloneDX 1.6 │ [AI-BOM]
 │sentiment-classifier  1.0.0                   ││Name: sentiment-classifier                                            │
 │                                              ││Version: 1.0.0                                                        │
 │                                              ││PURL: pkg:huggingface/example/sentiment-classifier@1.0.0              │
+│                                              ││Supplier: Example AI GmbH                                             │
+│                                              ││License: Apache-2.0                                                   │
+│                                              ││Hashes: SHA-256: e3b0c44298fc1c...                                    │
 │                                              ││                                                                      │
 │                                              ││━━━ Model Card ━━━                                                    │
 │                                              ││Architecture: transformer / bert                                      │
@@ -20,9 +23,6 @@ sbom-tools  VIEW  │ bsi-aibom-complete-app │ CycloneDX 1.6 │ [AI-BOM]
 │                                              ││• product-reviews-1M (ref: data-reviews)                              │
 │                                              ││Use Cases: Customer review sentiment analysis                         │
 │                                              ││Metrics (1): accuracy=0.97                                            │
-│                                              ││                                                                      │
-│                                              ││                                                                      │
-│                                              ││                                                                      │
 │                                              ││                                                                      │
 │                                              ││                                                                      │
 │                                              ││                                                                      │

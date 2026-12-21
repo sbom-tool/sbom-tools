@@ -188,6 +188,7 @@ impl EcosystemRulesConfig {
                 },
             ),
             ("composer", NormalizationConfig::default()),
+            ("huggingface", NormalizationConfig::default()),
         ];
         Self {
             ecosystems: rules

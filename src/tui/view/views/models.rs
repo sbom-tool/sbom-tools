@@ -1,9 +1,10 @@
 //! Machine-learning model inventory view for the AI-BOM TUI mode.
 //!
-//! Lists `MachineLearningModel` components with a detail panel that reuses the
-//! shared ML / dataset metadata renderer (`render_ml_dataset_lines`).
+//! Lists `MachineLearningModel` components (plus mistyped carriers holding
+//! parsed model cards) with a detail panel that reuses the shared ML / dataset
+//! metadata renderer (`render_ml_dataset_lines`).
 
-use crate::model::ComponentType;
+use crate::model::{ComponentType, DependencyType};
 use crate::tui::shared::components::render_ml_dataset_lines;
 use crate::tui::theme::colors;
 use crate::tui::view::app::ViewApp;
@@ -16,26 +17,9 @@ use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, Wrap};
 /// Render the Models tab (AI-BOM mode).
 pub fn render_models(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
     let scheme = colors();
-    let mut models: Vec<_> = app
-        .sbom
-        .components
-        .values()
-        .filter(|c| c.component_type == ComponentType::MachineLearningModel)
-        .collect();
-    models.sort_by(|a, b| a.name.cmp(&b.name));
+    let models = app.visible_models();
 
-    // Components whose model card parsed but whose CycloneDX `type` is not
-    // machine-learning-model: list them too (badged with the declared type)
-    // instead of silently denying the parsed modelCard data to the user.
-    let mut mistyped: Vec<_> = app
-        .sbom
-        .components
-        .values()
-        .filter(|c| c.component_type != ComponentType::MachineLearningModel && c.ml_model.is_some())
-        .collect();
-    mistyped.sort_by(|a, b| a.name.cmp(&b.name));
-
-    if models.is_empty() && mistyped.is_empty() {
+    if models.is_empty() {
         crate::tui::widgets::render_empty_state_enhanced(
             frame,
             area,
@@ -46,9 +30,6 @@ pub fn render_models(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         );
         return;
     }
-
-    let typed_count = models.len();
-    models.extend(mistyped);
 
     let panels = Layout::default()
         .direction(Direction::Horizontal)
@@ -73,7 +54,7 @@ pub fn render_models(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
                 Span::styled(comp.name.clone(), Style::default().fg(scheme.text)),
                 Span::styled(format!("  {ver}"), Style::default().fg(scheme.text_muted)),
             ];
-            if i >= typed_count {
+            if comp.component_type != ComponentType::MachineLearningModel {
                 spans.push(Span::styled(
                     format!("  [typed: {}]", comp.component_type),
                     Style::default().fg(scheme.warning),
@@ -112,7 +93,7 @@ pub fn render_models(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         ]),
     ];
     // Mistyped carrier: say what the document declares and how to fix it.
-    if selected >= typed_count {
+    if comp.component_type != ComponentType::MachineLearningModel {
         lines.push(Line::from(vec![
             Span::styled("Type: ", Style::default().add_modifier(Modifier::BOLD)),
             Span::styled(
@@ -130,6 +111,65 @@ pub fn render_models(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
             Span::styled(purl.clone(), Style::default().fg(scheme.text_muted)),
         ]));
     }
+    if let Some(supplier) = &comp.supplier {
+        lines.push(Line::from(vec![
+            Span::styled("Supplier: ", Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(supplier.name.clone(), Style::default().fg(scheme.text)),
+        ]));
+    }
+    if !comp.licenses.declared.is_empty() {
+        let licenses: Vec<&str> = comp
+            .licenses
+            .declared
+            .iter()
+            .map(|l| l.expression.as_str())
+            .collect();
+        lines.push(Line::from(vec![
+            Span::styled("License: ", Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(licenses.join(", "), Style::default().fg(scheme.text)),
+        ]));
+    }
+    if !comp.hashes.is_empty() {
+        let summary: Vec<String> = comp
+            .hashes
+            .iter()
+            .take(3)
+            .map(|h| {
+                let short = crate::tui::widgets::truncate_str(&h.value, 17);
+                format!("{}: {short}", h.algorithm)
+            })
+            .collect();
+        lines.push(Line::from(vec![
+            Span::styled("Hashes: ", Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(summary.join(", "), Style::default().fg(scheme.text_muted)),
+        ]));
+    }
+    if !comp.vulnerabilities.is_empty() {
+        let ids: Vec<&str> = comp
+            .vulnerabilities
+            .iter()
+            .take(4)
+            .map(|v| v.id.as_str())
+            .collect();
+        let suffix = if comp.vulnerabilities.len() > 4 {
+            format!(" (+{} more)", comp.vulnerabilities.len() - 4)
+        } else {
+            String::new()
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("Vulnerabilities ({}): ", comp.vulnerabilities.len()),
+                Style::default()
+                    .fg(scheme.error)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("{}{suffix}", ids.join(", ")),
+                Style::default().fg(scheme.error),
+            ),
+        ]));
+    }
+
     // Resolve training-dataset bom-refs to the referenced component's name
     // ("product-reviews-1M (ref: data-reviews)") so the Models and Datasets
     // tabs agree on identity; raw refs remain only when unresolvable.
@@ -157,6 +197,48 @@ pub fn render_models(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
     let mut ml_lines = render_ml_dataset_lines(ml.as_deref(), dataset.as_ref(), panels[1].width);
     super::relabel_ml_section_header(&mut ml_lines, "Model Card");
     lines.extend(ml_lines);
+
+    // Surface datasets attached via CycloneDX nested components / `Contains`
+    // edges when not already referenced in `modelParameters.datasets`.
+    let existing_refs: std::collections::HashSet<&str> = comp
+        .ml_model
+        .as_deref()
+        .into_iter()
+        .flat_map(|m| m.training_datasets.iter())
+        .filter_map(|ds| ds.reference.as_deref().or(ds.name.as_deref()))
+        .collect();
+    let mut nested_datasets: Vec<&crate::model::Component> = app
+        .sbom
+        .edges
+        .iter()
+        .filter(|e| e.from == comp.canonical_id && e.relationship == DependencyType::Contains)
+        .filter_map(|e| app.sbom.components.get(&e.to))
+        .filter(|target| {
+            (target.component_type == ComponentType::Data || target.dataset.is_some())
+                && !existing_refs.contains(target.identifiers.format_id.as_str())
+                && !existing_refs.contains(target.name.as_str())
+        })
+        .collect();
+    nested_datasets.sort_by(|a, b| a.name.cmp(&b.name));
+    nested_datasets.dedup_by(|a, b| a.canonical_id == b.canonical_id);
+    if !nested_datasets.is_empty() {
+        lines.push(Line::from(vec![Span::styled(
+            format!("  Nested Datasets ({}):", nested_datasets.len()),
+            Style::default().fg(scheme.text_muted),
+        )]));
+        for ds in nested_datasets.iter().take(5) {
+            lines.push(Line::from(vec![
+                Span::styled("    • ", Style::default().fg(scheme.text_muted)),
+                Span::styled(ds.name.clone(), Style::default().fg(scheme.text)),
+            ]));
+        }
+        if nested_datasets.len() > 5 {
+            lines.push(Line::styled(
+                format!("    ... and {} more", nested_datasets.len() - 5),
+                Style::default().fg(scheme.text_muted),
+            ));
+        }
+    }
 
     // K/J detail scrolling (model cards routinely overflow 80x24).
     let inner_width = panels[1].width.saturating_sub(2);

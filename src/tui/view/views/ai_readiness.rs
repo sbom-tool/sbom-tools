@@ -283,6 +283,41 @@ fn render_score_header(
     frame.render_widget(widget, area);
 }
 
+/// Concise per-check coverage / missing-models summary for the wide table's
+/// trailing column. Turns `"1/2 components passed; model-a: pass; model-b: fail"`
+/// into `"1/2 · missing: model-b"` so analysts immediately see WHICH models
+/// failed instead of burning column width on `"components passed; "` boilerplate.
+fn format_check_detail(check: &crate::quality::AiCheck, max_width: usize) -> String {
+    let raw = if check.passed {
+        match check.pass_fraction() {
+            Some((passed, total)) => {
+                let unit = if total == 1 { "model" } else { "models" };
+                format!("{passed}/{total} {unit}")
+            }
+            None => String::new(),
+        }
+    } else if let Some(detail) = check.detail.as_deref() {
+        let missing: Vec<&str> = detail
+            .split_once("; ")
+            .map(|(_, rest)| {
+                rest.split("; ")
+                    .filter_map(|entry| entry.strip_suffix(": fail"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        match (check.pass_fraction(), missing.is_empty()) {
+            (Some((passed, total)), false) => {
+                format!("{passed}/{total} \u{00b7} missing: {}", missing.join(", "))
+            }
+            (None, false) => format!("missing: {}", missing.join(", ")),
+            _ => detail.to_string(),
+        }
+    } else {
+        String::new()
+    };
+    crate::tui::widgets::truncate_str(&raw, max_width.max(12))
+}
+
 /// Per-check pass/fail table. The title states the PASS semantics precisely:
 /// a check reads PASS only when every ML component satisfies it.
 fn render_checks_table(
@@ -308,46 +343,82 @@ fn render_checks_table(
         return;
     }
 
+    // On wide terminals show concise coverage / missing-models diagnostics; on
+    // narrow terminals surface partial pass ratios right in the Status cell so
+    // multi-model coverage is still clear at 80x24.
+    let show_detail = area.width >= 96;
+    let detail_width = area.width.saturating_sub(2 + 8 + 42 + 7 + 8 + 4) as usize;
+
     let rows: Vec<Row> = metrics
         .checks
         .iter()
         .map(|check| {
-            let status = if check.passed { "PASS" } else { "FAIL" };
-            let status_style = if check.passed {
-                Style::default().fg(scheme.success)
+            let (status, status_style) = if check.passed {
+                ("PASS".to_string(), Style::default().fg(scheme.success))
+            } else if let Some((passed, total)) = check.pass_fraction()
+                && passed > 0
+            {
+                (
+                    format!("{passed}/{total}"),
+                    Style::default().fg(scheme.warning),
+                )
             } else {
-                Style::default().fg(scheme.error)
+                ("FAIL".to_string(), Style::default().fg(scheme.error))
             };
-            Row::new(vec![
+            let mut cells = vec![
                 check.id.clone(),
                 check.name.clone(),
                 format!("{:.0}%", check.weight * 100.0),
-                status.to_string(),
-            ])
-            .style(status_style)
+                status,
+            ];
+            if show_detail {
+                cells.push(format_check_detail(check, detail_width));
+            }
+            Row::new(cells).style(status_style)
         })
         .collect();
 
-    let table = Table::new(
-        rows,
-        [
-            Constraint::Length(8),
-            Constraint::Min(28),
-            Constraint::Length(8),
-            Constraint::Length(8),
-        ],
-    )
-    .block(
-        Block::default()
-            .title(" AI Readiness Checks (PASS = every ML component passes) ")
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(scheme.accent)),
-    )
-    .header(
-        Row::new(vec!["Check", "Description", "Weight", "Status"])
-            .style(Style::default().fg(scheme.accent).bold())
-            .bottom_margin(1),
-    );
+    let (widths, header_cells): (Vec<Constraint>, Vec<&str>) = if show_detail {
+        (
+            vec![
+                Constraint::Length(8),
+                Constraint::Length(42),
+                Constraint::Length(7),
+                Constraint::Length(8),
+                Constraint::Min(16),
+            ],
+            vec![
+                "Check",
+                "Description",
+                "Weight",
+                "Status",
+                "Coverage / Missing",
+            ],
+        )
+    } else {
+        (
+            vec![
+                Constraint::Length(8),
+                Constraint::Min(28),
+                Constraint::Length(8),
+                Constraint::Length(8),
+            ],
+            vec!["Check", "Description", "Weight", "Status"],
+        )
+    };
+
+    let table = Table::new(rows, widths)
+        .block(
+            Block::default()
+                .title(" AI Readiness Checks (PASS = every ML component passes) ")
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(scheme.accent)),
+        )
+        .header(
+            Row::new(header_cells)
+                .style(Style::default().fg(scheme.accent).bold())
+                .bottom_margin(1),
+        );
 
     let n_checks = metrics.checks.len();
     let offset = scroll.min(n_checks.saturating_sub(1));

@@ -502,16 +502,16 @@ impl DiffEngine {
         // Unchanged inventory entries (--include-unchanged) live in the
         // modified stream but are not changes; scoring must ignore them or
         // the flag would alter the semantic score.
-        let modified_count = result
+        let active_modified: Vec<_> = result
             .components
             .modified
             .iter()
             .filter(|c| c.change_type != crate::diff::ChangeType::Unchanged)
-            .count();
-        let raw_cost = self.cost_model.calculate_semantic_score(
+            .collect();
+        let base_cost = self.cost_model.calculate_semantic_score(
             result.components.added.len(),
             result.components.removed.len(),
-            modified_count,
+            active_modified.len(),
             result.licenses.component_changes.len(),
             result.vulnerabilities.introduced.len(),
             result.vulnerabilities.resolved.len(),
@@ -519,7 +519,42 @@ impl DiffEngine {
             result.dependencies.removed.len(),
         );
 
+        // Incorporate high-cost AI/dataset/crypto field changes (such as PII
+        // sensitivity escalations, training-dataset removals, re-quantization,
+        // or crypto downgrades) that `calculate_semantic_score`'s flat
+        // `version_minor` per-component charge otherwise ignores. Subtract the
+        // baseline modification/license costs already charged above so standard
+        // SBOM diffs are unaffected and license changes are never double-counted.
+        let specialized_extra_cost: f64 = active_modified
+            .iter()
+            .filter(|c| Self::has_specialized_field_change(c))
+            .map(|c| {
+                let mut already_counted = self.cost_model.version_minor;
+                if c.field_changes
+                    .iter()
+                    .any(|fc| fc.field == "license" || fc.field == "concluded_license")
+                {
+                    already_counted =
+                        already_counted.saturating_add(self.cost_model.license_changed);
+                }
+                f64::from(c.cost.saturating_sub(already_counted))
+            })
+            .sum();
+
+        let raw_cost = base_cost + specialized_extra_cost;
+
         self.normalize_semantic_score(raw_cost, result, old_sbom, new_sbom)
+    }
+
+    /// True when a modified component carries granular AI/ML, dataset, or
+    /// cryptographic field changes whose severity can exceed a routine version
+    /// bump.
+    fn has_specialized_field_change(change: &crate::diff::ComponentChange) -> bool {
+        change.field_changes.iter().any(|fc| {
+            fc.field.starts_with("ml_")
+                || fc.field.starts_with("dataset_")
+                || fc.field.starts_with("crypto_")
+        })
     }
 
     /// Normalize `raw_cost` to a 0–100 similarity percentage against an
@@ -564,17 +599,28 @@ impl DiffEngine {
             + new_sbom.vulnerability_counts().total()) as f64
             * f64::from(self.cost_model.vulnerability_introduced);
         // Excludes Unchanged inventory entries, mirroring compute_semantic_score.
-        let modification_budget = result
+        // Specialized AI/dataset/crypto modifications use the specialized cost
+        // ceiling so high-cost changes scale smoothly inside [0, 100], while
+        // standard modifications keep the unchanged version/license budget.
+        let standard_mod_unit = f64::from(
+            self.cost_model
+                .version_major
+                .max(self.cost_model.license_changed),
+        );
+        let specialized_mod_unit = f64::from(self.cost_model.max_specialized_modification_cost());
+        let modification_budget: f64 = result
             .components
             .modified
             .iter()
             .filter(|c| c.change_type != crate::diff::ChangeType::Unchanged)
-            .count() as f64
-            * f64::from(
-                self.cost_model
-                    .version_major
-                    .max(self.cost_model.license_changed),
-            );
+            .map(|c| {
+                if Self::has_specialized_field_change(c) {
+                    specialized_mod_unit
+                } else {
+                    standard_mod_unit
+                }
+            })
+            .sum();
 
         let total_budget =
             component_budget + dependency_budget + vulnerability_budget + modification_budget;
@@ -953,5 +999,68 @@ mod tests {
         let result = engine(true).diff(&old, &new_same).expect("diff");
         assert_eq!(result.components.modified.len(), 1);
         assert_eq!(result.components.added.len(), 0);
+    }
+
+    #[test]
+    fn high_cost_ai_changes_reduce_semantic_score_and_respect_cost_models() {
+        use crate::model::{Component, ComponentType, DatasetInfo, DatasetRef, MlModelInfo};
+
+        let make_aibom = |card_url: &str, has_ds: bool, sensitivity: Vec<&str>| {
+            let mut sbom = NormalizedSbom::default();
+            let mut model = Component::new("classifier".to_string(), "model-1".to_string())
+                .with_version("1.0.0".to_string());
+            model.component_type = ComponentType::MachineLearningModel;
+            model.ml_model = Some(Box::new(MlModelInfo {
+                model_card_url: Some(card_url.to_string()),
+                training_datasets: if has_ds {
+                    vec![DatasetRef {
+                        reference: Some("ds-1".to_string()),
+                        name: Some("corpus".to_string()),
+                        purl: None,
+                    }]
+                } else {
+                    vec![]
+                },
+                ..Default::default()
+            }));
+            sbom.add_component(model);
+
+            let mut ds = Component::new("corpus".to_string(), "ds-1".to_string())
+                .with_version("1.0.0".to_string());
+            ds.component_type = ComponentType::Data;
+            ds.dataset = Some(DatasetInfo {
+                dataset_type: Some("training".to_string()),
+                sensitivity_classifications: sensitivity.into_iter().map(String::from).collect(),
+                ..Default::default()
+            });
+            sbom.add_component(ds);
+            sbom
+        };
+
+        let base = make_aibom("https://example.test/v1", true, vec!["public"]);
+        let benign = make_aibom("https://example.test/v2", true, vec!["public"]);
+        let severe = make_aibom("https://example.test/v1", false, vec!["public", "pii"]);
+
+        let default_engine = DiffEngine::new();
+        let benign_diff = default_engine.diff(&base, &benign).expect("benign diff");
+        let severe_diff = default_engine.diff(&base, &severe).expect("severe diff");
+
+        assert!(
+            severe_diff.semantic_score < benign_diff.semantic_score,
+            "high-cost AI provenance loss + PII escalation ({:.1}) must score lower than benign card URL edit ({:.1})",
+            severe_diff.semantic_score,
+            benign_diff.semantic_score
+        );
+
+        let compliance_engine = DiffEngine::new().with_cost_model(CostModel::compliance_focused());
+        let compliance_severe = compliance_engine
+            .diff(&base, &severe)
+            .expect("compliance severe diff");
+        assert!(
+            compliance_severe.semantic_score < severe_diff.semantic_score,
+            "compliance_focused cost model ({:.1}) must penalize AI governance regressions more than default ({:.1})",
+            compliance_severe.semantic_score,
+            severe_diff.semantic_score
+        );
     }
 }

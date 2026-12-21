@@ -909,6 +909,24 @@ pub struct DatasetInfo {
     pub anonymization: Vec<String>,
 }
 
+impl DatasetInfo {
+    /// Whether a sensitivity classification or confidentiality label indicates
+    /// public / non-sensitive data rather than PII or restricted material.
+    #[must_use]
+    pub fn is_benign_sensitivity(label: &str) -> bool {
+        matches!(
+            label.trim().to_ascii_lowercase().as_str(),
+            "" | "none"
+                | "public"
+                | "clear"
+                | "non-sensitive"
+                | "unclassified"
+                | "tlp:clear"
+                | "tlp:white"
+        )
+    }
+}
+
 #[cfg(test)]
 mod spec_version_tests {
     use super::SpecVersion;

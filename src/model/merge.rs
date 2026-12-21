@@ -37,8 +37,9 @@
 //! [`NormalizedSbom::add_component`]: super::NormalizedSbom::add_component
 
 use super::{
-    CanonicalId, Component, ComponentExtensions, ComponentIdentifiers, DependencyScope, Hash,
-    HashProvenance, LicenseExpression, LicenseInfo, Organization, is_known,
+    CanonicalId, Component, ComponentExtensions, ComponentIdentifiers, DatasetInfo,
+    DependencyScope, Hash, HashProvenance, LicenseExpression, LicenseInfo, MlModelInfo,
+    Organization, is_known,
 };
 use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -101,6 +102,8 @@ impl DuplicateComponent {
 pub(crate) struct UnsettledMerge {
     supplier: bool,
     manufacturer: bool,
+    ml_model: bool,
+    dataset: bool,
 }
 
 /// Insert `value` into the sorted, duplicate-free `list`.
@@ -309,6 +312,187 @@ fn settle_organization(organization: &mut Option<Organization>) {
     }
 }
 
+/// Deterministic order-independent pick for `Option<f64>` fields.
+fn pick_f64(kept: &mut Option<f64>, other: Option<f64>) -> bool {
+    let Some(other) = other else {
+        return false;
+    };
+    match kept {
+        None => {
+            *kept = Some(other);
+            false
+        }
+        Some(current) => {
+            let ord = other.total_cmp(current);
+            if ord == std::cmp::Ordering::Less {
+                *current = other;
+            }
+            ord != std::cmp::Ordering::Equal
+        }
+    }
+}
+
+/// Merge two [`MlModelInfo`] blocks field-by-field so partial duplicate entries
+/// (e.g. one carrying architecture/quantization and another carrying metrics or
+/// training datasets) union cleanly without losing metadata from either entry.
+fn merge_ml_model(
+    kept: &mut Option<Box<MlModelInfo>>,
+    other: Option<Box<MlModelInfo>>,
+    unsorted: &mut bool,
+    record: &mut impl FnMut(&'static str, bool),
+) {
+    let Some(incoming) = other else {
+        return;
+    };
+    let Some(current) = kept.as_deref_mut() else {
+        *kept = Some(incoming);
+        return;
+    };
+    let MlModelInfo {
+        approach,
+        architecture_family,
+        architecture_name,
+        task,
+        quantization,
+        limitations,
+        training_datasets,
+        energy_kwh_training,
+        model_card_url,
+        fairness,
+        ethical_considerations,
+        use_cases,
+        performance_metrics,
+        data_preprocessing,
+    } = *incoming;
+
+    record(
+        "ml_model.approach",
+        pick_text(&mut current.approach, approach),
+    );
+    record(
+        "ml_model.architecture_family",
+        pick_text(&mut current.architecture_family, architecture_family),
+    );
+    record(
+        "ml_model.architecture_name",
+        pick_text(&mut current.architecture_name, architecture_name),
+    );
+    record("ml_model.task", pick_text(&mut current.task, task));
+    record(
+        "ml_model.quantization",
+        pick_text(&mut current.quantization, quantization),
+    );
+    record(
+        "ml_model.limitations",
+        pick_text(&mut current.limitations, limitations),
+    );
+    record(
+        "ml_model.energy_kwh_training",
+        pick_f64(&mut current.energy_kwh_training, energy_kwh_training),
+    );
+    record(
+        "ml_model.model_card_url",
+        pick_text(&mut current.model_card_url, model_card_url),
+    );
+
+    current.training_datasets.extend(training_datasets);
+    current.fairness.extend(fairness);
+    current
+        .ethical_considerations
+        .extend(ethical_considerations);
+    current.use_cases.extend(use_cases);
+    current.performance_metrics.extend(performance_metrics);
+    current.data_preprocessing.extend(data_preprocessing);
+    *unsorted = true;
+}
+
+/// Sort and deduplicate the list fields of an [`MlModelInfo`] merged by
+/// [`merge_ml_model`].
+fn settle_ml_model(ml_model: &mut Option<Box<MlModelInfo>>) {
+    let Some(ml) = ml_model.as_deref_mut() else {
+        return;
+    };
+    union_sorted_by(
+        &mut ml.training_datasets,
+        Vec::new(),
+        |ds| {
+            ds.reference
+                .as_deref()
+                .filter(|r| is_known(r))
+                .map_or_else(|| format!("raw:{}", sort_key(ds)), |r| format!("ref:{r}"))
+        },
+        |kept, other| {
+            pick_text(&mut kept.name, other.name);
+            pick_text(&mut kept.purl, other.purl);
+        },
+    );
+    union_sorted(&mut ml.fairness, Vec::new());
+    union_sorted(&mut ml.ethical_considerations, Vec::new());
+    union_sorted(&mut ml.use_cases, Vec::new());
+    union_sorted(&mut ml.performance_metrics, Vec::new());
+    union_sorted(&mut ml.data_preprocessing, Vec::new());
+}
+
+/// Merge two [`DatasetInfo`] blocks field-by-field so partial duplicate entries
+/// retain all sensitivity classifications, governance owners, preprocessing,
+/// anonymization steps, and scalar metadata.
+fn merge_dataset(
+    kept: &mut Option<DatasetInfo>,
+    other: Option<DatasetInfo>,
+    unsorted: &mut bool,
+    record: &mut impl FnMut(&'static str, bool),
+) {
+    let Some(incoming) = other else {
+        return;
+    };
+    let Some(current) = kept.as_mut() else {
+        *kept = Some(incoming);
+        return;
+    };
+    let DatasetInfo {
+        dataset_type,
+        sensitivity_classifications,
+        governance_owners,
+        intended_use,
+        confidentiality_level,
+        preprocessing,
+        anonymization,
+    } = incoming;
+
+    record(
+        "dataset.dataset_type",
+        pick_text(&mut current.dataset_type, dataset_type),
+    );
+    record(
+        "dataset.intended_use",
+        pick_text(&mut current.intended_use, intended_use),
+    );
+    record(
+        "dataset.confidentiality_level",
+        pick_text(&mut current.confidentiality_level, confidentiality_level),
+    );
+
+    current
+        .sensitivity_classifications
+        .extend(sensitivity_classifications);
+    current.governance_owners.extend(governance_owners);
+    current.preprocessing.extend(preprocessing);
+    current.anonymization.extend(anonymization);
+    *unsorted = true;
+}
+
+/// Sort and deduplicate the list fields of a [`DatasetInfo`] merged by
+/// [`merge_dataset`].
+fn settle_dataset(dataset: &mut Option<DatasetInfo>) {
+    let Some(ds) = dataset.as_mut() else {
+        return;
+    };
+    union_sorted(&mut ds.sensitivity_classifications, Vec::new());
+    union_sorted(&mut ds.governance_owners, Vec::new());
+    union_sorted(&mut ds.preprocessing, Vec::new());
+    union_sorted(&mut ds.anonymization, Vec::new());
+}
+
 /// Whether a licence expression is known (not `NOASSERTION`, `NONE`, a
 /// placeholder or blank).
 fn known_license(license: &LicenseExpression) -> bool {
@@ -497,8 +681,13 @@ impl Component {
         );
         record("staleness", pick(&mut self.staleness, staleness));
         record("eol", pick(&mut self.eol, eol));
-        record("ml_model", pick(&mut self.ml_model, ml_model));
-        record("dataset", pick(&mut self.dataset, dataset));
+        merge_ml_model(
+            &mut self.ml_model,
+            ml_model,
+            &mut owed.ml_model,
+            &mut record,
+        );
+        merge_dataset(&mut self.dataset, dataset, &mut owed.dataset, &mut record);
         record(
             "crypto_properties",
             pick(&mut self.crypto_properties, crypto_properties),
@@ -538,6 +727,12 @@ impl Component {
         }
         if owed.manufacturer {
             settle_organization(&mut self.manufacturer);
+        }
+        if owed.ml_model {
+            settle_ml_model(&mut self.ml_model);
+        }
+        if owed.dataset {
+            settle_dataset(&mut self.dataset);
         }
         // A hash several entries carry keeps the authored provenance if any
         // entry has it (provenance is no part of the JSON form).
@@ -1305,5 +1500,113 @@ mod tests {
         assert_eq!(list[0]["entries"], 3);
         let back: Records = serde_json::from_value(json).expect("deserializes");
         assert_eq!(back.records, sbom.duplicate_components);
+    }
+
+    #[test]
+    fn ml_model_and_dataset_merge_field_by_field_in_either_order() {
+        use crate::model::{DatasetRef, MetricEntry};
+
+        let mut a = entry("model-a");
+        a.ml_model = Some(Box::new(MlModelInfo {
+            architecture_family: Some("transformer".to_string()),
+            quantization: Some("fp16".to_string()),
+            energy_kwh_training: Some(12.5),
+            training_datasets: vec![DatasetRef {
+                reference: Some("ds-1".to_string()),
+                name: None,
+                purl: None,
+            }],
+            use_cases: vec!["chat".to_string()],
+            ..Default::default()
+        }));
+        a.dataset = Some(DatasetInfo {
+            dataset_type: Some("training".to_string()),
+            sensitivity_classifications: vec!["public".to_string()],
+            preprocessing: vec!["deduplication".to_string()],
+            ..Default::default()
+        });
+
+        let mut b = entry("model-b");
+        b.ml_model = Some(Box::new(MlModelInfo {
+            task: Some("nlp".to_string()),
+            quantization: Some("int4".to_string()),
+            model_card_url: Some("https://example.test/card".to_string()),
+            training_datasets: vec![
+                DatasetRef {
+                    reference: Some("ds-1".to_string()),
+                    name: Some("Common Crawl".to_string()),
+                    purl: None,
+                },
+                DatasetRef {
+                    reference: Some("ds-2".to_string()),
+                    name: Some("Wiki".to_string()),
+                    purl: None,
+                },
+            ],
+            use_cases: vec!["summarization".to_string()],
+            performance_metrics: vec![MetricEntry {
+                metric_type: Some("accuracy".to_string()),
+                value: Some("0.94".to_string()),
+                slice: None,
+            }],
+            ..Default::default()
+        }));
+        b.dataset = Some(DatasetInfo {
+            intended_use: Some("pretraining".to_string()),
+            confidentiality_level: Some("clear".to_string()),
+            sensitivity_classifications: vec!["pii".to_string()],
+            governance_owners: vec!["Data Team".to_string()],
+            anonymization: vec!["k-anonymity".to_string()],
+            ..Default::default()
+        });
+
+        let sbom_ab = sbom_of(vec![a.clone(), b.clone()]);
+        let sbom_ba = sbom_of(vec![b, a]);
+
+        let merged_ab = sbom_ab.components.values().next().expect("merged ab");
+        let merged_ba = sbom_ba.components.values().next().expect("merged ba");
+        assert_eq!(
+            merged_ab.ml_model, merged_ba.ml_model,
+            "order-independent ml_model"
+        );
+        assert_eq!(
+            merged_ab.dataset, merged_ba.dataset,
+            "order-independent dataset"
+        );
+        assert_eq!(
+            sbom_ab.duplicate_components[&merged_ab.canonical_id].conflicts,
+            sbom_ba.duplicate_components[&merged_ba.canonical_id].conflicts
+        );
+
+        let ml = merged_ab.ml_model.as_deref().expect("ml_model present");
+        assert_eq!(ml.architecture_family.as_deref(), Some("transformer"));
+        assert_eq!(ml.task.as_deref(), Some("nlp"));
+        assert_eq!(
+            ml.model_card_url.as_deref(),
+            Some("https://example.test/card")
+        );
+        assert_eq!(ml.energy_kwh_training, Some(12.5));
+        assert_eq!(ml.quantization.as_deref(), Some("fp16")); // sorted-first wins
+        assert_eq!(ml.training_datasets.len(), 2);
+        assert_eq!(
+            ml.training_datasets[0].name.as_deref(),
+            Some("Common Crawl")
+        );
+        assert_eq!(ml.use_cases, vec!["chat", "summarization"]);
+        assert_eq!(ml.performance_metrics.len(), 1);
+        assert!(
+            sbom_ab.duplicate_components[&merged_ab.canonical_id]
+                .conflicts
+                .contains(&"ml_model.quantization".to_string())
+        );
+
+        let ds = merged_ab.dataset.as_ref().expect("dataset present");
+        assert_eq!(ds.dataset_type.as_deref(), Some("training"));
+        assert_eq!(ds.intended_use.as_deref(), Some("pretraining"));
+        assert_eq!(ds.confidentiality_level.as_deref(), Some("clear"));
+        assert_eq!(ds.sensitivity_classifications, vec!["pii", "public"]);
+        assert_eq!(ds.governance_owners, vec!["Data Team"]);
+        assert_eq!(ds.preprocessing, vec!["deduplication"]);
+        assert_eq!(ds.anonymization, vec!["k-anonymity"]);
     }
 }

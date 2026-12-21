@@ -390,6 +390,44 @@ impl ViewApp {
         self.focus_panel = FocusPanel::Left;
     }
 
+    /// Switch the active BOM profile and re-score `quality_report` using that
+    /// profile's scoring path so the Quality / Overview / AI-Readiness panels
+    /// stay consistent with the visible tab bar.
+    pub fn switch_bom_profile(&mut self, profile: crate::model::BomProfile) {
+        if self.bom_profile == profile {
+            return;
+        }
+        self.bom_profile = profile;
+        let scoring_profile = crate::tui::scoring_profile_for(profile);
+        let scorer = crate::quality::QualityScorer::new(scoring_profile)
+            .with_compliance(self.compliance_run.clone());
+        self.quality_report = scorer.score(self.judged_sbom());
+        self.quality_state = QualityViewState::new(self.quality_report.recommendations.len());
+    }
+
+    /// Ensure `tab` exists in the active profile's tab bar before jumping to
+    /// it (e.g. Source map `t`/`u` or global search jumping to `Tree` or
+    /// `Vulnerabilities` while viewing an AI-BOM or CBOM). Switching profiles
+    /// re-scores `quality_report` so the tab bar and quality views stay honest.
+    pub fn ensure_tab_visible(&mut self, tab: ViewTab) {
+        if ViewTab::tabs_for_profile(self.bom_profile).contains(&tab) {
+            return;
+        }
+        let target_profile = match tab {
+            ViewTab::Models | ViewTab::Datasets | ViewTab::AiReadiness => {
+                crate::model::BomProfile::AiBom
+            }
+            ViewTab::Crypto
+            | ViewTab::Algorithms
+            | ViewTab::Certificates
+            | ViewTab::Keys
+            | ViewTab::Protocols
+            | ViewTab::PqcCompliance => crate::model::BomProfile::Cbom,
+            _ => crate::model::BomProfile::Sbom,
+        };
+        self.switch_bom_profile(target_profile);
+    }
+
     /// Select a specific tab, resetting focus to the left (list) panel.
     pub fn select_tab(&mut self, tab: ViewTab) {
         self.active_tab = tab;
@@ -543,20 +581,99 @@ impl ViewApp {
     // AI-BOM per-tab selection helpers
     // ========================================================================
 
+    /// Visible models in exact `Models` tab order: properly typed
+    /// `MachineLearningModel` components sorted by name, followed by mistyped
+    /// carriers (holding parsed `ml_model` metadata under another CycloneDX
+    /// `type`) sorted by name.
+    ///
+    /// Shared across `views::models`, `views::overview`, `ml_model_count`,
+    /// yank (`y`), and AI-BOM search navigation so every surface agrees.
+    #[must_use]
+    pub fn visible_models(&self) -> Vec<&Component> {
+        use crate::model::ComponentType;
+        let mut typed: Vec<&Component> = self
+            .sbom
+            .components
+            .values()
+            .filter(|c| c.component_type == ComponentType::MachineLearningModel)
+            .collect();
+        typed.sort_by(|a, b| a.name.cmp(&b.name));
+        let mut mistyped: Vec<&Component> = self
+            .sbom
+            .components
+            .values()
+            .filter(|c| {
+                c.component_type != ComponentType::MachineLearningModel && c.ml_model.is_some()
+            })
+            .collect();
+        mistyped.sort_by(|a, b| a.name.cmp(&b.name));
+        typed.extend(mistyped);
+        typed
+    }
+
+    /// Visible datasets in exact `Datasets` tab order: properly typed `Data`
+    /// components sorted by name, followed by mistyped carriers (holding
+    /// parsed `dataset` metadata under another `type`) sorted by name.
+    #[must_use]
+    pub fn visible_datasets(&self) -> Vec<&Component> {
+        use crate::model::ComponentType;
+        let mut typed: Vec<&Component> = self
+            .sbom
+            .components
+            .values()
+            .filter(|c| c.component_type == ComponentType::Data)
+            .collect();
+        typed.sort_by(|a, b| a.name.cmp(&b.name));
+        let mut mistyped: Vec<&Component> = self
+            .sbom
+            .components
+            .values()
+            .filter(|c| c.component_type != ComponentType::Data && c.dataset.is_some())
+            .collect();
+        mistyped.sort_by(|a, b| a.name.cmp(&b.name));
+        typed.extend(mistyped);
+        typed
+    }
+
+    /// When in AI-BOM mode, jump directly to the `Models` or `Datasets` tab if
+    /// `component_id` belongs to one of those inventories so searching an AI
+    /// artifact does not force the user out of AI-BOM mode.
+    pub fn jump_to_model_or_dataset(&mut self, component_id: &str) -> bool {
+        if self.bom_profile != crate::model::BomProfile::AiBom {
+            return false;
+        }
+        if let Some(idx) = self
+            .visible_models()
+            .iter()
+            .position(|c| c.canonical_id.value() == component_id)
+        {
+            self.models_selected = idx;
+            self.models_detail_scroll = 0;
+            self.active_tab = ViewTab::Models;
+            self.focus_panel = FocusPanel::Left;
+            return true;
+        }
+        if let Some(idx) = self
+            .visible_datasets()
+            .iter()
+            .position(|c| c.canonical_id.value() == component_id)
+        {
+            self.datasets_selected = idx;
+            self.datasets_detail_scroll = 0;
+            self.active_tab = ViewTab::Datasets;
+            self.focus_panel = FocusPanel::Left;
+            return true;
+        }
+        false
+    }
+
     /// Count the components the Models tab lists: `MachineLearningModel`
     /// components plus mistyped carriers (a parsed model card under a wrong
     /// CycloneDX `type`, which the tab surfaces badged). Keeping this count
     /// in sync with the tab keeps j/k selection and the status bar honest.
     #[must_use]
     pub fn ml_model_count(&self) -> usize {
-        use crate::model::ComponentType;
-        self.sbom
-            .components
-            .values()
-            .filter(|c| {
-                c.component_type == ComponentType::MachineLearningModel || c.ml_model.is_some()
-            })
-            .count()
+        self.visible_models().len()
     }
 
     /// Max scroll offset for the AI-Readiness tab: one shared offset drives
@@ -574,15 +691,10 @@ impl ViewApp {
             .saturating_sub(1)
     }
 
-    /// Count `Data` components (Datasets tab).
+    /// Count `Data` components plus mistyped dataset carriers (Datasets tab).
     #[must_use]
     pub fn dataset_count(&self) -> usize {
-        use crate::model::ComponentType;
-        self.sbom
-            .components
-            .values()
-            .filter(|c| c.component_type == ComponentType::Data)
-            .count()
+        self.visible_datasets().len()
     }
 
     // ========================================================================

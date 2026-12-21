@@ -87,7 +87,7 @@ pub fn profile_category_rows(report: &QualityReport) -> Vec<(String, f32, f32)> 
             .map(|m| {
                 m.checks
                     .iter()
-                    .map(|c| (c.name.clone(), if c.passed { 100.0 } else { 0.0 }, c.weight))
+                    .map(|c| (format!("{}: {}", c.id, c.name), c.pass_rate_pct(), c.weight))
                     .collect()
             })
             .unwrap_or_default(),
@@ -1664,11 +1664,7 @@ fn render_ai_readiness_breakdown(frame: &mut Frame, area: Rect, report: &Quality
         .checks
         .iter()
         .map(|check| {
-            let contribution = if check.passed {
-                check.weight * 100.0
-            } else {
-                0.0
-            };
+            let contribution = check.pass_rate_pct() * check.weight;
             Row::new(vec![
                 check.id.clone(),
                 check.name.clone(),
