@@ -186,10 +186,12 @@ impl FormatDetector {
         self.select_best_of_three(cdx_detection, spdx_detection, spdx3_detection)
     }
 
-    /// Detect format from peeked bytes (for streaming).
+    /// Detect format from peeked bytes.
     ///
-    /// This performs detection using a prefix of the content, suitable for
-    /// streaming parsers that can only peek at the beginning of a file.
+    /// This performs detection using a prefix of the content. It says what
+    /// the start of a document looks like, which is a hint and not the
+    /// format: later content can tell another format, or a second one.
+    /// [`Self::parse_reader`] does not decide on it.
     #[must_use]
     pub fn detect_from_peek(&self, peek: &[u8]) -> DetectionResult {
         // Find first non-whitespace, non-BOM byte. A UTF-8 BOM (EF BB BF) is

@@ -7,10 +7,10 @@
 //! the events are then replayed from the finished model. Peak memory is
 //! that of the whole model.
 //!
-//! Against `parse_sbom` it saves one thing: the text of a JSON file is not
-//! held as well, because JSON is deserialized straight from the reader.
-//! XML, tag-value and SPDX 3.0 documents are read to a string first. The
-//! progress callback is called once, when the parse is over.
+//! Against `parse_sbom` it saves nothing: the stream is read to its end and
+//! held as text while it is parsed, because the format of a document is
+//! decided on the whole of it. The progress callback is called once, when
+//! the parse is over.
 //!
 //! Reads what the other entry points read: CycloneDX 1.4–1.7 (JSON/XML),
 //! SPDX 2.2–2.3 (JSON/tag-value) and SPDX 3.0 (JSON-LD). A document is read
