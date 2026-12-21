@@ -15,6 +15,7 @@ mod hand_built_sbom_diff_tests;
 mod integration_tests;
 mod matching_accuracy_tests;
 mod matching_rules_tests;
+mod nested_record_field_tests;
 mod parser_content_hash_tests;
 mod parser_paths_tests;
 mod pipeline_receipt_contract_tests;

@@ -72,9 +72,8 @@ impl ComponentChangeComputer {
 
         for &field in ComparedField::ALL {
             let differs = match field {
-                // The reports on these records go into more detail than
-                // their part of the hash, so they run whenever the records
-                // differ at all.
+                // The hash covers these records whole, and so does this
+                // comparison: their reports name every field that differs.
                 ComparedField::MlModel => old.ml_model != new.ml_model,
                 ComparedField::Dataset => old.dataset != new.dataset,
                 ComparedField::CryptoProperties => old.crypto_properties != new.crypto_properties,
@@ -512,7 +511,17 @@ impl ComponentChangeComputer {
 
         match (&old.ml_model, &new.ml_model) {
             (Some(old_ml), Some(new_ml)) => {
+                let from = changes.len();
                 cost += Self::compute_ml_sub_changes(cost_model, old_ml, new_ml, changes);
+                cost += Self::report_other_fields(
+                    "ml_model",
+                    &**old_ml,
+                    &**new_ml,
+                    ML_MODEL_NAMED,
+                    from,
+                    cost_model.metadata_changed,
+                    changes,
+                );
             }
             (None, Some(_)) | (Some(_), None) => {
                 // Model metadata appeared or disappeared wholesale.
@@ -714,7 +723,17 @@ impl ComponentChangeComputer {
 
         match (&old.dataset, &new.dataset) {
             (Some(old_ds), Some(new_ds)) => {
+                let from = changes.len();
                 cost += Self::compute_dataset_sub_changes(cost_model, old_ds, new_ds, changes);
+                cost += Self::report_other_fields(
+                    "dataset",
+                    old_ds,
+                    new_ds,
+                    DATASET_NAMED,
+                    from,
+                    cost_model.metadata_changed,
+                    changes,
+                );
             }
             (None, Some(_)) | (Some(_), None) => {
                 changes.push(FieldChange {
@@ -808,6 +827,58 @@ impl ComponentChangeComputer {
         Some(sorted.join(", "))
     }
 
+    /// Report the fields of a nested record that differ and that no report
+    /// above names, each by its path in the record
+    /// (`crypto_properties.algorithm_properties.mode`).
+    ///
+    /// The named reports cover the fields a reader looks for first. Every
+    /// other field of the record is compared here, from its serialized
+    /// form, so that a record that changed always has a change to show and
+    /// a field added to a record later is compared without a list to
+    /// extend. `changes[from..]` are the named reports of this record.
+    fn report_other_fields<T: serde::Serialize>(
+        record: &str,
+        old: &T,
+        new: &T,
+        named: &[NamedField],
+        from: usize,
+        cost: u32,
+        changes: &mut Vec<FieldChange>,
+    ) -> u32 {
+        let (Ok(old), Ok(new)) = (serde_json::to_value(old), serde_json::to_value(new)) else {
+            return 0;
+        };
+        let mut differing = Vec::new();
+        differing_fields("", &old, &new, &mut differing);
+
+        let mut total = 0;
+        for (path, old_value, new_value) in differing {
+            let covered = named.iter().any(|field| {
+                let within = path == field.path
+                    || path
+                        .strip_prefix(field.path)
+                        .is_some_and(|rest| rest.starts_with('.'));
+                within
+                    && (field.complete
+                        || changes[from..].iter().any(|change| {
+                            change.field == field.reported_as
+                                || (field.reported_as.ends_with(':')
+                                    && change.field.starts_with(field.reported_as))
+                        }))
+            });
+            if covered {
+                continue;
+            }
+            changes.push(FieldChange {
+                field: format!("{record}.{path}"),
+                old_value,
+                new_value,
+            });
+            total += cost;
+        }
+        total
+    }
+
     /// Compute crypto-specific field changes between two components.
     fn compute_crypto_changes(
         cost_model: &CostModel,
@@ -819,7 +890,17 @@ impl ComponentChangeComputer {
 
         match (&old.crypto_properties, &new.crypto_properties) {
             (Some(old_cp), Some(new_cp)) => {
+                let from = changes.len();
                 cost += Self::compute_crypto_sub_changes(cost_model, old_cp, new_cp, changes);
+                cost += Self::report_other_fields(
+                    "crypto_properties",
+                    &**old_cp,
+                    &**new_cp,
+                    CRYPTO_NAMED,
+                    from,
+                    cost_model.metadata_changed,
+                    changes,
+                );
             }
             (None, Some(new_cp)) => {
                 changes.push(FieldChange {
@@ -943,6 +1024,123 @@ impl ComponentChangeComputer {
         }
 
         cost
+    }
+}
+
+/// A field of a nested record (an ML model, a dataset, a crypto record)
+/// that has a report of its own.
+struct NamedField {
+    /// Where the field is in the record, as its serialized keys.
+    path: &'static str,
+    /// The name its changes are reported under; one that ends in `:` is the
+    /// start of a keyed name (`ml_metric:accuracy@test`).
+    reported_as: &'static str,
+    /// Whether that report shows every change to the field. Where it does
+    /// not (it shows a lower security level and not a higher one, a dataset
+    /// added and not one whose PURL changed), a change it left out is
+    /// reported by the field's path.
+    complete: bool,
+}
+
+const fn named(path: &'static str, reported_as: &'static str, complete: bool) -> NamedField {
+    NamedField {
+        path,
+        reported_as,
+        complete,
+    }
+}
+
+const ML_MODEL_NAMED: &[NamedField] = &[
+    named("approach", "ml_approach", true),
+    named("architecture_family", "ml_architecture", true),
+    named("architecture_name", "ml_architecture", true),
+    named("task", "ml_task", true),
+    named("quantization", "ml_quantization", true),
+    named("model_card_url", "ml_model_card", true),
+    named("training_datasets", "ml_training_dataset", false),
+    named("performance_metrics", "ml_metric:", false),
+];
+
+const DATASET_NAMED: &[NamedField] = &[
+    named("dataset_type", "dataset_type", true),
+    // Sets: their order is not a change.
+    named("sensitivity_classifications", "dataset_sensitivity", true),
+    named("governance_owners", "dataset_governance", true),
+];
+
+const CRYPTO_NAMED: &[NamedField] = &[
+    // Silent on purpose when the old type was unknown.
+    named("asset_type", "crypto_asset_type", true),
+    named(
+        "algorithm_properties.algorithm_family",
+        "crypto_algorithm",
+        false,
+    ),
+    named(
+        "algorithm_properties.nist_quantum_security_level",
+        "crypto_quantum_level",
+        false,
+    ),
+    named(
+        "algorithm_properties.classical_security_level",
+        "crypto_downgrade",
+        false,
+    ),
+    named(
+        "related_crypto_material_properties.state",
+        "crypto_key_state",
+        false,
+    ),
+    named(
+        "certificate_properties.not_valid_after",
+        "crypto_cert_expiry",
+        false,
+    ),
+    named(
+        "protocol_properties.version",
+        "crypto_protocol_version",
+        false,
+    ),
+];
+
+/// The fields two serialized records disagree on: the path of each, and
+/// its value on either side. Records are walked field by field; a list is
+/// one value, and so is a record that only one side has.
+fn differing_fields(
+    path: &str,
+    old: &serde_json::Value,
+    new: &serde_json::Value,
+    out: &mut Vec<(String, Option<String>, Option<String>)>,
+) {
+    use serde_json::Value;
+
+    fn shown(value: &Value) -> Option<String> {
+        match value {
+            Value::Null => None,
+            Value::String(text) => Some(text.clone()),
+            other => Some(other.to_string()),
+        }
+    }
+
+    match (old, new) {
+        (Value::Object(old_fields), Value::Object(new_fields)) => {
+            let keys: BTreeSet<&String> = old_fields.keys().chain(new_fields.keys()).collect();
+            for key in keys {
+                let path = if path.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{path}.{key}")
+                };
+                differing_fields(
+                    &path,
+                    old_fields.get(key).unwrap_or(&Value::Null),
+                    new_fields.get(key).unwrap_or(&Value::Null),
+                    out,
+                );
+            }
+        }
+        (old, new) if old == new => {}
+        (old, new) => out.push((path.to_string(), shown(old), shown(new))),
     }
 }
 
@@ -1603,5 +1801,391 @@ mod tests {
             Some("library"),
             "plain SBOM components keep their CycloneDX type"
         );
+    }
+
+    /// Every field of an ML model, a dataset and a crypto record, populated.
+    /// A field added to one of them belongs here: the test below fails on a
+    /// field left empty, so that it cannot go untested.
+    mod nested_records {
+        use super::*;
+        use crate::model::{
+            AlgorithmProperties, CertificateProperties, CertificationLevel, CipherSuite,
+            CryptoFunction, CryptoMaterialState, CryptoMaterialType, CryptoMode, CryptoPadding,
+            CryptoPrimitive, EthicalConsideration, ExecutionEnvironment, FairnessAssessment,
+            Ikev2Transform, Ikev2TransformKind, Ikev2TransformTypes, ImplementationPlatform,
+            MetricEntry, ProtocolProperties, ProtocolType, RelatedCryptoAsset,
+            RelatedCryptoMaterialProperties, SecuredBy,
+        };
+        use serde::Serialize;
+        use serde::de::DeserializeOwned;
+        use serde_json::Value;
+
+        fn text(value: &str) -> Option<String> {
+            Some(value.to_string())
+        }
+
+        fn date(value: &str) -> Option<jiff::Timestamp> {
+            Some(value.parse().expect("a timestamp"))
+        }
+
+        fn related() -> Vec<RelatedCryptoAsset> {
+            vec![RelatedCryptoAsset {
+                asset_type: text("algorithm"),
+                bom_ref: "crypto/aes".to_string(),
+            }]
+        }
+
+        fn ml_model() -> MlModelInfo {
+            MlModelInfo {
+                approach: text("supervised"),
+                architecture_family: text("transformer"),
+                architecture_name: text("bert-base"),
+                task: text("text-classification"),
+                quantization: text("fp32"),
+                limitations: text("English only"),
+                training_datasets: vec![DatasetRef {
+                    reference: text("dataset-1"),
+                    name: text("corpus"),
+                    purl: text("pkg:huggingface/acme/corpus@1"),
+                }],
+                energy_kwh_training: Some(12.5),
+                model_card_url: text("https://example.com/card"),
+                fairness: vec![FairnessAssessment {
+                    group_at_risk: text("non-native speakers"),
+                    benefits: text("triage"),
+                    harms: text("misclassification"),
+                    mitigation_strategy: text("human review"),
+                }],
+                ethical_considerations: vec![EthicalConsideration {
+                    name: text("privacy"),
+                    mitigation_strategy: text("redaction"),
+                }],
+                use_cases: vec!["support triage".to_string()],
+                performance_metrics: vec![MetricEntry {
+                    metric_type: text("accuracy"),
+                    value: text("0.91"),
+                    slice: text("test"),
+                }],
+                data_preprocessing: vec!["lowercasing".to_string()],
+            }
+        }
+
+        fn dataset() -> DatasetInfo {
+            DatasetInfo {
+                dataset_type: text("training"),
+                sensitivity_classifications: vec!["internal".to_string()],
+                governance_owners: vec!["data office".to_string()],
+                intended_use: text("fine-tuning"),
+                confidentiality_level: text("restricted"),
+                preprocessing: vec!["deduplication".to_string()],
+                anonymization: vec!["pseudonymisation".to_string()],
+            }
+        }
+
+        fn crypto() -> CryptoProperties {
+            CryptoProperties {
+                asset_type: CryptoAssetType::Algorithm,
+                oid: text("2.16.840.1.101.3.4.1.46"),
+                algorithm_properties: Some(AlgorithmProperties {
+                    primitive: CryptoPrimitive::Ae,
+                    algorithm_family: text("AES"),
+                    parameter_set_identifier: text("256"),
+                    mode: Some(CryptoMode::Gcm),
+                    padding: Some(CryptoPadding::Pkcs5),
+                    crypto_functions: vec![CryptoFunction::Encrypt],
+                    execution_environment: Some(ExecutionEnvironment::Hardware),
+                    implementation_platform: Some(ImplementationPlatform::X86_64),
+                    certification_level: vec![CertificationLevel::Fips140_3L1],
+                    classical_security_level: Some(256),
+                    nist_quantum_security_level: Some(5),
+                    elliptic_curve: text("secp256r1"),
+                }),
+                certificate_properties: Some(CertificateProperties {
+                    subject_name: text("CN=example.com"),
+                    issuer_name: text("CN=Example CA"),
+                    not_valid_before: date("2026-01-01T00:00:00Z"),
+                    not_valid_after: date("2027-01-01T00:00:00Z"),
+                    signature_algorithm_ref: text("crypto/sha256-rsa"),
+                    subject_public_key_ref: text("crypto/key"),
+                    certificate_format: text("X.509"),
+                    certificate_extension: text("crt"),
+                    related_crypto_assets: related(),
+                }),
+                related_crypto_material_properties: Some(RelatedCryptoMaterialProperties {
+                    material_type: CryptoMaterialType::PrivateKey,
+                    id: text("key-1"),
+                    state: Some(CryptoMaterialState::Active),
+                    size: Some(2048),
+                    algorithm_ref: text("crypto/rsa"),
+                    secured_by: Some(SecuredBy {
+                        mechanism: "HSM".to_string(),
+                        algorithm_ref: text("crypto/aes"),
+                    }),
+                    format: text("PEM"),
+                    creation_date: date("2026-01-01T00:00:00Z"),
+                    activation_date: date("2026-01-02T00:00:00Z"),
+                    update_date: date("2026-01-03T00:00:00Z"),
+                    expiration_date: date("2027-01-01T00:00:00Z"),
+                    related_crypto_assets: related(),
+                }),
+                protocol_properties: Some(ProtocolProperties {
+                    protocol_type: ProtocolType::Tls,
+                    version: text("1.3"),
+                    cipher_suites: vec![CipherSuite {
+                        name: text("TLS_AES_256_GCM_SHA384"),
+                        algorithms: vec!["crypto/aes".to_string()],
+                        identifiers: vec!["0x13,0x02".to_string()],
+                        tls_groups: vec!["x25519".to_string()],
+                        tls_signature_schemes: vec!["ed25519".to_string()],
+                    }],
+                    ikev2_transform_types: Some(Ikev2TransformTypes {
+                        encr: vec!["crypto/aes".to_string()],
+                        prf: vec!["crypto/sha256".to_string()],
+                        integ: vec!["crypto/sha256".to_string()],
+                        ke: vec!["crypto/x25519".to_string()],
+                        auth: vec!["crypto/rsa".to_string()],
+                        transforms: vec![Ikev2Transform {
+                            kind: Ikev2TransformKind::Encr,
+                            name: text("ENCR_AES_GCM_16"),
+                            key_length: Some(256),
+                            group: Some(31),
+                            algorithm_ref: text("crypto/aes"),
+                        }],
+                    }),
+                    crypto_ref_array: vec!["crypto/aes".to_string()],
+                    related_crypto_assets: related(),
+                }),
+            }
+        }
+
+        /// The leaves of `value`, by path: objects are walked, and every
+        /// other value is a leaf.
+        fn leaves(path: &str, value: &Value, out: &mut Vec<(String, Value)>) {
+            match value {
+                Value::Object(fields) => {
+                    for (key, field) in fields {
+                        let path = if path.is_empty() {
+                            key.clone()
+                        } else {
+                            format!("{path}.{key}")
+                        };
+                        leaves(&path, field, out);
+                    }
+                }
+                other => out.push((path.to_string(), other.clone())),
+            }
+        }
+
+        fn set(value: &mut Value, path: &str, leaf: Value) {
+            let mut at = value;
+            for key in path.split('.') {
+                at = at.get_mut(key).expect("the path exists");
+            }
+            *at = leaf;
+        }
+
+        /// The record with the field at `path` changed: the first other
+        /// value the field's type takes.
+        fn changed_at<T>(record: &T, path: &str, leaf: &Value) -> T
+        where
+            T: Serialize + DeserializeOwned + PartialEq,
+        {
+            let candidates: Vec<Value> = match leaf {
+                Value::Null => panic!("{path} is empty in the populated record"),
+                Value::Array(items) => {
+                    assert!(!items.is_empty(), "{path} is empty in the populated record");
+                    vec![Value::Array(Vec::new())]
+                }
+                Value::String(text) => vec![
+                    Value::String(format!("{text}-changed")),
+                    serde_json::json!({ "Other": "changed" }),
+                    Value::String("2031-05-06T07:08:09Z".to_string()),
+                    Value::Null,
+                ],
+                Value::Number(number) => vec![
+                    serde_json::json!(number.as_f64().expect("a number") + 1.0),
+                    serde_json::json!(number.as_u64().unwrap_or(0) + 1),
+                ],
+                Value::Bool(flag) => vec![Value::Bool(!flag)],
+                Value::Object(_) => unreachable!("objects are walked"),
+            };
+            for candidate in candidates {
+                let mut json = serde_json::to_value(record).expect("the record serialises");
+                set(&mut json, path, candidate);
+                if let Ok(changed) = serde_json::from_value::<T>(json)
+                    && changed != *record
+                {
+                    return changed;
+                }
+            }
+            panic!("no other value found for {path}");
+        }
+
+        /// Change each field of `record` in turn; `install` puts a record
+        /// into a component. The content hash must see every change, and the
+        /// report must name one.
+        fn every_field_is_hashed_and_reported<T>(
+            record: &T,
+            reported_as: &[&str],
+            install: impl Fn(&mut Component, T),
+        ) where
+            T: Serialize + DeserializeOwned + PartialEq + Clone,
+        {
+            let component = |record: T| {
+                let mut component = Component::new("asset".to_string(), "asset-ref".to_string());
+                install(&mut component, record);
+                component.calculate_content_hash();
+                component
+            };
+            let old = component(record.clone());
+
+            let mut fields = Vec::new();
+            leaves(
+                "",
+                &serde_json::to_value(record).expect("the record serialises"),
+                &mut fields,
+            );
+            assert!(!fields.is_empty());
+            for (path, leaf) in fields {
+                let new = component(changed_at(record, &path, &leaf));
+                assert_ne!(
+                    old.content_hash, new.content_hash,
+                    "a change to {path} is not in the content hash"
+                );
+                let (changes, _) =
+                    ComponentChangeComputer::default().compute_field_changes(&old, &new);
+                assert!(
+                    changes.iter().any(|change| reported_as
+                        .iter()
+                        .any(|prefix| change.field.starts_with(prefix))),
+                    "a change to {path} is not reported: {changes:?}"
+                );
+            }
+        }
+
+        /// The names of the changes between two records.
+        fn reported<T: Clone>(
+            old: &T,
+            new: &T,
+            install: impl Fn(&mut Component, T),
+        ) -> Vec<String> {
+            let component = |record: &T| {
+                let mut component = Component::new("asset".to_string(), "asset-ref".to_string());
+                install(&mut component, record.clone());
+                component.calculate_content_hash();
+                component
+            };
+            let (changes, _) = ComponentChangeComputer::default()
+                .compute_field_changes(&component(old), &component(new));
+            changes.into_iter().map(|change| change.field).collect()
+        }
+
+        fn in_model(component: &mut Component, record: MlModelInfo) {
+            component.ml_model = Some(Box::new(record));
+        }
+
+        fn in_crypto(component: &mut Component, record: CryptoProperties) {
+            component.crypto_properties = Some(Box::new(record));
+        }
+
+        /// A field with a report of its own is reported under that name
+        /// only.
+        #[test]
+        fn a_named_change_is_reported_once() {
+            let mut requantized = ml_model();
+            requantized.quantization = text("int8");
+            assert_eq!(
+                reported(&ml_model(), &requantized, in_model),
+                ["ml_quantization"]
+            );
+
+            let mut weaker = crypto();
+            weaker
+                .algorithm_properties
+                .as_mut()
+                .expect("algorithm properties")
+                .classical_security_level = Some(128);
+            assert_eq!(
+                reported(&crypto(), &weaker, in_crypto),
+                ["crypto_downgrade"]
+            );
+        }
+
+        /// What a named report does not show is reported by the field's
+        /// path: a security level that rose, a training dataset whose PURL
+        /// changed, a metric that was added, a record that appeared.
+        #[test]
+        fn what_a_named_report_leaves_out_is_reported_by_its_path() {
+            let mut stronger = crypto();
+            stronger
+                .algorithm_properties
+                .as_mut()
+                .expect("algorithm properties")
+                .classical_security_level = Some(384);
+            assert_eq!(
+                reported(&crypto(), &stronger, in_crypto),
+                ["crypto_properties.algorithm_properties.classical_security_level"]
+            );
+
+            let mut moved = ml_model();
+            moved.training_datasets[0].purl = text("pkg:huggingface/acme/corpus@2");
+            assert_eq!(
+                reported(&ml_model(), &moved, in_model),
+                ["ml_model.training_datasets"]
+            );
+
+            let mut measured = ml_model();
+            measured.performance_metrics.push(MetricEntry {
+                metric_type: text("f1"),
+                value: text("0.88"),
+                slice: None,
+            });
+            assert_eq!(
+                reported(&ml_model(), &measured, in_model),
+                ["ml_model.performance_metrics"]
+            );
+
+            let mut without_certificate = crypto();
+            without_certificate.certificate_properties = None;
+            assert_eq!(
+                reported(&without_certificate, &crypto(), in_crypto),
+                ["crypto_properties.certificate_properties"]
+            );
+        }
+
+        /// The sensitivity classifications and the governance owners of a
+        /// dataset are sets: another order is not a change to report.
+        #[test]
+        fn the_order_of_a_set_is_not_a_change() {
+            let mut old = dataset();
+            old.sensitivity_classifications = vec!["pii".to_string(), "internal".to_string()];
+            let mut new = dataset();
+            new.sensitivity_classifications = vec!["internal".to_string(), "pii".to_string()];
+            let changes = reported(&old, &new, |component, record| {
+                component.dataset = Some(record);
+            });
+            assert!(changes.is_empty(), "{changes:?}");
+        }
+
+        #[test]
+        fn every_field_of_an_ml_model_is_hashed_and_reported() {
+            every_field_is_hashed_and_reported(&ml_model(), &["ml_"], |component, record| {
+                component.ml_model = Some(Box::new(record));
+            });
+        }
+
+        #[test]
+        fn every_field_of_a_dataset_is_hashed_and_reported() {
+            every_field_is_hashed_and_reported(&dataset(), &["dataset"], |component, record| {
+                component.dataset = Some(record);
+            });
+        }
+
+        #[test]
+        fn every_field_of_a_crypto_record_is_hashed_and_reported() {
+            every_field_is_hashed_and_reported(&crypto(), &["crypto_"], |component, record| {
+                component.crypto_properties = Some(Box::new(record));
+            });
+        }
     }
 }
