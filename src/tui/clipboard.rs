@@ -5,10 +5,11 @@ use std::process::{Command, Stdio};
 
 /// Copy text to the system clipboard.
 ///
-/// Tries platform clipboard commands first (`pbcopy` on macOS; `wl-copy`, `xclip`,
-/// then `xsel` on Linux), and falls back to an OSC 52 escape sequence so copy also
-/// works over SSH and inside tmux where no local clipboard tool is reachable. Returns
-/// `true` if a backend accepted the text.
+/// Tries platform clipboard commands first (`pbcopy` on macOS; `clip` on
+/// Windows; `wl-copy`, `xclip`, then `xsel` on Linux), and falls back to an
+/// OSC 52 escape sequence so copy also works over SSH and inside tmux where no
+/// local clipboard tool is reachable. Returns `true` if a backend accepted the
+/// text.
 pub fn copy_to_clipboard(text: &str) -> bool {
     try_command_backends(text) || osc52_copy(text)
 }
@@ -17,6 +18,8 @@ pub fn copy_to_clipboard(text: &str) -> bool {
 fn try_command_backends(text: &str) -> bool {
     let candidates: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
         &[("pbcopy", &[])]
+    } else if cfg!(target_os = "windows") {
+        &[("clip", &[])]
     } else {
         &[
             ("wl-copy", &[]),

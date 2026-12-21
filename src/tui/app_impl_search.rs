@@ -33,6 +33,7 @@ impl App {
     pub fn execute_search(&mut self) {
         if self.overlays.search.query.len() < 2 {
             self.overlays.search.results.clear();
+            self.overlays.search.search_error = None;
             return;
         }
 
@@ -195,22 +196,11 @@ impl App {
             }
         }
 
-        // F2: Filter component results to match the current component filter.
-        // Vulnerability and license results are kept regardless.
-        let comp_filter = self.components_state().filter;
-        if comp_filter != ComponentFilter::All {
-            results.retain(|r| match r {
-                DiffSearchResult::Component { change_type, .. } => match comp_filter {
-                    ComponentFilter::Added => *change_type == ChangeType::Added,
-                    ComponentFilter::Removed => *change_type == ChangeType::Removed,
-                    ComponentFilter::Modified => *change_type == ChangeType::Modified,
-                    // EolOnly/EolRisk don't map to search change types — keep all
-                    _ => true,
-                },
-                // Keep vulnerability and license results regardless of filter
-                DiffSearchResult::Vulnerability { .. } | DiffSearchResult::License { .. } => true,
-            });
-        }
+        // Global search always spans the full diff regardless of the
+        // Components tab's local filter — `jump_to_search_result` resets
+        // that filter to `All` when jumping to a component match, matching
+        // `ViewApp` global search and preventing an invisible filter on
+        // another tab from hiding matches.
 
         // Limit results
         results.truncate(50);

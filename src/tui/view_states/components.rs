@@ -1,8 +1,9 @@
 //! Components tab `ViewState` implementation.
 //!
 //! Handles filter/sort toggles, multi-select, and security filter toggles.
-//! Data-dependent operations (clipboard, browser, flagging) remain in the
-//! sync bridge since they need access to `App` data and security cache.
+//! Data-dependent operations (browser, flagging, notes) remain in the
+//! sync bridge since they need access to `App` data and security cache, while
+//! `'y'` falls through to the global yank handler.
 
 use crate::tui::app_states::components::ComponentsState;
 use crate::tui::traits::{EventResult, Shortcut, TabTarget, ViewContext, ViewState};
@@ -108,7 +109,7 @@ impl ViewState for ComponentsView {
                 // Navigate to Dependencies tab for the selected component
                 EventResult::NavigateTo(TabTarget::Dependencies)
             }
-            // Data-dependent actions return Ignored so the bridge handles them
+            // Data-dependent actions return Ignored so the bridge/global handler handles them
             KeyCode::Char('y' | 'F' | 'o' | 'n') => EventResult::Ignored,
             _ => EventResult::Ignored,
         }
