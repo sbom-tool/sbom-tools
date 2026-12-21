@@ -272,6 +272,10 @@ impl ViewState for SideBySideView {
             Shortcut::new("x", "Show all changes"),
         ]
     }
+
+    fn has_modal(&self) -> bool {
+        self.inner.show_detail_modal
+    }
 }
 
 impl SideBySideView {

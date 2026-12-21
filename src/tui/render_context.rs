@@ -16,12 +16,12 @@ use crate::diff::{ComponentChange, DiffResult};
 use crate::enrichment::EnrichmentStats;
 use crate::model::{NormalizedSbom, NormalizedSbomIndex};
 use crate::quality::{ComplianceResult, QualityReport};
-use crate::tui::app::{App, AppMode, ComponentFilter, TabKind};
+use crate::tui::app::{App, AppMode, TabKind};
 use crate::tui::app_states::source::SourceDiffState;
 use crate::tui::app_states::{
     ComponentsState, DependenciesState, DiffComplianceState, DiffVulnItem, DiffVulnStatus,
     GraphChangesState, LicensesState, QualityState, SideBySideState, SummaryState,
-    VulnerabilitiesState, sort_component_changes,
+    VulnerabilitiesState,
 };
 use crate::tui::security::SecurityAnalysisCache;
 
@@ -143,24 +143,15 @@ impl<'a> RenderContext<'a> {
         let Some(diff) = self.diff_result else {
             return Vec::new();
         };
-        let filter = self.components.filter;
-        let effective = if filter.is_view_filter() && filter != ComponentFilter::All {
-            ComponentFilter::All
-        } else {
-            filter
-        };
-        let mut items = Vec::new();
-        if effective == ComponentFilter::All || effective == ComponentFilter::Added {
-            items.extend(diff.components.added.iter());
-        }
-        if effective == ComponentFilter::All || effective == ComponentFilter::Removed {
-            items.extend(diff.components.removed.iter());
-        }
-        if effective == ComponentFilter::All || effective == ComponentFilter::Modified {
-            items.extend(diff.components.modified.iter());
-        }
-        sort_component_changes(&mut items, self.components.sort_by);
-        items
+        crate::tui::app_impl_items::filter_diff_component_items(
+            diff,
+            self.old_sbom,
+            self.new_sbom,
+            self.security_cache,
+            self.components.filter,
+            &self.components.security_filter.criteria,
+            self.components.sort_by,
+        )
     }
 
     /// Reconstruct diff-mode vulnerability items from the pre-populated cache.

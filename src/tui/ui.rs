@@ -700,11 +700,23 @@ fn render_search_overlay(frame: &mut Frame, area: Rect, search_state: &DiffSearc
         )]));
     }
 
-    // Results
+    // Results (scroll window follows selection across all up-to-50 results)
     if !search_state.results.is_empty() {
         lines.push(Line::from(""));
 
-        for (i, result) in search_state.results.iter().take(10).enumerate() {
+        let max_visible = 10usize;
+        let scroll = search_state
+            .selected
+            .saturating_sub(max_visible.saturating_sub(1));
+
+        for (offset, result) in search_state
+            .results
+            .iter()
+            .skip(scroll)
+            .take(max_visible)
+            .enumerate()
+        {
+            let i = scroll + offset;
             let is_selected = i == search_state.selected;
             let prefix = if is_selected { "▶ " } else { "  " };
 

@@ -406,20 +406,32 @@ fn handle_matrix_mouse(app: &mut App, mouse: MouseEvent) {
 // Cross-View Helper Functions
 // ============================================================================
 
-/// Switch to a different multi-comparison view
+/// Switch to a different multi-comparison view (only when its data is loaded).
 pub(super) fn switch_to_view(app: &mut App, view: crate::tui::app_states::MultiViewType) {
     match view {
         crate::tui::app_states::MultiViewType::MultiDiff => {
-            app.mode = AppMode::MultiDiff;
-            app.set_status_message("Switched to Multi-Diff Dashboard".to_string());
+            if app.data.multi_diff_result.is_some() {
+                app.mode = AppMode::MultiDiff;
+                app.set_status_message("Switched to Multi-Diff Dashboard".to_string());
+            } else {
+                app.set_status_message("Multi-Diff data not loaded in this session".to_string());
+            }
         }
         crate::tui::app_states::MultiViewType::Timeline => {
-            app.mode = AppMode::Timeline;
-            app.set_status_message("Switched to Timeline View".to_string());
+            if app.data.timeline_result.is_some() {
+                app.mode = AppMode::Timeline;
+                app.set_status_message("Switched to Timeline View".to_string());
+            } else {
+                app.set_status_message("Timeline data not loaded in this session".to_string());
+            }
         }
         crate::tui::app_states::MultiViewType::Matrix => {
-            app.mode = AppMode::Matrix;
-            app.set_status_message("Switched to Matrix Comparison".to_string());
+            if app.data.matrix_result.is_some() {
+                app.mode = AppMode::Matrix;
+                app.set_status_message("Switched to Matrix Comparison".to_string());
+            } else {
+                app.set_status_message("Matrix data not loaded in this session".to_string());
+            }
         }
     }
 }

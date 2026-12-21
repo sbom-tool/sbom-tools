@@ -1062,6 +1062,31 @@ impl ViewApp {
         }
     }
 
+    /// Export CNSA 2.0 + NIST PQC compliance results from the CBOM PQC Compliance tab.
+    pub fn export_pqc_compliance(&mut self, format: crate::tui::export::ExportFormat) {
+        use crate::quality::ComplianceLevel;
+        use crate::tui::export::export_compliance;
+
+        let pqc_levels = [ComplianceLevel::Cnsa2, ComplianceLevel::NistPqc];
+        let pqc_results = self
+            .compliance_run
+            .check_levels(&pqc_levels, self.judged_sbom());
+
+        let result = export_compliance(
+            format,
+            &pqc_results,
+            usize::MAX, // Export both CNSA 2.0 and NIST PQC standards
+            None,
+            self.export_template.as_deref(),
+        );
+        if result.success {
+            self.set_status_message(result.message);
+            self.status_sticky = true;
+        } else {
+            self.set_status_message(format!("Export failed: {}", result.message));
+        }
+    }
+
     /// Navigate back using breadcrumb history.
     pub fn go_back(&mut self) -> bool {
         if let Some(breadcrumb) = self.navigation_ctx.pop_breadcrumb() {
