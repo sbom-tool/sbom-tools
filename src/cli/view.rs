@@ -288,13 +288,12 @@ fn filtered_out(sbom: &NormalizedSbom, config: &ViewConfig) -> Result<HashSet<Ca
 /// banana` behaved like no filter at all. It is now a hard error listing the
 /// valid values.
 fn parse_severity(s: &str) -> Result<Severity> {
-    match s.to_lowercase().as_str() {
-        "critical" => Ok(Severity::Critical),
-        "high" => Ok(Severity::High),
-        "medium" => Ok(Severity::Medium),
-        "low" => Ok(Severity::Low),
-        _ => anyhow::bail!("invalid --severity '{s}'; valid values: critical, high, medium, low"),
-    }
+    Severity::threshold(s).ok_or_else(|| {
+        anyhow::anyhow!(
+            "invalid --severity '{s}'; valid values: {}",
+            Severity::THRESHOLDS.join(", ")
+        )
+    })
 }
 
 /// Whether a `--severity` filter at `minimum` keeps a vulnerability rated

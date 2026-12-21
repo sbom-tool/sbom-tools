@@ -456,7 +456,7 @@ output:
 filtering:
   # Only show items with changes
   only_changes: false
-  # Minimum severity filter: critical, high, medium, low, info
+  # Minimum severity filter: critical, high, medium, low
   # min_severity: high
 
 # Behavior flags

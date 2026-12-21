@@ -9,7 +9,7 @@ use crate::matching::{FuzzyMatchConfig, MatchingRulesConfig};
 use crate::model::NormalizedSbom;
 use anyhow::{Result, bail};
 
-/// Labels accepted by `--severity` and `--graph-impact-threshold`.
+/// Labels accepted by `--graph-impact-threshold`.
 const VALID_LEVELS: [&str; 4] = ["critical", "high", "medium", "low"];
 
 /// Validate user-supplied post-diff filter values up front.
@@ -29,9 +29,12 @@ pub fn validate_post_diff_filters(
     graph: &GraphAwareDiffConfig,
 ) -> Result<()> {
     if let Some(ref sev) = filtering.min_severity
-        && !VALID_LEVELS.contains(&sev.to_lowercase().as_str())
+        && crate::model::Severity::threshold(sev).is_none()
     {
-        bail!("invalid --severity value '{sev}'; valid values: critical, high, medium, low");
+        bail!(
+            "invalid --severity value '{sev}'; valid values: {}",
+            crate::model::Severity::THRESHOLDS.join(", ")
+        );
     }
     if let Some(ref threshold) = graph.impact_threshold
         && !VALID_LEVELS.contains(&threshold.to_lowercase().as_str())
