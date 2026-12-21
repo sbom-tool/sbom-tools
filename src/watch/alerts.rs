@@ -4,6 +4,7 @@
 //! NDJSON (machine-readable), and webhook (HTTP POST, feature-gated).
 
 use super::state::{DiffSnapshot, WatchSummary};
+use crate::reports::escape::{break_json_commands, sanitize_line};
 use crate::utils::time::TimestampExt as _;
 use std::io::Write;
 use std::path::Path;
@@ -69,8 +70,10 @@ impl StdoutAlertSink {
         Self { quiet, writer }
     }
 
+    /// Write one line. It quotes file names and SBOM text, so it is cleaned
+    /// like them: an event is one line, whatever a vulnerability id contains.
     fn write_line(&mut self, line: &str) -> anyhow::Result<()> {
-        writeln!(self.writer, "{line}")?;
+        writeln!(self.writer, "{}", sanitize_line(line))?;
         self.writer.flush()?;
         Ok(())
     }
@@ -207,8 +210,8 @@ impl NdjsonAlertSink {
     }
 
     fn write_event(&mut self, event: &serde_json::Value) -> anyhow::Result<()> {
-        serde_json::to_writer(&mut self.writer, event)?;
-        self.writer.write_all(b"\n")?;
+        let event = event.to_string();
+        writeln!(self.writer, "{}", break_json_commands(&event))?;
         self.writer.flush()?;
         Ok(())
     }
@@ -528,6 +531,51 @@ mod tests {
             contents.contains("app.cdx.json") && contents.contains("+2 added"),
             "summary alert must land in the -O file: {contents:?}"
         );
+    }
+
+    /// An event is one line, whatever the file name and the ids in it
+    /// contain. The ids come from the SBOM: one with a line break in it
+    /// started a line of its own, and with `::error` on it a CI annotation.
+    #[test]
+    fn hostile_text_stays_on_the_line_of_its_event() {
+        let hostile = "CVE-1\n::error::FORGED\u{1b}[2J##[error]FORGED".to_string();
+        let ids = vec![hostile.clone()];
+        let snapshot = DiffSnapshot {
+            timestamp: jiff::Timestamp::now(),
+            components_added: 0,
+            components_removed: 0,
+            components_modified: 0,
+            new_vulns: ids.clone(),
+            resolved_vulns: vec![],
+            new_kev: ids.clone(),
+            new_eol: vec![],
+            crypto_changes: vec![],
+            crypto_downgrades: ids.clone(),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        for format in [
+            crate::reports::ReportFormat::Summary,
+            crate::reports::ReportFormat::Json,
+        ] {
+            let out = dir.path().join(format!("{format}.log"));
+            let config = watch_config_with_output(format, Some(out.clone()));
+            let mut sinks = build_alert_sinks(&config).unwrap();
+            let path = Path::new("app\n::error::FORGED##[error]FORGED.cdx.json");
+            sinks[0].on_change(path, &snapshot).unwrap();
+            sinks[0].on_new_vulns(path, &ids).unwrap();
+            sinks[0].on_sbom_removed(path).unwrap();
+            drop(sinks);
+
+            let text = std::fs::read_to_string(&out).unwrap();
+            assert_eq!(text.lines().count(), 3, "{format}: {text}");
+            assert!(!text.contains("##[error]"), "{format}: {text}");
+            assert!(!text.contains('\u{1b}'), "{format}: {text:?}");
+            if format == crate::reports::ReportFormat::Json {
+                let event: serde_json::Value =
+                    serde_json::from_str(text.lines().next().unwrap()).unwrap();
+                assert_eq!(event["new_vulns"][0], hostile.as_str());
+            }
+        }
     }
 
     #[test]

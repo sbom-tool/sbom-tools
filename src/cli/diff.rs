@@ -8,6 +8,7 @@ use crate::pipeline::{
     output_report_with_sarif, parse_sbom_with_context,
 };
 use crate::reports::ReportFormat;
+use crate::reports::escape::sanitize_line;
 use crate::tui::{App, run_tui};
 use anyhow::{Result, bail};
 
@@ -183,8 +184,8 @@ fn determine_exit_code(config: &DiffConfig, result: &crate::diff::DiffResult) ->
         for regression in &result.ml_regressions {
             eprintln!(
                 "ML regression: component={} metric={} previous={} new={}",
-                regression.component,
-                regression.metric,
+                sanitize_line(&regression.component),
+                sanitize_line(&regression.metric),
                 regression.previous_value,
                 regression.new_value
             );

@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
-use crate::pipeline::exit_codes;
-use crate::reports::escape::sanitize_path;
+use crate::pipeline::{OutputTarget, exit_codes, write_output};
+use crate::reports::escape::{sanitize_line, sanitize_path};
 
 /// Run the enrich command.
 ///
@@ -36,7 +36,7 @@ pub fn run_enrich(
     let stats = crate::pipeline::enrich_sbom_full(&mut sbom, &enrichment, quiet);
     if !quiet {
         for warning in &stats.warnings {
-            eprintln!("Warning: {warning}");
+            eprintln!("Warning: {}", sanitize_line(warning));
         }
     }
 
@@ -49,9 +49,7 @@ pub fn run_enrich(
                 eprintln!("Enriched SBOM written to {}", sanitize_path(path));
             }
         }
-        None => {
-            println!("{enriched_json}");
-        }
+        None => write_output(&enriched_json, &OutputTarget::Stdout, quiet)?,
     }
 
     Ok(exit_codes::SUCCESS)

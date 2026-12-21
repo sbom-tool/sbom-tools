@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use crate::parsers::parse_sbom_str;
-use crate::pipeline::{exit_codes, read_input};
+use crate::pipeline::{OutputTarget, exit_codes, read_input, write_output};
 use crate::reports::escape::sanitize_path;
 use crate::serialization::{TailorConfig, tailor_sbom_json};
 
@@ -32,7 +32,7 @@ pub fn run_tailor(
             }
         }
         None => {
-            println!("{tailored}");
+            write_output(&tailored, &OutputTarget::Stdout, quiet)?;
         }
     }
 

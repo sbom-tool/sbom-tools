@@ -13,6 +13,7 @@ mod diff;
 #[cfg(feature = "enrichment")]
 mod enrich;
 mod license_check;
+mod log_fields;
 mod merge;
 mod multi;
 mod quality;
@@ -39,6 +40,7 @@ pub use diff::run_diff;
 #[cfg(feature = "enrichment")]
 pub use enrich::run_enrich;
 pub use license_check::run_license_check;
+pub use log_fields::LogFields;
 pub use merge::run_merge;
 pub use multi::{run_diff_multi, run_matrix, run_timeline};
 pub use quality::{QUALITY_OUTPUT_FORMATS, run_quality};
@@ -538,7 +540,15 @@ pub(crate) fn parse_as_of(raw: &str) -> anyhow::Result<jiff::Timestamp> {
 /// but no line can start a workflow command or carry a terminal escape.
 #[must_use]
 pub fn error_report(err: &anyhow::Error) -> String {
-    format!("{err:?}")
+    clean_lines(&format!("{err:?}"))
+}
+
+/// A message of more than one line that quotes untrusted text, such as a
+/// usage error naming an argument: each line cleaned like SBOM text, the line
+/// breaks kept.
+#[must_use]
+pub fn clean_lines(message: &str) -> String {
+    message
         .split('\n')
         .map(crate::reports::escape::sanitize_line)
         .collect::<Vec<_>>()

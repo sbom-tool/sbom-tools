@@ -57,6 +57,116 @@ fn escape_leading_colon(s: &mut String, escaped: &str) {
     s.replace_range(at..=at, escaped);
 }
 
+/// Follows text to the `[` that completes a CI command in brackets: `##[error]`
+/// (GitHub Actions), `##vso[task.complete]` (Azure Pipelines) or
+/// `##teamcity[…]`.
+///
+/// Unlike a `::error` command, one of these counts anywhere in a line: the
+/// GitHub runner searches each line for `##[`. No line break is needed to
+/// smuggle one in, so every escaper breaks the marker, by escaping the `[`.
+#[derive(Clone, Copy, Default)]
+enum CommandMarker {
+    /// No marker has started
+    #[default]
+    None,
+    /// After one `#`
+    Hash,
+    /// After `##`, or `##` and letters: a `[` completes the marker
+    Name,
+}
+
+impl CommandMarker {
+    /// Take the next byte of the text. True when it is the `[` that completes
+    /// a marker. Every byte of a marker is ASCII, so the bytes of a multi-byte
+    /// character only end one.
+    const fn completed_by(&mut self, byte: u8) -> bool {
+        let complete = matches!((*self, byte), (Self::Name, b'['));
+        *self = match (*self, byte) {
+            (Self::None, b'#') => Self::Hash,
+            (Self::Hash | Self::Name, b'#') | (Self::Name, b'a'..=b'z' | b'A'..=b'Z') => Self::Name,
+            _ => Self::None,
+        };
+        complete
+    }
+}
+
+/// Whether a CI runner would find a bracket command in `s` (see
+/// [`CommandMarker`]).
+fn has_bracket_command(s: &str) -> bool {
+    let mut marker = CommandMarker::default();
+    s.contains("##") && s.bytes().any(|b| marker.completed_by(b))
+}
+
+/// Replace the `[` of every bracket command in `s` with `escaped`, the
+/// format's own spelling of it. The last step of an escaper: a character
+/// removed before it cannot join two halves of a marker after it.
+fn escape_bracket_commands<'a>(s: Cow<'a, str>, escaped: &str) -> Cow<'a, str> {
+    if !has_bracket_command(&s) {
+        return s;
+    }
+    let mut marker = CommandMarker::default();
+    let mut out = String::with_capacity(s.len() + escaped.len());
+    let mut copied = 0;
+    for (at, byte) in s.bytes().enumerate() {
+        if marker.completed_by(byte) {
+            out.push_str(&s[copied..at]);
+            out.push_str(escaped);
+            copied = at + 1;
+        }
+    }
+    out.push_str(&s[copied..]);
+    Cow::Owned(out)
+}
+
+/// How a JSON string spells the `[` of a bracket command.
+const JSON_BRACKET: &str = "\\u005b";
+
+/// A report for standard output, which may be a CI log, with the `[` of every
+/// bracket command (see [`CommandMarker`]) written `\u005b`.
+///
+/// It is there for the JSON formats. JSON escapes line breaks, but it copies
+/// `##[error]` from a component name as it is. The two characters `##` occur
+/// only inside a JSON string, where `\u005b` is the same text, so a reader of
+/// the JSON sees no difference. The other formats have no marker left to
+/// break: their escapers did it.
+pub(crate) fn break_json_commands(report: &str) -> Cow<'_, str> {
+    escape_bracket_commands(Cow::Borrowed(report), JSON_BRACKET)
+}
+
+/// [`break_json_commands`] for a report that is written as it is produced.
+pub(crate) struct CommandBreaker<W> {
+    inner: W,
+    marker: CommandMarker,
+}
+
+impl<W: std::io::Write> CommandBreaker<W> {
+    pub(crate) fn new(inner: W) -> Self {
+        Self {
+            inner,
+            marker: CommandMarker::default(),
+        }
+    }
+}
+
+impl<W: std::io::Write> std::io::Write for CommandBreaker<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let mut copied = 0;
+        for (at, &byte) in buf.iter().enumerate() {
+            if self.marker.completed_by(byte) {
+                self.inner.write_all(&buf[copied..at])?;
+                self.inner.write_all(JSON_BRACKET.as_bytes())?;
+                copied = at + 1;
+            }
+        }
+        self.inner.write_all(&buf[copied..])?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
 /// Sanitize untrusted text printed as (part of) one line of terminal or
 /// CI-log output.
 ///
@@ -67,15 +177,17 @@ fn escape_leading_colon(s: &mut String, escaped: &str) {
 /// a visible `\n` and a tab becomes a space. Every other control character and
 /// every bidi control is removed (see [`is_stripped`]). A field that would
 /// start a line with `:` gets a backslash in front (`\::warning::…`), since a
-/// field can also be the first thing on a line. Returns the input unchanged
-/// when nothing needs changing.
+/// field can also be the first thing on a line. A command in brackets counts
+/// anywhere in a line, so its `[` gets a backslash too (`##\[error]…`, see
+/// [`CommandMarker`]). Returns the input unchanged when nothing needs
+/// changing.
 #[must_use]
 pub(crate) fn sanitize_line(s: &str) -> Cow<'_, str> {
     fn needs_change(c: char) -> bool {
         c.is_control() || is_line_break(c) || is_bidi_control(c)
     }
 
-    if !s.contains(needs_change) && !starts_with_colon(s) {
+    if !s.contains(needs_change) && !starts_with_colon(s) && !has_bracket_command(s) {
         return Cow::Borrowed(s);
     }
     let mut out = String::with_capacity(s.len() + 2);
@@ -91,7 +203,7 @@ pub(crate) fn sanitize_line(s: &str) -> Cow<'_, str> {
     if starts_with_colon(&out) {
         escape_leading_colon(&mut out, "\\:");
     }
-    Cow::Owned(out)
+    escape_bracket_commands(Cow::Owned(out), "\\[")
 }
 
 /// A path for a human-readable message, cleaned by [`sanitize_line`]: a
@@ -111,7 +223,8 @@ pub(crate) fn sanitize_path(path: &std::path::Path) -> String {
 /// controls are removed. A value starting with a spreadsheet formula trigger
 /// (`=`, `+`, `-`, `@`, tab, CR) or with `:` (see [`starts_with_colon`]) is
 /// prefixed with a single quote, so spreadsheet applications treat it as text
-/// (OWASP CSV injection guidance) and the line cannot start with `::`.
+/// (OWASP CSV injection guidance) and the line cannot start with `::`. The `[`
+/// of a CI command in brackets gets a backslash, as in [`sanitize_line`].
 #[must_use]
 pub(crate) fn sanitize_csv_field(s: &str) -> String {
     let mut out: String = s
@@ -124,7 +237,7 @@ pub(crate) fn sanitize_csv_field(s: &str) -> String {
     {
         out.insert(0, '\'');
     }
-    out
+    escape_bracket_commands(Cow::Owned(out), "\\[").into_owned()
 }
 
 /// Escape a string for safe inclusion in HTML content.
@@ -140,7 +253,8 @@ pub(crate) fn sanitize_csv_field(s: &str) -> String {
 ///
 /// Control characters and bidi controls are removed, and a leading `:` is
 /// written `&#58;`, because GitHub Actions runs a log line that starts with
-/// `::` as a workflow command.
+/// `::` as a workflow command. It also runs `##[error]` anywhere in a line, so
+/// the `[` of a command in brackets is written `&#91;`.
 ///
 /// # Examples
 ///
@@ -172,7 +286,7 @@ pub fn escape_html(s: &str) -> String {
     if starts_with_colon(&result) {
         escape_leading_colon(&mut result, "&#58;");
     }
-    result
+    escape_bracket_commands(Cow::Owned(result), "&#91;").into_owned()
 }
 
 /// Escape a string for safe inclusion in HTML attributes.
@@ -206,7 +320,7 @@ pub fn escape_html_attr(s: &str) -> String {
             _ => result.push(c),
         }
     }
-    result
+    escape_bracket_commands(Cow::Owned(result), "&#91;").into_owned()
 }
 
 /// Escape a string for safe inclusion in Markdown table cells.
@@ -352,8 +466,9 @@ pub fn escape_md_opt(s: Option<&str>) -> String {
 /// Whitespace, control and bidi characters and the brackets themselves are
 /// removed, so the URL can neither end the destination early nor start a new
 /// line. `|` is percent-encoded so the link also holds inside a table cell,
-/// and `\` so a trailing one cannot escape the closing `>`. Used for
-/// `[text](<url>)` links and, on its own, as an autolink.
+/// `\` so a trailing one cannot escape the closing `>`, and the `[` of a CI
+/// command in brackets (see [`CommandMarker`]). Used for `[text](<url>)` links
+/// and, on its own, as an autolink.
 pub(crate) fn markdown_link_destination(url: &str) -> String {
     let mut out = String::with_capacity(url.len() + 2);
     out.push('<');
@@ -367,7 +482,7 @@ pub(crate) fn markdown_link_destination(url: &str) -> String {
         }
     }
     out.push('>');
-    out
+    escape_bracket_commands(Cow::Owned(out), "%5B").into_owned()
 }
 
 /// A value for Markdown that may be a URL: an `http://` or `https://` URL
@@ -624,6 +739,82 @@ mod tests {
             sanitize_line("pkg:npm/a@1"),
             Cow::Borrowed("pkg:npm/a@1")
         ));
+    }
+
+    /// The GitHub runner searches every line for `##[`, and Azure Pipelines
+    /// for `##vso[`: such a command needs no line break and no line start.
+    #[test]
+    fn bracket_commands_are_broken_in_every_escaper() {
+        assert_eq!(sanitize_line("lib##[error]x"), "lib##\\[error]x");
+        assert_eq!(
+            sanitize_line("##vso[task.complete result=Succeeded;]"),
+            "##vso\\[task.complete result=Succeeded;]"
+        );
+        assert_eq!(sanitize_line("###[error]"), "###\\[error]");
+        assert_eq!(
+            sanitize_line("##[group]a##[error]b"),
+            "##\\[group]a##\\[error]b"
+        );
+        // A character that is removed must not join the two halves.
+        assert_eq!(sanitize_line("#\u{7}#\u{202E}[error]"), "##\\[error]");
+        assert_eq!(sanitize_csv_field("##[error]x"), "##\\[error]x");
+        assert_eq!(escape_html("##[error]x"), "##&#91;error]x");
+        assert_eq!(escape_html_attr("##[error]x"), "##&#91;error]x");
+        assert_eq!(
+            markdown_link_destination("https://e.x/##[error]x"),
+            "<https://e.x/##%5Berror]x>"
+        );
+        for markdown in [
+            escape_markdown_table as fn(&str) -> String,
+            escape_markdown_inline,
+            escape_markdown_list,
+        ] {
+            assert!(!has_bracket_command(&markdown("##[error]x ##vso[y]")));
+        }
+        // Text that is no command is left alone, borrowed where it can be.
+        for plain in ["#[derive]", "## Heading [link]", "a[0]", "C##", "## [1.2]"] {
+            assert!(
+                matches!(sanitize_line(plain), Cow::Borrowed(_)),
+                "{plain:?}"
+            );
+            assert_eq!(sanitize_csv_field(plain), plain);
+        }
+    }
+
+    /// JSON on standard output: a reader sees the same text, a CI runner sees
+    /// no command, wherever the writes are split.
+    #[test]
+    fn the_command_breaker_changes_only_how_json_is_spelled() {
+        use std::io::Write;
+        let value = serde_json::json!({
+            "name": "é##[error]FORGED", "azure": "##vso[task.complete]", "list": ["##", ["#"]],
+        });
+        let json = serde_json::to_string_pretty(&value).unwrap();
+        assert!(has_bracket_command(&json));
+        let whole = break_json_commands(&json);
+        for chunk in [1, 2, 3, 7, json.len()] {
+            let mut out = Vec::new();
+            let mut breaker = CommandBreaker::new(&mut out);
+            for part in json.as_bytes().chunks(chunk) {
+                breaker.write_all(part).unwrap();
+            }
+            breaker.flush().unwrap();
+            let out = String::from_utf8(out).unwrap();
+            assert!(!has_bracket_command(&out), "{chunk}: {out}");
+            assert_eq!(out, whole);
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&out).unwrap(),
+                value
+            );
+        }
+        // Without a marker the bytes are the same.
+        let plain = r###"{"a": ["b", "## c"], "d#": [1]}"###;
+        let mut out = Vec::new();
+        CommandBreaker::new(&mut out)
+            .write_all(plain.as_bytes())
+            .unwrap();
+        assert_eq!(out, plain.as_bytes());
+        assert!(matches!(break_json_commands(plain), Cow::Borrowed(_)));
     }
 
     #[test]

@@ -15,12 +15,21 @@ use super::*;
 /// argument or subcommand is missing. Clap's own `Error::exit` uses 2, which
 /// is also the `validate --fail-on-warning` and `--fail-on-vuln` gate code,
 /// so a mistyped standard used to pass a pipeline that tolerates warnings.
-/// The message keeps clap's formatting; only the exit code differs.
+/// The message keeps clap's formatting; only the exit code differs. It can
+/// quote an argument, and an argument can be a file name from a pull request
+/// (`validate *.json` with two matches): a message that needs cleaning is
+/// printed cleaned, without color.
 fn report_clap_error(err: &clap::Error) -> i32 {
     use clap::error::ErrorKind;
+    let message = err.render().to_string();
+    let clean = sbom_tools::cli::clean_lines(&message);
     // A closed stream is no reason to panic (clap's `Error::exit` also
     // ignores this result).
-    let _ = err.print();
+    let _ = if !err.use_stderr() || clean == message {
+        err.print()
+    } else {
+        write!(io::stderr(), "{clean}")
+    };
     let _ = io::stdout().flush();
     let _ = io::stderr().flush();
     match err.kind() {
@@ -64,6 +73,7 @@ pub(crate) fn run() -> Result<i32> {
         // (`-o json`/`sarif`/`ndjson`) stays parseable when piped or redirected.
         .with(
             tracing_subscriber::fmt::layer()
+                .fmt_fields(sbom_tools::cli::LogFields)
                 .with_target(false)
                 .with_ansi(ansi)
                 .with_writer(std::io::stderr),

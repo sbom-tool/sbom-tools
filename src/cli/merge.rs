@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
-use crate::pipeline::{exit_codes, read_input};
+use crate::pipeline::{OutputTarget, exit_codes, read_input, write_output};
 use crate::reports::escape::sanitize_path;
 use crate::serialization::{MergeConfig, merge_sbom_json};
 
@@ -32,7 +32,7 @@ pub fn run_merge(
             }
         }
         None => {
-            println!("{merged}");
+            write_output(&merged, &OutputTarget::Stdout, quiet)?;
         }
     }
 

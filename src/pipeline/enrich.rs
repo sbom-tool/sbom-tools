@@ -112,15 +112,18 @@ pub enum EnrichmentEvent {
 
 impl EnrichmentEvent {
     /// Print the event to stderr the way the command line does: progress
-    /// unless `quiet`, a warning always, after "Warning: ".
+    /// unless `quiet`, a warning always, after "Warning: ". A warning can
+    /// quote a file name or a server's answer, so the text is cleaned like
+    /// SBOM text.
     pub fn print(&self, quiet: bool) {
+        use crate::reports::escape::sanitize_line;
         match self {
             Self::Progress { message, .. } => {
                 if !quiet {
-                    eprintln!("{message}");
+                    eprintln!("{}", sanitize_line(message));
                 }
             }
-            Self::Warning { message, .. } => eprintln!("Warning: {message}"),
+            Self::Warning { message, .. } => eprintln!("Warning: {}", sanitize_line(message)),
         }
     }
 }

@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use anyhow::Result;
 
 use crate::parsers::parse_sbom;
-use crate::pipeline::exit_codes;
-use crate::reports::escape::sanitize_path;
+use crate::pipeline::{OutputTarget, exit_codes, write_output};
+use crate::reports::escape::{sanitize_line, sanitize_path};
 use crate::verification::{
     ModelVerifyResult, audit_component_hashes, verify_file_hash, verify_model_dir,
 };
@@ -133,7 +133,8 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
             let result = verify_file_hash(&file, &expected_hash)?;
 
             if !quiet {
-                println!("{result}");
+                // The expected value can come from a sidecar file.
+                println!("{}", super::clean_lines(&result.to_string()));
             }
 
             if result.verified {
@@ -150,7 +151,7 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
             let report = audit_component_hashes(&sbom);
 
             if format == "json" {
-                println!("{}", serde_json::to_string_pretty(&report)?);
+                print_json(&report)?;
             } else {
                 println!("Component Hash Audit");
                 println!("====================");
@@ -170,16 +171,16 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
                             crate::verification::HashAuditResult::WeakOnly => {
                                 println!(
                                     "  WEAK   {} {} ({})",
-                                    comp.name,
-                                    comp.version.as_deref().unwrap_or(""),
-                                    comp.algorithms.join(", ")
+                                    sanitize_line(&comp.name),
+                                    sanitize_line(comp.version.as_deref().unwrap_or("")),
+                                    sanitize_line(&comp.algorithms.join(", "))
                                 );
                             }
                             crate::verification::HashAuditResult::Missing => {
                                 println!(
                                     "  MISSING {} {}",
-                                    comp.name,
-                                    comp.version.as_deref().unwrap_or("")
+                                    sanitize_line(&comp.name),
+                                    sanitize_line(comp.version.as_deref().unwrap_or(""))
                                 );
                             }
                             crate::verification::HashAuditResult::Strong => {}
@@ -209,11 +210,11 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
             }
 
             if format == "json" {
-                println!("{}", serde_json::to_string_pretty(&report)?);
+                print_json(&report)?;
             } else {
                 println!("Model Weight Verification");
                 println!("=========================");
-                println!("Model dir: {}", report.model_dir);
+                println!("Model dir: {}", sanitize_line(&report.model_dir));
                 println!(
                     "Models: {}  Verified: {}  Mismatch: {}  Missing: {}  No-hash: {}",
                     report.total_models,
@@ -231,20 +232,20 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
                             println!(
                                 "  {} {} {} -> {}",
                                 comp.result.label(),
-                                comp.name,
-                                comp.version.as_deref().unwrap_or(""),
-                                comp.file.as_deref().unwrap_or("?"),
+                                sanitize_line(&comp.name),
+                                sanitize_line(comp.version.as_deref().unwrap_or("")),
+                                sanitize_line(comp.file.as_deref().unwrap_or("?")),
                             );
                         }
                         _ => {
                             println!(
                                 "  {} {} {}{}",
                                 comp.result.label(),
-                                comp.name,
-                                comp.version.as_deref().unwrap_or(""),
+                                sanitize_line(&comp.name),
+                                sanitize_line(comp.version.as_deref().unwrap_or("")),
                                 comp.hash
                                     .as_deref()
-                                    .map(|h| format!(" ({h})"))
+                                    .map(|h| format!(" ({})", sanitize_line(h)))
                                     .unwrap_or_default(),
                             );
                         }
@@ -268,7 +269,7 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
                     "valid": verdict.is_ok(),
                     "error": verdict.as_ref().err(),
                 });
-                println!("{}", serde_json::to_string_pretty(&value)?);
+                print_json(&value)?;
             }
             match verdict {
                 Ok(()) => {
@@ -278,7 +279,7 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
                     Ok(exit_codes::SUCCESS)
                 }
                 Err(message) => {
-                    eprintln!("receipt verification failed: {message}");
+                    eprintln!("receipt verification failed: {}", sanitize_line(&message));
                     Ok(exit_codes::CHANGES_DETECTED)
                 }
             }
@@ -305,7 +306,7 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
                         "error": message,
                     }),
                 };
-                println!("{}", serde_json::to_string_pretty(&value)?);
+                print_json(&value)?;
             }
             match verdict {
                 Ok(_) => {
@@ -315,7 +316,7 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
                     Ok(exit_codes::SUCCESS)
                 }
                 Err(message) => {
-                    eprintln!("receipt aggregation failed: {message}");
+                    eprintln!("receipt aggregation failed: {}", sanitize_line(&message));
                     Ok(exit_codes::CHANGES_DETECTED)
                 }
             }
@@ -336,12 +337,21 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
                     Ok(exit_codes::SUCCESS)
                 }
                 Err(message) => {
-                    eprintln!("receipt generation failed: {message}");
+                    eprintln!("receipt generation failed: {}", sanitize_line(&message));
                     Ok(exit_codes::CHANGES_DETECTED)
                 }
             }
         }
     }
+}
+
+/// Print a JSON document to stdout.
+fn print_json(value: &impl serde::Serialize) -> Result<()> {
+    write_output(
+        &serde_json::to_string_pretty(value)?,
+        &OutputTarget::Stdout,
+        true,
+    )
 }
 
 /// Split a receipt result into the exit contract: a `Contract` violation is a

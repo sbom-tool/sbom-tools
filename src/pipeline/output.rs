@@ -3,6 +3,7 @@
 //! Provides utilities for auto-detecting output format and writing reports.
 
 use crate::reports::ReportFormat;
+use crate::reports::escape::{CommandBreaker, break_json_commands};
 use anyhow::{Context, Result};
 use std::fs::File;
 use std::io::{BufWriter, IsTerminal, Write};
@@ -73,11 +74,14 @@ pub fn should_use_color(no_color_flag: bool) -> bool {
 ///
 /// Standard output ends with one newline: it is added to a report that does
 /// not end with one, and a report that ends its last line itself (NDJSON,
-/// CSV) gets no second one, which would be an empty record. A file gets the
+/// CSV) gets no second one, which would be an empty record. It may be a CI
+/// log, so a CI command inside a JSON string is spelled so that no runner
+/// finds it (`##\u005berror]`, the same text to a JSON reader). A file gets the
 /// report's bytes alone.
 pub fn write_output(content: &str, target: &OutputTarget, quiet: bool) -> Result<()> {
     match target {
         OutputTarget::Stdout => {
+            let content = break_json_commands(content);
             if content.ends_with('\n') {
                 print!("{content}");
             } else {
@@ -101,7 +105,8 @@ pub fn write_output(content: &str, target: &OutputTarget, quiet: bool) -> Result
 ///
 /// The bytes are the ones [`write_output`] writes for the same report:
 /// standard output ends with one newline, added when the report does not
-/// end with one, and a file gets the report's bytes alone. A file is opened
+/// end with one, and spells a CI command so that no runner finds it, and a
+/// file gets the report's bytes alone. A file is opened
 /// at the first byte, so a report that fails before it has written anything
 /// leaves the file as it was.
 pub fn write_output_with<F>(target: &OutputTarget, quiet: bool, write: F) -> Result<()>
@@ -110,7 +115,8 @@ where
 {
     match target {
         OutputTarget::Stdout => {
-            let mut out = LastByte::new(BufWriter::new(std::io::stdout().lock()));
+            let stdout = BufWriter::new(std::io::stdout().lock());
+            let mut out = LastByte::new(CommandBreaker::new(stdout));
             write(&mut out)?;
             if out.last != Some(b'\n') {
                 writeln!(out)?;

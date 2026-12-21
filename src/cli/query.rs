@@ -340,8 +340,9 @@ fn warn_non_semver_once(version: &str) {
     static NON_SEMVER_WARNED: std::sync::Once = std::sync::Once::new();
     NON_SEMVER_WARNED.call_once(|| {
         eprintln!(
-            "warning: version '{version}' is not semver; excluded from range match \
-             (further non-semver versions suppressed)"
+            "warning: version '{}' is not semver; excluded from range match \
+             (further non-semver versions suppressed)",
+            sanitize_line(version)
         );
     });
 }
@@ -533,6 +534,13 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
             .to_lowercase()
             .cmp(&b.name.to_lowercase())
             .then_with(|| a.version.cmp(&b.version))
+            // Two packages can share both: without the rest, their order was
+            // that of a hash map, and `--limit` kept a different one each run.
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.ecosystem.cmp(&b.ecosystem))
+            .then_with(|| a.purl.cmp(&b.purl))
+            .then_with(|| a.supplier.cmp(&b.supplier))
+            .then_with(|| a.license.cmp(&b.license))
     });
 
     // Apply limit
