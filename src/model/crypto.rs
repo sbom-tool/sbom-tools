@@ -2407,7 +2407,13 @@ fn alias_lookup(token: &str) -> Option<(&'static str, Option<&'static str>, Alia
         // National symmetric ciphers (SM4 is fixed 128-bit; GOST R 34.12
         // Magma/Kuznyechik).
         "SM4" => ("SM4", None),
-        "MAGMA" => ("MAGMA", None),
+        // GOST 28147-89 is the cipher GOST R 34.12-2015 names Magma (RFC
+        // 8891); the CycloneDX registry spells it "GOST38147". It is a
+        // block cipher, not the GOST R 34.10 signature a "GOST" followed
+        // by a number was read as.
+        "MAGMA" | "GOST28147" | "GOST-28147" | "GOST-28147-89" | "GOST28147-89" | "GOST38147" => {
+            ("MAGMA", None)
+        }
         "KUZNYECHIK" | "KUZNECHIK" => ("KUZNYECHIK", None),
         // National hashes — recognized, but not CNSA 2.0-approved.
         "SM3" => ("SM3", None),
@@ -2439,9 +2445,14 @@ fn alias_lookup(token: &str) -> Option<(&'static str, Option<&'static str>, Alia
         // and TUAK (3GPP TS 35.231) keep their own names.
         "SHA-3" | "SHA3" | "KECCAK" | "SHAKE" | "SHAKE128" | "SHAKE256" | "CSHAKE"
         | "CSHAKE128" | "CSHAKE256" | "TUPLEHASH" | "TUPLEHASH128" | "TUPLEHASH256"
-        | "PARALLELHASH" | "PARALLELHASH128" | "PARALLELHASH256" => ("SHA-3", None),
-        "KMAC" => ("KMAC", None),
-        "TUAK" => ("TUAK", None),
+        | "PARALLELHASH" | "PARALLELHASH128" | "PARALLELHASH256" | "TUPLEHASHXOF"
+        | "TUPLEHASHXOF128" | "TUPLEHASHXOF256" | "PARALLELHASHXOF" | "PARALLELHASHXOF128"
+        | "PARALLELHASHXOF256" => ("SHA-3", None),
+        "KMAC" | "KMACXOF" => ("KMAC", None),
+        "KMACXOF128" => ("KMAC", Some("128")),
+        "KMACXOF256" => ("KMAC", Some("256")),
+        // "TUAC" is how the CycloneDX registry spells it.
+        "TUAK" | "TUAC" => ("TUAK", None),
         "SHA3-224" => ("SHA-3", Some("224")),
         "SHA3-256" => ("SHA-3", Some("256")),
         "SHA3-384" => ("SHA-3", Some("384")),
@@ -2581,6 +2592,11 @@ fn classify_token_noted(token: &str) -> Option<(&'static str, Option<String>, Al
         && digits.bytes().all(|b| b.is_ascii_digit())
         && let Some((family, param, note)) = alias_lookup(base)
     {
+        // "RSA-PKCS1-1" is how "RSA-PKCS1-1.5" starts: the version of
+        // PKCS #1, not a key of one bit.
+        if digits == "1" && base.ends_with("PKCS1") {
+            return finish(family, None, note);
+        }
         let param = param
             .map(str::to_string)
             .or_else(|| Some(digits.to_string()));
@@ -3258,17 +3274,28 @@ fn full_hit(tokens: &[&str], guarded: bool) -> Option<(NameHit, usize)> {
     // ECDSA or ECDH with the curve named next is one algorithm over that
     // curve ("ECDSA-P384", "ECDH secp384r1"), as when the curve is in its
     // own field: not an algorithm of no stated curve beside a curve of no
-    // stated use.
+    // stated use. A finite-field Diffie-Hellman with its group named next
+    // is likewise one algorithm of that group's size ("FFDHE-ffdhe3072").
+    let sized_by = match cls.family.as_deref() {
+        Some("ECDSA" | "ECDH") => Some("EC"),
+        Some("DH") => Some("DH"),
+        _ => None,
+    };
     if cls.parameter.is_none()
-        && matches!(cls.family.as_deref(), Some("ECDSA" | "ECDH"))
-        && let Some((NameHit::Primitive(curve), len)) = longest_hit(rest, guarded)
-        && curve.family.as_deref() == Some("EC")
-        && curve.parameter.is_some()
+        && let Some(sized_by) = sized_by
+        && let Some((NameHit::Primitive(next), len)) = longest_hit(rest, guarded)
+        && next.family.as_deref() == Some(sized_by)
+        && next.parameter.is_some()
     {
-        cls.parameter = curve.parameter;
+        cls.parameter = next.parameter;
         span += len;
     }
     let rest = &tokens[span..];
+    // An RSA scheme is sized by the key length its name ends with. The
+    // digest in between stays a mention of its own.
+    if cls.parameter.is_none() && cls.family.as_deref() == Some("RSA") {
+        cls.parameter = rsa_key_length_at_end(rest);
+    }
     if let Pq(kind) = cls.class {
         let hash_based = matches!(
             kind,
@@ -3280,11 +3307,50 @@ fn full_hit(tokens: &[&str], guarded: bool) -> Option<(NameHit, usize)> {
         {
             cls.parameter = Some(parameter);
             span += len;
-        } else if cls.variant == Some(AlgorithmVariant::PreHash) {
-            span += digest_after(rest, guarded);
+        }
+        // The digest a pre-hash form is named with is part of its name
+        // ("HashML-DSA-87-SHA512", "HashSLH-DSA-SHA2-128s-SHA256").
+        if cls.variant == Some(AlgorithmVariant::PreHash) {
+            span += digest_after(&tokens[span..], guarded);
         }
     }
     Some((NameHit::Primitive(cls), span))
+}
+
+/// The key length an RSA scheme's name ends with, when only the scheme's
+/// own parameters stand between the scheme and it. CycloneDX names the
+/// schemes "RSA-PKCS1-1.5[-{digestAlgorithm}][-{keyLength}]",
+/// "RSA-PSS[-{digestAlgorithm}][-{saltLength}][-{keyLength}]" and
+/// "RSA-OAEP[-{hashAlgorithm}][-{maskGenAlgorithm}][-{keyLength}]".
+///
+/// A modulus is 512 bits or more, which keeps a salt length ("-32") and a
+/// digest size ("RSA-PSS-SHA3-384") from being read as one; a number
+/// right after a hash named without its size is that hash's size
+/// ("RSA-SHA-512").
+fn rsa_key_length_at_end(rest: &[&str]) -> Option<String> {
+    let is_number = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    let is_unsized_hash = |t: &str| matches!(t, "SHA" | "SHA2" | "SHA3" | "SHAKE" | "KECCAK");
+    let is_digest = |t: &str| {
+        classify_token_noted(t).is_some_and(|(family, _, _)| {
+            matches!(family, "SHA-1" | "SHA-2" | "SHA-3" | "MD2" | "MD4" | "MD5")
+        })
+    };
+    let (last, between) = rest.split_last()?;
+    if !is_number(last) || !(512..=16384).contains(&last.parse::<u32>().ok()?) {
+        return None;
+    }
+    if between.last().is_some_and(|t| is_unsized_hash(t)) {
+        return None;
+    }
+    between
+        .iter()
+        .all(|t| {
+            is_number(t)
+                || is_unsized_hash(t)
+                || matches!(*t, "V1" | "V15" | "V2" | "MGF1" | "WITH")
+                || is_digest(t)
+        })
+        .then(|| (*last).to_string())
 }
 
 /// The length of the hash function named at the start of `tokens`, after
@@ -3397,12 +3463,55 @@ fn push_unique(out: &mut Vec<AlgorithmClassification>, cls: AlgorithmClassificat
 /// A `+` standing alone joins two names ("X25519 + ML-KEM-768") and is no
 /// token.
 fn name_tokens(upper: &str) -> Vec<&str> {
+    // The numbers of an object identifier in the name are no sizes:
+    // "sha512-rsa@1.2.840.113549.1.1.13" is not a one-bit RSA key.
+    let oids = oid_ranges(upper);
+    let start = upper.as_ptr() as usize;
     upper
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '+'))
         .filter(|t| !t.bytes().all(|b| b == b'+'))
+        .filter(|t| {
+            let at = t.as_ptr() as usize - start;
+            !oids.iter().any(|oid| oid.contains(&at))
+        })
         .flat_map(split_infix_plus)
         .flat_map(split_glued_hmac)
         .collect()
+}
+
+/// The byte ranges of the object identifiers written in `text`: four or
+/// more numbers joined by dots ("1.3.101.110", "1.2.840.113549.1.1.13"),
+/// not glued to a word. A version ("1.5", "34.10") has fewer.
+fn oid_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
+    let bytes = text.as_bytes();
+    let mut ranges = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let starts = bytes[i].is_ascii_digit()
+            && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'.'));
+        if !starts {
+            i += 1;
+            continue;
+        }
+        let begin = i;
+        let mut arcs = 0;
+        loop {
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            arcs += 1;
+            let more =
+                bytes.get(i) == Some(&b'.') && bytes.get(i + 1).is_some_and(u8::is_ascii_digit);
+            if !more {
+                break;
+            }
+            i += 1;
+        }
+        if arcs >= 4 {
+            ranges.push(begin..i);
+        }
+    }
+    ranges
 }
 
 /// Split a token at every `+` that a name follows ("X25519+ML" → "X25519",
@@ -3944,6 +4053,9 @@ pub fn classify_algorithm_identity(
         if is_multi_tree_of(other, &primary) {
             primary.family.clone_from(&other.family);
             primary.class = other.class;
+            if primary.parameter.is_none() {
+                primary.parameter.clone_from(&other.parameter);
+            }
         }
     }
     refine_multi_tree_by_parameter(&mut primary);
@@ -4162,6 +4274,41 @@ fn families_agree(a: &str, b: &str) -> bool {
 
 /// The classification of an asset by its most authoritative field, and the
 /// field it comes from (see [`classify_algorithm`] for the order).
+/// Whether `set`, the parameter set declared on an RSA or DSA asset, is
+/// the size of a digest the asset's name names and not the size of its
+/// key: "512" on "RSA-PKCS1-1.5-SHA512-2048" or on "SHA512withRSA". More
+/// than one generator writes the digest size there (the official CycloneDX
+/// example does), and read as the key size it made a 512-bit RSA key of a
+/// 2048-bit one. A name that says the key has that size keeps it
+/// ("RSA-512").
+fn is_size_of_named_digest(cls: &AlgorithmClassification, set: &str, name: Option<&str>) -> bool {
+    if !matches!(cls.family.as_deref(), Some("RSA" | "DSA")) {
+        return false;
+    }
+    let Some(name) = name else {
+        return false;
+    };
+    let mentions = classify_algorithm_names(name);
+    let sized = |m: &AlgorithmClassification| m.parameter.as_deref() == Some(set);
+    mentions.iter().any(|m| {
+        matches!(m.class, AlgorithmClass::Sha2 | AlgorithmClass::Sha3)
+            && m.construction.is_none()
+            && sized(m)
+    }) && !mentions.iter().any(|m| m.family == cls.family && sized(m))
+}
+
+/// What a name says an asset of the CycloneDX family "GOST" is. The family
+/// covers the signature (GOST R 34.10), the hash (GOST R 34.11) and the
+/// block ciphers, so the family alone cannot say.
+fn gost_named(name: &str) -> Option<AlgorithmClassification> {
+    classify_algorithm_names(name).into_iter().find(|m| {
+        matches!(
+            m.family.as_deref(),
+            Some("GOST-R-34.10" | "GOST-R-34.11" | "MAGMA" | "KUZNYECHIK")
+        )
+    })
+}
+
 fn primary_classification(
     family: Option<&str>,
     name: Option<&str>,
@@ -4201,7 +4348,8 @@ fn primary_classification(
                 .unwrap_or(cls);
         }
         if cls.parameter.is_none() {
-            cls.parameter = declared_parameter(&cls, dilithium);
+            cls.parameter = declared_parameter(&cls, dilithium)
+                .filter(|set| !is_size_of_named_digest(&cls, set, name));
         }
         // Last resort: mine the component name for a size carried alongside
         // the same family ("AES" + "AES-256-GCM" → 256).
@@ -4229,6 +4377,14 @@ fn primary_classification(
                 AlgorithmClassification::primitive("SHA-2", Some(p.to_string())),
                 Some(IdentitySource::Family),
             );
+        }
+        // The family "GOST" is the signature, the hash or the cipher: a
+        // name that says which decides (the hash "GOSTR3411" was judged as
+        // the quantum-vulnerable signature).
+        if normalize_algo_token(f) == "GOST"
+            && let Some(cls) = name.and_then(gost_named)
+        {
+            return (cls, Some(IdentitySource::Family));
         }
         if let Some(hit) = classify_token_noted(f) {
             let dilithium = hit.2 == AliasNote::Round3Dilithium;
