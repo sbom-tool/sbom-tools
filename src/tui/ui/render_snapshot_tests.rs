@@ -6422,6 +6422,53 @@ fn the_source_rows_after_a_key_are_those_of_a_full_rebuild() {
     }
 }
 
+/// The row a search goes to is drawn in the diff's panels too: the search
+/// bar has the last row of its panel, and the list ends above it. The list
+/// used that row as well, and a match the list scrolled down to was under
+/// the bar.
+#[test]
+fn the_search_bar_of_a_diff_panel_does_not_cover_the_selected_match() {
+    pin_theme();
+    let mut app = demo_app(TabKind::Source);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24))
+        .expect("TestBackend terminal");
+    source_frame(&mut app, &mut terminal);
+    // The old SBOM's panel is the left one, where the helper looks.
+    app.source_state_mut().toggle_side();
+    source_frame(&mut app, &mut terminal);
+
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    for c in "type".chars() {
+        handle_key_event(&mut app, key(KeyCode::Char(c)));
+    }
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    source_frame(&mut app, &mut terminal);
+    let count = app.source_state().old_panel.search_match_count();
+    assert!(count >= 8, "{count} rows of the old SBOM have \"type\"");
+
+    for position in 1..=count {
+        let (rows, _) = source_frame(&mut app, &mut terminal);
+        let panel = &app.source_state().old_panel;
+        let selected = &panel.cached_flat_items[panel.selected];
+        assert_eq!(
+            rows.len(),
+            1,
+            "match {position} of {count} ({}) is drawn on one row",
+            selected.node_id
+        );
+        let buffer = terminal.backend().buffer();
+        let drawn: String = (0..buffer.area.width / 2)
+            .map(|x| buffer[(x, rows[0])].symbol())
+            .collect();
+        assert!(
+            drawn.contains(selected.display_key.as_str()),
+            "the cursor row shows {}: {drawn}",
+            selected.node_id
+        );
+        handle_key_event(&mut app, key(KeyCode::Char('n')));
+    }
+}
+
 /// A search of the Source tree in the diff goes to each match, also when
 /// the match is inside a closed node and below gap rows. The two lists are
 /// aligned before each frame, which adds gap rows to them: the match is

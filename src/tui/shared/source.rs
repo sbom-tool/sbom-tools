@@ -163,6 +163,10 @@ struct PanelLayout {
     path: Option<Rect>,
     /// The rows that show the tree or the text.
     rows: Rect,
+    /// The search bar: the last row of the panel while a query is typed or
+    /// kept. The rows above it are the list's, so the row a search goes to
+    /// is never under the bar.
+    search: Option<Rect>,
 }
 
 /// The first row of `area`, and the rest of it.
@@ -179,6 +183,25 @@ const fn split_first_row(area: Rect) -> (Rect, Rect) {
             y: area.y + 1,
             width: area.width,
             height: area.height.saturating_sub(1),
+        },
+    )
+}
+
+/// The last row of `area`, and the rows above it.
+const fn split_last_row(area: Rect) -> (Rect, Rect) {
+    let above = area.height.saturating_sub(1);
+    (
+        Rect {
+            x: area.x,
+            y: area.y,
+            width: area.width,
+            height: above,
+        },
+        Rect {
+            x: area.x,
+            y: area.y + above,
+            width: area.width,
+            height: area.height - above,
         },
     )
 }
@@ -225,10 +248,19 @@ fn panel_layout(state: &SourcePanelState, area: Rect) -> PanelLayout {
         (None, inner)
     };
 
+    let has_search = (state.search_active || !state.search_query.is_empty()) && rows.height > 1;
+    let (rows, search) = if has_search {
+        let (rows, search) = split_last_row(rows);
+        (rows, Some(search))
+    } else {
+        (rows, None)
+    };
+
     PanelLayout {
         summary,
         path,
         rows,
+        search,
     }
 }
 
@@ -863,7 +895,9 @@ fn render_source_tree(
     }
 
     // Search bar
-    render_search_bar(frame, inner, state, &scheme);
+    if let Some(search_area) = layout.search {
+        render_search_bar(frame, search_area, state, &scheme);
+    }
 
     // Scrollbar
     if item_count > visible_height {
@@ -1331,7 +1365,9 @@ fn render_source_raw(
     }
 
     // Search bar
-    render_search_bar(frame, inner, state, &scheme);
+    if let Some(search_area) = layout.search {
+        render_search_bar(frame, search_area, state, &scheme);
+    }
 
     // Scrollbar
     if state.raw_lines.len() > visible_height {
@@ -1763,21 +1799,19 @@ fn render_xml_line_highlighted(
     }
 }
 
-/// Render search bar at the bottom of the panel.
+/// Render the search bar in its row (the last row of the panel, which
+/// [`panel_layout`] keeps out of the list's rows).
 fn render_search_bar(
     frame: &mut Frame,
-    inner: Rect,
+    area: Rect,
     state: &SourcePanelState,
     scheme: &crate::tui::theme::ColorScheme,
 ) {
-    if !state.search_active && state.search_query.is_empty() {
-        return;
-    }
-
-    let search_y = inner.y + inner.height.saturating_sub(1);
+    let inner = area;
+    let search_y = area.y;
     let remaining = inner.x + inner.width;
 
-    // Clear the last row
+    // Clear the row
     for col in inner.x..remaining {
         if let Some(cell) = frame.buffer_mut().cell_mut((col, search_y)) {
             cell.reset();

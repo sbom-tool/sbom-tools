@@ -2645,6 +2645,77 @@ fn source_row_has(item: &crate::tui::shared::source::FlatJsonItem, query: &str) 
         || item.value_preview.to_lowercase().contains(query)
 }
 
+/// The row a search goes to is drawn. The search bar is drawn in the last
+/// row of the panel, and the list used all of the panel's rows: a match
+/// that the list had to scroll down to was put in the last row, under the
+/// bar, and the reader saw the count change and no match.
+#[test]
+fn the_search_bar_does_not_cover_the_selected_match() {
+    fn draw(app: &mut ViewApp) -> String {
+        render_to_text(80, 24, |frame| render(frame, app))
+    }
+    /// The row of the Source panel that has the cursor mark, if one is drawn.
+    fn cursor_row(text: &str) -> Option<&str> {
+        text.lines().find(|line| line.starts_with("│>"))
+    }
+
+    let mut app = demo_view_app(ViewTab::Source);
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    for c in "type".chars() {
+        handle_key_event(&mut app, key(KeyCode::Char(c)));
+    }
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    let text = draw(&mut app);
+    let count = app.source_state.search_match_count();
+    assert!(
+        count >= 8,
+        "{count} rows of the demo have \"type\":\n{text}"
+    );
+
+    for position in 1..=count {
+        let text = draw(&mut app);
+        assert!(
+            text.contains(&format!("/type ({position}/{count})")),
+            "{text}"
+        );
+        let selected = &app.source_state.cached_flat_items[app.source_state.selected];
+        let row = cursor_row(&text)
+            .unwrap_or_else(|| panic!("match {position} ({}) is drawn:\n{text}", selected.node_id));
+        assert!(
+            row.contains(selected.display_key.as_str()),
+            "the cursor is on {}: {row}",
+            selected.node_id
+        );
+        handle_key_event(&mut app, key(KeyCode::Char('n')));
+    }
+
+    // The text view has the same bar.
+    let mut app = demo_view_app(ViewTab::Source);
+    handle_key_event(&mut app, key(KeyCode::Char('v')));
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    for c in "version".chars() {
+        handle_key_event(&mut app, key(KeyCode::Char(c)));
+    }
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    let count = app.source_state.search_match_count();
+    assert!(count >= 8, "{count} lines of the demo have \"version\"");
+    for position in 1..=count {
+        let text = draw(&mut app);
+        assert!(
+            text.contains(&format!("/version ({position}/{count})")),
+            "{text}"
+        );
+        let line = &app.source_state.raw_lines[app.source_state.selected];
+        assert!(
+            text.contains(line.trim()),
+            "line {} is drawn ({}):\n{text}",
+            app.source_state.selected + 1,
+            line.trim()
+        );
+        handle_key_event(&mut app, key(KeyCode::Char('n')));
+    }
+}
+
 /// A search of the Source tree finds a match inside a closed node: it is
 /// counted, and going to it opens the nodes above it. The search looked
 /// through the rows of the list only. The tree opens with its top level
