@@ -188,8 +188,8 @@ source: tests/compliance_snapshots.rs
               },
               "helpUri": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
               "help": {
-                "text": "Use an authenticated mode such as AES-256-GCM. ECB encrypts equal plaintext blocks to equal ciphertext blocks. CNSA 2.0 names the cipher and its key size, not the mode, so this is a warning; the NIST PQC check reports ECB as SBOM-PQC-008.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
-                "markdown": "Use an authenticated mode such as AES-256-GCM. ECB encrypts equal plaintext blocks to equal ciphertext blocks. CNSA 2.0 names the cipher and its key size, not the mode, so this is a warning; the NIST PQC check reports ECB as SBOM-PQC-008.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
+                "text": "Use an authenticated mode such as AES-256-GCM. ECB encrypts equal plaintext blocks to equal ciphertext blocks. CNSA 2.0 names the cipher and its key size, not the mode, so this is a warning; the draft of SP 800-131A Rev. 3 disallows ECB for encryption, and the NIST PQC check reports it as SBOM-PQC-008.\n\nReferences:\n- CNSA 2.0: CNSSP 15 (https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF)",
+                "markdown": "Use an authenticated mode such as AES-256-GCM. ECB encrypts equal plaintext blocks to equal ciphertext blocks. CNSA 2.0 names the cipher and its key size, not the mode, so this is a warning; the draft of SP 800-131A Rev. 3 disallows ECB for encryption, and the NIST PQC check reports it as SBOM-PQC-008.\n\n**References**\n\n- [CNSA 2.0: CNSSP 15](<https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF>)"
               }
             },
             {
@@ -376,10 +376,10 @@ source: tests/compliance_snapshots.rs
               "id": "SBOM-PQC-008",
               "name": "PqcEcbModeDisallowed",
               "shortDescription": {
-                "text": "NIST SP 800-131A: ECB mode of operation disallowed"
+                "text": "NIST SP 800-131A Rev. 3 (draft): ECB mode of operation disallowed for encryption"
               },
               "fullDescription": {
-                "text": "NIST SP 800-131A: ECB mode of operation disallowed. References: NIST PQC: SP 800-131A Rev. 2."
+                "text": "NIST SP 800-131A Rev. 3 (draft): ECB mode of operation disallowed for encryption. References: NIST PQC: SP 800-131A Rev. 2."
               },
               "defaultConfiguration": {
                 "level": "error"

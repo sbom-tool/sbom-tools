@@ -1864,8 +1864,9 @@ impl ComplianceChecker {
         }
 
         // ALG-009: ECB. CNSA 2.0 names the cipher and its key size, not the
-        // mode, so this is a Warning: ECB encrypts equal blocks alike and
-        // NIST no longer approves it for encryption (SP 800-131A).
+        // mode, so this is a Warning: ECB encrypts equal blocks alike, and
+        // the draft of SP 800-131A Rev. 3 (October 2024) retires it as a
+        // confidentiality mode.
         if algo.and_then(|a| a.mode.as_ref()) == Some(&crate::model::CryptoMode::Ecb) {
             violations.push(algorithm_finding(
                 comp,
@@ -1873,8 +1874,9 @@ impl ComplianceChecker {
                 "SBOM-CNSA2-ALG-009",
                 "CNSA 2.0: mode of operation",
                 format!(
-                    "'{}' uses ECB mode, which leaks equal plaintext blocks; CNSA 2.0 names the \
-                     cipher, not the mode, and NIST disallows ECB for encryption (SP 800-131A)",
+                    "'{}' uses ECB mode, which encrypts equal plaintext blocks alike; CNSA 2.0 \
+                     names the cipher, not the mode, and the draft of SP 800-131A Rev. 3 \
+                     disallows ECB for encryption",
                     comp.name()
                 ),
                 observed("ecb"),
@@ -2788,11 +2790,13 @@ impl ComplianceChecker {
                 severity: ViolationSeverity::Error,
                 category: ViolationCategory::CryptographyInfo,
                 message: format!(
-                    "'{}' uses ECB mode, disallowed per SP 800-131A Rev 3",
+                    "'{}' uses ECB mode, which the draft of SP 800-131A Rev. 3 disallows for \
+                     encryption",
                     comp.name()
                 ),
                 element: Some(comp.name().to_string()),
-                requirement: "SP 800-131A Rev 3: ECB disallowed".to_string(),
+                requirement: "SP 800-131A Rev. 3 (draft): ECB disallowed for encryption"
+                    .to_string(),
                 rule_id: "SBOM-PQC-008",
                 component_id: Some(comp.canonical_id().value().to_string()),
                 counts: None,

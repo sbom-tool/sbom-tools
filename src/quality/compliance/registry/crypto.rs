@@ -20,7 +20,7 @@ const REMEDIATION_LEVEL: &str = "Under CNSA 2.0 and NIST PQC alike, the verdict 
 const REMEDIATION_CONFLICT: &str = "An asset whose fields name different algorithms cannot be shown to be on the CNSA 2.0 allowlist or NIST-approved. Make the asset's algorithmFamily, parameterSetIdentifier, oid, ellipticCurve, primitive and name describe one algorithm. Until they do, the asset is judged by the most severe algorithm any of them names. A name counts when it is nothing but an algorithm name (\"RSA-2048\"); a descriptive name does not.";
 
 /// Remediation for AES in ECB mode under CNSA 2.0 (SBOM-CNSA2-ALG-009).
-const REMEDIATION_ECB: &str = "Use an authenticated mode such as AES-256-GCM. ECB encrypts equal plaintext blocks to equal ciphertext blocks. CNSA 2.0 names the cipher and its key size, not the mode, so this is a warning; the NIST PQC check reports ECB as SBOM-PQC-008.";
+const REMEDIATION_ECB: &str = "Use an authenticated mode such as AES-256-GCM. ECB encrypts equal plaintext blocks to equal ciphertext blocks. CNSA 2.0 names the cipher and its key size, not the mode, so this is a warning; the draft of SP 800-131A Rev. 3 disallows ECB for encryption, and the NIST PQC check reports it as SBOM-PQC-008.";
 
 /// Remediation for a parameter set its standard does not define
 /// (SBOM-PQC-ALG-PARAM).
@@ -342,7 +342,7 @@ pub(super) fn declared_rule_meta(rule_id: &str) -> Option<RuleMeta> {
         "SBOM-PQC-008" => RuleMeta {
             sarif_id: "SBOM-PQC-008",
             name: "PqcEcbModeDisallowed",
-            short_description: "NIST SP 800-131A: ECB mode of operation disallowed",
+            short_description: "NIST SP 800-131A Rev. 3 (draft): ECB mode of operation disallowed for encryption",
             default_severity: ViolationSeverity::Error,
             refs: &[(K::NistPqc, "SP 800-131A Rev. 2")],
             remediation: REMEDIATION_PQC,
