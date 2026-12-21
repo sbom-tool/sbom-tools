@@ -1073,6 +1073,7 @@ impl SbomParser for SpdxParser {
     fn detect(&self, content: &str) -> crate::parsers::traits::FormatDetection {
         use crate::parsers::contains_json_key;
         use crate::parsers::traits::{FormatConfidence, FormatDetection};
+        use std::cell::LazyCell;
 
         let content = super::strip_bom(content);
         let trimmed = content.trim();
@@ -1082,31 +1083,35 @@ impl SbomParser for SpdxParser {
         // component or property literally named/valued "spdxVersion" or
         // "SPDXID" previously tripped SPDX detection for an unrelated file).
         if trimmed.starts_with('{') {
+            //
+            // Each marker is a search of the whole document, and one that is
+            // not there is read to the end. A marker is looked for when the
+            // answer depends on it, and not before.
             let has_spdx_version = contains_json_key(content, "spdxVersion");
-            let has_spdx_id = contains_json_key(content, "SPDXID");
-            let has_data_license = contains_json_key(content, "dataLicense");
-            let has_packages = contains_json_key(content, "packages");
+            let has_spdx_id = LazyCell::new(|| contains_json_key(content, "SPDXID"));
+            let has_data_license = LazyCell::new(|| contains_json_key(content, "dataLicense"));
+            let has_packages = LazyCell::new(|| contains_json_key(content, "packages"));
 
             // Extract version if possible
-            let version = Self::extract_spdx_version(content);
+            let version = LazyCell::new(|| Self::extract_spdx_version(content));
 
-            if has_spdx_version && has_spdx_id {
+            if has_spdx_version && *has_spdx_id {
                 // Definitely SPDX JSON
                 let mut detection =
                     FormatDetection::with_confidence(FormatConfidence::CERTAIN).variant("JSON");
-                if let Some(v) = version {
-                    detection = detection.version(&v);
+                if let Some(v) = version.as_deref() {
+                    detection = detection.version(v);
                 }
                 return detection;
-            } else if has_spdx_version || (has_spdx_id && has_data_license) {
+            } else if has_spdx_version || (*has_spdx_id && *has_data_license) {
                 // Likely SPDX JSON
                 let mut detection =
                     FormatDetection::with_confidence(FormatConfidence::HIGH).variant("JSON");
-                if let Some(v) = version {
-                    detection = detection.version(&v);
+                if let Some(v) = version.as_deref() {
+                    detection = detection.version(v);
                 }
                 return detection;
-            } else if has_packages && has_data_license {
+            } else if *has_packages && *has_data_license {
                 // Might be SPDX JSON
                 return FormatDetection::with_confidence(FormatConfidence::MEDIUM)
                     .variant("JSON")
