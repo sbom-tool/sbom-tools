@@ -6751,3 +6751,128 @@ fn a_click_on_a_source_row_selects_that_row() {
         );
     }
 }
+
+/// Pins: Diff global search (`/`) searches all components across the diff
+/// regardless of the Components tab's local `f` filter. Previously, setting
+/// `ComponentFilter::Added` on tab 2 silently hid `Modified`/`Removed`
+/// components when invoking `/` from Summary or any other tab, even though
+/// `jump_to_search_result` already resets the filter to `All`.
+#[test]
+fn diff_global_search_ignores_components_tab_local_filter() {
+    use crate::tui::app_states::{ChangeType, ComponentFilter, DiffSearchResult};
+
+    let mut app = demo_app(TabKind::Components);
+    app.prepare_render();
+
+    // Narrow the Components tab to Added only (`f`: All -> Added).
+    handle_key_event(&mut app, key(KeyCode::Char('f')));
+    assert_eq!(app.components_state().filter, ComponentFilter::Added);
+
+    // Switch away to Summary and search globally for a Modified component.
+    handle_key_event(&mut app, key(KeyCode::Char('1')));
+    assert_eq!(app.active_tab, TabKind::Summary);
+
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    for c in "lodash".chars() {
+        handle_key_event(&mut app, key(KeyCode::Char(c)));
+    }
+
+    assert!(
+        app.overlays.search.results.iter().any(|r| matches!(
+            r,
+            DiffSearchResult::Component {
+                name,
+                change_type: ChangeType::Modified,
+                ..
+            } if name == "lodash"
+        )),
+        "global search must still find modified 'lodash' when Components filter is Added; got {:?}",
+        app.overlays.search.results
+    );
+
+    // Jumping selects lodash on the Components tab and resets the local filter.
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    assert!(!app.overlays.search.active);
+    assert_eq!(app.active_tab, TabKind::Components);
+    assert_eq!(app.components_state().filter, ComponentFilter::All);
+    assert_eq!(
+        crate::tui::events::get_yank_text(&app).as_deref(),
+        Some("lodash")
+    );
+}
+
+/// Pins: Backspacing an invalid regex query below 2 characters clears the
+/// stale `search_error` indicator instead of leaving "(invalid pattern)" on screen.
+#[test]
+fn diff_search_clears_regex_error_when_query_shortened() {
+    let mut app = demo_app(TabKind::Summary);
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    handle_key_event(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL),
+    );
+    handle_key_event(&mut app, key(KeyCode::Char('[')));
+    handle_key_event(&mut app, key(KeyCode::Char('[')));
+    assert!(
+        app.overlays.search.search_error.is_some(),
+        "unclosed '[' must report a regex error"
+    );
+
+    handle_key_event(&mut app, key(KeyCode::Backspace));
+    assert_eq!(app.overlays.search.query, "[");
+    assert!(
+        app.overlays.search.search_error.is_none(),
+        "shortening below 2 chars must clear stale regex error"
+    );
+}
+
+/// Pins: `'y'` on the Diff Components tab routes through the shared global
+/// `handle_yank` path (`get_yank_text` + `clipboard::copy_to_clipboard`),
+/// producing the same status preview and target as `Ctrl+C` and the footer's
+/// `[y] copy <name>` hint instead of the legacy `security::copy_to_clipboard`
+/// generic `"Copied to clipboard"` message.
+#[test]
+fn diff_components_yank_matches_ctrl_c_and_footer_preview() {
+    let mut app = demo_app(TabKind::Components);
+    app.prepare_render();
+    handle_key_event(&mut app, key(KeyCode::Char('j')));
+
+    let expected = crate::tui::events::get_yank_text(&app)
+        .expect("Components tab must have a yankable selection");
+    let frame_before = render_to_text(140, 30, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    assert!(
+        frame_before.contains(&format!("[y] copy {expected}")),
+        "footer must advertise the selected component name"
+    );
+
+    handle_key_event(&mut app, key(KeyCode::Char('y')));
+    let status_y = app
+        .status_message
+        .clone()
+        .expect("'y' must set a status message");
+    assert_ne!(
+        status_y, "Copied to clipboard",
+        "'y' must not use the legacy generic status message"
+    );
+    assert!(
+        status_y == format!("Copied: {expected}") || status_y == "Failed to copy to clipboard",
+        "unexpected 'y' status: {status_y:?}"
+    );
+
+    app.status_message = None;
+    handle_key_event(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+    );
+    let status_ctrl_c = app
+        .status_message
+        .clone()
+        .expect("Ctrl+C must set a status message");
+    assert_eq!(
+        status_y, status_ctrl_c,
+        "'y' and Ctrl+C must behave identically on the Components tab"
+    );
+}

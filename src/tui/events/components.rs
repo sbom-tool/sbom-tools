@@ -40,7 +40,11 @@ pub(super) fn handle_components_keys(app: &mut App, key: KeyEvent) -> bool {
     }
 }
 
-/// Handle keys that need access to App data (clipboard, browser, security cache).
+/// Handle keys that need access to App data (browser, security cache).
+///
+/// `'y'` intentionally falls through to the global `handle_yank` handler so it
+/// shares `get_yank_text`, `clipboard::copy_to_clipboard` (including OSC 52
+/// fallback), and status formatting with `Ctrl+C` and the footer preview.
 ///
 /// Returns `true` if the key matched one of the data-dependent actions.
 fn handle_data_dependent_keys(app: &mut App, key: KeyEvent) -> bool {
@@ -49,16 +53,6 @@ fn handle_data_dependent_keys(app: &mut App, key: KeyEvent) -> bool {
         // same populated modal as the global 'D' binding.
         KeyCode::Enter => {
             super::helpers::open_diff_component_deep_dive(app);
-        }
-        KeyCode::Char('y') => {
-            if let Some(comp_name) = get_components_tab_selected_name(app) {
-                let info = get_components_tab_clipboard_info(app, &comp_name);
-                if crate::tui::security::copy_to_clipboard(&info).is_ok() {
-                    app.status_message = Some("Copied to clipboard".to_string());
-                } else {
-                    app.status_message = Some("Failed to copy to clipboard".to_string());
-                }
-            }
         }
         KeyCode::Char('F') => {
             if let Some(comp_name) = get_components_tab_selected_name(app) {
@@ -130,32 +124,6 @@ pub(super) fn get_components_tab_selected_name(app: &App) -> Option<String> {
             items.get(selected).map(|c| c.name.clone())
         }),
         _ => None,
-    }
-}
-
-/// Get clipboard-friendly info for the selected component
-pub(super) fn get_components_tab_clipboard_info(app: &App, comp_name: &str) -> String {
-    let selected = app.components_state().selected;
-    match app.mode {
-        AppMode::Diff => {
-            let items = app.diff_component_items(app.components_state().filter);
-            items.get(selected).map_or_else(
-                || comp_name.to_string(),
-                |comp| {
-                    format!(
-                        "Component: {}\nID: {}\nVersion: {}\nEcosystem: {}",
-                        comp.name,
-                        comp.id,
-                        comp.new_version
-                            .as_deref()
-                            .or(comp.old_version.as_deref())
-                            .unwrap_or("unknown"),
-                        comp.ecosystem.as_deref().unwrap_or("unknown")
-                    )
-                },
-            )
-        }
-        _ => comp_name.to_string(),
     }
 }
 
