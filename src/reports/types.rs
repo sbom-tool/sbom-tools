@@ -1,5 +1,6 @@
 //! Report type definitions.
 
+use crate::model::Severity;
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -112,12 +113,12 @@ impl MinSeverity {
     /// Parse severity from string. Returns None for unrecognized values.
     #[must_use]
     pub fn parse(s: &str) -> Option<Self> {
-        match s.to_lowercase().as_str() {
-            "low" => Some(Self::Low),
-            "medium" => Some(Self::Medium),
-            "high" => Some(Self::High),
-            "critical" => Some(Self::Critical),
-            _ => None,
+        match Severity::threshold(s)? {
+            Severity::Low => Some(Self::Low),
+            Severity::Medium => Some(Self::Medium),
+            Severity::High => Some(Self::High),
+            Severity::Critical => Some(Self::Critical),
+            Severity::Info | Severity::None | Severity::Unknown => None,
         }
     }
 
@@ -127,7 +128,6 @@ impl MinSeverity {
     /// `info` and `none` are ratings below `low`.
     #[must_use]
     pub fn meets_threshold(&self, severity: &str) -> bool {
-        use crate::model::Severity;
         let minimum = match self {
             Self::Low => Severity::Low,
             Self::Medium => Severity::Medium,

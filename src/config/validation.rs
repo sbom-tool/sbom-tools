@@ -86,18 +86,20 @@ impl Validatable for MatchingConfig {
 impl Validatable for FilterConfig {
     fn validate(&self) -> Vec<ConfigError> {
         let mut errors = Vec::new();
-        if let Some(ref severity) = self.min_severity {
-            let valid_severities = ["critical", "high", "medium", "low", "info"];
-            if !valid_severities.contains(&severity.to_lowercase().as_str()) {
-                errors.push(ConfigError {
-                    field: "filtering.min_severity".to_string(),
-                    message: format!(
-                        "Invalid severity '{}'. Valid options: {}",
-                        severity,
-                        valid_severities.join(", ")
-                    ),
-                });
-            }
+        // The thresholds the commands take: a value this check lets through
+        // and a command refuses stops the run later, with a message about a
+        // flag (`--severity`) that nobody passed.
+        if let Some(ref severity) = self.min_severity
+            && crate::model::Severity::threshold(severity).is_none()
+        {
+            errors.push(ConfigError {
+                field: "filtering.min_severity".to_string(),
+                message: format!(
+                    "Invalid severity '{}'. Valid options: {}",
+                    severity,
+                    crate::model::Severity::THRESHOLDS.join(", ")
+                ),
+            });
         }
         errors
     }
@@ -598,14 +600,23 @@ mod tests {
         };
         assert!(config.is_valid());
 
-        let invalid = FilterConfig {
-            only_changes: true,
-            min_severity: Some("invalid".to_string()),
-            exclude_vex_resolved: false,
-            fail_on_vex_gap: false,
-            fail_on_ml_regression: false,
-        };
-        assert!(!invalid.is_valid());
+        // `info` is a severity and no threshold: no command takes it.
+        for refused in ["invalid", "info", "none", "unknown"] {
+            let invalid = FilterConfig {
+                only_changes: true,
+                min_severity: Some(refused.to_string()),
+                exclude_vex_resolved: false,
+                fail_on_vex_gap: false,
+                fail_on_ml_regression: false,
+            };
+            let errors = invalid.validate();
+            assert_eq!(errors.len(), 1, "{refused}");
+            assert!(
+                errors[0].message.ends_with("critical, high, medium, low"),
+                "{}",
+                errors[0].message
+            );
+        }
     }
 
     #[test]

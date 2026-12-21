@@ -491,50 +491,10 @@ impl ReportGenerator for MarkdownReporter {
                 writeln!(md, "| Impact | Type | Component | Details |")?;
                 writeln!(md, "|--------|------|-----------|---------|")?;
                 for change in &result.graph_changes {
-                    let impact = change.impact.as_str().to_uppercase();
-                    let (change_type, details) = match &change.change {
-                        crate::diff::DependencyChangeType::DependencyAdded {
-                            dependency_name,
-                            ..
-                        } => ("Added", format!("+ {dependency_name}")),
-                        crate::diff::DependencyChangeType::DependencyRemoved {
-                            dependency_name,
-                            ..
-                        } => ("Removed", format!("- {dependency_name}")),
-                        crate::diff::DependencyChangeType::RelationshipChanged {
-                            dependency_name,
-                            old_relationship,
-                            new_relationship,
-                            ..
-                        } => (
-                            "Rel Changed",
-                            format!("{dependency_name}: {old_relationship} → {new_relationship}"),
-                        ),
-                        crate::diff::DependencyChangeType::Reparented {
-                            old_parent_name,
-                            new_parent_name,
-                            ..
-                        } => (
-                            "Reparented",
-                            format!("{old_parent_name} → {new_parent_name}"),
-                        ),
-                        crate::diff::DependencyChangeType::DepthChanged {
-                            old_depth,
-                            new_depth,
-                        } => {
-                            let od = if *old_depth == u32::MAX {
-                                "unreachable".to_string()
-                            } else {
-                                old_depth.to_string()
-                            };
-                            let nd = if *new_depth == u32::MAX {
-                                "unreachable".to_string()
-                            } else {
-                                new_depth.to_string()
-                            };
-                            ("Depth", format!("{od} → {nd}"))
-                        }
-                    };
+                    let row = super::graph_changes::GraphChangeRow::of(change);
+                    let impact = row.impact.to_uppercase();
+                    let change_type = row.kind;
+                    let details = row.details();
                     writeln!(
                         md,
                         "| {} | {} | {} | {} |",
@@ -782,6 +742,11 @@ impl ReportGenerator for MarkdownReporter {
             let cra = config.view_cra_compliance_or_bare(sbom);
             write_cra_compliance_view(&mut md, &cra)?;
         }
+
+        // A section ends with the blank line that sets it off from the next;
+        // the report ends with its last line.
+        md.truncate(md.trim_end_matches('\n').len());
+        md.push('\n');
 
         Ok(md)
     }

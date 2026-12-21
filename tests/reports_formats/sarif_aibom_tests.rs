@@ -142,7 +142,9 @@ fn aibom_emits_result_per_failing_check() {
         );
     }
 
-    // A failing result carries level, message, and standard-id properties.
+    // A failing result carries its level and a message that names the check.
+    // The check is the rule: `standardIds` and `standardHelpUris`, which
+    // repeated it, went in v0.5.0.
     let datasets = value["runs"][0]["results"]
         .as_array()
         .unwrap()
@@ -156,10 +158,12 @@ fn aibom_emits_result_per_failing_check() {
             .unwrap_or_default()
             .contains("AI-003")
     );
-    assert_eq!(
-        datasets["properties"]["standardIds"][0],
-        serde_json::json!("AIBOM:AI-003")
-    );
+    for gone in ["standardIds", "standardHelpUris"] {
+        assert!(
+            datasets["properties"].get(gone).is_none(),
+            "the result still carries properties.{gone}"
+        );
+    }
 }
 
 #[test]

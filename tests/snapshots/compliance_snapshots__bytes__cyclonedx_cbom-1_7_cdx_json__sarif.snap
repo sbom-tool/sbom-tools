@@ -628,12 +628,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cnsa2|SBOM-CNSA2-ALG-007|crypto/algorithm/ml-kem-768",
             "findingId": "sbomtools:v1:db8f934f12fe2eaf",
-            "standardIds": [
-              "CNSA-2.0:CNSSP 15"
-            ],
-            "standardHelpUris": [
-              "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CNSA2-ALG-007",
             "componentId": "crypto/algorithm/ml-kem-768",
@@ -681,12 +675,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cnsa2|SBOM-CNSA2-ALG-003|crypto/algorithm/ml-kem-768",
             "findingId": "sbomtools:v1:f6f3e69908944371",
-            "standardIds": [
-              "CNSA-2.0:CNSSP 15"
-            ],
-            "standardHelpUris": [
-              "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CNSA2-ALG-003",
             "componentId": "crypto/algorithm/ml-kem-768",
@@ -735,12 +723,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cnsa2|SBOM-CNSA2-ALG-007|crypto/algorithm/ml-dsa-65",
             "findingId": "sbomtools:v1:326a99536d9bc878",
-            "standardIds": [
-              "CNSA-2.0:CNSSP 15"
-            ],
-            "standardHelpUris": [
-              "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CNSA2-ALG-007",
             "componentId": "crypto/algorithm/ml-dsa-65",
@@ -788,12 +770,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cnsa2|SBOM-CNSA2-ALG-004|crypto/algorithm/ml-dsa-65",
             "findingId": "sbomtools:v1:059cf70a9ae9a775",
-            "standardIds": [
-              "CNSA-2.0:CNSSP 15"
-            ],
-            "standardHelpUris": [
-              "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CNSA2-ALG-004",
             "componentId": "crypto/algorithm/ml-dsa-65",
@@ -842,12 +818,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cnsa2|SBOM-CNSA2-ALG-008|crypto/algorithm/slh-dsa-shake-256s",
             "findingId": "sbomtools:v1:83cc7dc911fdae9e",
-            "standardIds": [
-              "CNSA-2.0:CNSSP 15"
-            ],
-            "standardHelpUris": [
-              "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CNSA2-ALG-008",
             "componentId": "crypto/algorithm/slh-dsa-shake-256s",
@@ -896,12 +866,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cnsa2|SBOM-CNSA2-ALG-006|crypto/algorithm/x25519",
             "findingId": "sbomtools:v1:9682dc81d044cfe2",
-            "standardIds": [
-              "CNSA-2.0:CNSSP 15"
-            ],
-            "standardHelpUris": [
-              "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CNSA2-ALG-006",
             "componentId": "crypto/algorithm/x25519",
@@ -950,12 +914,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cnsa2|SBOM-CNSA2-ALG-007|crypto/algorithm/hybrid-kem",
             "findingId": "sbomtools:v1:ee8a3c54afb74d2d",
-            "standardIds": [
-              "CNSA-2.0:CNSSP 15"
-            ],
-            "standardHelpUris": [
-              "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CNSA2-ALG-007",
             "componentId": "crypto/algorithm/hybrid-kem",
@@ -1003,12 +961,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cnsa2|SBOM-CNSA2-ALG-003|crypto/algorithm/hybrid-kem",
             "findingId": "sbomtools:v1:3a93e421ce43b027",
-            "standardIds": [
-              "CNSA-2.0:CNSSP 15"
-            ],
-            "standardHelpUris": [
-              "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CNSA2-ALG-003",
             "componentId": "crypto/algorithm/hybrid-kem",
@@ -1057,12 +1009,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cnsa2|SBOM-CNSA2-ALG-006|crypto/algorithm/ecdsa-p521",
             "findingId": "sbomtools:v1:3d1e46793ae574a2",
-            "standardIds": [
-              "CNSA-2.0:CNSSP 15"
-            ],
-            "standardHelpUris": [
-              "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CNSA2-ALG-006",
             "componentId": "crypto/algorithm/ecdsa-p521",
@@ -1111,12 +1057,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cnsa2|SBOM-CNSA2-PROTO-002:TLS_AES_256_GCM_SHA384_ML_KEM_768|crypto/protocol/tls13-pqc",
             "findingId": "sbomtools:v1:994d5a495641e8ab",
-            "standardIds": [
-              "CNSA-2.0:CNSSP 15"
-            ],
-            "standardHelpUris": [
-              "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CNSA2-PROTO-002",
             "componentId": "crypto/protocol/tls13-pqc",
@@ -1165,12 +1105,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cnsa2|SBOM-CNSA2-PROTO-002:TLS_AES_256_GCM_SHA384|crypto/protocol/tls13-pqc",
             "findingId": "sbomtools:v1:a5d96550a9b92abd",
-            "standardIds": [
-              "CNSA-2.0:CNSSP 15"
-            ],
-            "standardHelpUris": [
-              "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CNSA2-PROTO-002",
             "componentId": "crypto/protocol/tls13-pqc",
@@ -1219,14 +1153,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "pqc|SBOM-PQC-001|crypto/algorithm/x25519",
             "findingId": "sbomtools:v1:9f9263b04c514a5f",
-            "standardIds": [
-              "NIST-PQC:IR 8547",
-              "NIST-PQC:SP 800-131A Rev. 2"
-            ],
-            "standardHelpUris": [
-              "https://csrc.nist.gov/projects/post-quantum-cryptography",
-              "https://csrc.nist.gov/projects/post-quantum-cryptography"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-PQC-001",
             "componentId": "crypto/algorithm/x25519",
@@ -1280,14 +1206,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "pqc|SBOM-PQC-001|crypto/algorithm/ecdsa-p521",
             "findingId": "sbomtools:v1:461158e579e9d249",
-            "standardIds": [
-              "NIST-PQC:IR 8547",
-              "NIST-PQC:SP 800-131A Rev. 2"
-            ],
-            "standardHelpUris": [
-              "https://csrc.nist.gov/projects/post-quantum-cryptography",
-              "https://csrc.nist.gov/projects/post-quantum-cryptography"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-PQC-001",
             "componentId": "crypto/algorithm/ecdsa-p521",
@@ -1341,12 +1259,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "pqc|SBOM-PQC-PROTO-002:TLS_AES_256_GCM_SHA384|crypto/protocol/tls13-pqc",
             "findingId": "sbomtools:v1:19df590ce505e4d7",
-            "standardIds": [
-              "NIST-PQC:SP 800-131A / IR 8547"
-            ],
-            "standardHelpUris": [
-              "https://csrc.nist.gov/projects/post-quantum-cryptography"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-PQC-PROTO-002",
             "componentId": "crypto/protocol/tls13-pqc",

@@ -3,7 +3,7 @@
 //! Provides a compact, human-readable summary for terminal usage.
 
 use super::escape::sanitize_line;
-use super::{ReportConfig, ReportError, ReportFormat, ReportGenerator};
+use super::{ReportConfig, ReportError, ReportFormat, ReportGenerator, ReportType};
 use crate::diff::DiffResult;
 use crate::model::NormalizedSbom;
 
@@ -504,7 +504,7 @@ impl ReportGenerator for TableReporter {
         result: &DiffResult,
         _old_sbom: &NormalizedSbom,
         _new_sbom: &NormalizedSbom,
-        _config: &ReportConfig,
+        config: &ReportConfig,
     ) -> Result<String, ReportError> {
         let mut lines = Vec::new();
 
@@ -598,6 +598,39 @@ impl ReportGenerator for TableReporter {
                     truncate(&sanitize_line(&vuln.id), 20),
                     severity_colored,
                     truncate(&sanitize_line(&vuln.component_name), 40)
+                ));
+            }
+        }
+
+        // Dependency graph changes (`--graph-diff`)
+        if config.includes(ReportType::Dependencies) && !result.graph_changes.is_empty() {
+            lines.push(String::new());
+            lines.push(format!(
+                "{:<12} {:<10} {:<40} {}",
+                self.color("GRAPH", "bold"),
+                self.color("IMPACT", "bold"),
+                self.color("COMPONENT", "bold"),
+                self.color("CHANGE", "bold")
+            ));
+            lines.push("─".repeat(85));
+
+            for change in &result.graph_changes {
+                let row = super::graph_changes::GraphChangeRow::of(change);
+                let impact = row.impact.to_uppercase();
+                let impact = match row.impact {
+                    "critical" => self.color(&impact, "red"),
+                    "high" => self.color(&impact, "yellow"),
+                    _ => impact,
+                };
+                // The change is last and is not cut: it names what moved
+                // where.
+                lines.push(format!(
+                    "{:<12} {:<10} {:<40} {}: {}",
+                    self.color("~ Graph", "yellow"),
+                    impact,
+                    truncate(&sanitize_line(row.component), 40),
+                    row.kind,
+                    sanitize_line(&row.details())
                 ));
             }
         }

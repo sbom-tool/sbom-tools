@@ -326,8 +326,9 @@ fn render_outputs(rel: &str, standards: &[&str]) -> [(&'static str, String); 4] 
         })
         .collect();
     let results = run(sidecar.as_ref()).check_levels(&levels, &sbom);
-    // The `--json-schema v1` layout predates passed checks and leaves them
-    // out, as `validate` does.
+    // The results' own serialization, without their passed checks: the
+    // layout `validate -o json` printed before v0.4, which these snapshots
+    // keep.
     let v1: Vec<ComplianceResult> = results
         .iter()
         .cloned()

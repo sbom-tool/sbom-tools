@@ -730,12 +730,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi-ai|SBOM-BSIAI-META-SIGNATURE|document",
             "findingId": "sbomtools:v1:b230137e90a4e287",
-            "standardIds": [
-              "BSI-G7-SBOM-for-AI:Metadata / Signature"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-            ],
             "severity": "Info",
             "ruleId": "SBOM-BSIAI-META-SIGNATURE",
             "field": "signature",
@@ -777,12 +771,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi-ai|SBOM-BSIAI-SYS-PRODUCER|document",
             "findingId": "sbomtools:v1:1783ac537445c03a",
-            "standardIds": [
-              "BSI-G7-SBOM-for-AI:System-Level / Producer"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-BSIAI-SYS-PRODUCER",
             "field": "components[].supplier.name",
@@ -824,12 +812,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi-ai|SBOM-BSIAI-SYS-DATAFLOW|document",
             "findingId": "sbomtools:v1:d7ca27dca398f343",
-            "standardIds": [
-              "BSI-G7-SBOM-for-AI:System-Level / Data flow & usage"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-            ],
             "severity": "Info",
             "ruleId": "SBOM-BSIAI-SYS-DATAFLOW",
             "standardRefs": [
@@ -870,12 +852,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi-ai|SBOM-BSIAI-MODEL-IDENTIFIER|document",
             "findingId": "sbomtools:v1:f8fa5c15054a729a",
-            "standardIds": [
-              "BSI-G7-SBOM-for-AI:Models / Model identifier"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-BSIAI-MODEL-IDENTIFIER",
             "affected": 1,
@@ -919,12 +895,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi-ai|SBOM-BSIAI-MODEL-LICENSE|document",
             "findingId": "sbomtools:v1:b1de68bec48da482",
-            "standardIds": [
-              "BSI-G7-SBOM-for-AI:Models / Model license"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-BSIAI-MODEL-LICENSE",
             "affected": 1,
@@ -968,12 +938,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi-ai|SBOM-BSIAI-DATASET-IDENTIFIER|document",
             "findingId": "sbomtools:v1:1684f9587b9bb310",
-            "standardIds": [
-              "BSI-G7-SBOM-for-AI:Datasets / Dataset identifier"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-BSIAI-DATASET-IDENTIFIER",
             "affected": 1,
@@ -1017,12 +981,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi-ai|SBOM-BSIAI-DATASET-HASH|document",
             "findingId": "sbomtools:v1:b4588b41034ea1f1",
-            "standardIds": [
-              "BSI-G7-SBOM-for-AI:Datasets / Dataset hash value"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-BSIAI-DATASET-HASH",
             "affected": 1,
@@ -1066,12 +1024,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi-ai|SBOM-BSIAI-DATASET-LICENSE|document",
             "findingId": "sbomtools:v1:67a07bd975d84c32",
-            "standardIds": [
-              "BSI-G7-SBOM-for-AI:Datasets / Dataset license"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-BSIAI-DATASET-LICENSE",
             "affected": 1,
@@ -1115,12 +1067,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi-ai|SBOM-BSIAI-DATASET-PROVENANCE|document",
             "findingId": "sbomtools:v1:5294c1949801d48c",
-            "standardIds": [
-              "BSI-G7-SBOM-for-AI:Datasets / Provenance & intended use"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-BSIAI-DATASET-PROVENANCE",
             "affected": 1,
@@ -1164,12 +1110,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi-ai|SBOM-BSIAI-INFRA-RUNTIME|document",
             "findingId": "sbomtools:v1:d687aaf1fa585eea",
-            "standardIds": [
-              "BSI-G7-SBOM-for-AI:Infrastructure / Runtime & framework"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-            ],
             "severity": "Info",
             "ruleId": "SBOM-BSIAI-INFRA-RUNTIME",
             "field": "dependencies[]",
@@ -1211,12 +1151,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi-ai|SBOM-BSIAI-SEC-CONTROLS|document",
             "findingId": "sbomtools:v1:bced627c90b2adc1",
-            "standardIds": [
-              "BSI-G7-SBOM-for-AI:Security / AI security controls"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-            ],
             "severity": "Info",
             "ruleId": "SBOM-BSIAI-SEC-CONTROLS",
             "standardRefs": [
@@ -1257,12 +1191,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi-ai|SBOM-BSIAI-SEC-EXPLOITABILITY|document",
             "findingId": "sbomtools:v1:9abd3f4073d259a1",
-            "standardIds": [
-              "BSI-G7-SBOM-for-AI:Security / Exploitability reference"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-            ],
             "severity": "Info",
             "ruleId": "SBOM-BSIAI-SEC-EXPLOITABILITY",
             "standardRefs": [

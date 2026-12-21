@@ -586,12 +586,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi|SBOM-BSI-TR-03183-2-5-1|document",
             "findingId": "sbomtools:v1:000354355e33ac4a",
-            "standardIds": [
-              "BSI-TR-03183-2:§5.2.1"
-            ],
-            "standardHelpUris": [
-              "https://bsi.bund.de/dok/TR-03183-en"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-BSI-TR-03183-2-5-1",
             "field": "creationInfo.createdBy",
@@ -633,14 +627,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi|SBOM-BSI-TR-03183-2-LICENSE|document",
             "findingId": "sbomtools:v1:82644af310164731",
-            "standardIds": [
-              "BSI-TR-03183-2:§5.2.2",
-              "BSI-TR-03183-2:§6.1"
-            ],
-            "standardHelpUris": [
-              "https://bsi.bund.de/dok/TR-03183-en",
-              "https://bsi.bund.de/dok/TR-03183-en"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-BSI-TR-03183-2-LICENSE",
             "affected": 1,
@@ -689,12 +675,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi|SBOM-BSI-TR-03183-2-CREATOR|document",
             "findingId": "sbomtools:v1:c7b9741417339d70",
-            "standardIds": [
-              "BSI-TR-03183-2:§5.2.2"
-            ],
-            "standardHelpUris": [
-              "https://bsi.bund.de/dok/TR-03183-en"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-BSI-TR-03183-2-CREATOR",
             "affected": 2,
@@ -738,12 +718,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi|SBOM-BSI-TR-03183-2-5-4|document",
             "findingId": "sbomtools:v1:f40d65709c70d36b",
-            "standardIds": [
-              "BSI-TR-03183-2:§5.2.2"
-            ],
-            "standardHelpUris": [
-              "https://bsi.bund.de/dok/TR-03183-en"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-BSI-TR-03183-2-5-4",
             "affected": 2,
@@ -787,14 +761,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi|SBOM-BSI-TR-03183-2-5-4-MISSING|document",
             "findingId": "sbomtools:v1:39fcb85483501b9b",
-            "standardIds": [
-              "BSI-TR-03183-2:§5.2.2",
-              "BSI-TR-03183-2:§3.2.1"
-            ],
-            "standardHelpUris": [
-              "https://bsi.bund.de/dok/TR-03183-en",
-              "https://bsi.bund.de/dok/TR-03183-en"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-BSI-TR-03183-2-5-4-MISSING",
             "affected": 1,
@@ -843,12 +809,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi|SBOM-BSI-TR-03183-2-5-5-COMPLETENESS|document",
             "findingId": "sbomtools:v1:c4680981eb8cf7ab",
-            "standardIds": [
-              "BSI-TR-03183-2:§5.2.2"
-            ],
-            "standardHelpUris": [
-              "https://bsi.bund.de/dok/TR-03183-en"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-BSI-TR-03183-2-5-5-COMPLETENESS",
             "field": "completeness",
@@ -890,12 +850,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi|SBOM-BSI-TR-03183-2-5-2-4|document",
             "findingId": "sbomtools:v1:9acdf22246e78381",
-            "standardIds": [
-              "BSI-TR-03183-2:§5.2.4"
-            ],
-            "standardHelpUris": [
-              "https://bsi.bund.de/dok/TR-03183-en"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-BSI-TR-03183-2-5-2-4",
             "affected": 1,
@@ -939,12 +893,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "bsi|SBOM-BSI-TR-03183-2-3-1|document",
             "findingId": "sbomtools:v1:a4b11bafe5f569cf",
-            "standardIds": [
-              "BSI-TR-03183-2:§3.1"
-            ],
-            "standardHelpUris": [
-              "https://bsi.bund.de/dok/TR-03183-en"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-BSI-TR-03183-2-3-1",
             "affected": 1,
@@ -988,12 +936,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "eo14028|SBOM-EO14028-IDENTIFIER|document",
             "findingId": "sbomtools:v1:39af377742616641",
-            "standardIds": [
-              "EO-14028:EO 14028 §4"
-            ],
-            "standardHelpUris": [
-              "https://www.federalregister.gov/d/2021-10460"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-EO14028-IDENTIFIER",
             "affected": 1,
@@ -1037,12 +979,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "eo14028|SBOM-EO14028-INTEGRITY|document",
             "findingId": "sbomtools:v1:d791ac1adac121ac",
-            "standardIds": [
-              "EO-14028:EO 14028 §4"
-            ],
-            "standardHelpUris": [
-              "https://www.federalregister.gov/d/2021-10460"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-EO14028-INTEGRITY",
             "affected": 2,
@@ -1086,12 +1022,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "eo14028|SBOM-EO14028-DISCLOSURE|document",
             "findingId": "sbomtools:v1:c1d6c36feb991c0a",
-            "standardIds": [
-              "EO-14028:EO 14028 §4"
-            ],
-            "standardHelpUris": [
-              "https://www.federalregister.gov/d/2021-10460"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-EO14028-DISCLOSURE",
             "field": "externalRef[]",
@@ -1133,12 +1063,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "eo14028|SBOM-EO14028-SUPPLIER|document",
             "findingId": "sbomtools:v1:9fe2e163e08f2a30",
-            "standardIds": [
-              "EO-14028:EO 14028 §4"
-            ],
-            "standardHelpUris": [
-              "https://www.federalregister.gov/d/2021-10460"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-EO14028-SUPPLIER",
             "affected": 2,

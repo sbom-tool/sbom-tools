@@ -343,7 +343,7 @@ fn require_applicable_makes_a_not_applicable_standard_exit_1() {
 }
 
 // ---------------------------------------------------------------------------
-// validate -o json: envelope v2 and --json-schema v1
+// validate -o json: envelope v2
 // ---------------------------------------------------------------------------
 
 /// Pinned evaluation instant, so every run sees the same deadlines.
@@ -471,122 +471,52 @@ fn validate_json_is_one_schema_valid_envelope_for_every_standard() {
     ]);
 }
 
-/// `--json-schema v1` prints exactly what `validate -o json` printed before
-/// v0.4: the bare result for one standard, a bare array for several.
+/// `--json-schema v1`, the layout `validate -o json` had before v0.4, was
+/// deprecated in v0.4 with its removal announced for v0.5.0. It is gone:
+/// asking for it is a usage error that names the layout there is, and `v2`
+/// named outright is the default.
 #[test]
-fn json_schema_v1_keeps_the_pre_0_4_shape() {
-    use sbom_tools::quality::{ComplianceChecker, ComplianceResult, StandardSelector};
-
-    let path = fixture_path("demo-new.cdx.json");
-    let raw = std::fs::read_to_string(&path).expect("fixture readable");
-    let sbom = sbom_tools::parse_sbom_str(&raw).expect("fixture parses");
-    let as_of = sbom_tools::utils::time::parse_rfc3339(AS_OF).expect("valid instant");
-    let check = |standard: &str| -> ComplianceResult {
-        let level = standard
-            .parse::<StandardSelector>()
-            .expect("known standard")
-            .level();
-        ComplianceChecker::new(level).with_as_of(as_of).check(&sbom)
-    };
-    let path = path.to_str().expect("utf-8");
-    let v1 = |standards: &str| {
-        run(&[
+fn json_schema_v1_is_gone() {
+    let path = fixture_arg("demo-new.cdx.json");
+    let validate = |schema: &[&str]| {
+        let mut args = vec![
             "validate",
-            path,
-            "--standard",
-            standards,
-            "-o",
-            "json",
-            "--json-schema",
-            "v1",
-            "--as-of",
-            AS_OF,
-        ])
-    };
-
-    let single = v1("ntia");
-    assert_eq!(single.status.code(), Some(1), "{}", stderr(&single));
-    assert_eq!(
-        stdout(&single),
-        format!(
-            "{}\n",
-            serde_json::to_string_pretty(&check("ntia")).expect("serializes")
-        )
-    );
-
-    let multi = v1("ntia,ai-act");
-    assert_eq!(
-        stdout(&multi),
-        format!(
-            "{}\n",
-            serde_json::to_string_pretty(&[check("ntia"), check("ai-act")]).expect("serializes")
-        )
-    );
-
-    // The v1 layout predates passed checks: they simply stop appearing
-    // there (they used to be Info violations), and no `passed` field joins.
-    // `evaluated`, the checks a standard did not evaluate (PQC's federal TLS
-    // check, outside deadline mode), is a field of its own and stays.
-    let cbom = fixture_path("cyclonedx/cbom-quantum-ready.cdx.json");
-    let cbom_raw = std::fs::read_to_string(&cbom).expect("fixture readable");
-    let cbom_sbom = sbom_tools::parse_sbom_str(&cbom_raw).expect("fixture parses");
-    let mut pqc = ComplianceChecker::new(StandardSelector::Pqc.level())
-        .with_as_of(as_of)
-        .check(&cbom_sbom);
-    assert!(!pqc.passed.is_empty(), "the fixture passes PQC checks");
-    assert!(!pqc.evaluated.is_empty(), "PQC skips its federal TLS check");
-    pqc.passed.clear();
-    let cbom = cbom.to_str().expect("utf-8");
-    let pqc_v1 = run(&[
-        "validate",
-        cbom,
-        "--standard",
-        "pqc",
-        "-o",
-        "json",
-        "--json-schema",
-        "v1",
-        "--as-of",
-        AS_OF,
-    ]);
-    assert_eq!(
-        stdout(&pqc_v1),
-        format!(
-            "{}\n",
-            serde_json::to_string_pretty(&pqc).expect("serializes")
-        )
-    );
-    let json: Value = serde_json::from_str(&stdout(&pqc_v1)).expect("v1 is JSON");
-    assert!(json.get("passed").is_none(), "{json}");
-    assert_eq!(
-        json["evaluated"][0]["rule_id"], "SBOM-PQC-PROTO-003",
-        "{json}"
-    );
-    assert_eq!(json["info_count"], 0, "{json}");
-
-    // The deprecation note goes to stderr, never into the JSON.
-    let noisy = base_command()
-        .env("RUST_LOG", "warn")
-        .args([
-            "validate",
-            path,
+            path.as_str(),
             "--standard",
             "ntia",
             "-o",
             "json",
-            "--json-schema",
-            "v1",
             "--as-of",
             AS_OF,
-        ])
-        .output()
-        .expect("validate should run");
+        ];
+        args.extend(schema);
+        (args.join(" "), run(&args))
+    };
+
+    let (args, v1) = validate(&["--json-schema", "v1"]);
+    assert_usage_error(&[args.as_str()], &v1);
     assert!(
-        stderr(&noisy).contains("--json-schema v1 is deprecated"),
+        stderr(&v1).contains("invalid value 'v1'") && stderr(&v1).contains("possible values: v2"),
         "{}",
-        stderr(&noisy)
+        stderr(&v1)
     );
-    assert_eq!(stdout(&noisy), stdout(&single));
+
+    let (_, v2) = validate(&["--json-schema", "v2"]);
+    let (_, default) = validate(&[]);
+    assert_eq!(v2.status.code(), Some(1), "{}", stderr(&v2));
+    assert_eq!(stdout(&v2), stdout(&default));
+    let json: Value = serde_json::from_str(&stdout(&v2)).expect("the envelope is JSON");
+    assert_eq!(json["schema"], "sbom-tools/compliance/v2");
+
+    // Nothing in the help says the layout can still be had.
+    let help = stdout(&run(&["validate", "--help"]));
+    assert!(help.contains("[default: v2]"), "{help}");
+    for stale in ["- v1:", "stays available", "until v0.5.0"] {
+        assert!(
+            !help.contains(stale),
+            "the help still says {stale:?}: {help}"
+        );
+    }
 }
 
 /// A pass is no finding: `-o sarif` reports none by default, and
@@ -695,6 +625,76 @@ fn invalid_merge_dedup_strategy_is_rejected_at_parse() {
     );
 }
 
+/// Standard output ends with one newline, whatever the format. A report that
+/// ends its last line itself got a second one: `-o ndjson` ended with an
+/// empty line, which a reader that takes every line for a record refuses,
+/// and `-o csv` with an empty row.
+#[test]
+fn standard_output_ends_with_one_newline() {
+    let old = fixture_arg("demo-old.cdx.json");
+    let new = fixture_arg("demo-new.cdx.json");
+    let (old, new) = (old.as_str(), new.as_str());
+    let diff_and_view = [
+        "json",
+        "ndjson",
+        "sarif",
+        "markdown",
+        "html",
+        "csv",
+        "summary",
+        "table",
+        "side-by-side",
+    ];
+    let mut cases: Vec<Vec<&str>> = Vec::new();
+    for format in diff_and_view {
+        cases.push(vec!["diff", old, new, "-o", format]);
+        cases.push(vec!["view", new, "-o", format]);
+    }
+    for format in ["summary", "json", "sarif", "sbomqs-json"] {
+        cases.push(vec!["quality", new, "-o", format]);
+    }
+    for format in ["summary", "json", "sarif", "oscal-json"] {
+        cases.push(vec!["validate", new, "-o", format]);
+    }
+    for format in ["table", "json", "csv"] {
+        cases.push(vec!["query", new, "--name", "lodash", "-o", format]);
+    }
+    cases.push(vec!["rules", "-o", "json"]);
+    cases.push(vec!["rules", "-o", "markdown"]);
+
+    let mut wrong = Vec::new();
+    for args in &cases {
+        let output = base_command()
+            .arg("--no-config")
+            .args(args)
+            .output()
+            .expect("the command runs");
+        assert!(
+            matches!(output.status.code(), Some(0..=2)),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+        let text = stdout(&output);
+        assert!(!text.trim().is_empty(), "{args:?} printed nothing");
+        if !text.ends_with('\n') || text.ends_with("\n\n") {
+            let end: String = text
+                .chars()
+                .rev()
+                .take(12)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            wrong.push(format!(
+                "{} {} ends with {end:?}",
+                args[0],
+                args[args.len() - 1]
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn diff_ndjson_output_emits_one_json_object_per_line() {
     let output = base_command()
@@ -708,10 +708,11 @@ fn diff_ndjson_output_emits_one_json_object_per_line() {
     assert!(output.status.success(), "{}", stderr(&output));
     let text = stdout(&output);
 
-    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let lines: Vec<&str> = text.lines().collect();
     assert!(lines.len() >= 2, "expected multiple NDJSON lines: {text}");
 
-    // Every non-empty line must be a standalone JSON object.
+    // Every line must be a standalone JSON object: no empty line, the last
+    // included.
     for line in &lines {
         let value: serde_json::Value = serde_json::from_str(line)
             .unwrap_or_else(|e| panic!("line is not valid json: {line}: {e}"));

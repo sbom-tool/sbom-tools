@@ -62,11 +62,20 @@ pub fn should_use_color(no_color_flag: bool) -> bool {
     !no_color_flag && !no_color_env && std::io::stdout().is_terminal()
 }
 
-/// Write output to the target (stdout or file)
+/// Write output to the target (stdout or file).
+///
+/// Standard output ends with one newline: it is added to a report that does
+/// not end with one, and a report that ends its last line itself (NDJSON,
+/// CSV) gets no second one, which would be an empty record. A file gets the
+/// report's bytes alone.
 pub fn write_output(content: &str, target: &OutputTarget, quiet: bool) -> Result<()> {
     match target {
         OutputTarget::Stdout => {
-            println!("{content}");
+            if content.ends_with('\n') {
+                print!("{content}");
+            } else {
+                println!("{content}");
+            }
             Ok(())
         }
         OutputTarget::File(path) => {
@@ -84,18 +93,21 @@ pub fn write_output(content: &str, target: &OutputTarget, quiet: bool) -> Result
 /// string in memory.
 ///
 /// The bytes are the ones [`write_output`] writes for the same report:
-/// standard output gets a closing newline and a file does not. A file is
-/// opened at the first byte, so a report that fails before it has written
-/// anything leaves the file as it was.
+/// standard output ends with one newline, added when the report does not
+/// end with one, and a file gets the report's bytes alone. A file is opened
+/// at the first byte, so a report that fails before it has written anything
+/// leaves the file as it was.
 pub fn write_output_with<F>(target: &OutputTarget, quiet: bool, write: F) -> Result<()>
 where
     F: FnOnce(&mut dyn Write) -> Result<()>,
 {
     match target {
         OutputTarget::Stdout => {
-            let mut out = BufWriter::new(std::io::stdout().lock());
+            let mut out = LastByte::new(BufWriter::new(std::io::stdout().lock()));
             write(&mut out)?;
-            writeln!(out)?;
+            if out.last != Some(b'\n') {
+                writeln!(out)?;
+            }
             out.flush()?;
             Ok(())
         }
@@ -109,6 +121,33 @@ where
             }
             Ok(())
         }
+    }
+}
+
+/// A writer that remembers the last byte it was given, so that the caller
+/// knows whether what was written ends its last line.
+struct LastByte<W> {
+    inner: W,
+    last: Option<u8>,
+}
+
+impl<W> LastByte<W> {
+    const fn new(inner: W) -> Self {
+        Self { inner, last: None }
+    }
+}
+
+impl<W: Write> Write for LastByte<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let written = self.inner.write(buf)?;
+        if let Some(byte) = buf[..written].last() {
+            self.last = Some(*byte);
+        }
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
     }
 }
 

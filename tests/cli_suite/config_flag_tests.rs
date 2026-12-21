@@ -202,6 +202,72 @@ fn config_check_rejects_invalid_config() {
     );
 }
 
+/// The config file and the commands take the same severity thresholds. The
+/// file's check accepted `info`, which no command takes: the run then
+/// stopped with a message about `--severity`, a flag nobody had passed.
+#[test]
+fn a_severity_no_command_takes_is_refused_as_a_config_error() {
+    for (value, accepted) in [
+        ("critical", true),
+        ("High", true),
+        ("medium", true),
+        ("low", true),
+        ("info", false),
+        ("none", false),
+        ("unknown", false),
+    ] {
+        let (_dir, config) = write_config(&format!("filtering:\n  min_severity: {value}\n"));
+        for command in ["diff", "view"] {
+            let mut run = base_command();
+            run.arg("--config").arg(&config).arg(command);
+            if command == "diff" {
+                run.arg(fixture_path("demo-old.cdx.json"));
+            }
+            let output = run
+                .arg(fixture_path("demo-new.cdx.json"))
+                .args(["-o", "summary"])
+                .output()
+                .expect("the command runs");
+            let err = stderr(&output);
+            if accepted {
+                assert!(
+                    matches!(output.status.code(), Some(0 | 1)),
+                    "{command} with min_severity {value}: {err}"
+                );
+            } else {
+                assert_eq!(output.status.code(), Some(3), "{command} {value}: {err}");
+                assert!(
+                    err.contains("invalid config file")
+                        && err.contains("filtering.min_severity")
+                        && err.contains("critical, high, medium, low")
+                        && !err.contains("low, info")
+                        && !err.contains("--severity"),
+                    "{command} with min_severity {value} must name the key and the values it takes: {err}"
+                );
+            }
+        }
+    }
+
+    // What `config init` writes offers the same values.
+    let project = tempfile::tempdir().expect("project");
+    let init = base_command()
+        .current_dir(project.path())
+        .args(["config", "init"])
+        .output()
+        .expect("config init runs");
+    assert!(init.status.success(), "{}", stderr(&init));
+    let scaffold = std::fs::read_to_string(project.path().join(".sbom-tools.yaml"))
+        .expect("the file config init wrote");
+    let line = scaffold
+        .lines()
+        .find(|line| line.contains("Minimum severity filter"))
+        .unwrap_or_else(|| panic!("the scaffold describes min_severity: {scaffold}"));
+    assert!(
+        line.ends_with("critical, high, medium, low"),
+        "the scaffold offers a value that does not load: {line}"
+    );
+}
+
 #[test]
 fn explicit_missing_config_path_is_an_error() {
     let output = base_command()

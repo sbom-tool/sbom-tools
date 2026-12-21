@@ -763,7 +763,7 @@ pub fn matcher_config(
 pub struct FilterConfig {
     /// Only show items with changes
     pub only_changes: bool,
-    /// Minimum severity filter
+    /// Minimum severity filter: critical, high, medium or low
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_severity: Option<String>,
     /// Exclude vulnerabilities with VEX status `not_affected` or fixed

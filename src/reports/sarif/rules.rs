@@ -137,6 +137,14 @@ const DIFF_RULES: &[(&str, &str, &str, SarifLevel, &str, &str)] = &[
         "Confirm that the change is expected, for example a regenerated SBOM or an upgraded generator.",
     ),
     (
+        "SBOM-TOOLS-009",
+        "DependencyGraphChanged",
+        "The dependency graph was changed",
+        SarifLevel::Note,
+        "A dependency was added or removed, changed its relationship, moved to another parent or changed its depth between the two SBOMs (diff --graph-diff).",
+        "Confirm that the change is expected. A dependency that became direct, or moved under another component, changes who answers for it and what a vulnerability in it reaches.",
+    ),
+    (
         "SBOM-EOL-001",
         "ComponentEndOfLife",
         "A component has reached end-of-life",

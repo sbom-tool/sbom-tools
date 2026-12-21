@@ -790,12 +790,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "ntia|SBOM-NTIA-SUPPLIER|pkg:npm/lodash@4.17.21",
             "findingId": "sbomtools:v1:f863b422f8675d3b",
-            "standardIds": [
-              "NTIA:NTIA Minimum Elements"
-            ],
-            "standardHelpUris": [
-              "https://www.ntia.gov/report/2021/minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-NTIA-SUPPLIER",
             "componentId": "pkg:npm/lodash@4.17.21",
@@ -844,12 +838,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "ntia|SBOM-NTIA-SUPPLIER|pkg:npm/express@4.18.2",
             "findingId": "sbomtools:v1:3ac7f51e13b33edf",
-            "standardIds": [
-              "NTIA:NTIA Minimum Elements"
-            ],
-            "standardHelpUris": [
-              "https://www.ntia.gov/report/2021/minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-NTIA-SUPPLIER",
             "componentId": "pkg:npm/express@4.18.2",
@@ -892,14 +880,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "fsct|SBOM-FSCT-DIRECT-DEPS|document",
             "findingId": "sbomtools:v1:7b4c886ebbfb65d0",
-            "standardIds": [
-              "CISA-FSCT-3e:§2.2.2",
-              "CISA-FSCT-3e:§2.3.3"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/framing-software-component-transparency-2024",
-              "https://www.cisa.gov/resources-tools/resources/framing-software-component-transparency-2024"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-FSCT-DIRECT-DEPS",
             "field": "relationships[]",
@@ -946,12 +926,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "fsct|SBOM-FSCT-SUPPLIER|document",
             "findingId": "sbomtools:v1:d012930a8be22ac4",
-            "standardIds": [
-              "CISA-FSCT-3e:§2.2.2.3"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/framing-software-component-transparency-2024"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-FSCT-SUPPLIER",
             "affected": 2,
@@ -995,12 +969,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "fsct|SBOM-FSCT-HASH|document",
             "findingId": "sbomtools:v1:36df4e88c1e15649",
-            "standardIds": [
-              "CISA-FSCT-3e:§2.2.2.5"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/framing-software-component-transparency-2024"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-FSCT-HASH",
             "affected": 2,
@@ -1044,12 +1012,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "fsct|SBOM-FSCT-IDENTIFIER-MULTI|document",
             "findingId": "sbomtools:v1:df83bce274c1f9fd",
-            "standardIds": [
-              "CISA-FSCT-3e:§2.2.2.4"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/framing-software-component-transparency-2024"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-FSCT-IDENTIFIER-MULTI",
             "affected": 2,
@@ -1099,12 +1061,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "fsct|SBOM-FSCT-HASH-PRIMARY-SHA2|pkg:npm/lodash@4.17.21",
             "findingId": "sbomtools:v1:0982d91d387a30f1",
-            "standardIds": [
-              "CISA-FSCT-3e:§2.2.2.5"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/framing-software-component-transparency-2024"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-FSCT-HASH-PRIMARY-SHA2",
             "componentId": "pkg:npm/lodash@4.17.21",
@@ -1147,14 +1103,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "fsct|SBOM-FSCT-COMPLETENESS|document",
             "findingId": "sbomtools:v1:bb72efb8c507e7b7",
-            "standardIds": [
-              "CISA-FSCT-3e:§2.2.2.6.4",
-              "CISA-FSCT-3e:§2.3.3"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/framing-software-component-transparency-2024",
-              "https://www.cisa.gov/resources-tools/resources/framing-software-component-transparency-2024"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-FSCT-COMPLETENESS",
             "standardRefs": [
@@ -1200,14 +1148,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "fsct|SBOM-FSCT-DYNAMIC-DEPS|document",
             "findingId": "sbomtools:v1:d2ef39d647919153",
-            "standardIds": [
-              "CISA-FSCT-3e:§2.2.2",
-              "CISA-FSCT-3e:§2.2.2.6"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/framing-software-component-transparency-2024",
-              "https://www.cisa.gov/resources-tools/resources/framing-software-component-transparency-2024"
-            ],
             "severity": "Info",
             "ruleId": "SBOM-FSCT-DYNAMIC-DEPS",
             "field": "relationships[]",

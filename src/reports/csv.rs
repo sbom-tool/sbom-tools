@@ -4,7 +4,8 @@
 //! suitable for spreadsheet import and data analysis pipelines.
 
 use super::escape::sanitize_csv_field;
-use super::{ReportConfig, ReportError, ReportFormat, ReportGenerator};
+use super::graph_changes::GraphChangeRow;
+use super::{ReportConfig, ReportError, ReportFormat, ReportGenerator, ReportType};
 use crate::diff::{DiffResult, SlaPolicy, SlaStatus, VulnerabilityDetail};
 use crate::model::NormalizedSbom;
 use std::fmt::Write;
@@ -79,6 +80,26 @@ impl ReportGenerator for CsvReporter {
 
         for vuln in &result.vulnerabilities.persistent {
             write_vuln_line(&mut content, "Persistent", vuln, &config.sla);
+        }
+
+        // Graph changes, when graph diffing ran: a run without it keeps the
+        // two sections it always had.
+        if result.graph_summary.is_some() && config.includes(ReportType::Dependencies) {
+            content.push_str("\n# Graph Changes\n");
+            content.push_str("Impact,Change,Component,Dependency,From,To\n");
+            for change in &result.graph_changes {
+                let row = GraphChangeRow::of(change);
+                let _ = writeln!(
+                    content,
+                    "{},{},\"{}\",\"{}\",\"{}\",\"{}\"",
+                    row.impact,
+                    row.kind,
+                    escape_csv(row.component),
+                    escape_csv_opt(row.dependency),
+                    escape_csv_opt(row.from.as_deref()),
+                    escape_csv_opt(row.to.as_deref()),
+                );
+            }
         }
 
         Ok(content)

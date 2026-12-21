@@ -285,8 +285,8 @@ fn with_unregistered_violation(
 /// An NTIA-only `validate -o sarif` run must never stamp a CRA-family
 /// identity on its findings: the generic path's shared checks report under
 /// NTIA rules of their own (declared in rules[]), and a finding without a
-/// registered rule falls back to SBOM-NTIA-GENERAL, carrying
-/// `properties.standardIds` for the running standard.
+/// registered rule falls back to SBOM-NTIA-GENERAL, whose descriptor cites
+/// the running standard.
 #[test]
 fn ntia_validate_sarif_emits_no_cra_rule_ids_and_family_correct_fallback() {
     let result = checker(ComplianceLevel::NtiaMinimum).check(&fallback_firing_sbom());
@@ -324,15 +324,22 @@ fn ntia_validate_sarif_emits_no_cra_rule_ids_and_family_correct_fallback() {
         );
         if rule_id == "SBOM-NTIA-GENERAL" {
             fallback_seen = true;
-            let ids = r["properties"]["standardIds"]
+            // The fallback rule's references are on its descriptor. The
+            // result repeated them in `properties.standardIds` until v0.5.0.
+            assert!(r["properties"].get("standardIds").is_none(), "{r}");
+            let descriptor = run["tool"]["driver"]["rules"]
                 .as_array()
-                .expect("SBOM-NTIA-GENERAL results carry properties.standardIds");
+                .expect("rules")
+                .iter()
+                .find(|rule| rule["id"] == "SBOM-NTIA-GENERAL")
+                .expect("the fallback rule is declared");
             assert!(
-                ids.iter()
-                    .filter_map(|v| v.as_str())
-                    .any(|s| s.starts_with("NTIA:")),
-                "standardIds must cite the running standard, got {ids:?}"
+                descriptor["fullDescription"]["text"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("NTIA Minimum Elements")),
+                "the fallback rule must cite the running standard: {descriptor}"
             );
+            assert!(descriptor["helpUri"].is_string(), "{descriptor}");
         }
     }
     assert!(

@@ -624,9 +624,13 @@ fn render_diff_detail(
 
     if let Some(comp) = components.get(selected) {
         let change_type = &comp.change_type;
+        // A pairing whose name changed is a rename, as in the reports.
         let (status_text, status_color, status_symbol) = match change_type {
             crate::diff::ChangeType::Added => ("ADDED", colors().added, "+"),
             crate::diff::ChangeType::Removed => ("REMOVED", colors().removed, "-"),
+            crate::diff::ChangeType::Modified if comp.renamed_from.is_some() => {
+                ("RENAMED", colors().modified, "\u{2192}")
+            }
             crate::diff::ChangeType::Modified => ("MODIFIED", colors().modified, "~"),
             crate::diff::ChangeType::Unchanged => ("UNCHANGED", colors().muted, "="),
         };
@@ -658,6 +662,15 @@ fn render_diff_detail(
                 Span::styled(&comp.id, Style::default().fg(colors().text)),
             ]),
         ];
+        if let Some(old_name) = comp.renamed_from.as_deref() {
+            lines.insert(
+                3,
+                Line::from(vec![
+                    Span::styled("Renamed from: ", Style::default().fg(colors().text_muted)),
+                    Span::styled(old_name, Style::default().fg(colors().removed)),
+                ]),
+            );
+        }
         // CBOM/AI-BOM: the CycloneDX type (algorithm/certificate/ml-model/…)
         // identifies what kind of asset this is — surface it instead of
         // leaving it buried inside the ID string (#80).
@@ -1185,6 +1198,13 @@ fn get_diff_rows(
                     scheme.removed,
                     scheme.badge_fg_light,
                     Style::default().fg(scheme.removed),
+                ),
+                crate::diff::ChangeType::Modified if comp.renamed_from.is_some() => (
+                    " \u{2192} RENAMED  ",
+                    " \u{2192} ",
+                    scheme.modified,
+                    scheme.badge_fg_dark,
+                    Style::default().fg(scheme.modified),
                 ),
                 crate::diff::ChangeType::Modified => (
                     " ~ MODIFIED ",

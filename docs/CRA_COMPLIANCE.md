@@ -13,7 +13,7 @@ ENISA / industry guidance. Use it to:
 - **GRC / dashboards**: cross-reference the standard references of each
   finding to produce control-mapping reports: `standard_refs` in `-o json`,
   `properties.standardRefs` in SARIF (the compact `standardIds` and
-  `standardHelpUris` are deprecated and go in v0.5.0), the `standard-ref`
+  `standardHelpUris` went in v0.5.0), the `standard-ref`
   properties and `reference` links of each OSCAL observation.
 
 > Generated and maintained alongside the sbom-tools source tree.
@@ -670,8 +670,8 @@ stems also tried (`app.cdx.json` → `app.cra.json` works).
 - `rule_meta()` in `src/quality/compliance/registry/mod.rs`, over the
   rules the family modules beside it declare (via
   `Violation::registry_standard_refs()`) —
-  string → `(StandardKind, id)` mapping. Drives SARIF
-  `properties.standardIds`.
+  string → `(StandardKind, id)` mapping. Drives the references of a
+  finding (`standard_refs`, SARIF `properties.standardRefs`).
 - `rules_for_level()` in `src/quality/compliance/registry/mod.rs` — the rules
   each profile's checks can report (Phase 1, Phase 2 and the steward have
   lists of their own), read from the profile's entry in the standards table
@@ -682,7 +682,8 @@ stems also tried (`app.cdx.json` → `app.cra.json` works).
   remediation and per-format field advice.
 - `StandardKind::canonical_help_uri()` in `src/quality/compliance/standard_ref.rs` —
   `(StandardKind, id)` → URL. Drives SARIF `helpUri` (a rule links the
-  first of its references that has a URL) and `properties.standardHelpUris`.
+  first of its references that has a URL) and the `helpUri` of each entry
+  of `properties.standardRefs`.
 - `rule_help_uri()` in `src/reports/sarif/rules.rs` — rule-ID prefix → URL,
   the `runs[].tool.driver.rules[].helpUri` of a rule none of whose
   references has a URL, and of the rules outside the registry.
