@@ -17,8 +17,6 @@ pub struct ComponentsState {
     pub focus_detail: bool,
     /// Security filter state (quick filters)
     pub security_filter: crate::tui::viewmodel::security_filter::SecurityFilterState,
-    /// Scroll offset preserved between frames for stable viewport
-    pub scroll_offset: usize,
     /// Vertical scroll offset for the right-hand Component Details pane (J/K)
     pub detail_scroll: u16,
 }
@@ -34,7 +32,6 @@ impl ComponentsState {
             multi_select_mode: false,
             focus_detail: false,
             security_filter: crate::tui::viewmodel::security_filter::SecurityFilterState::new(),
-            scroll_offset: 0,
             detail_scroll: 0,
         }
     }

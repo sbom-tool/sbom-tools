@@ -153,49 +153,6 @@ impl App {
             }
         }
 
-        // Search through single SBOM if available (View mode)
-        if self.data.diff_result.is_none()
-            && let Some(ref sbom) = self.data.sbom
-        {
-            // Search components by name
-            for comp in sbom.components.values() {
-                if matches_query(&comp.name) {
-                    results.push(DiffSearchResult::Component {
-                        name: comp.name.clone(),
-                        version: comp.version.clone(),
-                        change_type: ChangeType::Added, // reuse Added as "present"
-                    });
-                }
-            }
-
-            // Search vulnerabilities
-            for comp in sbom.components.values() {
-                for vuln in &comp.vulnerabilities {
-                    if matches_query(&vuln.id) {
-                        results.push(DiffSearchResult::Vulnerability {
-                            id: vuln.id.clone(),
-                            component_name: comp.name.clone(),
-                            severity: vuln.severity.as_ref().map(|s| format!("{s:?}")),
-                            change_type: VulnChangeType::Introduced, // reuse as "present"
-                        });
-                    }
-                }
-            }
-
-            // Search licenses
-            for comp in sbom.components.values() {
-                for lic in &comp.licenses.declared {
-                    if matches_query(&lic.expression) {
-                        results.push(DiffSearchResult::License {
-                            license: lic.expression.clone(),
-                            component_name: comp.name.clone(),
-                            change_type: ChangeType::Added, // reuse as "present"
-                        });
-                    }
-                }
-            }
-        }
-
         // Global search always spans the full diff regardless of the
         // Components tab's local filter — `jump_to_search_result` resets
         // that filter to `All` when jumping to a component match, matching

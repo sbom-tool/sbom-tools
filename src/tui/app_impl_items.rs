@@ -772,18 +772,6 @@ impl App {
             .and_then(|idx| idx.sort_key(id))
     }
 
-    /// Get the sort key for a component in the single SBOM (view mode).
-    #[must_use]
-    pub fn get_sbom_sort_key(
-        &self,
-        id: &crate::model::CanonicalId,
-    ) -> Option<&crate::model::ComponentSortKey> {
-        self.data
-            .sbom_index
-            .as_ref()
-            .and_then(|idx| idx.sort_key(id))
-    }
-
     /// Get dependencies of a component using the cached index (O(k) instead of O(edges)).
     #[must_use]
     pub fn get_dependencies_indexed(
@@ -791,8 +779,6 @@ impl App {
         id: &crate::model::CanonicalId,
     ) -> Vec<&crate::model::DependencyEdge> {
         if let (Some(sbom), Some(idx)) = (&self.data.new_sbom, &self.data.new_sbom_index) {
-            idx.dependencies_of(id, &sbom.edges)
-        } else if let (Some(sbom), Some(idx)) = (&self.data.sbom, &self.data.sbom_index) {
             idx.dependencies_of(id, &sbom.edges)
         } else {
             Vec::new()
@@ -806,8 +792,6 @@ impl App {
         id: &crate::model::CanonicalId,
     ) -> Vec<&crate::model::DependencyEdge> {
         if let (Some(sbom), Some(idx)) = (&self.data.new_sbom, &self.data.new_sbom_index) {
-            idx.dependents_of(id, &sbom.edges)
-        } else if let (Some(sbom), Some(idx)) = (&self.data.sbom, &self.data.sbom_index) {
             idx.dependents_of(id, &sbom.edges)
         } else {
             Vec::new()
