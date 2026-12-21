@@ -315,8 +315,20 @@ impl Default for TuiPreferences {
 
 impl TuiPreferences {
     /// Get the path to the preferences file.
+    ///
+    /// In the library's own tests it is a file of this test process, in
+    /// the temporary folder. The tests press the keys that save the theme
+    /// and the last tab and build apps that read them back, and must
+    /// neither read nor rewrite the file of the person who runs them.
     #[must_use]
     pub fn config_path() -> Option<PathBuf> {
+        if cfg!(test) {
+            return Some(
+                std::env::temp_dir()
+                    .join(format!("sbom-tools-test-{}", std::process::id()))
+                    .join("preferences.json"),
+            );
+        }
         dirs::config_dir().map(|p| p.join("sbom-tools").join("preferences.json"))
     }
 
@@ -1368,6 +1380,41 @@ impl DiffConfigBuilder {
 
 #[cfg(test)]
 mod tests {
+
+    /// The library's own tests press the keys that save the theme and the
+    /// last tab, and build apps that read them back. They used the
+    /// preferences file of the person who runs them: a run of the tests
+    /// rewrote that file, and what it held decided the tab an app started on.
+    #[test]
+    fn the_tests_keep_their_preferences_out_of_the_home_folder() {
+        let path = TuiPreferences::config_path().expect("a path");
+        if let Some(home_config) = dirs::config_dir() {
+            assert!(
+                !path.starts_with(&home_config),
+                "{} is under {}",
+                path.display(),
+                home_config.display()
+            );
+        }
+        assert!(path.starts_with(std::env::temp_dir()), "{}", path.display());
+
+        // Saved and read back there, like the real file.
+        let saved = TuiPreferences {
+            last_view_tab: Some("quality".to_string()),
+            ..TuiPreferences::load()
+        };
+        saved.save().expect("the test file is written");
+        assert_eq!(
+            TuiPreferences::load().last_view_tab.as_deref(),
+            Some("quality")
+        );
+        TuiPreferences {
+            last_view_tab: None,
+            ..saved
+        }
+        .save()
+        .expect("the test file is written");
+    }
     use super::*;
 
     #[test]
