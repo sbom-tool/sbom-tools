@@ -784,11 +784,7 @@ fn render_identifiers_tab(
         for hash in &comp.hashes {
             let algo_prefix_len = format!("  {}: ", hash.algorithm).len();
             let max_hash_width = width.saturating_sub(algo_prefix_len + 1);
-            let hash_display = if hash.value.len() > max_hash_width {
-                format!("{}...", &hash.value[..max_hash_width.saturating_sub(3)])
-            } else {
-                hash.value.clone()
-            };
+            let hash_display = truncate_str(&hash.value, max_hash_width);
             lines.push(Line::from(vec![
                 Span::styled(
                     format!("  {}: ", hash.algorithm),

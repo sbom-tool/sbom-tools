@@ -3041,3 +3041,73 @@ fn a_tree_search_of_an_xml_document_goes_to_each_match() {
     }
     assert_eq!(found, ["\"alpha-lib\"", "\"beta-lib\"", "\"gamma-lib\""]);
 }
+
+#[test]
+fn utf8_hashes_and_control_chars_render_without_panicking() {
+    use crate::model::{
+        BomProfile, Component, DependencyEdge, DependencyType, DocumentMetadata, Hash,
+        HashAlgorithm, NormalizedSbom,
+    };
+    use crate::tui::app_states::SourceViewMode;
+    use crate::tui::view::app::{ComponentDetailTab, FocusPanel};
+
+    let mut sbom = NormalizedSbom::new(DocumentMetadata::default());
+    let mut root = Component::new("root\x1b[31mAPP\x1b[0m".to_string(), "root-ref".to_string());
+    root.version = Some("1.0.0".to_string());
+    let root_id = root.canonical_id.clone();
+    sbom.add_component(root);
+
+    let mut comp = Component::new(
+        "evil\x1b[31mRED\x1b[0m\t🔥中文".to_string(),
+        "comp-ref".to_string(),
+    );
+    comp.version = Some("2.0.0".to_string());
+    // Byte indices 8 and 16 both fall inside 4-byte '🔥' characters.
+    comp.hashes.push(Hash::new(
+        HashAlgorithm::Sha256,
+        "a🔥🔥🔥🔥🔥🔥🔥🔥".to_string(),
+    ));
+    let comp_id = comp.canonical_id.clone();
+    sbom.add_component(comp);
+    sbom.add_edge(DependencyEdge::new(
+        root_id,
+        comp_id.clone(),
+        DependencyType::DependsOn,
+    ));
+
+    let raw = "{\n\t\"bomFormat\": \"CycloneDX\",\n\t\"components\": [{\"name\": \"evil\x1b[31mRED\x1b[0m\x07\r\n\"}]\n}";
+    let mut app = ViewApp::new(sbom, raw, BomProfile::Sbom);
+    app.selected_component = Some(comp_id.value().to_string());
+    app.component_tab = ComponentDetailTab::Identifiers;
+    app.focus_panel = FocusPanel::Right;
+
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30))
+        .expect("TestBackend terminal");
+
+    // Tree detail (Identifiers tab) — previously panicked on UTF-8 hash slice.
+    app.active_tab = ViewTab::Tree;
+    terminal
+        .draw(|frame| render(frame, &mut app))
+        .expect("Tree Identifiers with UTF-8 hash renders");
+
+    // Dependencies tab (tree + detail) — previously panicked on `&hash.value[..8]`
+    // and raw control characters in `cell.set_char`.
+    app.active_tab = ViewTab::Dependencies;
+    app.dependency_state.selected = 1;
+    terminal
+        .draw(|frame| render(frame, &mut app))
+        .expect("Dependencies with UTF-8 hash and control chars renders");
+
+    // Source tab in both Tree and Raw modes — previously panicked in
+    // `ratatui_core::buffer::cell_width` on embedded control chars.
+    app.active_tab = ViewTab::Source;
+    app.source_state.expand_all();
+    app.source_state.view_mode = SourceViewMode::Tree;
+    terminal
+        .draw(|frame| render(frame, &mut app))
+        .expect("Source Tree with control chars renders");
+    app.source_state.view_mode = SourceViewMode::Raw;
+    terminal
+        .draw(|frame| render(frame, &mut app))
+        .expect("Source Raw with control chars renders");
+}
