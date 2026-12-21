@@ -140,6 +140,11 @@ impl App {
         }
 
         let mut app = Self::base(AppMode::Diff);
+        // Never restore the Graph Changes tab when this diff has no graph changes
+        // (the tab bar hides GraphChanges in that case, causing tab/content drift).
+        if app.active_tab == TabKind::GraphChanges && diff_result.graph_changes.is_empty() {
+            app.active_tab = TabKind::Summary;
+        }
         let mut source = SourceDiffState::new(old_raw, new_raw);
         source.populate_annotations(&diff_result);
         app.source_view = crate::tui::view_states::SourceView::with_state(source);
@@ -200,6 +205,8 @@ impl App {
         app.data.multi_diff_result = Some(result);
         app.tabs.multi_diff = MultiDiffState::new_with_targets(target_count);
         app.tabs.multi_diff.total_variable_components = variable_count;
+        app.overlays.view_switcher.available_views =
+            vec![crate::tui::app_states::MultiViewType::MultiDiff];
         app
     }
 
@@ -222,6 +229,8 @@ impl App {
         app.data.timeline_result = Some(result);
         app.tabs.timeline = TimelineState::new_with_versions(version_count);
         app.tabs.timeline.total_components = component_count;
+        app.overlays.view_switcher.available_views =
+            vec![crate::tui::app_states::MultiViewType::Timeline];
         app
     }
 
@@ -235,6 +244,8 @@ impl App {
         app.data.matrix_result = Some(result);
         app.tabs.matrix = MatrixState::new_with_size(sbom_count);
         app.tabs.matrix.total_clusters = cluster_count;
+        app.overlays.view_switcher.available_views =
+            vec![crate::tui::app_states::MultiViewType::Matrix];
         app
     }
 }

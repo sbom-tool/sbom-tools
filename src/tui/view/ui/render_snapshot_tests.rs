@@ -3111,3 +3111,85 @@ fn utf8_hashes_and_control_chars_render_without_panicking() {
         .draw(|frame| render(frame, &mut app))
         .expect("Source Raw with control chars renders");
 }
+
+/// Pins: Pressing `e` -> format on CBOM `PqcCompliance` routes to CNSA 2.0 +
+/// NIST PQC compliance export (matching the tab's "press e to export" prompt)
+/// instead of falling back to generic SBOM export.
+#[test]
+fn view_cbom_pqc_compliance_export_includes_cnsa2_and_nist_pqc() {
+    use crate::tui::export::ExportFormat;
+
+    let mut app = cbom_view_app(ViewTab::PqcCompliance);
+    let dir = tempfile::tempdir().expect("tempdir");
+    app.export_template = Some(format!("{}/pqc_out", dir.path().display()));
+
+    app.export_pqc_compliance(ExportFormat::Json);
+    let out_path = dir.path().join("pqc_out.json");
+    let json = std::fs::read_to_string(&out_path).expect("pqc export json written");
+    let parsed_json: serde_json::Value =
+        serde_json::from_str(&json).expect("valid compliance JSON");
+    assert_eq!(parsed_json.as_array().map(Vec::len), Some(2));
+    assert!(
+        json.contains("\"Cnsa2\"") && json.contains("\"NistPqc\""),
+        "PQC export must contain both Cnsa2 and NistPqc results:\n{json}"
+    );
+
+    // SARIF multi-standard export must combine runs cleanly (not error).
+    app.export_pqc_compliance(ExportFormat::Sarif);
+    let sarif_path = dir.path().join("pqc_out.sarif.json");
+    let sarif = std::fs::read_to_string(&sarif_path).expect("pqc export sarif written");
+    let parsed: serde_json::Value = serde_json::from_str(&sarif).expect("valid SARIF JSON");
+    assert_eq!(
+        parsed["runs"].as_array().map(Vec::len),
+        Some(2),
+        "SARIF must contain 2 runs (CNSA 2.0 + NIST PQC)"
+    );
+}
+
+/// Pins: `ViewApp` Models yank includes mistyped model-card carriers (non-ML
+/// components carrying `ml_model`) in the same order `render_models` paints.
+#[test]
+fn view_models_yank_includes_mistyped_carrier() {
+    use crate::model::{BomProfile, Component, ComponentType, MlModelInfo, NormalizedSbom};
+
+    let mut sbom = NormalizedSbom::default();
+    let mut typed = Component::new("alpha-model".to_string(), "m1".to_string());
+    typed.component_type = ComponentType::MachineLearningModel;
+    sbom.add_component(typed);
+
+    let mut mistyped = Component::new("beta-carrier".to_string(), "m2".to_string());
+    mistyped.component_type = ComponentType::Library;
+    mistyped.ml_model = Some(Box::new(MlModelInfo::default()));
+    sbom.add_component(mistyped);
+
+    let mut app = ViewApp::new(sbom, "{}", BomProfile::AiBom);
+    app.active_tab = ViewTab::Models;
+    app.models_selected = 1;
+    assert_eq!(
+        get_yank_text(&app).as_deref(),
+        Some("beta-carrier"),
+        "yank on mistyped carrier row must copy its name, not clamp to typed models"
+    );
+}
+
+/// Pins: Global search Enter on a CBOM routes to the matching CBOM tab
+/// (`Algorithms`/`Certificates`/`Keys`/`Protocols`) instead of stranding the
+/// user on the SBOM-only `ViewTab::Tree`.
+#[test]
+fn view_search_jump_respects_cbom_profile() {
+    let mut app = cbom_view_app(ViewTab::Overview);
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    for c in "ML-KEM".chars() {
+        handle_key_event(&mut app, key(KeyCode::Char(c)));
+    }
+    assert!(
+        !app.search_state.results.is_empty(),
+        "CBOM search must find ML-KEM algorithm"
+    );
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    assert_eq!(
+        app.active_tab,
+        ViewTab::Algorithms,
+        "CBOM search jump must land on Algorithms, not hidden Tree tab"
+    );
+}

@@ -57,9 +57,42 @@ impl ViewState for VulnerabilitiesView {
                 };
                 EventResult::status(format!("Vulnerabilities: {mode} view"))
             }
-            // E, C, Enter are data-dependent — return Ignored for bridge
+            KeyCode::Char('K') => {
+                self.inner.advanced_filter.kev_only = !self.inner.advanced_filter.kev_only;
+                self.inner.selected = 0;
+                self.inner.invalidate_cache();
+                EventResult::status(if self.inner.advanced_filter.kev_only {
+                    "Filter: KEV only"
+                } else {
+                    "Filter: KEV filter cleared"
+                })
+            }
+            KeyCode::Char('a') => {
+                self.inner.advanced_filter.actionable_only =
+                    !self.inner.advanced_filter.actionable_only;
+                self.inner.selected = 0;
+                self.inner.invalidate_cache();
+                EventResult::status(if self.inner.advanced_filter.actionable_only {
+                    "Filter: Actionable only (hiding VEX NotAffected/Fixed)"
+                } else {
+                    "Filter: Showing all VEX states"
+                })
+            }
+            KeyCode::Esc
+                if self.inner.filter != crate::tui::app_states::VulnFilter::All
+                    || !self.inner.advanced_filter.is_empty() =>
+            {
+                self.inner.filter = crate::tui::app_states::VulnFilter::All;
+                self.inner.advanced_filter =
+                    crate::tui::app_states::vulnerabilities::VulnFilterSpec::default();
+                self.inner.selected = 0;
+                self.inner.invalidate_cache();
+                EventResult::status("Vulnerability filters cleared")
+            }
+            // E, C, o, Enter are data-dependent — return Ignored for bridge
             KeyCode::Char('E') if self.inner.group_by_component => EventResult::Ignored,
             KeyCode::Char('C') if self.inner.group_by_component => EventResult::Ignored,
+            KeyCode::Char('o') => EventResult::Ignored,
             KeyCode::Enter => EventResult::Ignored,
             _ => EventResult::Ignored,
         }
@@ -79,6 +112,9 @@ impl ViewState for VulnerabilitiesView {
             Shortcut::primary("s", "sort"),
             Shortcut::primary("g", "group"),
             Shortcut::new("j/k", "Navigate"),
+            Shortcut::new("K", "KEV only"),
+            Shortcut::new("a", "Actionable (VEX)"),
+            Shortcut::new("o", "Open CVE"),
             Shortcut::new("E/C", "Expand/Collapse all"),
             Shortcut::new("Enter", "Detail/Toggle group"),
         ]

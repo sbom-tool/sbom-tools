@@ -311,15 +311,44 @@ impl App {
         self.overlays.toggle_legend();
     }
 
-    /// Close all overlays
-    pub const fn close_overlays(&mut self) {
+    /// Close all global overlays and any tab-local modal on the active tab.
+    pub fn close_overlays(&mut self) {
         self.overlays.close_all();
+        if self.mode == AppMode::Diff {
+            match self.active_tab {
+                TabKind::Components => {
+                    self.components_view.quick_filter_picker_open = false;
+                }
+                TabKind::Compliance => {
+                    self.compliance_view.inner_mut().show_detail = false;
+                }
+                TabKind::SideBySide => {
+                    self.sidebyside_view.inner_mut().close_detail_modal();
+                }
+                _ => {}
+            }
+        }
     }
 
-    /// Check if any overlay is open
+    /// Whether the active diff tab currently has a local modal open.
     #[must_use]
-    pub const fn has_overlay(&self) -> bool {
-        self.overlays.has_active()
+    pub fn active_tab_has_modal(&self) -> bool {
+        use super::traits::ViewState;
+        if self.mode != AppMode::Diff {
+            return false;
+        }
+        match self.active_tab {
+            TabKind::Components => self.components_view.has_modal(),
+            TabKind::Compliance => self.compliance_view.has_modal(),
+            TabKind::SideBySide => self.sidebyside_view.has_modal(),
+            _ => false,
+        }
+    }
+
+    /// Check if any global overlay or active tab-local modal is open
+    #[must_use]
+    pub fn has_overlay(&self) -> bool {
+        self.overlays.has_active() || self.active_tab_has_modal()
     }
 
     /// Toggle threshold tuning overlay

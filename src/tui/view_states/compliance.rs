@@ -199,6 +199,10 @@ impl ViewState for ComplianceView {
             Shortcut::new("G", "Last"),
         ]
     }
+
+    fn has_modal(&self) -> bool {
+        self.inner.show_detail
+    }
 }
 
 #[cfg(test)]

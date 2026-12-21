@@ -218,6 +218,10 @@ impl App {
                 TabKind::Licenses => {
                     self.licenses_state_mut().selected = breadcrumb.selection_index;
                 }
+                TabKind::Compliance => {
+                    self.compliance_view.inner_mut().selected_violation =
+                        breadcrumb.selection_index;
+                }
                 TabKind::Source => {
                     self.source_state_mut().active_panel_mut().selected =
                         breadcrumb.selection_index;
@@ -235,8 +239,9 @@ impl App {
     /// Find and select a component by name in the current view
     pub(super) fn find_and_select_component(&mut self, name: &str) {
         if self.data.diff_result.is_some() {
-            // Reset filter to All to ensure we can find it
+            // Reset filters so the target component is always visible
             self.components_state_mut().filter = ComponentFilter::All;
+            self.components_state_mut().security_filter.clear_all();
 
             let name_lower = name.to_lowercase();
             let index = {
@@ -302,8 +307,22 @@ impl App {
                 }
             }
             TabTarget::ComponentByLicense(license) => {
+                // Find the first component associated with this license in the diff.
+                let target_comp = self.data.diff_result.as_ref().and_then(|r| {
+                    r.licenses
+                        .new_licenses
+                        .iter()
+                        .chain(r.licenses.removed_licenses.iter())
+                        .find(|lc| lc.license == license)
+                        .and_then(|lc| lc.components.first().cloned())
+                });
                 self.active_tab = TabKind::Components;
-                self.set_status_message(format!("Showing components with license: {license}"));
+                if let Some(comp_name) = target_comp {
+                    self.find_and_select_component(&comp_name);
+                    self.set_status_message(format!("License {license}: {comp_name}"));
+                } else {
+                    self.set_status_message(format!("No changed component found for: {license}"));
+                }
             }
         }
     }

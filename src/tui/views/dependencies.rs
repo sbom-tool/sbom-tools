@@ -1089,7 +1089,8 @@ fn render_diff_tree_cached(
                 Style::default().fg(scheme.text)
             };
 
-            let short_source = resolve_display_name(source, display_names, max_width - 20);
+            let short_source =
+                resolve_display_name(source, display_names, max_width.saturating_sub(20));
             let mut spans = vec![
                 Span::styled(branch, Style::default().fg(scheme.border)),
                 Span::styled(expand_icon, Style::default().fg(scheme.accent)),

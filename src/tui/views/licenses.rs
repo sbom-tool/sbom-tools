@@ -747,6 +747,33 @@ pub(crate) fn selected_license(app: &crate::tui::App) -> Option<String> {
         .map(|entry| entry.license)
 }
 
+/// Find `(focus_left, row_index)` for `license` in the sorted license panes
+/// (ignoring any active risk filter, which callers clear before jumping).
+pub(crate) fn find_license_position(app: &crate::tui::App, license: &str) -> Option<(bool, usize)> {
+    let result = app.data.diff_result.as_ref()?;
+    let state = app.licenses_state();
+    if let Some(idx) = build_license_list(
+        &result.licenses.new_licenses,
+        state.sort_by,
+        state.group_by,
+        None,
+    )
+    .iter()
+    .position(|entry| entry.license == license)
+    {
+        return Some((true, idx));
+    }
+    build_license_list(
+        &result.licenses.removed_licenses,
+        state.sort_by,
+        state.group_by,
+        None,
+    )
+    .iter()
+    .position(|entry| entry.license == license)
+    .map(|idx| (false, idx))
+}
+
 /// Enhanced license entry with additional metadata
 struct LicenseEntry {
     license: String,

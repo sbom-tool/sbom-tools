@@ -274,7 +274,7 @@ pub fn export_compliance(
             ("json", json)
         }
         ExportFormat::Sarif => {
-            let sarif = compliance_to_sarif(result);
+            let sarif = compliance_to_sarif(results, selected_standard);
             ("sarif.json", sarif)
         }
         ExportFormat::Markdown => {
@@ -378,13 +378,40 @@ fn not_applicable_reason(r: &crate::quality::ComplianceResult) -> Option<&str> {
 }
 
 /// Delegate to the proper SARIF generator in `reports::sarif`.
-fn compliance_to_sarif(result: Option<&crate::quality::ComplianceResult>) -> String {
-    let Some(result) = result else {
+/// When `selected` is out of range (export all standards), combines each
+/// standard's SARIF `runs` array into a single SARIF 2.1.0 document.
+fn compliance_to_sarif(results: &[crate::quality::ComplianceResult], selected: usize) -> String {
+    if let Some(single) = results.get(selected) {
+        return crate::reports::generate_compliance_sarif(single)
+            .unwrap_or_else(|e| format!(r#"{{"error": "{e}"}}"#));
+    }
+    if results.is_empty() {
         return r#"{"error": "no compliance result selected"}"#.to_string();
-    };
-
-    crate::reports::generate_compliance_sarif(result)
-        .unwrap_or_else(|e| format!(r#"{{"error": "{e}"}}"#))
+    }
+    let mut combined_runs = Vec::new();
+    let mut base_doc: Option<serde_json::Value> = None;
+    for r in results {
+        let Ok(raw) = crate::reports::generate_compliance_sarif(r) else {
+            continue;
+        };
+        if let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(runs) = doc
+                .get_mut("runs")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                combined_runs.append(runs);
+            }
+            if base_doc.is_none() {
+                base_doc = Some(doc);
+            }
+        }
+    }
+    if let Some(mut doc) = base_doc {
+        doc["runs"] = serde_json::Value::Array(combined_runs);
+        serde_json::to_string_pretty(&doc).unwrap_or_default()
+    } else {
+        r#"{"error": "failed to generate SARIF"}"#.to_string()
+    }
 }
 
 /// Escape `|` in markdown table cell content so untrusted SBOM values
@@ -775,7 +802,8 @@ th { background: #313244; color: #89b4fa; font-weight: 600; }
                 } else {
                     "low"
                 };
-                html.push_str(&format!("<td class=\"{class}\">{score:.1}%</td>"));
+                let pct = score * 100.0;
+                html.push_str(&format!("<td class=\"{class}\">{pct:.1}%</td>"));
             }
         }
         html.push_str("</tr>");

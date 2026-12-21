@@ -48,6 +48,18 @@ fn handle_data_dependent_keys(app: &mut App, key: KeyEvent) -> bool {
                 app.set_status_message("All groups collapsed");
             }
         }
+        KeyCode::Char('o') => {
+            if let Some(vuln_id) = selected_vulnerability_id(app) {
+                let url = crate::tui::security::cve_url(&vuln_id);
+                if crate::tui::security::open_in_browser(&url).is_ok() {
+                    app.set_status_message(format!("Opened: {vuln_id}"));
+                } else {
+                    app.set_status_message("Failed to open browser");
+                }
+            } else {
+                app.set_status_message("No vulnerability selected to open");
+            }
+        }
         KeyCode::Enter => {
             if app.vulnerabilities_state().group_by_component {
                 handle_grouped_enter(app);
@@ -58,6 +70,21 @@ fn handle_data_dependent_keys(app: &mut App, key: KeyEvent) -> bool {
         _ => return false,
     }
     true
+}
+
+/// Resolve the vulnerability ID of the currently selected row (flat or grouped).
+fn selected_vulnerability_id(app: &mut App) -> Option<String> {
+    let selected = app.vulnerabilities_state().selected;
+    if app.vulnerabilities_state().group_by_component {
+        match resolve_grouped_selection(app, selected) {
+            GroupedSelection::Vuln(vuln_id, _) => Some(vuln_id),
+            GroupedSelection::Header(_) | GroupedSelection::None => None,
+        }
+    } else {
+        app.ensure_vulnerability_cache();
+        let items = app.diff_vulnerability_items_from_cache();
+        items.get(selected).map(|item| item.vuln.id.clone())
+    }
 }
 
 /// Handle Enter key in flat (non-grouped) mode: navigate to affected component.

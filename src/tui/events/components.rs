@@ -23,11 +23,31 @@ pub(super) fn handle_components_keys(app: &mut App, key: KeyEvent) -> bool {
         // Its return value is the final "consumed" verdict for this tab.
         EventResult::Ignored => handle_data_dependent_keys(app, key),
         EventResult::NavigateTo(ref target) => {
-            // For Dependencies navigation, set a status message
+            // For Dependencies navigation, select the component in the dependency
+            // tree when present so 'd' lands directly on its entry.
             if matches!(target, crate::tui::traits::TabTarget::Dependencies) {
-                let comp_name = get_components_tab_selected_name(app);
-                if let Some(name) = comp_name {
-                    app.set_status_message(format!("Dependencies for: {name}"));
+                let comp_info = app.data.diff_result.as_ref().and_then(|_| {
+                    let selected = app.components_state().selected;
+                    let items = app.diff_component_items(app.components_state().filter);
+                    items.get(selected).map(|c| (c.id.clone(), c.name.clone()))
+                });
+                if let Some((comp_id, name)) = comp_info {
+                    let target_lower = name.to_lowercase();
+                    let found_idx =
+                        app.dependencies_state()
+                            .visible_nodes
+                            .iter()
+                            .position(|node| {
+                                node == &comp_id || node.to_lowercase().contains(&target_lower)
+                            });
+                    if let Some(idx) = found_idx {
+                        app.dependencies_state_mut().selected = idx;
+                        app.set_status_message(format!("Dependencies for: {name}"));
+                    } else {
+                        app.set_status_message(format!(
+                            "No dependency changes for {name} (showing all dependency changes)"
+                        ));
+                    }
                 }
             }
             app.handle_event_result(result);
@@ -137,7 +157,9 @@ pub(super) fn get_components_tab_selected_vuln(app: &App) -> Option<String> {
                 r.vulnerabilities
                     .introduced
                     .iter()
-                    .find(|v| v.component_id == comp.id)
+                    .chain(r.vulnerabilities.persistent.iter())
+                    .chain(r.vulnerabilities.resolved.iter())
+                    .find(|v| v.component_id == comp.id || v.component_name == comp.name)
                     .map(|v| v.id.clone())
             })
         }),

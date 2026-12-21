@@ -210,8 +210,10 @@ pub fn handle_key_event(app: &mut super::App, key: KeyEvent) {
         return;
     }
 
-    // Handle overlays (help, export, legend)
-    if app.has_overlay() {
+    // Handle global overlays (help, export, legend). Tab-local modals handle
+    // their own keys inside `dispatch_tab_key`, while `app.has_overlay()` still
+    // includes them so mouse clicks dismiss modals instead of bleeding through.
+    if app.overlays.has_active() {
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') => app.close_overlays(),
             // The single ?/K overlay toggles closed on the keys that open it.
@@ -313,10 +315,14 @@ fn dispatch_mode_key(app: &mut super::App, key: KeyEvent) -> bool {
 fn handle_global_fallback(app: &mut super::App, key: KeyEvent) {
     match key.code {
         KeyCode::Char('q') => {
-            // Save last active tab before quitting
-            let mut prefs = crate::config::TuiPreferences::load();
-            prefs.last_tab = Some(app.active_tab.as_str().to_string());
-            let _ = prefs.save();
+            // Save last active tab only in Diff mode (multi modes do not use
+            // `active_tab`, so saving it there would overwrite the preference
+            // with a stale hidden value).
+            if app.mode == super::AppMode::Diff {
+                let mut prefs = crate::config::TuiPreferences::load();
+                prefs.last_tab = Some(app.active_tab.as_str().to_string());
+                let _ = prefs.save();
+            }
             app.should_quit = true;
         }
         KeyCode::Char('?') => open_shortcuts_overlay(app),
@@ -472,10 +478,16 @@ fn handle_global_fallback(app: &mut super::App, key: KeyEvent) {
     }
 }
 
-/// Get the text that would be copied for the current selection in diff mode.
+/// Get the text that would be copied for the current selection.
 ///
-/// Returns `None` if nothing is selected or the tab has no copyable item.
+/// Returns `None` if nothing is selected or the active view has no copyable item.
 pub fn get_yank_text(app: &super::App) -> Option<String> {
+    // Multi-comparison modes have no visible tab bar — dispatch on `app.mode`
+    // directly so stale persisted `active_tab` preferences never break yank.
+    if app.mode != super::AppMode::Diff {
+        return helpers::get_selected_component_name(app);
+    }
+
     match app.active_tab {
         super::TabKind::Components => helpers::get_selected_component_name(app),
         // Ctrl+C shares the same row resolution as the tab-local 'y' (in
@@ -538,23 +550,8 @@ pub fn get_yank_text(app: &super::App) -> Option<String> {
                 .map(|rec| rec.message.clone())
         }
         super::TabKind::Compliance => {
-            // Overview mode renders no violation list ("j/k navigate (0)"),
-            // so offering to copy an invisible violation would be a lie.
-            if app.diff_compliance_state().view_mode
-                == super::app_states::DiffComplianceViewMode::Overview
-            {
-                return None;
-            }
-            let results = app
-                .data
-                .new_compliance_results
-                .as_ref()
-                .or(app.data.old_compliance_results.as_ref())?;
-            let result = results.get(app.diff_compliance_state().selected_standard)?;
-            result
-                .violations
-                .get(app.diff_compliance_state().selected_violation)
-                .map(|v| v.message.clone())
+            let ctx = super::render_context::RenderContext::from_app(app);
+            super::views::selected_diff_compliance_yank_text(&ctx)
         }
         super::TabKind::Source => {
             let source = app.source_state();

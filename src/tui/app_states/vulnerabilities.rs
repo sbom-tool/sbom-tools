@@ -1,8 +1,13 @@
 //! Vulnerabilities state types.
 
 use crate::tui::state::ListNavigation;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_VULN_STATE_ID: AtomicU64 = AtomicU64::new(1);
 
 pub struct VulnerabilitiesState {
+    /// Monotonic per-instance ID preventing cross-App cache collisions.
+    pub(crate) instance_id: u64,
     pub selected: usize,
     pub total: usize,
     pub filter: VulnFilter,
@@ -11,8 +16,8 @@ pub struct VulnerabilitiesState {
     pub group_by_component: bool,
     /// Set of expanded group component IDs
     pub expanded_groups: std::collections::HashSet<String>,
-    /// Cached filter+sort key for invalidation
-    pub cached_key: Option<(VulnFilter, VulnSort)>,
+    /// Cached filter+sort+advanced_filter key for invalidation
+    pub cached_key: Option<(VulnFilter, VulnSort, VulnFilterSpec)>,
     /// Cached indices: (status, `index_into_status_vec`)
     pub cached_indices: Vec<(DiffVulnStatus, usize)>,
     /// Cached attack paths for the currently selected vulnerability: (component_name, paths)
@@ -26,7 +31,8 @@ pub struct VulnerabilitiesState {
 
 impl VulnerabilitiesState {
     pub fn new(total: usize) -> Self {
-        Self {
+        let mut state = Self {
+            instance_id: NEXT_VULN_STATE_ID.fetch_add(1, Ordering::Relaxed),
             selected: 0,
             total,
             filter: VulnFilter::All,
@@ -38,7 +44,9 @@ impl VulnerabilitiesState {
             cached_attack_paths: None,
             grouped_cache_generation: 0,
             advanced_filter: VulnFilterSpec::default(),
-        }
+        };
+        state.invalidate_grouped_cache();
+        state
     }
 
     /// Invalidate the cached vulnerability indices.
@@ -54,6 +62,7 @@ impl VulnerabilitiesState {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.filter.hash(&mut hasher);
         self.sort_by.hash(&mut hasher);
+        self.advanced_filter.hash(&mut hasher);
         self.group_by_component.hash(&mut hasher);
         self.expanded_groups.len().hash(&mut hasher);
         // Hash expanded groups in sorted order for determinism
@@ -224,7 +233,7 @@ impl VulnSort {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DiffVulnStatus {
     Introduced,
     Resolved,
@@ -250,7 +259,7 @@ pub struct DiffVulnItem<'a> {
 ///
 /// Applied as a secondary filter on top of the primary `VulnFilter` cycle.
 /// When all fields are at their defaults the spec has no effect.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct VulnFilterSpec {
     /// Filter by severity level (None = any severity).
     pub severity: Option<String>,

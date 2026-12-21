@@ -29,7 +29,7 @@ pub(super) fn handle_sidebyside_keys(app: &mut App, key: KeyEvent) -> bool {
     // of a pinned search's matches — recompute so n/N keep landing on rows.
     if !app.side_by_side_state().search_active
         && app.side_by_side_state().search_query.is_some()
-        && matches!(key.code, KeyCode::Char('0' | '1' | '2' | '3'))
+        && matches!(key.code, KeyCode::Char('A' | 'r' | 'm' | 'x'))
     {
         update_sidebyside_search_matches(app);
     }
@@ -119,10 +119,45 @@ pub(super) fn update_sidebyside_search_matches(app: &mut App) {
 }
 
 pub(super) fn get_current_row_info(app: &App) -> Option<String> {
-    let result = app.data.diff_result.as_ref()?;
-    let filter = &app.side_by_side_state().filter;
-    let selected = app.side_by_side_state().selected_row;
+    use crate::tui::app_states::sidebyside::{AlignmentMode, UnifiedChangeType};
 
+    let state = app.side_by_side_state();
+    let selected = state.selected_row;
+
+    if state.alignment_mode == AlignmentMode::Unified {
+        let entry = state.unified_entries.get(selected)?;
+        let old_ver = entry.old_version.as_deref().unwrap_or("");
+        let new_ver = entry.new_version.as_deref().unwrap_or("");
+        return Some(match entry.change_type {
+            UnifiedChangeType::Added => format!("+ {} {}", entry.name, new_ver),
+            UnifiedChangeType::Removed => format!("- {} {}", entry.name, old_ver),
+            UnifiedChangeType::Upgrade
+            | UnifiedChangeType::Downgrade
+            | UnifiedChangeType::Modified => {
+                format!("~ {} {} -> {}", entry.name, old_ver, new_ver)
+            }
+        });
+    }
+
+    if let Some(row) = state.aligned_rows.get(selected) {
+        let name = row
+            .left_name
+            .as_deref()
+            .or(row.right_name.as_deref())
+            .unwrap_or("");
+        let old_ver = row.left_version.as_deref().unwrap_or("");
+        let new_ver = row.right_version.as_deref().unwrap_or("");
+        return Some(match row.change_type {
+            crate::diff::ChangeType::Added => format!("+ {name} {new_ver}"),
+            crate::diff::ChangeType::Removed => format!("- {name} {old_ver}"),
+            crate::diff::ChangeType::Modified | crate::diff::ChangeType::Unchanged => {
+                format!("~ {name} {old_ver} -> {new_ver}")
+            }
+        });
+    }
+
+    let result = app.data.diff_result.as_ref()?;
+    let filter = &state.filter;
     let mut idx = 0;
 
     if filter.show_removed {
