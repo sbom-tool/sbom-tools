@@ -448,7 +448,7 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--no-ecosystem-rules` | Compare names as written, without per-ecosystem normalization |
 | `--matching-rules <path>` | Declare equivalent and excluded components (see [Ecosystem rules](#ecosystem-rules)) |
 | `--cra-violations` | Write every CRA finding of both SBOMs into `-o json`, where the report otherwise carries the CRA summary (see [JSON output contract](#json-output-contract)) |
-| `--fuzzy-preset <preset>` | Matching preset: `strict` (default), `balanced`, `permissive` |
+| `--fuzzy-preset <preset>` | Matching preset: `strict` (default), `balanced`, `permissive`; on a score of several fields (name, version, ecosystem, licenses, supplier, group): `strict-multi` (also `security-focused`), `balanced-multi` |
 | `--enrich-vulns` | Query OSV/KEV databases for vulnerability data |
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |
 | `--vex <path>` | Apply external VEX document(s) (OpenVEX format) |

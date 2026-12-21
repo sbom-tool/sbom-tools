@@ -231,7 +231,10 @@ impl FuzzyMatchConfig {
         self
     }
 
-    /// Strict matching with multi-field scoring for security scenarios.
+    /// Strict matching with multi-field scoring for security scenarios:
+    /// the other fields can keep two similar names apart (another ecosystem,
+    /// a distant version) and cannot pair two names the strict threshold
+    /// keeps apart. A rename that also changed its version may go unpaired.
     #[must_use]
     pub const fn strict_multi_field() -> Self {
         Self::strict().with_multi_field(MultiFieldWeights::security_focused())
@@ -248,7 +251,7 @@ impl FuzzyMatchConfig {
     /// Supported presets:
     /// - "strict", "balanced", "permissive" - single-field (name only)
     /// - "strict-multi", "balanced-multi" - multi-field scoring enabled
-    /// - "security-focused" - strict matching with security-weighted multi-field scoring
+    /// - "security-focused" - another name for "strict-multi"
     #[must_use]
     pub fn from_preset(name: &str) -> Option<Self> {
         match name.to_lowercase().as_str() {
@@ -262,15 +265,18 @@ impl FuzzyMatchConfig {
         }
     }
 
-    /// Security-focused preset: strict thresholds with multi-field scoring
-    /// weighted toward security-relevant fields.
+    /// Security-focused preset: the strict threshold on a multi-field score
+    /// weighted toward ecosystem and version. The same configuration as
+    /// [`strict_multi_field`](Self::strict_multi_field).
+    ///
+    /// Half of a multi-field score is the name and the rest the other
+    /// fields, so a threshold below the strict one lets fields that agree
+    /// make up for a name that does not. Until v0.5.0 the threshold was 0.85,
+    /// and a look-alike in the same ecosystem at the same version paired on
+    /// a name score of 0.80 (`lodash`/`lodahs`).
     #[must_use]
-    pub fn security_focused() -> Self {
-        Self {
-            threshold: 0.85,
-            field_weights: Some(MultiFieldWeights::security_focused()),
-            ..Self::strict()
-        }
+    pub const fn security_focused() -> Self {
+        Self::strict_multi_field()
     }
 }
 
