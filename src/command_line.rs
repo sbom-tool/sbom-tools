@@ -1362,6 +1362,22 @@ struct QueryArgs {
     #[arg(long, conflicts_with = "quantum_safe")]
     quantum_vulnerable: bool,
 
+    /// Filter by component type (e.g., machine-learning-model, data, library, cryptographic)
+    #[arg(long)]
+    component_type: Option<String>,
+
+    /// Filter ML models by architecture family or name (substring, e.g., "transformer", "llama")
+    #[arg(long)]
+    architecture: Option<String>,
+
+    /// Filter ML models by declared task (substring, e.g., "text-generation", "classification")
+    #[arg(long)]
+    ml_task: Option<String>,
+
+    /// Filter datasets by sensitivity classification or confidentiality level (substring, e.g., "pii")
+    #[arg(long)]
+    dataset_sensitivity: Option<String>,
+
     /// Output format (auto, table, json, csv, summary); unsupported formats error
     #[arg(short, long, default_value = "auto")]
     output: ReportFormat,

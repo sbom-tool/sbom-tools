@@ -283,10 +283,17 @@ pub fn run_timeline(config: TimelineConfig) -> Result<i32> {
         &config.rules,
         &config.ecosystem_rules,
     )?;
-    // The compliance trend checks every SBOM with the run's inputs
-    // (`--as-of`, `--cra-product-class`, the PQC flags, `--rule`,
-    // `--include-excluded-scope`).
-    engine = engine.with_compliance(config.compliance.clone());
+    // Resolve each SBOM's compliance run (shared CLI flags plus any adjacent
+    // CRA/AI sidecar next to that release) so high-risk AI sidecars are honored
+    // per timeline point instead of silently ignored.
+    let per_sbom_runs: Vec<_> = config
+        .sbom_paths
+        .iter()
+        .map(|path| crate::pipeline::side_compliance(&config.compliance, path))
+        .collect::<Result<Vec<_>>>()?;
+    engine = engine
+        .with_compliance(config.compliance.clone())
+        .with_per_sbom_compliance(per_sbom_runs);
     let mut result = engine.timeline(&sbom_refs)?;
 
     // Apply severity/VEX/graph-impact post-processing to each incremental diff.

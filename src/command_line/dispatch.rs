@@ -602,6 +602,10 @@ pub(crate) fn run() -> Result<i32> {
                 crypto_type: args.crypto_type,
                 algorithm_family: args.algorithm_family,
                 quantum_safe: quantum_safe_filter,
+                component_type: args.component_type,
+                architecture: args.architecture,
+                ml_task: args.ml_task,
+                dataset_sensitivity: args.dataset_sensitivity,
             };
 
             let config = QueryConfig {

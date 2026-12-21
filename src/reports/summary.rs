@@ -287,6 +287,24 @@ impl ReportGenerator for SummaryReporter {
             }
         }
 
+        // ML metric regressions (and AI-BOM provenance/PII signals)
+        if !result.ml_regressions.is_empty() {
+            lines.push(String::new());
+            lines.push(self.color(
+                &format!("ML Regressions ({}):", result.ml_regressions.len()),
+                "red",
+            ));
+            for reg in &result.ml_regressions {
+                lines.push(format!(
+                    "  {} {}: {} -> {}",
+                    sanitize_line(&reg.component),
+                    sanitize_line(&reg.metric),
+                    reg.previous_value,
+                    reg.new_value
+                ));
+            }
+        }
+
         // Score
         lines.push(String::new());
         let score = result.semantic_score;
@@ -454,6 +472,93 @@ impl ReportGenerator for SummaryReporter {
                     self.color(
                         &format!("Compromised keys: {}", crypto_metrics.compromised_keys),
                         "red"
+                    )
+                ));
+            }
+        }
+
+        // AI-BOM summary (if ML model or dataset components exist)
+        let ml_models: Vec<_> = sbom
+            .components
+            .values()
+            .filter(|c| {
+                c.component_type == crate::model::ComponentType::MachineLearningModel
+                    || c.ml_model.is_some()
+            })
+            .collect();
+        let datasets: Vec<_> = sbom
+            .components
+            .values()
+            .filter(|c| c.dataset.is_some())
+            .collect();
+        if !ml_models.is_empty() || !datasets.is_empty() {
+            lines.push(String::new());
+            lines.push(self.color(
+                &format!(
+                    "AI-BOM: {} model(s), {} dataset(s)",
+                    ml_models.len(),
+                    datasets.len()
+                ),
+                "bold",
+            ));
+            let mut archs: Vec<String> = ml_models
+                .iter()
+                .filter_map(|c| {
+                    c.ml_model.as_ref().and_then(|m| {
+                        m.architecture_family
+                            .clone()
+                            .or_else(|| m.architecture_name.clone())
+                    })
+                })
+                .collect();
+            archs.sort();
+            archs.dedup();
+            if !archs.is_empty() {
+                let sanitized: Vec<_> = archs.iter().map(|a| sanitize_line(a)).collect();
+                lines.push(format!("  Architectures: {}", sanitized.join(", ")));
+            }
+            let pii_count = datasets
+                .iter()
+                .filter(|c| {
+                    c.dataset.as_ref().is_some_and(|d| {
+                        d.sensitivity_classifications.iter().any(|s| {
+                            let s = s.to_ascii_lowercase();
+                            s.contains("pii")
+                                || s.contains("personal")
+                                || s.contains("sensitive")
+                                || s.contains("confidential")
+                        })
+                    })
+                })
+                .count();
+            if pii_count > 0 {
+                lines.push(format!(
+                    "  {}",
+                    self.color(&format!("PII/sensitive datasets: {pii_count}"), "yellow")
+                ));
+            }
+            let ai_report =
+                crate::quality::QualityScorer::new(crate::quality::ScoringProfile::AiReadiness)
+                    .score(sbom);
+            if let Some(ai_m) = ai_report.ai_readiness_metrics.as_ref()
+                && !ai_m.is_not_applicable()
+            {
+                let color = if ai_report.overall_score >= 80.0 {
+                    "green"
+                } else if ai_report.overall_score >= 60.0 {
+                    "yellow"
+                } else {
+                    "red"
+                };
+                lines.push(format!(
+                    "  {}",
+                    self.color(
+                        &format!(
+                            "AI Readiness: {:.1}/100 (Grade {})",
+                            ai_report.overall_score,
+                            ai_report.grade.letter()
+                        ),
+                        color
                     )
                 ));
             }
@@ -631,6 +736,30 @@ impl ReportGenerator for TableReporter {
                     truncate(&sanitize_line(row.component), 40),
                     row.kind,
                     sanitize_line(&row.details())
+                ));
+            }
+        }
+
+        // ML Metric Regressions
+        if !result.ml_regressions.is_empty() {
+            lines.push(String::new());
+            lines.push(format!(
+                "{:<12} {:<30} {:<20} {:<12} {:<12}",
+                self.color("ML REGR", "bold"),
+                self.color("COMPONENT", "bold"),
+                self.color("METRIC", "bold"),
+                self.color("PREVIOUS", "bold"),
+                self.color("NEW", "bold")
+            ));
+            lines.push("─".repeat(85));
+            for reg in &result.ml_regressions {
+                lines.push(format!(
+                    "{:<12} {:<30} {:<20} {:<12} {:<12}",
+                    self.color("! REGRESS", "red"),
+                    truncate(&sanitize_line(&reg.component), 30),
+                    truncate(&sanitize_line(&reg.metric), 20),
+                    reg.previous_value,
+                    reg.new_value
                 ));
             }
         }

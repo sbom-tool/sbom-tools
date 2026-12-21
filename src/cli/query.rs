@@ -61,6 +61,14 @@ pub struct QueryFilter {
     pub algorithm_family: Option<String>,
     /// Quantum safety filter: true = quantum-safe only, false = quantum-vulnerable only
     pub quantum_safe: Option<bool>,
+    /// Component type filter (e.g., "machine-learning-model", "ml-model", "data", "library")
+    pub component_type: Option<String>,
+    /// ML model architecture family or name filter (substring)
+    pub architecture: Option<String>,
+    /// ML model task filter (substring)
+    pub ml_task: Option<String>,
+    /// Dataset sensitivity classification or confidentiality level filter (substring)
+    pub dataset_sensitivity: Option<String>,
 }
 
 impl QueryFilter {
@@ -135,6 +143,30 @@ impl QueryFilter {
 
         if let Some(qs) = self.quantum_safe
             && !self.matches_quantum_safe(component, qs)
+        {
+            return false;
+        }
+
+        if let Some(ref ct) = self.component_type
+            && !self.matches_component_type(component, ct)
+        {
+            return false;
+        }
+
+        if let Some(ref arch) = self.architecture
+            && !self.matches_architecture(component, arch)
+        {
+            return false;
+        }
+
+        if let Some(ref task) = self.ml_task
+            && !self.matches_ml_task(component, task)
+        {
+            return false;
+        }
+
+        if let Some(ref sens) = self.dataset_sensitivity
+            && !self.matches_dataset_sensitivity(component, sens)
         {
             return false;
         }
@@ -259,6 +291,64 @@ impl QueryFilter {
         }
     }
 
+    fn matches_component_type(&self, component: &Component, filter: &str) -> bool {
+        let f = filter.trim().to_ascii_lowercase();
+        match f.as_str() {
+            "ml" | "ml-model" | "model" | "machine-learning-model" => {
+                component.component_type == ComponentType::MachineLearningModel
+                    || component.ml_model.is_some()
+            }
+            "dataset" | "data" => {
+                component.component_type == ComponentType::Data || component.dataset.is_some()
+            }
+            "crypto" | "cryptographic" | "cryptographic-asset" => {
+                component.component_type == ComponentType::Cryptographic
+            }
+            _ => component
+                .component_type
+                .to_string()
+                .to_ascii_lowercase()
+                .contains(&f),
+        }
+    }
+
+    fn matches_architecture(&self, component: &Component, filter: &str) -> bool {
+        let f = filter.trim().to_ascii_lowercase();
+        let Some(ml) = component.ml_model.as_ref() else {
+            return false;
+        };
+        ml.architecture_family
+            .as_deref()
+            .is_some_and(|v| v.to_ascii_lowercase().contains(&f))
+            || ml
+                .architecture_name
+                .as_deref()
+                .is_some_and(|v| v.to_ascii_lowercase().contains(&f))
+    }
+
+    fn matches_ml_task(&self, component: &Component, filter: &str) -> bool {
+        let f = filter.trim().to_ascii_lowercase();
+        component
+            .ml_model
+            .as_ref()
+            .and_then(|ml| ml.task.as_deref())
+            .is_some_and(|t| t.to_ascii_lowercase().contains(&f))
+    }
+
+    fn matches_dataset_sensitivity(&self, component: &Component, filter: &str) -> bool {
+        let f = filter.trim().to_ascii_lowercase();
+        let Some(ds) = component.dataset.as_ref() else {
+            return false;
+        };
+        ds.sensitivity_classifications
+            .iter()
+            .any(|s| s.to_ascii_lowercase().contains(&f))
+            || ds
+                .confidentiality_level
+                .as_deref()
+                .is_some_and(|c| c.to_ascii_lowercase().contains(&f))
+    }
+
     /// Returns true if no filters are set (would match everything).
     pub fn is_empty(&self) -> bool {
         self.pattern.is_none()
@@ -272,6 +362,10 @@ impl QueryFilter {
             && self.crypto_type.is_none()
             && self.algorithm_family.is_none()
             && self.quantum_safe.is_none()
+            && self.component_type.is_none()
+            && self.architecture.is_none()
+            && self.ml_task.is_none()
+            && self.dataset_sensitivity.is_none()
     }
 
     /// Build a human-readable description of the active filters.
@@ -313,6 +407,18 @@ impl QueryFilter {
             } else {
                 "quantum-vulnerable".to_string()
             });
+        }
+        if let Some(ref ct) = self.component_type {
+            parts.push(format!("component-type={ct}"));
+        }
+        if let Some(ref arch) = self.architecture {
+            parts.push(format!("architecture=\"{arch}\""));
+        }
+        if let Some(ref task) = self.ml_task {
+            parts.push(format!("ml-task=\"{task}\""));
+        }
+        if let Some(ref sens) = self.dataset_sensitivity {
+            parts.push(format!("dataset-sensitivity=\"{sens}\""));
         }
         if parts.is_empty() {
             "*".to_string()
@@ -374,6 +480,13 @@ pub(crate) struct QueryMatch {
     pub crypto_asset_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub crypto_quantum_level: Option<u8>,
+    pub component_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ml_architecture: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ml_task: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dataset_sensitivity: Option<Vec<String>>,
 }
 
 /// Summary of an SBOM that was searched.
@@ -415,7 +528,7 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
 
     if filter.is_empty() {
         bail!(
-            "No query filters specified. Provide a search pattern or use --name, --purl, --version, --license, --ecosystem, --supplier, --affected-by, --crypto-type, --algorithm-family, --quantum-safe, or --quantum-vulnerable"
+            "No query filters specified. Provide a search pattern or use --name, --purl, --version, --license, --ecosystem, --supplier, --affected-by, --crypto-type, --algorithm-family, --quantum-safe, --quantum-vulnerable, --component-type, --architecture, --ml-task, or --dataset-sensitivity"
         );
     }
 
@@ -631,6 +744,22 @@ fn build_query_match(component: &Component, source: SbomSource) -> QueryMatch {
             .as_ref()
             .and_then(|cp| cp.algorithm_properties.as_ref())
             .and_then(|a| a.nist_quantum_security_level),
+        component_type: component.component_type.to_string(),
+        ml_architecture: component.ml_model.as_ref().and_then(|ml| {
+            match (
+                ml.architecture_family.as_deref(),
+                ml.architecture_name.as_deref(),
+            ) {
+                (Some(f), Some(n)) => Some(format!("{f}/{n}")),
+                (Some(v), None) | (None, Some(v)) => Some(v.to_string()),
+                (None, None) => None,
+            }
+        }),
+        ml_task: component.ml_model.as_ref().and_then(|ml| ml.task.clone()),
+        dataset_sensitivity: component.dataset.as_ref().and_then(|ds| {
+            (!ds.sensitivity_classifications.is_empty())
+                .then(|| ds.sensitivity_classifications.clone())
+        }),
     }
 }
 
@@ -1225,6 +1354,10 @@ mod tests {
                 eol_status: String::new(),
                 crypto_asset_type: None,
                 crypto_quantum_level: None,
+                component_type: "library".to_string(),
+                ml_architecture: None,
+                ml_task: None,
+                dataset_sensitivity: None,
             }],
             sbom_summaries: vec![],
         };
@@ -1316,5 +1449,67 @@ mod tests {
             ..Default::default()
         };
         assert!(!filter2.matches(&comp, &key));
+    }
+
+    #[test]
+    fn test_filter_aibom_component_type_architecture_task_and_sensitivity() {
+        use crate::model::{DatasetInfo, MlModelInfo};
+
+        let mut model = Component::new("llama-3".to_string(), "llama-3@1.0".to_string());
+        model.component_type = ComponentType::MachineLearningModel;
+        model.ml_model = Some(Box::new(MlModelInfo {
+            architecture_family: Some("transformer".to_string()),
+            architecture_name: Some("LlamaForCausalLM".to_string()),
+            task: Some("text-generation".to_string()),
+            ..Default::default()
+        }));
+        let model_key = ComponentSortKey::from_component(&model);
+
+        let mut dataset = Component::new("reviews".to_string(), "reviews@1.0".to_string());
+        dataset.component_type = ComponentType::Data;
+        dataset.dataset = Some(DatasetInfo {
+            sensitivity_classifications: vec!["pii".to_string()],
+            confidentiality_level: Some("restricted".to_string()),
+            ..Default::default()
+        });
+        let ds_key = ComponentSortKey::from_component(&dataset);
+
+        // --component-type ml-model matches model, not dataset
+        let f_type = QueryFilter {
+            component_type: Some("ml-model".to_string()),
+            ..Default::default()
+        };
+        assert!(f_type.matches(&model, &model_key));
+        assert!(!f_type.matches(&dataset, &ds_key));
+
+        // --architecture matches family or name
+        let f_arch = QueryFilter {
+            architecture: Some("llama".to_string()),
+            ..Default::default()
+        };
+        assert!(f_arch.matches(&model, &model_key));
+        assert!(!f_arch.matches(&dataset, &ds_key));
+
+        // --ml-task matches declared task
+        let f_task = QueryFilter {
+            ml_task: Some("text-generation".to_string()),
+            ..Default::default()
+        };
+        assert!(f_task.matches(&model, &model_key));
+        assert!(!f_task.matches(&dataset, &ds_key));
+
+        // --dataset-sensitivity matches sensitivity tags or confidentiality level
+        let f_sens = QueryFilter {
+            dataset_sensitivity: Some("pii".to_string()),
+            ..Default::default()
+        };
+        assert!(f_sens.matches(&dataset, &ds_key));
+        assert!(!f_sens.matches(&model, &model_key));
+
+        let f_conf = QueryFilter {
+            dataset_sensitivity: Some("restricted".to_string()),
+            ..Default::default()
+        };
+        assert!(f_conf.matches(&dataset, &ds_key));
     }
 }
