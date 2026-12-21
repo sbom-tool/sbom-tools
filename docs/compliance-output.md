@@ -792,6 +792,31 @@ key-establishment algorithm gets `SBOM-CNSA2-PROTO-UNKNOWN` or
 `tls13-key-exchange`. TLS 1.2 is not reported: its suites name the key
 exchange.
 
+## CBOM quality counts
+
+`quality` counts the algorithm assets of a CBOM as weak, quantum-vulnerable
+or quantum-safe, and builds the quantum readiness percentage and the `cbom`
+profile's score on those counts. Each count is the verdict
+`validate --standard pqc` gives the same asset:
+
+| Count (`cryptography_metrics`) | The NIST PQC check on the asset |
+|---|---|
+| `weak_algorithm_count` | `SBOM-PQC-005`: broken or disallowed |
+| `quantum_vulnerable_count` | `SBOM-PQC-001`: quantum-vulnerable |
+| `quantum_safe_count` | identified, and neither of the two: a standardized post-quantum algorithm, a hybrid by its post-quantum part, a symmetric cipher or a hash |
+| none of the three | `SBOM-PQC-ALG-UNKNOWN`, `-ALG-PARAM` or `-ALG-DRAFT`: the check cannot show what the asset is |
+
+What an asset declares of itself decides none of them. A
+`nistQuantumSecurityLevel` of 0 on AES-256 does not make it
+quantum-vulnerable, a level above 0 does not make an unidentified algorithm
+quantum-safe, and a missing level costs nothing; the check reports a level
+that contradicts the algorithm under `SBOM-PQC-013`. Only an asset nothing
+else identifies is judged by a declared level of 0, as the check judges it.
+A broken algorithm is weak and not quantum-vulnerable as well, so the three
+counts never count one asset twice. `query --quantum-safe` lists the
+algorithms of the third row, and `query --quantum-vulnerable` every other
+algorithm.
+
 ## Compatibility
 
 The envelope follows the crate version like every other JSON payload, with two

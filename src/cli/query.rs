@@ -8,6 +8,7 @@ use crate::model::{
     Component, ComponentType, CryptoAssetType, NormalizedSbom, NormalizedSbomIndex,
 };
 use crate::pipeline::{OutputTarget, auto_detect_format, exit_codes, write_output};
+use crate::quality::QuantumPosture;
 use crate::reports::ReportFormat;
 use crate::reports::escape::{sanitize_csv_field, sanitize_line};
 use anyhow::{Result, bail};
@@ -248,15 +249,16 @@ impl QueryFilter {
         let Some(cp) = &component.crypto_properties else {
             return false;
         };
-        let Some(algo) = &cp.algorithm_properties else {
+        if cp.algorithm_properties.is_none() {
             // Non-algorithm crypto assets: include them if filtering for safe
             return want_safe;
-        };
-        if want_safe {
-            algo.is_quantum_safe()
-        } else {
-            !algo.is_quantum_safe()
         }
+        // An algorithm is quantum-safe when the NIST PQC check finds it
+        // so, whatever quantum security level it declares; everything
+        // else (quantum-vulnerable, broken, or not verifiable) is listed
+        // as not safe.
+        let safe = QuantumPosture::of_asset(component) == QuantumPosture::Safe;
+        safe == want_safe
     }
 
     /// Returns true if no filters are set (would match everything).
@@ -1293,6 +1295,42 @@ mod tests {
             ..Default::default()
         };
         assert!(filter.matches(&vuln, &key));
+    }
+
+    /// The filter follows the algorithm, not the level it declares: AES-256
+    /// that declares level 0 is quantum-safe, and RSA-2048 that declares
+    /// level 3 is not. An algorithm that cannot be identified is not shown
+    /// to be safe, whatever it declares.
+    #[test]
+    fn the_quantum_filter_follows_the_algorithm_not_its_declared_level() {
+        let safe_filter = QueryFilter {
+            quantum_safe: Some(true),
+            ..Default::default()
+        };
+        let vulnerable_filter = QueryFilter {
+            quantum_safe: Some(false),
+            ..Default::default()
+        };
+        for (name, level, safe) in [
+            ("AES-256-GCM", 0, true),
+            ("ML-KEM-1024", 0, true),
+            ("RSA-2048", 3, false),
+            ("acme-cipher", 5, false),
+            ("MD5", 1, false),
+        ] {
+            let comp = make_crypto_component(name, CryptoAssetType::Algorithm, Some(level));
+            let key = ComponentSortKey::from_component(&comp);
+            assert_eq!(
+                safe_filter.matches(&comp, &key),
+                safe,
+                "{name} at level {level}: --quantum-safe"
+            );
+            assert_eq!(
+                vulnerable_filter.matches(&comp, &key),
+                !safe,
+                "{name} at level {level}: --quantum-vulnerable"
+            );
+        }
     }
 
     #[test]

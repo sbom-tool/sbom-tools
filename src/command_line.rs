@@ -1355,10 +1355,17 @@ struct QueryArgs {
     algorithm_family: Option<String>,
 
     /// Show only quantum-safe cryptographic assets
+    ///
+    /// An algorithm is quantum-safe when the NIST PQC check identifies it
+    /// and finds it neither broken nor quantum-vulnerable, whatever
+    /// quantum security level it declares.
     #[arg(long, conflicts_with = "quantum_vulnerable")]
     quantum_safe: bool,
 
-    /// Show only quantum-vulnerable cryptographic assets
+    /// Show only algorithms that are not quantum-safe
+    ///
+    /// Quantum-vulnerable, broken, or not identifiable: everything
+    /// `--quantum-safe` leaves out among the algorithms.
     #[arg(long, conflicts_with = "quantum_safe")]
     quantum_vulnerable: bool,
 
