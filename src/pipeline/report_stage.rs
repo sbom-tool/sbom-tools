@@ -89,6 +89,7 @@ pub fn output_report_with_sarif(
         new_cra_compliance: new_cra,
         sarif: config.output.sarif_options(),
         cra_violations: config.output.cra_violations,
+        sla: config.output.sla_days,
         ..Default::default()
     };
     if let Some(new_artifact) = sarif {

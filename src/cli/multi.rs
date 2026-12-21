@@ -190,6 +190,7 @@ pub fn run_diff_multi(config: MultiDiffConfig) -> Result<i32> {
     } else {
         let mut app = App::new_multi_diff(result);
         app.export_template = config.output.export_template.clone();
+        app.sla_policy = config.output.sla_days;
 
         // Show enrichment warnings if any
         let all_warnings: Vec<_> = std::iter::once(&baseline_stats)

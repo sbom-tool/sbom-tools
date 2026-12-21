@@ -8,7 +8,7 @@
 
 use jiff::{SignedDuration, Timestamp};
 use sbom_tools::DiffEngine;
-use sbom_tools::diff::SlaStatus;
+use sbom_tools::diff::{SlaPolicy, SlaStatus};
 use sbom_tools::model::{
     Component, DocumentMetadata, KevInfo, NormalizedSbom, Severity, VulnerabilityRef,
     VulnerabilitySource,
@@ -136,7 +136,7 @@ fn the_status_of_a_vulnerability_is_the_status_the_diff_gives_it() {
     ];
     for (severity, age, expected) in cases {
         let vuln = vulnerability("CVE-2026-0009", severity.clone(), age);
-        let (status, days) = SlaStatus::of_vulnerability(&vuln);
+        let (status, days) = SlaStatus::of_vulnerability(&vuln, &SlaPolicy::default());
         assert_eq!(status, expected, "{severity} published {age} days ago");
         assert_eq!(days, Some(age));
 
@@ -144,12 +144,82 @@ fn the_status_of_a_vulnerability_is_the_status_the_diff_gives_it() {
         let diff = DiffEngine::new()
             .diff(&sbom(Vec::new()), &new)
             .expect("the diff");
-        assert_eq!(diff.vulnerabilities.introduced[0].sla_status(), expected);
+        assert_eq!(
+            diff.vulnerabilities.introduced[0].sla_status(&SlaPolicy::default()),
+            expected
+        );
     }
 
     let undated = VulnerabilityRef::new("CVE-2026-0010".to_string(), VulnerabilitySource::Nvd);
     assert_eq!(
-        SlaStatus::of_vulnerability(&undated),
+        SlaStatus::of_vulnerability(&undated, &SlaPolicy::default()),
         (SlaStatus::NoDueDate, None)
+    );
+}
+
+/// The days come from the report's configuration (`output.sla_days`), and
+/// both reports read the same ones. A KEV due date still comes first.
+#[test]
+fn both_reports_follow_the_days_they_are_given() {
+    let mut kev = vulnerability("CVE-2026-0012", Severity::High, 2);
+    kev.is_kev = true;
+    kev.kev_info = Some(KevInfo::new(
+        days_ago(2),
+        days_ago(-2),
+        "Apply the update".to_string(),
+    ));
+    let new = sbom(vec![
+        vulnerability("CVE-2026-0011", Severity::High, 10),
+        kev,
+    ]);
+    let old = sbom(Vec::new());
+    let diff = DiffEngine::new().diff(&old, &new).expect("the diff");
+    let config = ReportConfig {
+        sla: SlaPolicy {
+            high: 30,
+            ..SlaPolicy::default()
+        },
+        ..ReportConfig::all()
+    };
+    let view = HtmlReporter::new()
+        .generate_view_report(&new, &config)
+        .expect("the view report");
+    let diff_html = HtmlReporter::new()
+        .generate_diff_report(&diff, &old, &new, &config)
+        .expect("the diff report");
+
+    for (id, class, text) in [
+        ("CVE-2026-0011", "sla-on-track", "20d left"),
+        ("CVE-2026-0012", "sla-due-soon", "2d left"),
+    ] {
+        let expected = (class.to_string(), text.to_string());
+        assert_eq!(
+            sla_cell(&diff_html, id),
+            expected,
+            "{id} in the diff report"
+        );
+        assert_eq!(sla_cell(&view, id), expected, "{id} in the view report");
+    }
+}
+
+#[test]
+fn a_severity_without_days_has_no_deadline_under_any_policy() {
+    let policy = SlaPolicy {
+        critical: 0,
+        high: 0,
+        medium: 0,
+        low: 0,
+    };
+    for severity in ["info", "none", "unknown", ""] {
+        assert_eq!(policy.days_for(severity), None, "{severity:?}");
+        assert_eq!(
+            SlaStatus::from_days(severity, Some(400), None, &policy),
+            SlaStatus::NoDueDate
+        );
+    }
+    // Zero days: due on the day of publication.
+    assert_eq!(
+        SlaStatus::from_days("critical", Some(0), None, &policy),
+        SlaStatus::DueSoon(0)
     );
 }

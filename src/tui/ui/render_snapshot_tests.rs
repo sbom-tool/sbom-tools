@@ -921,6 +921,27 @@ mod diff_alignment {
         detail
     }
 
+    /// The vulnerabilities tab dates a deadline with the days the app was
+    /// given (`output.sla_days`), as the reports do.
+    #[test]
+    fn the_vulnerabilities_tab_follows_the_days_it_is_given() {
+        let mut detail = vuln_detail("CVE-2024-0100", None);
+        detail.severity = "High".to_string();
+        detail.days_since_published = Some(10);
+        let mut result = DiffResult::default();
+        result.vulnerabilities.introduced.push(detail);
+        result.calculate_summary();
+
+        let mut app = app_with_result(result, TabKind::Vulnerabilities);
+        let text = render_tab_text(&mut app, 160, 40);
+        assert!(text.contains("3d late"), "seven days for high:\n{text}");
+
+        app.sla_policy.high = 30;
+        let text = render_tab_text(&mut app, 160, 40);
+        assert!(text.contains("20d left"), "thirty days for high:\n{text}");
+        assert!(!text.contains("3d late"), "{text}");
+    }
+
     /// introduced_without_vex is the security worklist; it is computed but was
     /// never rendered. The card must show gap counts and the by_state tail.
     #[test]

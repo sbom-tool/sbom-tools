@@ -1259,6 +1259,25 @@ A PURL without a version, as above, names the package in every version; with a v
 | `balanced` | Pairs looser renames, and with them some different packages with similar names, such as `request` and `requests` |
 | `permissive` | Aggressive fuzzy matching for noisy SBOMs; expect false pairings |
 
+### Remediation deadlines (SLA)
+
+Every report that lists vulnerabilities dates a remediation deadline for each one (`sla_status` and `sla_category` in `diff -o json`, the SLA column of the Markdown, HTML and CSV reports and of the TUI, the `[SLA: …]` note in SARIF, and the SLA column of `view -o html`):
+
+1. A vulnerability in CISA's Known Exploited Vulnerabilities catalog is due on the date the catalog sets.
+2. Any other is due a number of days after it was published, by severity: critical 1, high 7, medium 30, low 90.
+3. A vulnerability with another severity (`info`, `none`, unknown) or without a publication date has no deadline; the report shows its age.
+
+Three days or fewer left is "due soon". The days are a config key, and every report follows it; a severity the block leaves out keeps its default:
+
+```yaml
+output:
+  sla_days:
+    critical: 15
+    high: 30
+    medium: 90
+    low: 180
+```
+
 ## Project Structure
 
 ```

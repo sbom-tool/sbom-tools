@@ -252,6 +252,9 @@ impl AppConfig {
         if other.output.cra_violations {
             self.output.cra_violations = true;
         }
+        if other.output.sla_days != defaults.output.sla_days {
+            self.output.sla_days = other.output.sla_days;
+        }
         if other.output.streaming.is_some() {
             self.output.streaming.clone_from(&other.output.streaming);
         }
@@ -441,6 +444,13 @@ output:
   # file: report.json
   # Disable colored output
   no_color: false
+  # Days a remediation deadline (SLA) allows after a vulnerability was
+  # published, by severity. A KEV due date always comes first.
+  # sla_days:
+  #   critical: 1
+  #   high: 7
+  #   medium: 30
+  #   low: 90
 
 # Filtering options
 filtering:

@@ -4,7 +4,7 @@ use super::escape::{
     escape_markdown_inline, escape_markdown_list, escape_markdown_table, escape_md_opt,
 };
 use super::{ReportConfig, ReportError, ReportFormat, ReportGenerator, ReportType};
-use crate::diff::{DiffResult, SlaStatus, VulnerabilityDetail};
+use crate::diff::{DiffResult, SlaPolicy, SlaStatus, VulnerabilityDetail};
 use crate::model::NormalizedSbom;
 use crate::quality::{ComplianceResult, ViolationSeverity};
 use std::fmt::Write;
@@ -375,7 +375,7 @@ impl ReportGenerator for MarkdownReporter {
                         Some(_) => "Transitive",
                         None => "-",
                     };
-                    let sla_display = format_sla_display(vuln);
+                    let sla_display = format_sla_display(vuln, &config.sla);
                     let vex_display = format_vex_display(vuln.vex_state.as_ref());
                     let kev_display = if vuln.is_kev { "⚠ KEV" } else { "-" };
                     let epss_display = format_epss_display(vuln.epss_score);
@@ -410,7 +410,7 @@ impl ReportGenerator for MarkdownReporter {
                         Some(_) => "Transitive",
                         None => "-",
                     };
-                    let sla_display = format_sla_display(vuln);
+                    let sla_display = format_sla_display(vuln, &config.sla);
                     let vex_display = format_vex_display(vuln.vex_state.as_ref());
                     writeln!(
                         md,
@@ -1176,8 +1176,8 @@ fn write_violation_table(
 }
 
 /// Format SLA status for display in reports
-fn format_sla_display(vuln: &VulnerabilityDetail) -> String {
-    match vuln.sla_status() {
+fn format_sla_display(vuln: &VulnerabilityDetail, policy: &SlaPolicy) -> String {
+    match vuln.sla_status(policy) {
         SlaStatus::Overdue(days) => format!("{days}d late"),
         SlaStatus::DueSoon(days) | SlaStatus::OnTrack(days) => format!("{days}d left"),
         SlaStatus::NoDueDate => vuln

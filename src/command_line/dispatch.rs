@@ -197,6 +197,7 @@ pub(crate) fn run() -> Result<i32> {
                     sarif_category: args.sarif.category(&app),
                     sarif_max_results: args.sarif.max_results(&app),
                     cra_violations: resolve_bool(args.cra_violations, app.output.cra_violations),
+                    sla_days: app.output.sla_days,
                 },
                 matching: MatchingConfig {
                     fuzzy_preset: args.comparison.fuzzy_preset(sm, &app),
@@ -272,6 +273,7 @@ pub(crate) fn run() -> Result<i32> {
                     sarif_category: args.sarif.category(&app),
                     sarif_max_results: args.sarif.max_results(&app),
                     cra_violations: false,
+                    sla_days: app.output.sla_days,
                 },
                 validate_ntia: args.validate_ntia,
                 min_severity: args.severity.or_else(|| app.filtering.min_severity.clone()),
@@ -392,6 +394,7 @@ pub(crate) fn run() -> Result<i32> {
                     sarif_base: None,
                     sarif_category: None,
                     sarif_max_results: None,
+                    sla_days: app.output.sla_days,
                     ..Default::default()
                 },
                 matching: MatchingConfig {
@@ -438,6 +441,7 @@ pub(crate) fn run() -> Result<i32> {
                     sarif_base: None,
                     sarif_category: None,
                     sarif_max_results: None,
+                    sla_days: app.output.sla_days,
                     ..Default::default()
                 },
                 matching: MatchingConfig {
@@ -479,6 +483,7 @@ pub(crate) fn run() -> Result<i32> {
                     sarif_base: None,
                     sarif_category: None,
                     sarif_max_results: None,
+                    sla_days: app.output.sla_days,
                     ..Default::default()
                 },
                 matching: MatchingConfig {
@@ -616,6 +621,7 @@ pub(crate) fn run() -> Result<i32> {
                     sarif_category: None,
                     sarif_max_results: None,
                     cra_violations: false,
+                    sla_days: app.output.sla_days,
                 },
                 enrichment,
                 limit: args.limit,
@@ -718,6 +724,7 @@ pub(crate) fn run() -> Result<i32> {
                     sarif_category: None,
                     sarif_max_results: None,
                     cra_violations: false,
+                    sla_days: app.output.sla_days,
                 },
                 enrichment,
                 webhook_url: args.webhook,

@@ -160,12 +160,15 @@ impl ReportGenerator for JsonReporter {
                         Some(VulnerabilitiesReport {
                             introduced: VulnerabilityWithSla::from_slice(
                                 &result.vulnerabilities.introduced,
+                                &config.sla,
                             ),
                             resolved: VulnerabilityWithSla::from_slice(
                                 &result.vulnerabilities.resolved,
+                                &config.sla,
                             ),
                             persistent: VulnerabilityWithSla::from_slice(
                                 &result.vulnerabilities.persistent,
+                                &config.sla,
                             ),
                         })
                     } else {
@@ -550,8 +553,8 @@ struct VulnerabilityWithSla {
 }
 
 impl VulnerabilityWithSla {
-    fn from_detail(v: &crate::diff::VulnerabilityDetail) -> Self {
-        let sla = v.sla_status();
+    fn from_detail(v: &crate::diff::VulnerabilityDetail, policy: &crate::diff::SlaPolicy) -> Self {
+        let sla = v.sla_status(policy);
         let (status_text, category) = match &sla {
             crate::diff::SlaStatus::Overdue(days) => (format!("{days}d overdue"), "overdue"),
             crate::diff::SlaStatus::DueSoon(days) => (format!("{days}d remaining"), "due_soon"),
@@ -570,8 +573,11 @@ impl VulnerabilityWithSla {
         }
     }
 
-    fn from_slice(vulns: &[crate::diff::VulnerabilityDetail]) -> Vec<Self> {
-        vulns.iter().map(Self::from_detail).collect()
+    fn from_slice(
+        vulns: &[crate::diff::VulnerabilityDetail],
+        policy: &crate::diff::SlaPolicy,
+    ) -> Vec<Self> {
+        vulns.iter().map(|v| Self::from_detail(v, policy)).collect()
     }
 }
 

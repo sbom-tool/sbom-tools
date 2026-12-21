@@ -53,6 +53,8 @@ pub struct RenderContext<'a> {
     pub old_compliance_results: Option<&'a [ComplianceResult]>,
     pub new_compliance_results: Option<&'a [ComplianceResult]>,
     pub matching_threshold: f64,
+    /// The days a remediation deadline allows by severity.
+    pub sla_policy: crate::diff::SlaPolicy,
 
     #[cfg(feature = "enrichment")]
     pub enrichment_stats_old: Option<&'a EnrichmentStats>,
@@ -106,6 +108,7 @@ impl<'a> RenderContext<'a> {
             old_compliance_results: app.data.old_compliance_results.as_deref(),
             new_compliance_results: app.data.new_compliance_results.as_deref(),
             matching_threshold: app.data.matching_threshold,
+            sla_policy: app.sla_policy,
 
             #[cfg(feature = "enrichment")]
             enrichment_stats_old: app.data.enrichment_stats_old.as_ref(),

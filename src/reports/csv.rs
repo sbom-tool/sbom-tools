@@ -5,7 +5,7 @@
 
 use super::escape::sanitize_csv_field;
 use super::{ReportConfig, ReportError, ReportFormat, ReportGenerator};
-use crate::diff::{DiffResult, SlaStatus, VulnerabilityDetail};
+use crate::diff::{DiffResult, SlaPolicy, SlaStatus, VulnerabilityDetail};
 use crate::model::NormalizedSbom;
 use std::fmt::Write;
 
@@ -31,7 +31,7 @@ impl ReportGenerator for CsvReporter {
         result: &DiffResult,
         _old_sbom: &NormalizedSbom,
         _new_sbom: &NormalizedSbom,
-        _config: &ReportConfig,
+        config: &ReportConfig,
     ) -> Result<String, ReportError> {
         // Pre-allocate based on estimated output size
         let estimated_lines = result.components.total()
@@ -70,15 +70,15 @@ impl ReportGenerator for CsvReporter {
         content.push_str("Status,ID,Severity,Type,SLA,Component,Description,VEX\n");
 
         for vuln in &result.vulnerabilities.introduced {
-            write_vuln_line(&mut content, "Introduced", vuln);
+            write_vuln_line(&mut content, "Introduced", vuln, &config.sla);
         }
 
         for vuln in &result.vulnerabilities.resolved {
-            write_vuln_line(&mut content, "Resolved", vuln);
+            write_vuln_line(&mut content, "Resolved", vuln, &config.sla);
         }
 
         for vuln in &result.vulnerabilities.persistent {
-            write_vuln_line(&mut content, "Persistent", vuln);
+            write_vuln_line(&mut content, "Persistent", vuln, &config.sla);
         }
 
         Ok(content)
@@ -191,13 +191,18 @@ fn write_component_line(
     );
 }
 
-fn write_vuln_line(content: &mut String, status: &str, vuln: &VulnerabilityDetail) {
+fn write_vuln_line(
+    content: &mut String,
+    status: &str,
+    vuln: &VulnerabilityDetail,
+    policy: &SlaPolicy,
+) {
     let depth_label = match vuln.component_depth {
         Some(1) => "Direct",
         Some(_) => "Transitive",
         None => "-",
     };
-    let sla_display = format_sla_csv(vuln);
+    let sla_display = format_sla_csv(vuln, policy);
     let desc = vuln
         .description
         .as_deref()
@@ -240,8 +245,8 @@ fn escape_csv_opt(s: Option<&str>) -> String {
     s.map_or_else(|| "-".to_string(), escape_csv)
 }
 
-fn format_sla_csv(vuln: &VulnerabilityDetail) -> String {
-    match vuln.sla_status() {
+fn format_sla_csv(vuln: &VulnerabilityDetail, policy: &SlaPolicy) -> String {
+    match vuln.sla_status(policy) {
         SlaStatus::Overdue(days) => format!("{days}d late"),
         SlaStatus::DueSoon(days) | SlaStatus::OnTrack(days) => format!("{days}d left"),
         SlaStatus::NoDueDate => vuln

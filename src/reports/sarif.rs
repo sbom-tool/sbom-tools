@@ -14,7 +14,7 @@
 
 use super::audit::{self, AssessedSbom};
 use super::{ReportConfig, ReportError, ReportFormat, ReportGenerator, ReportType};
-use crate::diff::{DiffResult, SlaStatus, VulnerabilityDetail};
+use crate::diff::{DiffResult, SlaPolicy, SlaStatus, VulnerabilityDetail};
 use crate::model::NormalizedSbom;
 use crate::quality::{
     ComplianceLevel, ComplianceResult, FindingIdentity, PassedCheck, StandardRef, Violation,
@@ -339,7 +339,7 @@ impl ReportGenerator for SarifReporter {
                     Some(_) => " [Transitive]",
                     None => "",
                 };
-                let sla_label = format_sla_label(vuln);
+                let sla_label = format_sla_label(vuln, &config.sla);
                 let vex_label = format_vex_label(vuln.vex_state.as_ref());
                 results.push(sarif_result(
                     "SBOM-TOOLS-005",
@@ -372,7 +372,7 @@ impl ReportGenerator for SarifReporter {
                         Some(_) => " [Transitive]",
                         None => "",
                     };
-                    let sla_label = format_sla_label(vuln);
+                    let sla_label = format_sla_label(vuln, &config.sla);
                     let vex_label = format_vex_label(vuln.vex_state.as_ref());
                     results.push(sarif_result(
                         "SBOM-TOOLS-006",
@@ -1301,8 +1301,8 @@ fn severity_to_level(severity: &str) -> SarifLevel {
 }
 
 /// Format SLA status for SARIF message
-fn format_sla_label(vuln: &VulnerabilityDetail) -> String {
-    match vuln.sla_status() {
+fn format_sla_label(vuln: &VulnerabilityDetail, policy: &SlaPolicy) -> String {
+    match vuln.sla_status(policy) {
         SlaStatus::Overdue(days) => format!(" [SLA: {days}d late]"),
         SlaStatus::DueSoon(days) | SlaStatus::OnTrack(days) => format!(" [SLA: {days}d left]"),
         SlaStatus::NoDueDate => vuln

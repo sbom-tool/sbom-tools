@@ -107,6 +107,7 @@ pub fn run_view(config: ViewConfig) -> Result<i32> {
         // only where `validate` applies them.
         let mut app = view_app(parsed, whole, bom_profile, compliance);
         app.export_template = config.output.export_template.clone();
+        app.sla_policy = config.output.sla_days;
 
         // The sources that gave no data, in the footer
         if let Some(notice) = super::failed_enrichment_notice(&config.enrichment, &[&enrichment]) {
@@ -326,6 +327,7 @@ fn output_view_report(
             ..Default::default()
         },
         view_cra_compliance: Some(cra_result),
+        sla: config.output.sla_days,
         sarif: match sarif_artifact {
             Some(artifact) => config.output.sarif_options().with_artifact(artifact),
             None => config.output.sarif_options(),
@@ -417,6 +419,7 @@ mod tests {
                 sarif_category: None,
                 sarif_max_results: None,
                 cra_violations: false,
+                sla_days: crate::diff::SlaPolicy::default(),
             },
             validate_ntia: false,
             min_severity: min_severity.map(str::to_string),

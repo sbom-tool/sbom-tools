@@ -441,7 +441,7 @@ fn render_vuln_table(
         build_grouped_rows(ctx, vuln_data, cached_depths, items, &vex_changed)
     } else {
         match vuln_data {
-            VulnListData::Diff(items) => get_diff_vuln_rows(items, &vex_changed),
+            VulnListData::Diff(items) => get_diff_vuln_rows(items, &vex_changed, &ctx.sla_policy),
             VulnListData::Empty => vec![],
         }
     };
@@ -667,6 +667,7 @@ fn build_grouped_rows(
                             row,
                             &scheme,
                             vex_changed.contains(row.vuln.id.as_str()),
+                            &ctx.sla_policy,
                         )
                     },
                 ),
@@ -681,6 +682,7 @@ fn build_single_diff_row(
     item: &DiffVulnItem<'_>,
     scheme: &crate::tui::theme::ColorScheme,
     vex_changed: bool,
+    policy: &crate::diff::SlaPolicy,
 ) -> Row<'static> {
     use crate::tui::shared::vulnerabilities::{
         render_depth_badge_spans, render_kev_badge_spans, render_vex_badge_spans,
@@ -727,7 +729,7 @@ fn build_single_diff_row(
     }
     id_spans.push(Span::raw(vuln.id.clone()));
 
-    let sla_cell = format_sla_cell(vuln.sla_status(), vuln.days_since_published, scheme);
+    let sla_cell = format_sla_cell(vuln.sla_status(policy), vuln.days_since_published, scheme);
 
     let bg_tint = if item.status == DiffVulnStatus::Resolved {
         Color::Reset
@@ -1240,12 +1242,18 @@ fn get_diff_vuln_at(
 fn get_diff_vuln_rows(
     items: &[crate::tui::app::DiffVulnItem<'_>],
     vex_changed: &std::collections::HashSet<&str>,
+    policy: &crate::diff::SlaPolicy,
 ) -> Vec<Row<'static>> {
     let scheme = colors();
     items
         .iter()
         .map(|item| {
-            build_single_diff_row(item, &scheme, vex_changed.contains(item.vuln.id.as_str()))
+            build_single_diff_row(
+                item,
+                &scheme,
+                vex_changed.contains(item.vuln.id.as_str()),
+                policy,
+            )
         })
         .collect()
 }

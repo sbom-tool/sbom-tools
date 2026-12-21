@@ -221,6 +221,10 @@ pub struct App {
     pub(crate) compliance_state: crate::tui::app_states::PolicyComplianceState,
     /// Optional export filename template (from `--export-template` CLI arg).
     pub(crate) export_template: Option<String>,
+    /// The days a remediation deadline allows by severity (the
+    /// `output.sla_days` config block): the vulnerabilities tab and the
+    /// exports date the SLA with them, as the reports do.
+    pub(crate) sla_policy: crate::diff::SlaPolicy,
     // ========================================================================
     // ViewState implementations
     // ========================================================================
@@ -428,6 +432,7 @@ impl App {
                 let config = ReportConfig {
                     old_cra_compliance: self.data.old_cra_compliance.clone(),
                     new_cra_compliance: self.data.new_cra_compliance.clone(),
+                    sla: self.sla_policy,
                     ..ReportConfig::with_types(vec![report_type])
                 };
                 if let (Some(diff_result), Some(old_sbom), Some(new_sbom)) = (

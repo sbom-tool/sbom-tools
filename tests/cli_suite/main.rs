@@ -15,6 +15,7 @@ mod multi_flag_tests;
 mod query_tests;
 mod severity_filter_tests;
 mod showcase_cli_tests;
+mod sla_days_tests;
 mod stdin_input_tests;
 mod vex_gap_tests;
 mod vex_tests;

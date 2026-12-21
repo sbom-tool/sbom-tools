@@ -140,6 +140,7 @@ pub fn run_diff(config: DiffConfig) -> Result<i32> {
 
         // Set export template if configured
         app.export_template = config.output.export_template.clone();
+        app.sla_policy = config.output.sla_days;
 
         // The sources that gave no data, in the footer
         if let Some(notice) = super::failed_enrichment_notice(&config.enrichment, &enrichment_runs)

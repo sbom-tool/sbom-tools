@@ -175,6 +175,11 @@ pub struct ReportConfig {
     /// diff report, where it otherwise carries a summary.
     #[serde(default)]
     pub cra_violations: bool,
+    /// The days a remediation deadline allows by severity (the
+    /// `output.sla_days` config block): what dates the SLA of every
+    /// vulnerability in the report.
+    #[serde(default)]
+    pub sla: crate::diff::SlaPolicy,
 }
 
 impl Default for ReportConfig {
@@ -192,6 +197,7 @@ impl Default for ReportConfig {
             view_cra_compliance: None,
             sarif: crate::reports::SarifOptions::default(),
             cra_violations: false,
+            sla: crate::diff::SlaPolicy::default(),
         }
     }
 }
