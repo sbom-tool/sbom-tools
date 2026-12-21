@@ -6422,6 +6422,264 @@ fn the_source_rows_after_a_key_are_those_of_a_full_rebuild() {
     }
 }
 
+/// The row a search goes to is drawn in the diff's panels too: the search
+/// bar has the last row of its panel, and the list ends above it. The list
+/// used that row as well, and a match the list scrolled down to was under
+/// the bar.
+#[test]
+fn the_search_bar_of_a_diff_panel_does_not_cover_the_selected_match() {
+    pin_theme();
+    let mut app = demo_app(TabKind::Source);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24))
+        .expect("TestBackend terminal");
+    source_frame(&mut app, &mut terminal);
+    // The old SBOM's panel is the left one, where the helper looks.
+    app.source_state_mut().toggle_side();
+    source_frame(&mut app, &mut terminal);
+
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    for c in "type".chars() {
+        handle_key_event(&mut app, key(KeyCode::Char(c)));
+    }
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    source_frame(&mut app, &mut terminal);
+    let count = app.source_state().old_panel.search_match_count();
+    assert!(count >= 8, "{count} rows of the old SBOM have \"type\"");
+
+    for position in 1..=count {
+        let (rows, _) = source_frame(&mut app, &mut terminal);
+        let panel = &app.source_state().old_panel;
+        let selected = &panel.cached_flat_items[panel.selected];
+        assert_eq!(
+            rows.len(),
+            1,
+            "match {position} of {count} ({}) is drawn on one row",
+            selected.node_id
+        );
+        let buffer = terminal.backend().buffer();
+        let drawn: String = (0..buffer.area.width / 2)
+            .map(|x| buffer[(x, rows[0])].symbol())
+            .collect();
+        assert!(
+            drawn.contains(selected.display_key.as_str()),
+            "the cursor row shows {}: {drawn}",
+            selected.node_id
+        );
+        handle_key_event(&mut app, key(KeyCode::Char('n')));
+    }
+}
+
+/// A search of the Source tree in the diff goes to each match, also when
+/// the match is inside a closed node and below gap rows. The two lists are
+/// aligned before each frame, which adds gap rows to them: the match is
+/// selected among the rows as they are drawn.
+#[test]
+fn a_source_search_in_the_diff_goes_to_each_match() {
+    pin_theme();
+    // In each panel; and with the runs of unchanged rows folded into one
+    // line each, which keeps the rows that match out of the fold.
+    for (side_switch, collapsed) in [(false, false), (true, false), (false, true)] {
+        let mut app = demo_app(TabKind::Source);
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40))
+            .expect("TestBackend terminal");
+        source_frame(&mut app, &mut terminal);
+        if side_switch {
+            // Search the old SBOM's panel.
+            app.source_state_mut().toggle_side();
+            source_frame(&mut app, &mut terminal);
+        }
+        if collapsed {
+            app.source_state_mut().new_panel.expand_all();
+            app.source_state_mut().old_panel.expand_all();
+            source_frame(&mut app, &mut terminal);
+            let open = app.source_state().new_panel.cached_flat_items.len();
+            handle_key_event(&mut app, key(KeyCode::Char('u')));
+            source_frame(&mut app, &mut terminal);
+            let panel = &app.source_state().new_panel;
+            assert!(panel.collapse_unchanged);
+            assert!(
+                panel.cached_flat_items.len() < open,
+                "unchanged rows are folded"
+            );
+        }
+
+        let mut below_a_gap = 0;
+        for query in ["express", "lodash", "npm", "mit"] {
+            handle_key_event(&mut app, key(KeyCode::Char('/')));
+            for c in query.chars() {
+                handle_key_event(&mut app, key(KeyCode::Char(c)));
+            }
+            handle_key_event(&mut app, key(KeyCode::Enter));
+            source_frame(&mut app, &mut terminal);
+            let count = app.source_state().active_panel().search_match_count();
+            assert!(count > 0, "{query} is in the document");
+
+            let mut seen = Vec::new();
+            for position in 0..count {
+                let panel = app.source_state().active_panel();
+                let item = &panel.cached_flat_items[panel.selected];
+                assert!(
+                    item.display_key.to_lowercase().contains(query)
+                        || item.value_preview.to_lowercase().contains(query),
+                    "{query}, match {} of {count}: the cursor is on {} ({:?}: {:?})",
+                    position + 1,
+                    item.node_id,
+                    item.display_key,
+                    item.value_preview
+                );
+                assert!(panel.is_current_search_row(panel.selected));
+                if panel.cached_flat_items[..panel.selected]
+                    .iter()
+                    .any(|above| above.node_id.starts_with("__gap_"))
+                {
+                    below_a_gap += 1;
+                }
+                seen.push(item.node_id.clone());
+                handle_key_event(&mut app, key(KeyCode::Char('n')));
+                source_frame(&mut app, &mut terminal);
+            }
+            let panel = app.source_state().active_panel();
+            assert_eq!(
+                panel.cached_flat_items[panel.selected].node_id, seen[0],
+                "after the last match, the first"
+            );
+            seen.sort();
+            seen.dedup();
+            assert_eq!(seen.len(), count, "{query}: each match once");
+
+            handle_key_event(&mut app, key(KeyCode::Char('/')));
+            handle_key_event(&mut app, key(KeyCode::Esc));
+            source_frame(&mut app, &mut terminal);
+        }
+        assert!(
+            below_a_gap > 0,
+            "some match lies below a gap row (old panel: {side_switch}, folded: {collapsed})"
+        );
+    }
+}
+
+/// A click on a Source panel selects the row under the pointer in that
+/// panel, and makes it the active one. The click was mapped through the
+/// active panel whichever panel it landed on: with the panels unlocked, a
+/// click on the old SBOM moved the cursor of the new one, by the new one's
+/// scroll position, and the old panel stayed inactive.
+#[test]
+fn a_click_on_a_source_panel_selects_in_that_panel() {
+    use crate::tui::app_states::SourceSide;
+    use crate::tui::events::mouse::handle_mouse_event;
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    pin_theme();
+    let selection = crate::tui::theme::colors().selection;
+    let mut app = demo_app(TabKind::Source);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 24))
+        .expect("TestBackend terminal");
+    // The screen rows that show a cursor in the left half (the old SBOM)
+    // and in the right half (the new one).
+    let mut cursor_rows = |app: &mut App| -> [Vec<u16>; 2] {
+        let frame = terminal
+            .draw(|frame| {
+                app.prepare_render();
+                render(frame, app);
+            })
+            .expect("the frame draws");
+        [0..60u16, 60..120u16].map(|columns| {
+            (0..24u16)
+                .filter(|&y| {
+                    columns.clone().any(|x| {
+                        let cell = &frame.buffer[(x, y)];
+                        cell.bg == selection
+                            || cell.modifier.contains(ratatui::style::Modifier::REVERSED)
+                    })
+                })
+                .collect()
+        })
+    };
+    let click = |app: &mut App, column: u16, row: u16| {
+        handle_mouse_event(
+            app,
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
+    };
+
+    // Both panels show a cursor, on their first row, at the same screen row.
+    assert_eq!(app.source_state().active_side, SourceSide::New);
+    let [old_rows, new_rows] = cursor_rows(&mut app);
+    assert_eq!(old_rows.len(), 1);
+    assert_eq!(old_rows, new_rows);
+    let first = old_rows[0];
+
+    // Unlock the panels and open every node, then take the new panel far
+    // enough down that it scrolls: the two panels now show different rows.
+    app.source_state_mut().toggle_sync();
+    app.source_state_mut().old_panel.expand_all();
+    app.source_state_mut().new_panel.expand_all();
+    cursor_rows(&mut app);
+    for _ in 0..30 {
+        handle_key_event(&mut app, key(KeyCode::Down));
+    }
+    cursor_rows(&mut app);
+    let source = app.source_state();
+    assert_eq!(source.new_panel.selected, 30);
+    assert!(source.new_panel.scroll_offset > 0, "the new panel scrolled");
+    assert_eq!(
+        (source.old_panel.selected, source.old_panel.scroll_offset),
+        (0, 0),
+        "the old panel stayed at the top"
+    );
+
+    // A click on the old panel, three rows below its first row.
+    click(&mut app, 20, first + 3);
+    let [old_rows, _] = cursor_rows(&mut app);
+    let source = app.source_state();
+    assert_eq!(source.old_panel.selected, 3, "the row under the pointer");
+    assert_eq!(
+        old_rows,
+        [first + 3],
+        "the cursor is drawn where the click was"
+    );
+    assert_eq!(
+        source.active_side,
+        SourceSide::Old,
+        "the clicked panel is active"
+    );
+    assert_eq!(
+        source.new_panel.selected, 30,
+        "the other panel is left alone"
+    );
+
+    // The keys now move the panel that was clicked.
+    handle_key_event(&mut app, key(KeyCode::Down));
+    assert_eq!(app.source_state().old_panel.selected, 4);
+    assert_eq!(app.source_state().new_panel.selected, 30);
+
+    // And a click on the new panel: its own rows, by its own scroll position.
+    let scrolled = app.source_state().new_panel.scroll_offset;
+    click(&mut app, 90, first + 2);
+    cursor_rows(&mut app);
+    let source = app.source_state();
+    assert_eq!(source.active_side, SourceSide::New);
+    assert_eq!(source.new_panel.selected, scrolled + 2);
+    assert_eq!(
+        source.old_panel.selected, 4,
+        "the other panel is left alone"
+    );
+
+    // A click between the rows of no panel selects nothing: the border
+    // column between the two panels, and the top border.
+    click(&mut app, 59, first + 5);
+    click(&mut app, 20, first - 3);
+    let source = app.source_state();
+    assert_eq!(source.active_side, SourceSide::New);
+    assert_eq!(source.new_panel.selected, scrolled + 2);
+    assert_eq!(source.old_panel.selected, 4);
+}
+
 /// A click on a row of the Source tree selects that row, in both panels
 /// while they are locked. The click was mapped to a row as if the list began
 /// right under the panel's border; the change summary line and the path

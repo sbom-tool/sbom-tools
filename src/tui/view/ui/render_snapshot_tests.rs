@@ -2499,3 +2499,545 @@ fn the_source_tree_keeps_its_cursor_row_on_screen() {
     }
     assert!(scrolled, "the test needs a list longer than the panel");
 }
+
+/// A click on a row of the Source tab selects that row and gives the list
+/// the focus. The view app ignored the click: the tab was left out of the
+/// mouse handling because the first row of its list is not at a fixed
+/// place.
+#[test]
+fn a_click_on_a_source_row_selects_that_row() {
+    use crate::tui::view::app::FocusPanel;
+    use crate::tui::view::events::handle_mouse_event;
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    // Click on the text `needle` of the last frame, then draw the next one.
+    fn click_on(app: &mut ViewApp, needle: &str) {
+        let text = render_to_text(120, 40, |frame| render(frame, app));
+        let (row, column) = text
+            .lines()
+            .enumerate()
+            .find_map(|(row, line)| {
+                line.find(needle)
+                    .map(|at| (row as u16, line[..at].chars().count() as u16))
+            })
+            .unwrap_or_else(|| panic!("{needle} is not on the screen:\n{text}"));
+        handle_mouse_event(
+            app,
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
+        render_to_text(120, 40, |frame| render(frame, app));
+    }
+    fn selected_node(app: &ViewApp) -> &str {
+        &app.source_state.cached_flat_items[app.source_state.selected].node_id
+    }
+    fn selected_line(app: &ViewApp) -> &str {
+        &app.source_state.raw_lines[app.source_state.selected]
+    }
+
+    // The tree.
+    let mut app = demo_view_app(ViewTab::Source);
+    click_on(&mut app, "specVersion: \"1.5\"");
+    assert!(
+        selected_node(&app).ends_with("specVersion"),
+        "selected {}",
+        selected_node(&app)
+    );
+    click_on(&mut app, "dependencies: []");
+    assert!(
+        selected_node(&app).ends_with("dependencies"),
+        "selected {}",
+        selected_node(&app)
+    );
+
+    // The list takes the focus from the map; a click on the map leaves the
+    // list's selection alone.
+    app.focus_panel = FocusPanel::Right;
+    click_on(&mut app, "bomFormat: \"CycloneDX\"");
+    assert!(selected_node(&app).ends_with("bomFormat"));
+    assert_eq!(app.focus_panel, FocusPanel::Left);
+    click_on(&mut app, "9 components");
+    assert!(selected_node(&app).ends_with("bomFormat"));
+
+    // The text.
+    handle_key_event(&mut app, key(KeyCode::Char('v')));
+    click_on(&mut app, "\"purl\": \"pkg:npm/lodash@4.17.21\"");
+    assert!(
+        selected_line(&app).contains("pkg:npm/lodash@4.17.21"),
+        "selected {}",
+        selected_line(&app)
+    );
+
+    // With a region folded, the lines below it are drawn right under its
+    // first line: the click selects the line that is drawn, not the one
+    // that would be there without the fold.
+    click_on(&mut app, "\"components\": [");
+    assert!(selected_line(&app).contains("\"components\": ["));
+    handle_key_event(&mut app, key(KeyCode::Char('z')));
+    assert_eq!(
+        app.source_state.folded_lines.len(),
+        1,
+        "components is folded"
+    );
+    click_on(&mut app, "\"dependencies\": [");
+    assert!(
+        selected_line(&app).contains("\"dependencies\": ["),
+        "selected {}",
+        selected_line(&app)
+    );
+}
+
+/// The text view of the Source tab shows every line it draws whole,
+/// whichever line is selected. The guide of the selected scope was drawn at
+/// the scope's own indent on every line at least as deep, in and out of the
+/// scope: on a line exactly as deep, that column holds the first character
+/// of the text, so `"bomFormat"` was shown as `┆bomFormat"`.
+#[test]
+fn the_text_view_shows_each_line_whole_whichever_line_is_selected() {
+    let mut app = demo_view_app(ViewTab::Source);
+    handle_key_event(&mut app, key(KeyCode::Char('v')));
+    assert!(
+        app.source_state.show_indent_guides,
+        "guides are on by default"
+    );
+
+    for selected in 0..60 {
+        let text = render_to_text(120, 40, |frame| render(frame, &mut app));
+        assert_eq!(app.source_state.selected, selected);
+        let mut checked = 0;
+        for row in text.lines() {
+            // A row of the list: "│", a fold marker or a space, the line
+            // number, " │ ", the text.
+            let Some((gutter, shown)) = row.strip_prefix('│').and_then(|r| r.split_once(" │ "))
+            else {
+                continue;
+            };
+            let Ok(number) = gutter
+                .trim_start_matches(['▼', '▶', ' '])
+                .trim()
+                .parse::<usize>()
+            else {
+                continue;
+            };
+            let line = app.source_state.raw_lines[number - 1].trim();
+            assert!(
+                shown.contains(line),
+                "line {number} with line {} selected: {line:?} is drawn as {shown:?}",
+                selected + 1
+            );
+            checked += 1;
+        }
+        assert!(
+            checked > 20,
+            "{checked} lines were read from the frame:\n{text}"
+        );
+        handle_key_event(&mut app, key(KeyCode::Down));
+    }
+}
+
+/// Whether a row of the Source tree has `query` in its key or its value.
+fn source_row_has(item: &crate::tui::shared::source::FlatJsonItem, query: &str) -> bool {
+    item.display_key.to_lowercase().contains(query)
+        || item.value_preview.to_lowercase().contains(query)
+}
+
+/// The map of the Source tab describes the entry the cursor is on, and
+/// Enter goes to it. Both took the number of the entry in its array of the
+/// document as a position in the parsed SBOM, whose first component is the
+/// main one from the metadata: on a document that names its main component
+/// every component was described as the one before it, and Enter opened
+/// the wrong one. A vulnerability was taken by position among the
+/// vulnerabilities of the components in their order, and a dependency as a
+/// component of that position.
+#[test]
+fn the_source_map_describes_the_entry_under_the_cursor() {
+    /// The map panel of a drawn frame: each line from the panel's left edge.
+    fn map_panel(text: &str) -> String {
+        let column = text
+            .lines()
+            .find_map(|line| line.find("┌ SBOM Map").map(|at| line[..at].chars().count()))
+            .expect("the map panel is drawn");
+        text.lines()
+            .map(|line| line.chars().skip(column).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    /// Put the cursor on a node of the open tree and draw.
+    fn select(app: &mut ViewApp, node_id: &str) -> String {
+        app.source_state.expand_all();
+        app.source_state.ensure_flat_cache();
+        let row = app
+            .source_state
+            .cached_flat_items
+            .iter()
+            .position(|item| item.node_id == node_id)
+            .unwrap_or_else(|| panic!("{node_id} is a row of the tree"));
+        app.source_state.select_row(row);
+        render_to_text(220, 40, |frame| render(frame, app))
+    }
+    fn text<'a>(entry: &'a serde_json::Value, field: &str) -> &'a str {
+        entry[field]
+            .as_str()
+            .unwrap_or_else(|| panic!("{field} in {entry}"))
+    }
+
+    let document: serde_json::Value =
+        serde_json::from_str(crate::tui::test_support::DEMO_NEW).expect("the demo is JSON");
+    assert!(
+        document["metadata"]["component"].is_object(),
+        "the demo names its main component"
+    );
+    let components = document["components"].as_array().expect("components");
+    assert!(components.len() >= 3);
+
+    for (index, component) in components.iter().enumerate() {
+        let label = format!("{}@{}", text(component, "name"), text(component, "version"));
+        let mut app = demo_view_app(ViewTab::Source);
+        let node_id = format!("root.components.[{index}]");
+        let map = map_panel(&select(&mut app, &node_id));
+        assert!(
+            map.contains(&format!("components > {label}")),
+            "the path of {node_id} names {label}:\n{map}"
+        );
+        assert!(
+            map.contains(&format!(" {label} (")),
+            "the map describes {label} at {node_id}:\n{map}"
+        );
+
+        // A field of the entry is the same entry.
+        let map = map_panel(&select(&mut app, &format!("{node_id}.name")));
+        assert!(
+            map.contains(&format!(" {label} (")),
+            "{node_id}.name:\n{map}"
+        );
+
+        // A number further down the path is not a component's: the first
+        // license of this component was labelled as the first component.
+        let map = map_panel(&select(&mut app, &format!("{node_id}.licenses.[0]")));
+        assert!(
+            map.contains(&format!("components > {label} > licenses > [0]")),
+            "{node_id}.licenses.[0]:\n{map}"
+        );
+
+        // The text view describes the same entry on the same line.
+        select(&mut app, &format!("{node_id}.name"));
+        handle_key_event(&mut app, key(KeyCode::Char('v')));
+        let map = map_panel(&render_to_text(220, 40, |frame| render(frame, &mut app)));
+        assert!(
+            map.contains(&format!(" {label} (")),
+            "{node_id}.name in the text view:\n{map}"
+        );
+        handle_key_event(&mut app, key(KeyCode::Char('v')));
+
+        // Enter on the entry goes to that component.
+        select(&mut app, &node_id);
+        handle_key_event(&mut app, key(KeyCode::Enter));
+        assert_eq!(app.active_tab, ViewTab::Tree, "{node_id}");
+        let crumb = app.navigation_ctx.breadcrumbs.last().expect("a way back");
+        assert_eq!(crumb.label, label, "{node_id}");
+        let selected = app.selected_component.as_deref().expect("a component");
+        let opened = app
+            .sbom
+            .components
+            .iter()
+            .find(|(id, _)| id.value() == selected)
+            .map(|(_, component)| component.name.as_str());
+        assert_eq!(opened, Some(text(component, "name")), "{node_id}");
+    }
+
+    let vulnerabilities = document["vulnerabilities"]
+        .as_array()
+        .expect("vulnerabilities");
+    assert!(vulnerabilities.len() >= 2);
+    for (index, vulnerability) in vulnerabilities.iter().enumerate() {
+        let id = text(vulnerability, "id");
+        let mut app = demo_view_app(ViewTab::Source);
+        let node_id = format!("root.vulnerabilities.[{index}]");
+        let map = map_panel(&select(&mut app, &node_id));
+        assert!(
+            map.contains(&format!(" {id} (")),
+            "{node_id} is {id}:\n{map}"
+        );
+
+        handle_key_event(&mut app, key(KeyCode::Enter));
+        assert_eq!(app.active_tab, ViewTab::Vulnerabilities, "{node_id}");
+        let crumb = app.navigation_ctx.breadcrumbs.last().expect("a way back");
+        assert_eq!(crumb.label, id, "{node_id}");
+    }
+
+    // A dependency is described by the component its `ref` names, here by
+    // package URL.
+    let dependencies = document["dependencies"].as_array().expect("dependencies");
+    assert!(dependencies.len() >= 3);
+    for (index, dependency) in dependencies.iter().enumerate() {
+        let reference = text(dependency, "ref");
+        let component = components
+            .iter()
+            .find(|component| component["purl"].as_str() == Some(reference))
+            .unwrap_or_else(|| panic!("{reference} is a component of the demo"));
+        let label = format!("{}@{}", text(component, "name"), text(component, "version"));
+        let mut app = demo_view_app(ViewTab::Source);
+        let node_id = format!("root.dependencies.[{index}]");
+        let map = map_panel(&select(&mut app, &node_id));
+        assert!(
+            map.contains(&format!(" {label}")),
+            "{node_id} ({reference}) is {label}:\n{map}"
+        );
+    }
+}
+
+/// The row a search goes to is drawn. The search bar is drawn in the last
+/// row of the panel, and the list used all of the panel's rows: a match
+/// that the list had to scroll down to was put in the last row, under the
+/// bar, and the reader saw the count change and no match.
+#[test]
+fn the_search_bar_does_not_cover_the_selected_match() {
+    fn draw(app: &mut ViewApp) -> String {
+        render_to_text(80, 24, |frame| render(frame, app))
+    }
+    /// The row of the Source panel that has the cursor mark, if one is drawn.
+    fn cursor_row(text: &str) -> Option<&str> {
+        text.lines().find(|line| line.starts_with("│>"))
+    }
+
+    let mut app = demo_view_app(ViewTab::Source);
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    for c in "type".chars() {
+        handle_key_event(&mut app, key(KeyCode::Char(c)));
+    }
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    let text = draw(&mut app);
+    let count = app.source_state.search_match_count();
+    assert!(
+        count >= 8,
+        "{count} rows of the demo have \"type\":\n{text}"
+    );
+
+    for position in 1..=count {
+        let text = draw(&mut app);
+        assert!(
+            text.contains(&format!("/type ({position}/{count})")),
+            "{text}"
+        );
+        let selected = &app.source_state.cached_flat_items[app.source_state.selected];
+        let row = cursor_row(&text)
+            .unwrap_or_else(|| panic!("match {position} ({}) is drawn:\n{text}", selected.node_id));
+        assert!(
+            row.contains(selected.display_key.as_str()),
+            "the cursor is on {}: {row}",
+            selected.node_id
+        );
+        handle_key_event(&mut app, key(KeyCode::Char('n')));
+    }
+
+    // The text view has the same bar.
+    let mut app = demo_view_app(ViewTab::Source);
+    handle_key_event(&mut app, key(KeyCode::Char('v')));
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    for c in "version".chars() {
+        handle_key_event(&mut app, key(KeyCode::Char(c)));
+    }
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    let count = app.source_state.search_match_count();
+    assert!(count >= 8, "{count} lines of the demo have \"version\"");
+    for position in 1..=count {
+        let text = draw(&mut app);
+        assert!(
+            text.contains(&format!("/version ({position}/{count})")),
+            "{text}"
+        );
+        let line = &app.source_state.raw_lines[app.source_state.selected];
+        assert!(
+            text.contains(line.trim()),
+            "line {} is drawn ({}):\n{text}",
+            app.source_state.selected + 1,
+            line.trim()
+        );
+        handle_key_event(&mut app, key(KeyCode::Char('n')));
+    }
+}
+
+/// A search of the Source tree finds a match inside a closed node: it is
+/// counted, and going to it opens the nodes above it. The search looked
+/// through the rows of the list only. The tree opens with its top level
+/// shown, so a search for a package name said "no matches" until the
+/// reader had opened the right nodes by hand.
+#[test]
+fn a_tree_search_finds_a_match_in_a_closed_node() {
+    fn draw(app: &mut ViewApp) -> String {
+        render_to_text(120, 40, |frame| render(frame, app))
+    }
+    fn type_query(app: &mut ViewApp, query: &str) {
+        handle_key_event(app, key(KeyCode::Char('/')));
+        for c in query.chars() {
+            handle_key_event(app, key(KeyCode::Char(c)));
+        }
+    }
+    fn selected(app: &ViewApp) -> &crate::tui::shared::source::FlatJsonItem {
+        &app.source_state.cached_flat_items[app.source_state.selected]
+    }
+
+    // What the whole tree holds, counted with every node open.
+    let expected = {
+        let mut open = demo_view_app(ViewTab::Source);
+        open.source_state.expand_all();
+        open.source_state.ensure_flat_cache();
+        open.source_state
+            .cached_flat_items
+            .iter()
+            .filter(|item| source_row_has(item, "lodash"))
+            .count()
+    };
+    assert!(expected >= 3, "{expected} rows of the demo have lodash");
+
+    let mut app = demo_view_app(ViewTab::Source);
+    assert!(
+        !draw(&mut app).contains("lodash"),
+        "the tree opens with its top level only"
+    );
+
+    type_query(&mut app, "lodash");
+    let text = draw(&mut app);
+    assert!(!text.contains("no matches"), "{text}");
+    assert!(text.contains(&format!("(1/{expected})")), "{text}");
+    assert!(
+        source_row_has(selected(&app), "lodash"),
+        "the first match is selected: {}",
+        selected(&app).node_id
+    );
+    assert!(text.contains("lodash"), "and drawn:\n{text}");
+
+    // `n` goes through every match, in the order of the tree, and back to
+    // the first; `N` goes the other way.
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    let first = selected(&app).node_id.clone();
+    let mut seen = vec![first.clone()];
+    for position in 2..=expected {
+        handle_key_event(&mut app, key(KeyCode::Char('n')));
+        let text = draw(&mut app);
+        assert!(
+            source_row_has(selected(&app), "lodash"),
+            "match {position} is selected: {}",
+            selected(&app).node_id
+        );
+        assert!(text.contains(&format!("({position}/{expected})")), "{text}");
+        seen.push(selected(&app).node_id.clone());
+    }
+    let mut distinct = seen.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(distinct.len(), expected, "each match once: {seen:?}");
+    handle_key_event(&mut app, key(KeyCode::Char('n')));
+    draw(&mut app);
+    assert_eq!(selected(&app).node_id, first, "after the last, the first");
+    handle_key_event(&mut app, key(KeyCode::Char('N')));
+    draw(&mut app);
+    assert_eq!(&selected(&app).node_id, seen.last().unwrap());
+
+    // With the tree closed again the matches are still counted, and `n`
+    // opens the way to the next one.
+    app.source_state.collapse_all();
+    let text = draw(&mut app);
+    assert!(text.contains(&format!("({expected}/{expected})")), "{text}");
+    handle_key_event(&mut app, key(KeyCode::Char('n')));
+    let text = draw(&mut app);
+    assert_eq!(selected(&app).node_id, first);
+    assert!(text.contains(&format!("(1/{expected})")), "{text}");
+
+    // The same with a pattern.
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    handle_key_event(&mut app, key(KeyCode::Esc));
+    app.source_state.collapse_all();
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    handle_key_event(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL),
+    );
+    for c in "lod.sh".chars() {
+        handle_key_event(&mut app, key(KeyCode::Char(c)));
+    }
+    let text = draw(&mut app);
+    assert!(text.contains(&format!("(1/{expected})")), "{text}");
+    assert!(source_row_has(selected(&app), "lodash"));
+
+    // And a text that is nowhere in the document.
+    handle_key_event(&mut app, key(KeyCode::Esc));
+    type_query(&mut app, "no-such-package");
+    assert!(draw(&mut app).contains("no matches"));
+
+    // The text view has lines, not rows of the tree: a switch of view runs
+    // the query again there, and does not move the cursor.
+    handle_key_event(&mut app, key(KeyCode::Esc));
+    type_query(&mut app, "lodash");
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    draw(&mut app);
+    handle_key_event(&mut app, key(KeyCode::Char('v')));
+    let line = app.source_state.selected;
+    let text = draw(&mut app);
+    assert_eq!(app.source_state.selected, line);
+    let lines: Vec<usize> = app
+        .source_state
+        .raw_lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.to_lowercase().contains("lodash"))
+        .map(|(number, _)| number)
+        .collect();
+    assert_eq!(app.source_state.search_matches, lines);
+    assert!(text.contains(&format!("/{})", lines.len())), "{text}");
+    handle_key_event(&mut app, key(KeyCode::Char('v')));
+    let text = draw(&mut app);
+    assert!(text.contains(&format!("/{expected})")), "{text}");
+    for &row in &app.source_state.search_matches {
+        assert!(source_row_has(
+            &app.source_state.cached_flat_items[row],
+            "lodash"
+        ));
+    }
+}
+
+/// The tree of an XML document names a node by the element names on the way
+/// to it, so two `<component>` elements go by one name. A search tells its
+/// matches apart by where they are in the tree, not by that name: each one
+/// is counted and gone to.
+#[test]
+fn a_tree_search_of_an_xml_document_goes_to_each_match() {
+    const XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<bom xmlns="http://cyclonedx.org/schema/bom/1.5" version="1">
+  <components>
+    <component type="library"><name>alpha-lib</name><version>1.0.0</version></component>
+    <component type="library"><name>beta-lib</name><version>2.0.0</version></component>
+    <component type="library"><name>gamma-lib</name><version>3.0.0</version></component>
+  </components>
+</bom>"#;
+    pin_theme();
+    let sbom = crate::parsers::parse_sbom_str(XML).expect("the document parses");
+    let mut app = ViewApp::new(sbom, XML, crate::model::BomProfile::Sbom);
+    app.active_tab = ViewTab::Source;
+    render_to_text(120, 40, |frame| render(frame, &mut app));
+    app.source_state.collapse_all();
+
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    for c in "-lib".chars() {
+        handle_key_event(&mut app, key(KeyCode::Char(c)));
+    }
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    let mut found = Vec::new();
+    for position in 1..=3 {
+        let text = render_to_text(120, 40, |frame| render(frame, &mut app));
+        assert!(text.contains(&format!("({position}/3)")), "{text}");
+        let state = &app.source_state;
+        assert!(state.is_current_search_row(state.selected));
+        found.push(
+            state.cached_flat_items[state.selected]
+                .value_preview
+                .clone(),
+        );
+        handle_key_event(&mut app, key(KeyCode::Char('n')));
+    }
+    assert_eq!(found, ["\"alpha-lib\"", "\"beta-lib\"", "\"gamma-lib\""]);
+}

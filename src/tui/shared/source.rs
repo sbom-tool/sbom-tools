@@ -163,6 +163,10 @@ struct PanelLayout {
     path: Option<Rect>,
     /// The rows that show the tree or the text.
     rows: Rect,
+    /// The search bar: the last row of the panel while a query is typed or
+    /// kept. The rows above it are the list's, so the row a search goes to
+    /// is never under the bar.
+    search: Option<Rect>,
 }
 
 /// The first row of `area`, and the rest of it.
@@ -179,6 +183,25 @@ const fn split_first_row(area: Rect) -> (Rect, Rect) {
             y: area.y + 1,
             width: area.width,
             height: area.height.saturating_sub(1),
+        },
+    )
+}
+
+/// The last row of `area`, and the rows above it.
+const fn split_last_row(area: Rect) -> (Rect, Rect) {
+    let above = area.height.saturating_sub(1);
+    (
+        Rect {
+            x: area.x,
+            y: area.y,
+            width: area.width,
+            height: above,
+        },
+        Rect {
+            x: area.x,
+            y: area.y + above,
+            width: area.width,
+            height: area.height - above,
         },
     )
 }
@@ -225,10 +248,19 @@ fn panel_layout(state: &SourcePanelState, area: Rect) -> PanelLayout {
         (None, inner)
     };
 
+    let has_search = (state.search_active || !state.search_query.is_empty()) && rows.height > 1;
+    let (rows, search) = if has_search {
+        let (rows, search) = split_last_row(rows);
+        (rows, Some(search))
+    } else {
+        (rows, None)
+    };
+
     PanelLayout {
         summary,
         path,
         rows,
+        search,
     }
 }
 
@@ -237,6 +269,9 @@ fn panel_layout(state: &SourcePanelState, area: Rect) -> PanelLayout {
 /// shows, the scroll position, which keeps the selection among the rows
 /// the panel has room for, and where those rows are (for the mouse).
 pub fn prepare_source_panel(state: &mut SourcePanelState, area: Rect) {
+    // A search of the tree marks rows of the list and may be waiting to
+    // select one: the list is final here (the diff has aligned its panels).
+    state.sync_search_rows();
     // The selection first: the raw view's layout depends on it.
     state.clamp_selection_to_rows();
     let layout = panel_layout(state, area);
@@ -250,6 +285,30 @@ pub fn prepare_source_panel(state: &mut SourcePanelState, area: Rect) {
     }
     state.scroll_to_selection(layout.rows.height as usize);
     state.rows_area = layout.rows;
+}
+
+/// The row of the list (a row of the tree, or a line of the text) that the
+/// last frame drew at this screen position, if it drew one there. A click
+/// is mapped to a row through it: by the panel's own rows and its own
+/// scroll position.
+pub(crate) fn row_at(state: &SourcePanelState, column: u16, row: u16) -> Option<usize> {
+    let rows = state.rows_area;
+    if !rows.contains(ratatui::layout::Position::new(column, row)) {
+        return None;
+    }
+    let below_first = usize::from(row - rows.y);
+    match state.view_mode {
+        SourceViewMode::Tree => {
+            let index = state.scroll_offset + below_first;
+            (index < state.cached_flat_items.len()).then_some(index)
+        }
+        // The text is not always drawn from the scroll position on: with
+        // folded regions the lines that are left are windowed around the
+        // selection. The renderer's own list says which line is where.
+        SourceViewMode::Raw => build_visible_lines(state, usize::from(rows.height))
+            .get(below_first)
+            .copied(),
+    }
 }
 
 /// Draw the path line: the end of the path when it is too long.
@@ -817,7 +876,7 @@ fn render_source_tree(
             && state.search_query.len() >= 2
             && state.search_matches.binary_search(&abs_idx).is_ok()
         {
-            let is_current = state.search_matches.get(state.search_current) == Some(&abs_idx);
+            let is_current = state.is_current_search_row(abs_idx);
             let display_text = format!(
                 "{}: {}{}",
                 item.display_key, item.value_preview, item.child_count_label
@@ -836,7 +895,9 @@ fn render_source_tree(
     }
 
     // Search bar
-    render_search_bar(frame, inner, state, &scheme);
+    if let Some(search_area) = layout.search {
+        render_search_bar(frame, search_area, state, &scheme);
+    }
 
     // Scrollbar
     if item_count > visible_height {
@@ -1148,18 +1209,27 @@ fn render_source_raw(
                 }
 
                 // Active scope indent guide: single guide at the enclosing
-                // scope level, skipping structural-only lines for cleanliness
+                // scope level, skipping structural-only lines for cleanliness.
+                // It runs from the line after the one that opens the scope
+                // to the line before the one that closes it: there the
+                // guide's column is indentation. On a line as deep as the
+                // opening line (that line itself, and its siblings outside
+                // the scope) the column holds the first character of the
+                // text, which the guide would replace.
                 if state.show_indent_guides
                     && has_json_tree
                     && state.h_scroll_offset == 0
                     && !is_structural
                     && let Some(scope_level) = scope_indent_level
+                    && let Some((scope_start, scope_end)) = enclosing_scope
+                    && abs_idx > scope_start
+                    && abs_idx < scope_end
                 {
                     let leading_spaces = line.len() - line.trim_start().len();
                     let indent_size = 2; // serde_json pretty-print indent
                     let line_depth = leading_spaces / indent_size;
-                    // Render on lines at or deeper than the scope content
-                    if line_depth >= scope_level {
+                    // Only where the column is indentation
+                    if line_depth > scope_level {
                         let guide_offset = (scope_level * indent_size) as u16;
                         let gx = content_x + guide_offset;
                         if gx < remaining
@@ -1238,7 +1308,7 @@ fn render_source_raw(
             && state.search_query.len() >= 2
             && state.search_matches.binary_search(&abs_idx).is_ok()
         {
-            let is_current = state.search_matches.get(state.search_current) == Some(&abs_idx);
+            let is_current = state.is_current_search_row(abs_idx);
             highlight_search_in_row(
                 frame.buffer_mut(),
                 y,
@@ -1295,7 +1365,9 @@ fn render_source_raw(
     }
 
     // Search bar
-    render_search_bar(frame, inner, state, &scheme);
+    if let Some(search_area) = layout.search {
+        render_search_bar(frame, search_area, state, &scheme);
+    }
 
     // Scrollbar
     if state.raw_lines.len() > visible_height {
@@ -1727,21 +1799,19 @@ fn render_xml_line_highlighted(
     }
 }
 
-/// Render search bar at the bottom of the panel.
+/// Render the search bar in its row (the last row of the panel, which
+/// [`panel_layout`] keeps out of the list's rows).
 fn render_search_bar(
     frame: &mut Frame,
-    inner: Rect,
+    area: Rect,
     state: &SourcePanelState,
     scheme: &crate::tui::theme::ColorScheme,
 ) {
-    if !state.search_active && state.search_query.is_empty() {
-        return;
-    }
-
-    let search_y = inner.y + inner.height.saturating_sub(1);
+    let inner = area;
+    let search_y = area.y;
     let remaining = inner.x + inner.width;
 
-    // Clear the last row
+    // Clear the row
     for col in inner.x..remaining {
         if let Some(cell) = frame.buffer_mut().cell_mut((col, search_y)) {
             cell.reset();
@@ -1750,14 +1820,13 @@ fn render_search_bar(
 
     let cursor = if state.search_active { "\u{2588}" } else { "" };
     let match_info = if state.search_query.len() >= 2 {
-        if state.search_matches.is_empty() {
+        // In the tree view the count is of the whole tree: a match inside
+        // a closed node is counted, and `n` opens the way to it.
+        let count = state.search_match_count();
+        if count == 0 {
             " (no matches)".to_string()
         } else {
-            format!(
-                " ({}/{})",
-                state.search_current + 1,
-                state.search_matches.len()
-            )
+            format!(" ({}/{count})", state.search_current + 1)
         }
     } else {
         String::new()

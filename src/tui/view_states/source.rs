@@ -379,8 +379,7 @@ fn handle_panel_search(
     match key.code {
         KeyCode::Esc => {
             panel.stop_search();
-            panel.search_query.clear();
-            panel.search_matches.clear();
+            panel.clear_search();
             EventResult::Consumed
         }
         KeyCode::Enter => {

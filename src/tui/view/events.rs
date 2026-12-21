@@ -28,7 +28,7 @@ fn source_enter_action(app: &ViewApp) -> Option<SourceEnterAction> {
                 .cached_flat_items
                 .get(app.source_state.selected)?;
             // Try cross-tab link first (works for both leaf refs AND expandable components)
-            if let Some(link) = resolve_source_reference(item, &app.sbom) {
+            if let Some(link) = resolve_source_reference(item, &app.source_state, &app.sbom) {
                 // For expandable items that resolve (component/vuln objects), navigate
                 // For leaf refs, navigate
                 return Some(SourceEnterAction::Link(link));
@@ -52,7 +52,8 @@ fn source_enter_action(app: &ViewApp) -> Option<SourceEnterAction> {
                 .cached_flat_items
                 .iter()
                 .find(|i| i.node_id == *node_id)?;
-            resolve_source_reference(item, &app.sbom).map(SourceEnterAction::Link)
+            resolve_source_reference(item, &app.source_state, &app.sbom)
+                .map(SourceEnterAction::Link)
         }
     }
 }
@@ -131,8 +132,7 @@ pub fn handle_key_event(app: &mut ViewApp, key: KeyEvent) {
         match key.code {
             KeyCode::Esc => {
                 app.source_state.stop_search();
-                app.source_state.search_query.clear();
-                app.source_state.search_matches.clear();
+                app.source_state.clear_search();
             }
             KeyCode::Enter => {
                 app.source_state.stop_search();
@@ -1201,6 +1201,19 @@ pub fn handle_mouse_event(app: &mut ViewApp, mouse: event::MouseEvent) {
                 return;
             }
 
+            // The Source list is read through the rows its last frame
+            // drew: its first row is not at a fixed place (a path line may
+            // come first) and the text view does not always draw from the
+            // scroll position on. The click selects the row under the
+            // pointer and gives the list the focus.
+            if app.active_tab == ViewTab::Source {
+                if let Some(row) = crate::tui::shared::source::row_at(&app.source_state, x, y) {
+                    app.source_state.select_row(row);
+                    app.focus_panel = FocusPanel::Left;
+                }
+                return;
+            }
+
             // Map the click to a list-item selection using the tab's *actual* list
             // origin. Tabs with a variable origin or non-render-exact scroll offset
             // return None and are left as no-ops — a no-op is safer than selecting the
@@ -1263,7 +1276,8 @@ fn handle_tab_click(app: &mut ViewApp, x: u16) {
 ///
 /// Content starts at row 5 (header `Length(2)` + tabs `Length(3)`, see `view/ui.rs`);
 /// each value below adds that tab's fixed chrome (verified against the `view_*`
-/// render snapshots). Gated tabs: Source (origin varies with the breadcrumb row),
+/// render snapshots). Source is handled before this (through the rows its last
+/// frame drew). Gated tabs:
 /// Quality (line-scrolled `Paragraph`, no 1:1 row→item), Vulnerabilities/Compliance
 /// and the crypto/AI list tabs (offset not persisted render-exact / flat-filter index
 /// mismatch) — tracked as follow-ups; a no-op beats selecting the wrong row.
