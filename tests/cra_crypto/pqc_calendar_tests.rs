@@ -681,6 +681,10 @@ const UNDATED_CNSA2: &[(&str, &str)] = &[
     ("SBOM-CNSA2-ALG-006", "crypto/algorithm/ed25519"),
     ("SBOM-CNSA2-ALG-006", "crypto/algorithm/rsa-1024"),
     ("SBOM-CNSA2-ALG-006", "crypto/algorithm/rsa-2048"),
+    // A symmetric key below 256 bits is no AES-256 key, under CNSA 1.0
+    // as under CNSA 2.0.
+    ("SBOM-CNSA2-KEY-001", "crypto/key/hmac-key-112"),
+    ("SBOM-CNSA2-KEY-001", "crypto/key/legacy-key-64"),
     // The suite name's ECDHE and ECDSA name no curve, so they cannot be
     // shown to be CNSA 1.0; its groups and signature schemes can.
     ("SBOM-CNSA2-PROTO-002", "crypto/protocol/tls12"),
@@ -762,10 +766,10 @@ fn every_deadline_mode_finding_names_its_deadline_and_source() {
 /// The severity readiness mode gives a finding no schedule dates: an Error,
 /// but for the missing-quantum-level Warning.
 fn readiness_severity(v: &Violation) -> Sev {
-    if v.rule_id == "SBOM-PQC-012" {
-        Sev::Warning
-    } else {
-        Sev::Error
+    match v.rule_id {
+        // SBOM-CNSA2-KEY-001 is new in 0.5.0, so it warns.
+        "SBOM-PQC-012" | "SBOM-CNSA2-KEY-001" => Sev::Warning,
+        _ => Sev::Error,
     }
 }
 

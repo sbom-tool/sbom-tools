@@ -367,8 +367,8 @@
       </cryptoProperties>
     </component>
     <component type="cryptographic-asset" bom-ref="crypto/key/deactivated-rsa">
-      <name>rsa-2048-retired-key</name>
-      <description>Previously used RSA-2048 key, now deactivated as part of PQC migration</description>
+      <name>rsa-3072-retired-key</name>
+      <description>Previously used RSA-3072 key, now deactivated as part of PQC migration</description>
       <cryptoProperties>
         <assetType>related-crypto-material</assetType>
         <relatedCryptoMaterialProperties>
@@ -379,7 +379,7 @@
           <creationDate>2020-01-01T00:00:00Z</creationDate>
           <activationDate>2020-01-01T00:00:00Z</activationDate>
           <updateDate>2026-03-01T00:00:00Z</updateDate>
-          <size>2048</size>
+          <size>3072</size>
         </relatedCryptoMaterialProperties>
       </cryptoProperties>
     </component>

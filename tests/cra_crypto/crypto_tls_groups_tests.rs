@@ -614,6 +614,10 @@ const CNSA_UNKNOWN: (&str, ViolationSeverity) =
 const PQC_PROTO_002: (&str, ViolationSeverity) = ("SBOM-PQC-PROTO-002", ViolationSeverity::Error);
 const PQC_UNKNOWN: (&str, ViolationSeverity) =
     ("SBOM-PQC-PROTO-UNKNOWN", ViolationSeverity::Warning);
+/// TLS 1.3 that offers no group names no key exchange: a Warning in both.
+const CNSA_NO_KEY_EXCHANGE: (&str, ViolationSeverity) =
+    ("SBOM-CNSA2-PROTO-UNKNOWN", ViolationSeverity::Warning);
+const PQC_NO_KEY_EXCHANGE: (&str, ViolationSeverity) = PQC_UNKNOWN;
 
 /// Every offered group and signature scheme is judged on its own, under
 /// PROTO-002: classical ones fail both profiles; CNSA 2.0 approves only
@@ -624,7 +628,8 @@ const PQC_UNKNOWN: (&str, ViolationSeverity) =
 /// approved ones fails. An entry the registry does not identify, and an
 /// obsolete Kyber draft group, cannot be verified. A GREASE value is
 /// skipped: no peer negotiates it. An alias ("P-256", "ML-KEM-1024") is
-/// judged as the entry it names.
+/// judged as the entry it names. A suite that offers no group names no key
+/// exchange, which both profiles warn of.
 #[test]
 fn offered_tls_groups_and_signature_schemes_are_judged_one_by_one() {
     type Case<'a> = (
@@ -634,7 +639,7 @@ fn offered_tls_groups_and_signature_schemes_are_judged_one_by_one() {
         &'a [(&'a str, ViolationSeverity)],
     );
     let cases: &[Case] = &[
-        (&[], &[], &[], &[]),
+        (&[], &[], &[CNSA_NO_KEY_EXCHANGE], &[PQC_NO_KEY_EXCHANGE]),
         (
             &["x25519", "secp256r1"],
             &[],
@@ -657,34 +662,59 @@ fn offered_tls_groups_and_signature_schemes_are_judged_one_by_one() {
             &[CNSA_PROTO_002],
             &[PQC_PROTO_002],
         ),
-        (&[], &["mldsa87"], &[], &[]),
-        (&[], &["mldsa65"], &[CNSA_PROTO_002], &[]),
-        (&[], &["mldsa44"], &[CNSA_PROTO_002], &[]),
-        (&[], &["slhdsa_sha2_128s"], &[CNSA_PROTO_002], &[]),
+        (
+            &[],
+            &["mldsa87"],
+            &[CNSA_NO_KEY_EXCHANGE],
+            &[PQC_NO_KEY_EXCHANGE],
+        ),
+        (
+            &[],
+            &["mldsa65"],
+            &[CNSA_PROTO_002, CNSA_NO_KEY_EXCHANGE],
+            &[PQC_NO_KEY_EXCHANGE],
+        ),
+        (
+            &[],
+            &["mldsa44"],
+            &[CNSA_PROTO_002, CNSA_NO_KEY_EXCHANGE],
+            &[PQC_NO_KEY_EXCHANGE],
+        ),
+        (
+            &[],
+            &["slhdsa_sha2_128s"],
+            &[CNSA_PROTO_002, CNSA_NO_KEY_EXCHANGE],
+            &[PQC_NO_KEY_EXCHANGE],
+        ),
         (
             &[],
             &["ecdsa_secp384r1_sha384"],
-            &[CNSA_PROTO_002],
-            &[PQC_PROTO_002],
+            &[CNSA_PROTO_002, CNSA_NO_KEY_EXCHANGE],
+            &[PQC_PROTO_002, PQC_NO_KEY_EXCHANGE],
         ),
         (
             &[],
             &["rsa_pss_rsae_sha256"],
-            &[CNSA_PROTO_002],
-            &[PQC_PROTO_002],
+            &[CNSA_PROTO_002, CNSA_NO_KEY_EXCHANGE],
+            &[PQC_PROTO_002, PQC_NO_KEY_EXCHANGE],
         ),
-        (&[], &["ed25519"], &[CNSA_PROTO_002], &[PQC_PROTO_002]),
+        (
+            &[],
+            &["ed25519"],
+            &[CNSA_PROTO_002, CNSA_NO_KEY_EXCHANGE],
+            &[PQC_PROTO_002, PQC_NO_KEY_EXCHANGE],
+        ),
         (
             &[],
             &["rsa_pkcs1_sha1"],
-            &[CNSA_PROTO_002],
-            &[PQC_PROTO_002],
+            &[CNSA_PROTO_002, CNSA_NO_KEY_EXCHANGE],
+            &[PQC_PROTO_002, PQC_NO_KEY_EXCHANGE],
         ),
         (
             &[],
             &["mldsa87", "ed25519"],
-            &[CNSA_PROTO_002],
-            &[PQC_PROTO_002],
+            &[CNSA_PROTO_002, CNSA_NO_KEY_EXCHANGE],
+            &[PQC_PROTO_002, PQC_NO_KEY_EXCHANGE],
         ),
         (
             &["x25519"],
@@ -720,7 +750,12 @@ fn offered_tls_groups_and_signature_schemes_are_judged_one_by_one() {
         (&["25498"], &[], &[CNSA_UNKNOWN], &[PQC_UNKNOWN]),
         (&["acme-group"], &[], &[CNSA_UNKNOWN], &[PQC_UNKNOWN]),
         // GREASE values are skipped, never judged nor unverifiable.
-        (&["0x0A0A"], &["0x1A1A"], &[], &[]),
+        (
+            &["0x0A0A"],
+            &["0x1A1A"],
+            &[CNSA_NO_KEY_EXCHANGE],
+            &[PQC_NO_KEY_EXCHANGE],
+        ),
         (
             &["0x0A0A", "MLKEM1024", "64250"],
             &["2570", "mldsa87", "0xFAFA"],
@@ -784,11 +819,10 @@ fn offered_tls_groups_and_signature_schemes_are_judged_one_by_one() {
             "{label} under CNSA 2.0: {:#?}",
             findings(&cnsa)
         );
-        assert_eq!(
-            cnsa.is_compliant,
-            cnsa_rules.is_empty(),
-            "{label} under CNSA 2.0"
-        );
+        let cnsa_fails = cnsa_rules
+            .iter()
+            .any(|(_, s)| *s == ViolationSeverity::Error);
+        assert_eq!(cnsa.is_compliant, !cnsa_fails, "{label} under CNSA 2.0");
         let pqc = checker(ComplianceLevel::NistPqc).check(&sbom);
         assert_eq!(
             protocol_rules(&pqc),

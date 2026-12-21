@@ -4,36 +4,40 @@ source: tests/compliance_snapshots.rs
 fixture: cyclonedx/cbom-cnsa2-violations.cdx.json
 --pqc-mode deadline
 
-[pqc @ 2026-10-12] compliant · E0 W1 I5 P4
+[pqc @ 2026-10-12] compliant · E0 W1 I6 P4
   I SBOM-PQC-001  crypto/algorithm/ecdh-p256  2030-12-31 NIST IR 8547 Table 4
   I SBOM-PQC-001  crypto/algorithm/ecdsa-p256  2030-12-31 NIST IR 8547 Table 2
   I SBOM-PQC-001  crypto/algorithm/rsa-2048  2030-12-31 NIST IR 8547 Table 4
   I SBOM-PQC-CERT-001  crypto/certificate/rsa-signed  2030-12-31 NIST IR 8547 Table 2
+  I SBOM-PQC-CERT-002  crypto/certificate/rsa-signed  2030-12-31 NIST IR 8547 Table 4
   I SBOM-PQC-PROTO-002  crypto/protocol/tls12-legacy  2030-12-31 NIST IR 8547 Table 4
   W SBOM-PQC-013  crypto/algorithm/ml-dsa-44  undated
-[pqc @ 2031-06-01] compliant · E0 W6 I0 P4
+[pqc @ 2031-06-01] compliant · E0 W7 I0 P4
   W SBOM-PQC-001  crypto/algorithm/ecdh-p256  2035-12-31 NIST IR 8547 Table 4
   W SBOM-PQC-001  crypto/algorithm/ecdsa-p256  2035-12-31 NIST IR 8547 Table 2
   W SBOM-PQC-001  crypto/algorithm/rsa-2048  2035-12-31 NIST IR 8547 Table 4
   W SBOM-PQC-013  crypto/algorithm/ml-dsa-44  undated
   W SBOM-PQC-CERT-001  crypto/certificate/rsa-signed  2035-12-31 NIST IR 8547 Table 2
+  W SBOM-PQC-CERT-002  crypto/certificate/rsa-signed  2035-12-31 NIST IR 8547 Table 4
   W SBOM-PQC-PROTO-002  crypto/protocol/tls12-legacy  2035-12-31 NIST IR 8547 Table 4
-[pqc @ 2036-06-01] NON-COMPLIANT · E5 W1 I0 P4
+[pqc @ 2036-06-01] NON-COMPLIANT · E5 W2 I0 P4
   E SBOM-PQC-001  crypto/algorithm/ecdh-p256  2035-12-31 NIST IR 8547 Table 4
   E SBOM-PQC-001  crypto/algorithm/ecdsa-p256  2035-12-31 NIST IR 8547 Table 2
   E SBOM-PQC-001  crypto/algorithm/rsa-2048  2035-12-31 NIST IR 8547 Table 4
   E SBOM-PQC-CERT-001  crypto/certificate/rsa-signed  2035-12-31 NIST IR 8547 Table 2
   E SBOM-PQC-PROTO-002  crypto/protocol/tls12-legacy  2035-12-31 NIST IR 8547 Table 4
   W SBOM-PQC-013  crypto/algorithm/ml-dsa-44  undated
-[pqc --pqc-profile federal @ 2026-10-12] compliant · E0 W7 I0 P4
+  W SBOM-PQC-CERT-002  crypto/certificate/rsa-signed  2035-12-31 NIST IR 8547 Table 4
+[pqc --pqc-profile federal @ 2026-10-12] compliant · E0 W8 I0 P4
   W SBOM-PQC-001  crypto/algorithm/ecdh-p256  2030-12-31 EO 14412 §4(b)(ii), OMB M-26-15
   W SBOM-PQC-001  crypto/algorithm/ecdsa-p256  2031-12-31 EO 14412 §4(b)(iii), OMB M-26-15
   W SBOM-PQC-001  crypto/algorithm/rsa-2048  2030-12-31 EO 14412 §4(b)(ii), OMB M-26-15
   W SBOM-PQC-013  crypto/algorithm/ml-dsa-44  undated
   W SBOM-PQC-CERT-001  crypto/certificate/rsa-signed  2031-12-31 EO 14412 §4(b)(iii), OMB M-26-15
+  W SBOM-PQC-CERT-002  crypto/certificate/rsa-signed  2030-12-31 EO 14412 §4(b)(ii), OMB M-26-15
   W SBOM-PQC-PROTO-002  crypto/protocol/tls12-legacy  2030-12-31 EO 14412 §4(b)(ii), OMB M-26-15
   W SBOM-PQC-PROTO-003  crypto/protocol/tls12-legacy  2030-01-02 EO 14306, OMB M-26-15
-[pqc --pqc-profile federal @ 2031-06-01] NON-COMPLIANT · E4 W3 I0 P4
+[pqc --pqc-profile federal @ 2031-06-01] NON-COMPLIANT · E4 W4 I0 P4
   E SBOM-PQC-001  crypto/algorithm/ecdh-p256  2030-12-31 EO 14412 §4(b)(ii), OMB M-26-15
   E SBOM-PQC-001  crypto/algorithm/rsa-2048  2030-12-31 EO 14412 §4(b)(ii), OMB M-26-15
   E SBOM-PQC-PROTO-002  crypto/protocol/tls12-legacy  2030-12-31 EO 14412 §4(b)(ii), OMB M-26-15
@@ -41,7 +45,8 @@ fixture: cyclonedx/cbom-cnsa2-violations.cdx.json
   W SBOM-PQC-001  crypto/algorithm/ecdsa-p256  2031-12-31 EO 14412 §4(b)(iii), OMB M-26-15
   W SBOM-PQC-013  crypto/algorithm/ml-dsa-44  undated
   W SBOM-PQC-CERT-001  crypto/certificate/rsa-signed  2031-12-31 EO 14412 §4(b)(iii), OMB M-26-15
-[pqc --pqc-profile federal @ 2036-06-01] NON-COMPLIANT · E6 W1 I0 P4
+  W SBOM-PQC-CERT-002  crypto/certificate/rsa-signed  2030-12-31 EO 14412 §4(b)(ii), OMB M-26-15
+[pqc --pqc-profile federal @ 2036-06-01] NON-COMPLIANT · E6 W2 I0 P4
   E SBOM-PQC-001  crypto/algorithm/ecdh-p256  2030-12-31 EO 14412 §4(b)(ii), OMB M-26-15
   E SBOM-PQC-001  crypto/algorithm/ecdsa-p256  2031-12-31 EO 14412 §4(b)(iii), OMB M-26-15
   E SBOM-PQC-001  crypto/algorithm/rsa-2048  2030-12-31 EO 14412 §4(b)(ii), OMB M-26-15
@@ -49,7 +54,8 @@ fixture: cyclonedx/cbom-cnsa2-violations.cdx.json
   E SBOM-PQC-PROTO-002  crypto/protocol/tls12-legacy  2030-12-31 EO 14412 §4(b)(ii), OMB M-26-15
   E SBOM-PQC-PROTO-003  crypto/protocol/tls12-legacy  2030-01-02 EO 14306, OMB M-26-15
   W SBOM-PQC-013  crypto/algorithm/ml-dsa-44  undated
-[cnsa2 @ 2026-10-12] NON-COMPLIANT · E12 W2 I0 P0
+  W SBOM-PQC-CERT-002  crypto/certificate/rsa-signed  2030-12-31 EO 14412 §4(b)(ii), OMB M-26-15
+[cnsa2 @ 2026-10-12] NON-COMPLIANT · E12 W3 I0 P0
   E SBOM-CNSA2-ALG-001  crypto/algorithm/aes-128-gcm  undated
   E SBOM-CNSA2-ALG-001  crypto/algorithm/aes-192-cbc  undated
   E SBOM-CNSA2-ALG-002  crypto/algorithm/sha-256  undated
@@ -63,8 +69,9 @@ fixture: cyclonedx/cbom-cnsa2-violations.cdx.json
   E SBOM-CNSA2-CERT-001  crypto/certificate/rsa-signed  undated
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls12-legacy  undated
   W SBOM-CNSA2-ALG-007  crypto/algorithm/ml-dsa-44  undated
+  W SBOM-CNSA2-CERT-002  crypto/certificate/rsa-signed  undated
   W SBOM-CNSA2-PROTO-001  crypto/protocol/tls12-legacy  2030-12-31 CNSA 2.0 timeline: strictest category
-[cnsa2 @ 2031-06-01] NON-COMPLIANT · E13 W1 I0 P0
+[cnsa2 @ 2031-06-01] NON-COMPLIANT · E13 W2 I0 P0
   E SBOM-CNSA2-ALG-001  crypto/algorithm/aes-128-gcm  undated
   E SBOM-CNSA2-ALG-001  crypto/algorithm/aes-192-cbc  undated
   E SBOM-CNSA2-ALG-002  crypto/algorithm/sha-256  undated
@@ -79,7 +86,8 @@ fixture: cyclonedx/cbom-cnsa2-violations.cdx.json
   E SBOM-CNSA2-PROTO-001  crypto/protocol/tls12-legacy  2030-12-31 CNSA 2.0 timeline: strictest category
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls12-legacy  undated
   W SBOM-CNSA2-ALG-007  crypto/algorithm/ml-dsa-44  undated
-[cnsa2 @ 2036-06-01] NON-COMPLIANT · E13 W1 I0 P0
+  W SBOM-CNSA2-CERT-002  crypto/certificate/rsa-signed  undated
+[cnsa2 @ 2036-06-01] NON-COMPLIANT · E13 W2 I0 P0
   E SBOM-CNSA2-ALG-001  crypto/algorithm/aes-128-gcm  undated
   E SBOM-CNSA2-ALG-001  crypto/algorithm/aes-192-cbc  undated
   E SBOM-CNSA2-ALG-002  crypto/algorithm/sha-256  undated
@@ -94,7 +102,8 @@ fixture: cyclonedx/cbom-cnsa2-violations.cdx.json
   E SBOM-CNSA2-PROTO-001  crypto/protocol/tls12-legacy  2030-12-31 CNSA 2.0 timeline: strictest category
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls12-legacy  undated
   W SBOM-CNSA2-ALG-007  crypto/algorithm/ml-dsa-44  undated
-[cnsa2 --cnsa-category niche @ 2026-10-12] NON-COMPLIANT · E12 W1 I1 P0
+  W SBOM-CNSA2-CERT-002  crypto/certificate/rsa-signed  undated
+[cnsa2 --cnsa-category niche @ 2026-10-12] NON-COMPLIANT · E12 W2 I1 P0
   E SBOM-CNSA2-ALG-001  crypto/algorithm/aes-128-gcm  undated
   E SBOM-CNSA2-ALG-001  crypto/algorithm/aes-192-cbc  undated
   E SBOM-CNSA2-ALG-002  crypto/algorithm/sha-256  undated
@@ -109,7 +118,8 @@ fixture: cyclonedx/cbom-cnsa2-violations.cdx.json
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls12-legacy  undated
   I SBOM-CNSA2-PROTO-001  crypto/protocol/tls12-legacy  2030-12-31 CNSA 2.0 timeline: niche equipment
   W SBOM-CNSA2-ALG-007  crypto/algorithm/ml-dsa-44  undated
-[cnsa2 --cnsa-category niche @ 2031-06-01] NON-COMPLIANT · E12 W2 I0 P0
+  W SBOM-CNSA2-CERT-002  crypto/certificate/rsa-signed  undated
+[cnsa2 --cnsa-category niche @ 2031-06-01] NON-COMPLIANT · E12 W3 I0 P0
   E SBOM-CNSA2-ALG-001  crypto/algorithm/aes-128-gcm  undated
   E SBOM-CNSA2-ALG-001  crypto/algorithm/aes-192-cbc  undated
   E SBOM-CNSA2-ALG-002  crypto/algorithm/sha-256  undated
@@ -123,8 +133,9 @@ fixture: cyclonedx/cbom-cnsa2-violations.cdx.json
   E SBOM-CNSA2-CERT-001  crypto/certificate/rsa-signed  undated
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls12-legacy  undated
   W SBOM-CNSA2-ALG-007  crypto/algorithm/ml-dsa-44  undated
+  W SBOM-CNSA2-CERT-002  crypto/certificate/rsa-signed  undated
   W SBOM-CNSA2-PROTO-001  crypto/protocol/tls12-legacy  2033-12-31 CNSA 2.0 timeline: niche equipment
-[cnsa2 --cnsa-category niche @ 2036-06-01] NON-COMPLIANT · E13 W1 I0 P0
+[cnsa2 --cnsa-category niche @ 2036-06-01] NON-COMPLIANT · E13 W2 I0 P0
   E SBOM-CNSA2-ALG-001  crypto/algorithm/aes-128-gcm  undated
   E SBOM-CNSA2-ALG-001  crypto/algorithm/aes-192-cbc  undated
   E SBOM-CNSA2-ALG-002  crypto/algorithm/sha-256  undated
@@ -139,3 +150,4 @@ fixture: cyclonedx/cbom-cnsa2-violations.cdx.json
   E SBOM-CNSA2-PROTO-001  crypto/protocol/tls12-legacy  2033-12-31 CNSA 2.0 timeline: niche equipment
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls12-legacy  undated
   W SBOM-CNSA2-ALG-007  crypto/algorithm/ml-dsa-44  undated
+  W SBOM-CNSA2-CERT-002  crypto/certificate/rsa-signed  undated

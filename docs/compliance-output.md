@@ -317,6 +317,13 @@ A year is read as its last day: "by 2030" and "after 2030" both turn on
 2030-12-31. A certificate is judged on the later of the evaluation date and
 its `notValidAfter`, since it keeps its signature until it expires.
 
+The key a certificate certifies and the algorithm a key names follow the
+schedule of that algorithm, with its deadline, up to a warning
+(`SBOM-PQC-CERT-002`, `SBOM-PQC-KEY-002`, `SBOM-CNSA2-CERT-002`,
+`SBOM-CNSA2-KEY-001`). These rules are new in 0.5.0 and report no error in
+either mode unless `--rule` raises them; see
+[Certificates, keys and TLS 1.3 in a CBOM](#certificates-keys-and-tls-13-in-a-cbom).
+
 A finding no schedule dates keeps its readiness severity, carries no
 deadline, and says why in its message: an algorithm already disallowed with
 no transition (MD5, DES, RSA below 2048 bits, SHA-1 signatures), one IR 8547
@@ -330,8 +337,9 @@ that contradicts the algorithm (`SBOM-CNSA2-ALG-007`, `SBOM-PQC-013`),
 fields that name different algorithms (`SBOM-CNSA2-ALG-CONFLICT`,
 `SBOM-PQC-ALG-CONFLICT`), a parameter set its standard does not define
 (`SBOM-PQC-ALG-PARAM`), a post-quantum algorithm that is not a NIST
-standard as named (`SBOM-PQC-ALG-DRAFT`), and AES in ECB mode under
-`cnsa2` (`SBOM-CNSA2-ALG-009`).
+standard as named (`SBOM-PQC-ALG-DRAFT`), AES in ECB mode under
+`cnsa2` (`SBOM-CNSA2-ALG-009`), and a key whose size contradicts the
+algorithm it names (`SBOM-CNSA2-KEY-001`, `SBOM-PQC-KEY-002`).
 `--pqc-profile` and `--cnsa-category` need `--pqc-mode deadline`; without
 it either is a usage error (exit `3`). Like the other
 [inputs of a run](#inputs-of-a-run), the three flags are taken by every
@@ -646,7 +654,10 @@ one finding per item on a subject sets `finding_detail` to the item:
 |---|---|---|
 | `SBOM-CRA-VULN-METADATA`, `SBOM-CRA-VULN-METADATA-REMEDIATION` | vulnerability of a component | the vulnerability id |
 | `SBOM-CNSA2-PROTO-002`, `SBOM-PQC-PROTO-002` | cipher suite of a protocol, the TLS groups and the signature schemes it offers, plus the protocol's IKEv2 transforms and its crypto references | the suite's name, else its IANA identifiers, else its algorithm refs; that detail plus `/tls-groups` or `/tls-signature-schemes`; `ikev2-transforms`; `crypto-refs` |
-| `SBOM-CNSA2-CERT-001`, `SBOM-CNSA2-CERT-UNKNOWN`, `SBOM-PQC-CERT-001`, `SBOM-PQC-CERT-UNKNOWN` | signature-algorithm candidate of a certificate | the candidate's bom-ref |
+| `SBOM-CNSA2-CERT-001`, `SBOM-CNSA2-CERT-UNKNOWN`, `SBOM-PQC-CERT-001`, `SBOM-PQC-CERT-UNKNOWN` | signature-algorithm candidate of a certificate | the candidate's bom-ref; none on the finding for a certificate that names no signature algorithm |
+| `SBOM-CNSA2-CERT-002`, `SBOM-PQC-CERT-002` | certificate, for the key it certifies | the `subjectPublicKeyRef` |
+| `SBOM-CNSA2-KEY-001`, `SBOM-PQC-KEY-002`, `SBOM-CNSA2-KEY-UNKNOWN`, `SBOM-PQC-KEY-UNKNOWN` | key, for the algorithm it names | the `algorithmRef`; none on the finding about the key's size |
+| `SBOM-CNSA2-PROTO-UNKNOWN`, `SBOM-PQC-PROTO-UNKNOWN` | protocol | `tls13-key-exchange` on the finding for TLS 1.3 that names no key exchange; none otherwise |
 | `SBOM-CRA-ANNEX-I-CONTROLS` | sidecar control claimed without evidence | the control id |
 | `SBOM-CRA-ART-13-16-EMAIL` | invalid manufacturer email | the address |
 
@@ -730,6 +741,56 @@ timestamp check now quotes it: "SBOM has an unparseable creation timestamp
 longer than 64 characters is cut. `convert --to normalized` keeps it as
 `document.created_unparsed`, and `-o json` and OSCAL say it for every
 standard in `subject.timestamp_unparsed` (see [Subject](#subject)).
+
+## Certificates, keys and TLS 1.3 in a CBOM
+
+`cnsa2` and `pqc` judge more of a CBOM than its algorithm assets. Three
+kinds of evidence used to pass without being read; each is now reported, as
+a warning at most, so a CBOM that passed a gate still passes it. To gate on
+one of them, raise it: `--rule SBOM-PQC-CERT-002=error`.
+
+**The key a certificate certifies.** A certificate signed with ML-DSA that
+certifies an RSA key still puts a quantum-vulnerable key to use. The
+certificate's `subjectPublicKeyRef` is followed to the key and from there
+to the key's `algorithmRef` (or read as an algorithm asset or a name), and
+that algorithm is judged as the signature algorithm is:
+`SBOM-CNSA2-CERT-002` against the CNSA 2.0 allowlist, `SBOM-PQC-CERT-002`
+for a broken or quantum-vulnerable algorithm. A reference that cannot be
+resolved or classified is reported under the same rule. A certificate with
+no `subjectPublicKeyRef` is not reported for it.
+
+**A certificate that names no signature algorithm.** No
+`signatureAlgorithmRef` and no related algorithm asset: `-CERT-UNKNOWN`, as
+a warning under both standards.
+
+**Key material.** A key (`public-key`, `private-key`, `key-pair`,
+`symmetric-key`, `secret-key`) is judged by what it states of itself:
+
+| What the key states | `cnsa2` | `pqc` |
+|---|---|---|
+| A size that contradicts the RSA, DH, DSA or AES algorithm its `algorithmRef` names (a 2048-bit key of RSA-3072) | `SBOM-CNSA2-KEY-001` | `SBOM-PQC-KEY-002` |
+| An `algorithmRef` that names an algorithm the standard does not accept, by name and not as an algorithm asset of the inventory | `SBOM-CNSA2-KEY-001` | `SBOM-PQC-KEY-002` |
+| An `algorithmRef` that cannot be resolved or classified | `SBOM-CNSA2-KEY-UNKNOWN` | `SBOM-PQC-KEY-UNKNOWN` |
+| A symmetric key below 256 bits that names no algorithm, or names AES without a key size | `SBOM-CNSA2-KEY-001` | `SBOM-PQC-KEY-001` below 128 bits, as before |
+
+An algorithm that is an asset of the inventory is judged as that asset, so
+its keys are not reported a second time. A key that names an approved
+algorithm other than AES, an HMAC key for example, is not judged by its
+size under `cnsa2`: the suite states no key size for it. A key with no
+`algorithmRef` is not judged by algorithm, since a CBOM may tie a key to
+its algorithm through `dependencies` instead. The state of a key
+(`deactivated`, `destroyed`, `compromised`) is not read by these rules; the
+`cbom` quality profile counts compromised keys and expired certificates.
+
+**The key exchange of TLS 1.3.** A TLS 1.3 cipher suite names the AEAD
+cipher and the hash only (RFC 8446 §B.4), so `TLS_AES_256_GCM_SHA384` says
+nothing of how keys are established, which is the part a quantum computer
+breaks. A TLS 1.3 or DTLS 1.3 protocol whose suites offer no group
+(`tlsGroups`, CycloneDX 1.7) and that references or names no
+key-establishment algorithm gets `SBOM-CNSA2-PROTO-UNKNOWN` or
+`SBOM-PQC-PROTO-UNKNOWN` as a warning, with the `finding_detail`
+`tls13-key-exchange`. TLS 1.2 is not reported: its suites name the key
+exchange.
 
 ## Compatibility
 
