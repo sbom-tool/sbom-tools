@@ -121,7 +121,7 @@ Requires Rust 1.95+ (rolling ~6-month MSRV policy; see [CONTRIBUTING.md](CONTRIB
 # Release build (includes vulnerability enrichment by default)
 cargo build --release
 
-# Without enrichment (lightweight CLI binary; `--no-default-features` alone builds the library only)
+# Without enrichment (lightweight CLI binary, no network code; `--no-default-features` alone builds the library only)
 cargo build --release --no-default-features --features cli
 ```
 

@@ -1815,7 +1815,7 @@ mod unified_entries_tests {
                 },
             )
             .collect();
-        entries.sort_by(|a, b| unified_sort_key(a).cmp(&unified_sort_key(b)));
+        entries.sort_by_key(unified_sort_key);
         self::rows(&entries)
     }
 

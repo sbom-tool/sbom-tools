@@ -4,9 +4,9 @@
 //! license, ecosystem, supplier, or vulnerability ID.
 
 use crate::config::QueryConfig;
-#[cfg(feature = "enrichment")]
-use crate::model::NormalizedSbom;
-use crate::model::{Component, ComponentType, CryptoAssetType, NormalizedSbomIndex};
+use crate::model::{
+    Component, ComponentType, CryptoAssetType, NormalizedSbom, NormalizedSbomIndex,
+};
 use crate::pipeline::{OutputTarget, auto_detect_format, exit_codes, write_output};
 use crate::reports::ReportFormat;
 use crate::reports::escape::{sanitize_csv_field, sanitize_line};

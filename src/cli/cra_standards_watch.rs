@@ -218,6 +218,7 @@ pub struct OnlineProbe {
 }
 
 /// The status of an entry that was not requested because offline mode is on.
+#[cfg(feature = "enrichment")]
 const OFFLINE_NOT_PROBED: &str = "offline: not probed";
 
 /// Fire HEAD requests at each catalogue URL with the supplied timeout.
