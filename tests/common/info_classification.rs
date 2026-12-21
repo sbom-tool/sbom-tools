@@ -266,7 +266,7 @@ pub const INFO_FINDINGS: &[(&str, &str)] = &[
     ),
     (
         "SBOM-BSIAI-SEC-EXPLOITABILITY",
-        "gap: no exploitability reference declared (no SBOM field carries one)",
+        "gap: AI components declare no vulnerability or security/advisory exploitability reference",
     ),
 ];
 

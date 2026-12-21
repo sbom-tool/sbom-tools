@@ -69,17 +69,87 @@ pub struct MlRegression {
 
 /// Whether a higher value of the named ML metric is better (`Some(true)`),
 /// worse (`Some(false)`), or unknown (`None`). Slice-qualified names
-/// ("accuracy@validation") key on the base metric. Shared by the CLI
-/// regression gate and the TUI so their notions of "regressed" cannot drift.
+/// (`"accuracy@validation"`) key on the base metric, matched case-insensitively.
+/// Shared by `DiffEngine`, the CLI regression gate, and the TUI so their
+/// notions of "regressed" cannot drift.
 #[must_use]
 pub fn ml_metric_higher_is_better(metric: &str) -> Option<bool> {
-    let metric = metric.split('@').next().unwrap_or(metric);
-    match metric {
-        "accuracy" | "f1" | "f1_score" | "precision" | "recall" | "auc" | "roc_auc" | "bleu"
-        | "rouge" => Some(true),
-        "loss" | "error" | "error_rate" | "perplexity" | "latency" | "latency_ms" => Some(false),
+    let base = metric.split('@').next().unwrap_or(metric).trim();
+    match base.to_ascii_lowercase().as_str() {
+        "accuracy" | "acc" | "f1" | "f1_score" | "f1-score" | "precision" | "recall" | "auc"
+        | "roc_auc" | "roc-auc" | "pr_auc" | "pr-auc" | "bleu" | "rouge" | "rouge1" | "rouge2"
+        | "rougel" | "rouge-1" | "rouge-2" | "rouge-l" | "rouge_1" | "rouge_2" | "rouge_l"
+        | "map" | "ndcg" | "r2" | "r2_score" | "r2-score" | "pass@1" | "pass@k" | "mmlu"
+        | "exact_match" | "exact-match" | "em" | "throughput" | "tokens_per_sec" => Some(true),
+        "loss"
+        | "error"
+        | "error_rate"
+        | "error-rate"
+        | "perplexity"
+        | "ppl"
+        | "latency"
+        | "latency_ms"
+        | "latency-ms"
+        | "mae"
+        | "rmse"
+        | "mse"
+        | "wer"
+        | "cer"
+        | "ece"
+        | "brier"
+        | "brier_score"
+        | "false_positive_rate"
+        | "fpr" => Some(false),
         _ => None,
     }
+}
+
+/// Parse a numeric ML metric value, tolerating common unit suffixes (`%`, `ms`,
+/// `s`, `tok/s`, `tokens/s`) and rejecting non-finite values (`NaN`, `inf`).
+#[must_use]
+pub fn parse_ml_metric_value(raw: &str) -> Option<f64> {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let numeric = lower
+        .strip_suffix("tokens/s")
+        .or_else(|| lower.strip_suffix("tok/s"))
+        .or_else(|| lower.strip_suffix("ms"))
+        .or_else(|| lower.strip_suffix('%'))
+        .or_else(|| lower.strip_suffix('s'))
+        .unwrap_or(&lower)
+        .trim();
+    let val = numeric.parse::<f64>().ok()?;
+    val.is_finite().then_some(val)
+}
+
+/// Detect numeric ML performance metric regressions from a `DiffResult`'s
+/// modified components. Populated automatically by `DiffEngine::diff`.
+#[must_use]
+pub fn find_ml_regressions(result: &DiffResult) -> Vec<MlRegression> {
+    result
+        .components
+        .modified
+        .iter()
+        .flat_map(|component| {
+            component.field_changes.iter().filter_map(move |change| {
+                let metric = change.field.strip_prefix("ml_metric:")?;
+                let higher_is_better = ml_metric_higher_is_better(metric)?;
+                let previous_value = parse_ml_metric_value(change.old_value.as_deref()?)?;
+                let new_value = parse_ml_metric_value(change.new_value.as_deref()?)?;
+                let regressed = if higher_is_better {
+                    new_value < previous_value
+                } else {
+                    new_value > previous_value
+                };
+                regressed.then(|| MlRegression {
+                    component: component.name.clone(),
+                    metric: metric.to_string(),
+                    previous_value,
+                    new_value,
+                })
+            })
+        })
+        .collect()
 }
 
 impl DiffResult {
@@ -393,29 +463,59 @@ impl QualityDelta {
         old: &crate::quality::QualityReport,
         new: &crate::quality::QualityReport,
     ) -> Self {
-        let category_deltas: Vec<CategoryDelta> =
-            match (cbom_slot_scores(old), cbom_slot_scores(new)) {
-                (Some(old_slots), Some(new_slots)) => {
-                    crate::quality::CryptographyMetrics::cbom_category_names()
-                        .iter()
-                        .zip(old_slots.iter().zip(new_slots.iter()))
-                        // A slot that is N/A on either side (PQC without
-                        // algorithms) is omitted, like VulnDocs/Lifecycle.
-                        .filter_map(|(name, (old_s, new_s))| match (old_s, new_s) {
-                            (Some(o), Some(n)) => Some(CategoryDelta {
-                                category: (*name).to_string(),
-                                old_score: *o,
-                                new_score: *n,
-                                delta: n - o,
-                            }),
-                            _ => None,
-                        })
-                        .collect()
-                }
-                // Mixed pairs (CBOM vs plain SBOM) keep the generic categories:
-                // per-category deltas need the same scale on both sides.
-                _ => Self::standard_category_deltas(old, new),
-            };
+        let category_deltas: Vec<CategoryDelta> = if let (Some(old_slots), Some(new_slots)) =
+            (cbom_slot_scores(old), cbom_slot_scores(new))
+        {
+            crate::quality::CryptographyMetrics::cbom_category_names()
+                .iter()
+                .zip(old_slots.iter().zip(new_slots.iter()))
+                // A slot that is N/A on either side (PQC without
+                // algorithms) is omitted, like VulnDocs/Lifecycle.
+                .filter_map(|(name, (old_s, new_s))| match (old_s, new_s) {
+                    (Some(o), Some(n)) => Some(CategoryDelta {
+                        category: (*name).to_string(),
+                        old_score: *o,
+                        new_score: *n,
+                        delta: n - o,
+                    }),
+                    _ => None,
+                })
+                .collect()
+        } else if let (Some(old_ai), Some(new_ai)) = (
+            old.ai_readiness_metrics
+                .as_ref()
+                .filter(|m| !m.is_not_applicable()),
+            new.ai_readiness_metrics
+                .as_ref()
+                .filter(|m| !m.is_not_applicable()),
+        ) {
+            // Both sides were scored with the AI-Readiness profile: emit one
+            // CategoryDelta per AI check using per-model pass rates (0..=100),
+            // so `regressions` and `improvements` name the exact checks that moved.
+            let old_by_id: std::collections::HashMap<&str, f32> = old_ai
+                .checks
+                .iter()
+                .map(|c| (c.id.as_str(), ai_check_pass_pct(c)))
+                .collect();
+            new_ai
+                .checks
+                .iter()
+                .map(|new_c| {
+                    let old_score = old_by_id.get(new_c.id.as_str()).copied().unwrap_or(0.0);
+                    let new_score = ai_check_pass_pct(new_c);
+                    CategoryDelta {
+                        category: format!("{}: {}", new_c.id, new_c.name),
+                        old_score,
+                        new_score,
+                        delta: new_score - old_score,
+                    }
+                })
+                .collect()
+        } else {
+            // Standard SBOM pairs (or mixed-profile pairs, which stay on
+            // standard categories when scales differ).
+            Self::standard_category_deltas(old, new)
+        };
 
         let regressions: Vec<String> = category_deltas
             .iter()
@@ -492,6 +592,23 @@ impl QualityDelta {
         }
         category_deltas
     }
+}
+
+/// Pass rate (0.0..=100.0) of a single [`AiCheck`](crate::quality::AiCheck).
+///
+/// Parses the leading `"X/Y components passed"` prefix from `check.detail` so
+/// multi-model AI-BOMs report smooth partial pass-rate deltas (matching the
+/// per-model averaged `overall_score`), falling back to `100.0`/`0.0`.
+fn ai_check_pass_pct(check: &crate::quality::AiCheck) -> f32 {
+    if let Some(detail) = check.detail.as_deref()
+        && let Some(fraction) = detail.split_whitespace().next()
+        && let Some((passed_s, total_s)) = fraction.split_once('/')
+        && let (Ok(passed), Ok(total)) = (passed_s.parse::<u32>(), total_s.parse::<u32>())
+        && total > 0
+    {
+        return (passed as f32 / total as f32) * 100.0;
+    }
+    if check.passed { 100.0 } else { 0.0 }
 }
 
 /// Metrics about the component matching process.
@@ -1941,9 +2058,17 @@ mod quality_delta_tests {
 
 #[cfg(test)]
 mod ml_metric_direction_tests {
-    use super::ml_metric_higher_is_better;
+    use super::{
+        DiffResult, QualityDelta, find_ml_regressions, ml_metric_higher_is_better,
+        parse_ml_metric_value,
+    };
+    use crate::diff::DiffEngine;
+    use crate::model::{
+        Component, ComponentType, DocumentMetadata, MetricEntry, MlModelInfo, NormalizedSbom,
+    };
+    use crate::quality::{QualityScorer, ScoringProfile};
 
-    /// Locks the '@slice' strip and the table now shared by engine and TUI.
+    /// Locks the '@slice' strip and the expanded table shared by engine and TUI.
     #[test]
     fn ml_metric_direction_table() {
         assert_eq!(ml_metric_higher_is_better("accuracy"), Some(true));
@@ -1951,8 +2076,89 @@ mod ml_metric_direction_tests {
             ml_metric_higher_is_better("accuracy@validation"),
             Some(true)
         );
+        assert_eq!(ml_metric_higher_is_better("F1-Score"), Some(true));
+        assert_eq!(ml_metric_higher_is_better("ROUGE-L"), Some(true));
+        assert_eq!(ml_metric_higher_is_better("mmlu"), Some(true));
         assert_eq!(ml_metric_higher_is_better("loss"), Some(false));
         assert_eq!(ml_metric_higher_is_better("latency_ms"), Some(false));
+        assert_eq!(ml_metric_higher_is_better("RMSE"), Some(false));
+        assert_eq!(ml_metric_higher_is_better("wer"), Some(false));
         assert_eq!(ml_metric_higher_is_better("custom_metric"), None);
+    }
+
+    #[test]
+    fn parse_ml_metric_value_handles_suffixes_and_rejects_nan() {
+        assert_eq!(parse_ml_metric_value("95.2%"), Some(95.2));
+        assert_eq!(parse_ml_metric_value("12.5ms"), Some(12.5));
+        assert_eq!(parse_ml_metric_value("120 tok/s"), Some(120.0));
+        assert_eq!(parse_ml_metric_value("NaN"), None);
+        assert_eq!(parse_ml_metric_value("inf"), None);
+    }
+
+    #[test]
+    fn diff_engine_populates_ml_regressions_and_ai_readiness_quality_delta() {
+        let make = |acc: &str, f1: Option<&str>, has_card: bool| {
+            let mut sbom = NormalizedSbom::new(DocumentMetadata::default());
+            let mut m = Component::new("llm-core".to_string(), "model-1".to_string());
+            m.component_type = ComponentType::MachineLearningModel;
+            m.version = Some("1.0.0".to_string());
+            let mut metrics = vec![MetricEntry {
+                metric_type: Some("accuracy".to_string()),
+                value: Some(acc.to_string()),
+                slice: None,
+            }];
+            if let Some(f1_v) = f1 {
+                metrics.push(MetricEntry {
+                    metric_type: Some("f1-score".to_string()),
+                    value: Some(f1_v.to_string()),
+                    slice: None,
+                });
+            }
+            m.ml_model = Some(Box::new(MlModelInfo {
+                model_card_url: has_card.then(|| "https://example.test/card".to_string()),
+                performance_metrics: metrics,
+                ..Default::default()
+            }));
+            sbom.add_component(m);
+            sbom
+        };
+
+        let old = make("95.0%", None, true);
+        let new = make("91.0%", Some("0.88"), false);
+        let diff: DiffResult = DiffEngine::new().diff(&old, &new).expect("diff");
+
+        // 1. DiffEngine::diff populates ml_regressions directly (incl. % suffix).
+        assert_eq!(diff.ml_regressions.len(), 1);
+        assert_eq!(diff.ml_regressions[0].metric, "accuracy");
+        assert_eq!(diff.ml_regressions[0].previous_value, 95.0);
+        assert_eq!(diff.ml_regressions[0].new_value, 91.0);
+        assert_eq!(find_ml_regressions(&diff).len(), 1);
+
+        // 2. Simultaneously adding f1-score while modifying accuracy must NOT swallow f1-score!
+        let fcs = &diff.components.modified[0].field_changes;
+        assert!(
+            fcs.iter().any(|c| c.field == "ml_metric:accuracy"),
+            "modified accuracy must be reported: {fcs:?}"
+        );
+        assert!(
+            fcs.iter().any(|c| c.field == "ml_metric:f1-score"),
+            "added f1-score must not be swallowed when accuracy also changed: {fcs:?}"
+        );
+
+        // 3. QualityDelta::from_reports on two AiReadiness reports tracks exact AI check regressions.
+        let old_q = QualityScorer::new(ScoringProfile::AiReadiness).score(&old);
+        let new_q = QualityScorer::new(ScoringProfile::AiReadiness).score(&new);
+        let qd = QualityDelta::from_reports(&old_q, &new_q);
+        assert!(
+            qd.regressions.iter().any(|r| r.contains("AI-001")),
+            "dropping model card URL must show AI-001 in QualityDelta regressions: {:?}",
+            qd.regressions
+        );
+        assert!(
+            !qd.category_deltas
+                .iter()
+                .any(|d| d.category == "Completeness"),
+            "AI-Readiness QualityDelta must use AI check names, not bogus 0->0 software categories"
+        );
     }
 }

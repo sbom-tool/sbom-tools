@@ -37,6 +37,7 @@ mod eo14028;
 mod eu_ai_act;
 mod eucc;
 mod evidence;
+pub(crate) use evidence::has_plausible_nist_hash;
 mod finding;
 mod fsct;
 mod generic;

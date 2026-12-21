@@ -54,7 +54,7 @@ source: tests/compliance_snapshots.rs
       "counts": {
         "error": 2,
         "warning": 5,
-        "info": 5,
+        "info": 4,
         "passed": 0
       },
       "violations": [
@@ -305,26 +305,6 @@ source: tests/compliance_snapshots.rs
             {
               "standard": "BsiSbomForAi",
               "id": "Security / AI security controls",
-              "help_uri": "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-            }
-          ],
-          "remediation": "Declare the BSI/G7 SBOM-for-AI minimum elements: document author, data-format name + version, timestamp, generation tool, and signature; the primary AI system, its producer, and its data-flow/usage; runtime/framework infrastructure links; and AI-specific security controls / exploitability references where they can be expressed.",
-          "help_uri": "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-        },
-        {
-          "finding_id": "sbomtools:v1:9abd3f4073d259a1",
-          "finding_key": "bsi-ai|SBOM-BSIAI-SEC-EXPLOITABILITY|document",
-          "severity": "Info",
-          "category": "SecurityInfo",
-          "message": "[BSI-AI] Security readiness: no exploitability reference is declared (no SBOM field carries it today)",
-          "element": null,
-          "requirement": "BSI/G7 SBOM-for-AI — Security / Exploitability reference",
-          "rule_id": "SBOM-BSIAI-SEC-EXPLOITABILITY",
-          "sarif_rule_id": "SBOM-BSIAI-SEC-EXPLOITABILITY",
-          "standard_refs": [
-            {
-              "standard": "BsiSbomForAi",
-              "id": "Security / Exploitability reference",
               "help_uri": "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
             }
           ],

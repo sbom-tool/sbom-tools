@@ -27,18 +27,18 @@ sbom-tools  VIEW  │ bsi-aibom-complete-app │ CycloneDX 1.6 │ [AI-BOM]
 │AI-011   Exploitability/advisory reference present                                                   10%      FAIL    │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌ Recommendations (4) ─────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ [P1] [Vulnerabilities] [AI-011] Exploitability/advisory reference present                                            │
+│       1 affected  |  +9.7pts                                                                                         │
+│       Why: Links the model to OSV/KEV/EPSS/VEX security tooling                                                      │
 │ [P1] [Completeness] [AI-005] Fairness assessments included                                                           │
 │       1 affected  |  +8.9pts                                                                                         │
 │       Why: Documents bias risks required by model-card standards                                                     │
 │ [P1] [Completeness] [AI-006] Energy consumption disclosed                                                            │
 │       1 affected  |  +8.1pts                                                                                         │
 │       Why: Energy disclosure supports sustainability reporting                                                       │
-│ [P1] [Completeness] [AI-009] Ethical considerations present                                                          │
+│ [P2] [Completeness] [AI-009] Ethical considerations present                                                          │
 │       1 affected  |  +7.3pts                                                                                         │
 │       Why: Expected by AI governance and ethics frameworks                                                           │
-│ [P2] [Completeness] [AI-011] Exploitability/advisory reference present                                               │
-│       1 affected  |  +9.7pts                                                                                         │
-│       Why: Links the model to OSV/KEV/EPSS/VEX security tooling                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  Components: 3 │ Models: 1 │ Datasets: 1
                                ↑↓ scroll │  Tab switch  / search  e export  ? help  q quit

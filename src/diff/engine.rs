@@ -351,6 +351,7 @@ impl DiffEngine {
             result.graph_summary = Some(graph_summary);
         }
 
+        result.ml_regressions = super::result::find_ml_regressions(result);
         result.semantic_score = self.compute_semantic_score(result, old_filtered, new_filtered);
         result.calculate_summary();
     }

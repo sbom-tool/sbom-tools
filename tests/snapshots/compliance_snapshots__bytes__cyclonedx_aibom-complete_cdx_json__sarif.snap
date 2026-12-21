@@ -1163,46 +1163,6 @@ source: tests/compliance_snapshots.rs
             "remediation": "Declare the BSI/G7 SBOM-for-AI minimum elements: document author, data-format name + version, timestamp, generation tool, and signature; the primary AI system, its producer, and its data-flow/usage; runtime/framework infrastructure links; and AI-specific security controls / exploitability references where they can be expressed.",
             "helpUri": "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
           }
-        },
-        {
-          "ruleId": "SBOM-BSIAI-SEC-EXPLOITABILITY",
-          "ruleIndex": 35,
-          "level": "note",
-          "message": {
-            "text": "BSI/G7 SBOM-for-AI Minimum Elements Readiness: [BSI-AI] Security readiness: no exploitability reference is declared (no SBOM field carries it today) (Requirement: BSI/G7 SBOM-for-AI — Security / Exploitability reference) [Element: unknown]"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "tests/fixtures/cyclonedx/aibom-complete.cdx.json",
-                  "uriBaseId": "SRCROOT"
-                },
-                "region": {
-                  "startLine": 5
-                }
-              }
-            }
-          ],
-          "partialFingerprints": {
-            "sbomToolsFinding/v1": "9abd3f4073d259a19c3d4fefcfc75e249953436e4158e5bd60e576e221a201ba",
-            "primaryLocationLineHash": "9abd3f4073d259a1:1"
-          },
-          "properties": {
-            "findingKey": "bsi-ai|SBOM-BSIAI-SEC-EXPLOITABILITY|document",
-            "findingId": "sbomtools:v1:9abd3f4073d259a1",
-            "severity": "Info",
-            "ruleId": "SBOM-BSIAI-SEC-EXPLOITABILITY",
-            "standardRefs": [
-              {
-                "standard": "BsiSbomForAi",
-                "id": "Security / Exploitability reference",
-                "helpUri": "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-              }
-            ],
-            "remediation": "Declare the BSI/G7 SBOM-for-AI minimum elements: document author, data-format name + version, timestamp, generation tool, and signature; the primary AI system, its producer, and its data-flow/usage; runtime/framework infrastructure links; and AI-specific security controls / exploitability references where they can be expressed.",
-            "helpUri": "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements"
-          }
         }
       ],
       "properties": {
@@ -1238,7 +1198,7 @@ source: tests/compliance_snapshots.rs
             "applicable": true,
             "errorCount": 2,
             "warningCount": 5,
-            "infoCount": 5,
+            "infoCount": 4,
             "passedCount": 0,
             "overallScore": 15.0
           }

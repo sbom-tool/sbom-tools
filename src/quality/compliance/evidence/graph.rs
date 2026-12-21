@@ -10,6 +10,10 @@ pub(crate) struct GraphFacts<'a> {
     /// Per component: whether a dependency relationship names it, at either
     /// end.
     pub(crate) touched: Box<[bool]>,
+    /// Per component: whether a non-training dependency relationship names it
+    /// (excludes `trained-on` dataset links so `SBOM-BSIAI-INFRA-RUNTIME` does
+    /// not confuse a training-dataset edge with a runtime/framework link).
+    pub(crate) touched_non_training: Box<[bool]>,
     /// Per component: whether it positively declares it has no
     /// dependencies (a CycloneDX dependency entry with an empty `dependsOn`,
     /// which the parser marks with a property).
@@ -41,6 +45,7 @@ impl<'a> GraphFacts<'a> {
             .as_ref()
             .and_then(|id| sbom.components.get_index_of(id));
         let mut touched = vec![false; count];
+        let mut touched_non_training = vec![false; count];
         let mut has_incoming = vec![false; count];
         let mut has_outgoing = vec![false; count];
         let mut direct_edge_count = 0;
@@ -49,14 +54,24 @@ impl<'a> GraphFacts<'a> {
         let mut unresolved_direct = Vec::new();
         let mut dynamic_edge = false;
         for edge in &sbom.edges {
+            let is_training_edge = matches!(
+                &edge.relationship,
+                DependencyType::Other(label) if label.eq_ignore_ascii_case("trained-on")
+            );
             let from = sbom.components.get_index_of(&edge.from);
             if let Some(from) = from {
                 touched[from] = true;
+                if !is_training_edge {
+                    touched_non_training[from] = true;
+                }
                 has_outgoing[from] = true;
             }
             let to = sbom.components.get_index_of(&edge.to);
             if let Some(to) = to {
                 touched[to] = true;
+                if !is_training_edge {
+                    touched_non_training[to] = true;
+                }
                 has_incoming[to] = true;
             }
             if from.is_some() && from == primary {
@@ -84,6 +99,7 @@ impl<'a> GraphFacts<'a> {
             .collect();
         Self {
             touched: touched.into_boxed_slice(),
+            touched_non_training: touched_non_training.into_boxed_slice(),
             declares_no_dependencies,
             root_count: has_incoming.iter().filter(|incoming| !**incoming).count(),
             has_outgoing: has_outgoing.into_boxed_slice(),

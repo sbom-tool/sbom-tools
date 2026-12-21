@@ -481,7 +481,17 @@ fn bsi_ai_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
             "SPDX 3.0.1 has no external-reference type for a linked BOM",
         ),
         RuleEntry::tested("SBOM-BSIAI-SEC-CONTROLS", Sev::Info, base(), non_ai()),
-        RuleEntry::tested("SBOM-BSIAI-SEC-EXPLOITABILITY", Sev::Info, base(), non_ai()),
+        RuleEntry::tested(
+            "SBOM-BSIAI-SEC-EXPLOITABILITY",
+            Sev::Info,
+            base(),
+            broken(|s| {
+                model(s).external_refs.push((
+                    "advisories".to_string(),
+                    "https://acme.example/security/advisories".to_string(),
+                ));
+            }),
+        ),
     ];
 
     // SPDX 2.3 has no AI profile: every row runs in the other three
