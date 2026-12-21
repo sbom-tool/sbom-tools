@@ -284,6 +284,39 @@ fn the_strict_and_security_presets_never_pair_different_packages() {
     }
 }
 
+/// A package whose name does not begin with two ASCII letters is diffed
+/// like any other. The search for similar names cut the name's first three
+/// characters at the second byte, which is inside a letter of more than one
+/// byte: `diff` stopped with a panic whenever such a component had no exact
+/// match in the other SBOM.
+#[test]
+fn a_name_that_does_not_begin_with_ascii_letters_is_diffed() {
+    for name in [
+        "möbius",
+        "zürich-utils",
+        "naïve-bayes",
+        "ñu",
+        "é",
+        "日本語-parser",
+        "строка",
+    ] {
+        for ecosystem in ["npm", "pypi"] {
+            let old = Pkg::new(ecosystem, name, "1.0.0");
+            let new = Pkg::new(ecosystem, "lodash", "4.17.21");
+            assert_eq!(
+                verdict(DiffEngine::new(), &old, &new),
+                Verdict::AddedAndRemoved,
+                "{name} ({ecosystem}) removed, lodash added"
+            );
+            assert_eq!(
+                verdict(DiffEngine::new(), &new, &old),
+                Verdict::AddedAndRemoved,
+                "lodash removed, {name} ({ecosystem}) added"
+            );
+        }
+    }
+}
+
 #[test]
 fn renamed_packages_stay_paired_under_every_preset() {
     for (old, new) in renamed_packages() {

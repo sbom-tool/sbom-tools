@@ -409,13 +409,17 @@ impl ComponentIndex {
 
         // Priority 3: Similar prefixes (1-char difference in prefix)
         // Iterated in sorted prefix order so truncation is deterministic
-        if candidates.len() < max_candidates && source_entry.prefix.len() >= 2 {
-            let prefix_2 = &source_entry.prefix[..2.min(source_entry.prefix.len())];
+        //
+        // The first two characters, not the first two bytes: a prefix is up
+        // to three characters, and a cut at the second byte is inside a
+        // letter of more than one ("möbius", "日本語").
+        let prefix_2: String = source_entry.prefix.chars().take(2).collect();
+        if candidates.len() < max_candidates && prefix_2.chars().count() == 2 {
             let mut similar_prefixes: Vec<_> = self
                 .by_prefix
                 .iter()
                 .filter(|(prefix, _)| {
-                    prefix.starts_with(prefix_2) && *prefix != &source_entry.prefix
+                    prefix.starts_with(prefix_2.as_str()) && *prefix != &source_entry.prefix
                 })
                 .collect();
             similar_prefixes.sort_by(|a, b| a.0.cmp(b.0));
