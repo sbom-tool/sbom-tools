@@ -1,23 +1,18 @@
 //! Diff result structures.
 
-use crate::model::{CanonicalId, Component, ComponentRef, DependencyEdge, VulnerabilityRef};
+use crate::model::{
+    CanonicalId, Component, ComponentRef, DependencyEdge, Severity, VulnerabilityRef,
+};
 use crate::utils::time::TimestampExt as _;
 use crate::utils::time::WholeDays as _;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Map a severity string to a numeric rank for comparison.
-///
-/// Higher values indicate more severe vulnerabilities.
-/// Returns 0 for unrecognized severity strings.
-fn severity_rank(s: &str) -> u8 {
-    match s.to_lowercase().as_str() {
-        "critical" => 4,
-        "high" => 3,
-        "medium" => 2,
-        "low" => 1,
-        _ => 0,
-    }
+/// Whether a minimum-severity filter at `minimum` keeps a vulnerability
+/// whose severity reads `severity`: see [`Severity::meets_minimum`].
+fn meets_minimum(severity: &str, minimum: &Severity) -> bool {
+    let Ok(severity) = severity.parse::<Severity>();
+    severity.meets_minimum(minimum)
 }
 
 /// Complete result of an SBOM diff operation.
@@ -269,19 +264,26 @@ impl DiffResult {
             .collect()
     }
 
-    /// Filter vulnerabilities by minimum severity level
+    /// Keep the vulnerabilities rated `min_severity` or above, and those
+    /// nobody rated.
+    ///
+    /// A vulnerability whose severity is unknown is not known to be below
+    /// the threshold: it stays, so that a gate reading the filtered list
+    /// (`--fail-on-vuln`) does not pass on it. `Info` and `None` are ratings
+    /// and are below `low`. A `min_severity` that names no severity filters
+    /// nothing.
     pub fn filter_by_severity(&mut self, min_severity: &str) {
-        let min_sev = severity_rank(min_severity);
+        let Ok(minimum) = min_severity.parse::<Severity>();
 
         self.vulnerabilities
             .introduced
-            .retain(|v| severity_rank(&v.severity) >= min_sev);
+            .retain(|v| meets_minimum(&v.severity, &minimum));
         self.vulnerabilities
             .resolved
-            .retain(|v| severity_rank(&v.severity) >= min_sev);
+            .retain(|v| meets_minimum(&v.severity, &minimum));
         self.vulnerabilities
             .persistent
-            .retain(|v| severity_rank(&v.severity) >= min_sev);
+            .retain(|v| meets_minimum(&v.severity, &minimum));
 
         // Recalculate summary
         self.calculate_summary();

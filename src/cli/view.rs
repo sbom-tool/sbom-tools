@@ -247,10 +247,11 @@ fn filtered_out(sbom: &NormalizedSbom, config: &ViewConfig) -> Result<HashSet<Ca
 
             // Check severity filter
             if let Some(min_sev) = &min_severity {
+                // One nobody rated is not known to be below the threshold.
                 let has_matching_vuln = comp.vulnerabilities.iter().any(|v| {
                     v.severity
                         .as_ref()
-                        .is_some_and(|s| severity_meets_minimum(s, min_sev))
+                        .is_none_or(|s| severity_meets_minimum(s, min_sev))
                 });
                 if !has_matching_vuln && !comp.vulnerabilities.is_empty() {
                     return Some(key.clone());
@@ -295,17 +296,11 @@ fn parse_severity(s: &str) -> Result<Severity> {
     }
 }
 
-/// Check if a severity meets the minimum threshold
+/// Whether a `--severity` filter at `minimum` keeps a vulnerability rated
+/// `severity`: its rating is `minimum` or above, or nobody rated it
+/// ([`Severity::meets_minimum`]).
 pub fn severity_meets_minimum(severity: &Severity, minimum: &Severity) -> bool {
-    let severity_order = |s: &Severity| match s {
-        Severity::Critical => 4,
-        Severity::High => 3,
-        Severity::Medium => 2,
-        Severity::Low => 1,
-        Severity::Info | Severity::None | Severity::Unknown => 0,
-    };
-
-    severity_order(severity) >= severity_order(minimum)
+    severity.meets_minimum(minimum)
 }
 
 /// Output view report to file or stdout: the components of `sbom`, the SBOM
@@ -378,6 +373,20 @@ mod tests {
         assert!(severity_meets_minimum(&Severity::High, &Severity::High));
         assert!(!severity_meets_minimum(&Severity::Medium, &Severity::High));
         assert!(!severity_meets_minimum(&Severity::Low, &Severity::High));
+    }
+
+    #[test]
+    fn a_rating_below_low_does_not_meet_low_and_no_rating_meets_every_minimum() {
+        assert!(!severity_meets_minimum(&Severity::Info, &Severity::Low));
+        assert!(!severity_meets_minimum(&Severity::None, &Severity::Low));
+        for minimum in [
+            Severity::Low,
+            Severity::Medium,
+            Severity::High,
+            Severity::Critical,
+        ] {
+            assert!(severity_meets_minimum(&Severity::Unknown, &minimum));
+        }
     }
 
     #[test]

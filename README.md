@@ -455,7 +455,7 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--exclude-vex-resolved` | Exclude vulnerabilities with VEX status `not_affected` or `fixed` |
 | `--warn-lookalikes` | Warn on stderr about added packages whose name is one edit away from a package the old SBOM had (`crossenv` beside `cross-env`). A prompt to check a name: it does not change the report or the exit code |
 | `--explain-matches` | Show why each component pair was matched |
-| `--severity <level>` | Filter by minimum severity (`critical`, `high`, `medium`, `low`) |
+| `--severity <level>` | Keep the vulnerabilities at or above a severity (`critical`, `high`, `medium`, `low`), and those with no rating: an unknown severity is not known to be below the threshold, so `--fail-on-vuln` does not pass on it |
 | `--as-of <datetime>`, `--cra-product-class <class>`, `--pqc-mode`, `--pqc-profile`, `--cnsa-category` | Inputs of the compliance checks on both SBOMs (the TUI's compliance tab, the reports' CRA section): the evaluation clock (RFC 3339 or a date; default: the wall clock), the CRA product class and the PQC deadline mode. Each SBOM adds the CRA sidecar found next to it. Taken as `validate` takes them; see [Inputs of a run](docs/compliance-output.md#inputs-of-a-run) |
 | `--sarif-base <dir>`, `--sarif-category <name>`, `--sarif-max-results <n>` | Where `-o sarif` results point, the code-scanning category they report under, and the most results a run keeps (25,000 by default); see [SARIF and code scanning](#sarif-and-code-scanning) |
 
@@ -504,7 +504,7 @@ Launches an interactive TUI with component tree, vulnerability details, license 
 
 | Flag | Description |
 |------|-------------|
-| `--severity <level>` | Filter by minimum vulnerability severity (`critical`, `high`, `medium`, `low`) |
+| `--severity <level>` | Filter by minimum vulnerability severity (`critical`, `high`, `medium`, `low`); a vulnerability with no rating counts as meeting it |
 | `--vulnerable-only` | Only show components with known vulnerabilities |
 | `--ecosystem <name>` | Filter components by ecosystem (e.g., `npm`, `cargo`, `pypi`) |
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |

@@ -121,17 +121,21 @@ impl MinSeverity {
         }
     }
 
-    /// Check if a severity string meets this minimum threshold
+    /// Whether this threshold keeps a vulnerability whose severity reads
+    /// `severity`: a rating at or above it, or no rating at all (see
+    /// [`Severity::meets_minimum`](crate::model::Severity::meets_minimum)).
+    /// `info` and `none` are ratings below `low`.
     #[must_use]
     pub fn meets_threshold(&self, severity: &str) -> bool {
-        let sev = match severity.to_lowercase().as_str() {
-            "critical" => Self::Critical,
-            "high" => Self::High,
-            "medium" => Self::Medium,
-            "low" => Self::Low,
-            _ => return true, // Unknown severities are included
+        use crate::model::Severity;
+        let minimum = match self {
+            Self::Low => Severity::Low,
+            Self::Medium => Severity::Medium,
+            Self::High => Severity::High,
+            Self::Critical => Severity::Critical,
         };
-        sev >= *self
+        let Ok(severity) = severity.parse::<Severity>();
+        severity.meets_minimum(&minimum)
     }
 }
 
@@ -350,5 +354,19 @@ mod tests {
             let round: ReportFormat = serde_json::from_str(&serialized).unwrap();
             assert_eq!(round, format);
         }
+    }
+
+    #[test]
+    fn a_threshold_keeps_what_is_rated_at_or_above_it_and_what_nobody_rated() {
+        let high = MinSeverity::High;
+        assert!(high.meets_threshold("Critical"));
+        assert!(high.meets_threshold("high"));
+        assert!(!high.meets_threshold("medium"));
+        // Ratings below `low`
+        assert!(!MinSeverity::Low.meets_threshold("info"));
+        assert!(!MinSeverity::Low.meets_threshold("None"));
+        // No rating
+        assert!(MinSeverity::Critical.meets_threshold("Unknown"));
+        assert!(MinSeverity::Critical.meets_threshold(""));
     }
 }
