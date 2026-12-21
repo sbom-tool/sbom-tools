@@ -88,3 +88,65 @@ fn a_long_token_does_not_hide_the_algorithms_beside_it() {
         .collect();
     assert_eq!(classes, [AlgorithmClass::Hybrid]);
 }
+
+/// A brainpool curve glued before the post-quantum part is the hybrid it is
+/// when glued after it. Every token that began with "brainpool" was read as
+/// the curve, so "brainpoolP384r1MLKEM1024" was classical elliptic-curve
+/// cryptography and its ML-KEM half was lost.
+#[test]
+fn a_brainpool_curve_glued_before_the_post_quantum_part_is_a_hybrid() {
+    let read = |name: &str| -> Vec<(AlgorithmClass, String)> {
+        classify_algorithm_names(name)
+            .into_iter()
+            .map(|m| (m.class, m.label()))
+            .collect()
+    };
+
+    for (curve, post_quantum) in [
+        ("brainpoolP384r1", "MLKEM1024"),
+        ("brainpoolP256r1", "MLKEM768"),
+        ("brainpoolP512r1", "MLDSA87"),
+        ("BRAINPOOLP384T1", "mlkem1024"),
+    ] {
+        let curve_first = read(&format!("{curve}{post_quantum}"));
+        assert_eq!(
+            curve_first
+                .iter()
+                .map(|(class, _)| *class)
+                .collect::<Vec<_>>(),
+            [AlgorithmClass::Hybrid],
+            "{curve}{post_quantum}: {curve_first:?}"
+        );
+        assert_eq!(
+            curve_first,
+            read(&format!("{post_quantum}{curve}")),
+            "the order of the two parts does not change the hybrid"
+        );
+    }
+
+    // The curves of RFC 5639 on their own, and their TLS 1.3 names
+    // (RFC 8734), are classical elliptic-curve cryptography as before.
+    for name in [
+        "brainpoolP160r1",
+        "brainpoolP192t1",
+        "brainpoolP224r1",
+        "brainpoolP256r1",
+        "brainpoolP320t1",
+        "brainpoolP384r1",
+        "brainpoolP512t1",
+        "brainpoolP256r1tls13",
+        "brainpool",
+    ] {
+        let classes: Vec<AlgorithmClass> = read(name).into_iter().map(|(class, _)| class).collect();
+        assert_eq!(
+            classes,
+            [AlgorithmClass::ClassicalQuantumVulnerable],
+            "{name}"
+        );
+    }
+
+    // A word that only begins like one names no algorithm.
+    for name in ["brainpooling", "brainpoolP384r1x"] {
+        assert_eq!(read(name), [], "{name}");
+    }
+}
