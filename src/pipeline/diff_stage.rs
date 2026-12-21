@@ -234,20 +234,16 @@ pub fn compute_diff_with_diagnostics(
             .then(|| recommend_threshold(old_sbom, new_sbom, fuzzy_config)),
     };
 
-    // Compute quality delta. Profile-aware: a CBOM side is scored by the CBOM
-    // engine so the delta's categories are the crypto categories the scorer
-    // actually used (matching the TUI's per-side detection in
-    // `App::new_diff`). AI-BOMs deliberately stay on Standard here — the
-    // AI-readiness scoring path zeroes all 8 standard category scores, which
-    // would make every per-category delta vacuous.
+    // Compute quality delta. Profile-aware: CBOM sides score with `Cbom` and
+    // AI-BOM sides score with `AiReadiness` so `QualityDelta::from_reports`
+    // reports the exact profile categories/checks used in the TUI and CLI.
     {
-        let profile_for = |sbom: &crate::model::NormalizedSbom| {
-            if crate::model::BomProfile::detect(sbom) == crate::model::BomProfile::Cbom {
-                crate::quality::ScoringProfile::Cbom
-            } else {
-                crate::quality::ScoringProfile::Standard
-            }
-        };
+        let profile_for =
+            |sbom: &crate::model::NormalizedSbom| match crate::model::BomProfile::detect(sbom) {
+                crate::model::BomProfile::Cbom => crate::quality::ScoringProfile::Cbom,
+                crate::model::BomProfile::AiBom => crate::quality::ScoringProfile::AiReadiness,
+                crate::model::BomProfile::Sbom => crate::quality::ScoringProfile::Standard,
+            };
         // Scored with the run's shared compliance inputs (the `--as-of`
         // clock dates the time-sensitive metrics), as the TUI scores them.
         let score = |sbom: &crate::model::NormalizedSbom| {

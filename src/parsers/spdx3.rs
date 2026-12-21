@@ -672,7 +672,8 @@ impl Spdx3Parser {
                 // A package whose purpose is file, source or archive is
                 // still a package; software_File elements become `File`.
                 "file" | "source" | "archive" => ComponentType::Other(purpose.to_lowercase()),
-                "data" | "documentation" => ComponentType::Data,
+                "data" => ComponentType::Data,
+                "documentation" => ComponentType::Other("documentation".to_string()),
                 "model" => ComponentType::MachineLearningModel,
                 "platform" => ComponentType::Platform,
                 other => ComponentType::Other(other.to_string()),
@@ -765,13 +766,32 @@ impl Spdx3Parser {
                     .chain(pkg.ai_domain.clone().unwrap_or_default())
                     .collect();
 
-                // AI-009 ethical: standards compliance + sensitive-PII disclosure.
+                // AI-009 ethical: standards compliance + affirmative sensitive-PII disclosure.
+                // Guard against "no" / "noAssertion" so declaring non-use of PII never
+                // creates a bogus EthicalConsideration { name: Some("no") }.
+                let pii_disclosure = pkg
+                    .ai_use_sensitive_personal_information
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|v| {
+                        !v.is_empty()
+                            && !v.eq_ignore_ascii_case("no")
+                            && !v.eq_ignore_ascii_case("noassertion")
+                            && !v.eq_ignore_ascii_case("none")
+                    })
+                    .map(|v| {
+                        if v.eq_ignore_ascii_case("yes") {
+                            "Sensitive personal information: yes".to_string()
+                        } else {
+                            v.to_string()
+                        }
+                    });
                 let ethical: Vec<crate::model::EthicalConsideration> = pkg
                     .ai_standard_compliance
                     .clone()
                     .unwrap_or_default()
                     .into_iter()
-                    .chain(pkg.ai_use_sensitive_personal_information.clone())
+                    .chain(pii_disclosure)
                     .map(|text| crate::model::EthicalConsideration {
                         name: Some(text),
                         mitigation_strategy: None,
@@ -1365,6 +1385,15 @@ impl Spdx3Parser {
                         }
                     }
                 }
+                // Also record a graph edge so models and training datasets stay
+                // connected in `sbom.edges` (matching TESTED_ON / DEPENDS_ON).
+                self.add_dependency_edge(
+                    rel,
+                    id_map,
+                    sbom,
+                    DependencyType::Other("trained-on".to_string()),
+                    false,
+                );
             }
 
             _ => {
@@ -4121,6 +4150,48 @@ mod tests {
             record.aliases,
             ["CVE-2019-10744"],
             "only vulnerability identifiers become aliases"
+        );
+    }
+
+    #[test]
+    fn spdx3_ai_pii_no_not_injected_trained_on_emits_edge_and_docs_not_data() {
+        let doc = r#"{
+          "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+          "type": "SpdxDocument", "spdxId": "urn:doc:ai",
+          "element": [
+            {"type": "ai_AIPackage", "spdxId": "urn:pkg:m", "name": "model-a",
+             "ai_useSensitivePersonalInformation": "no"},
+            {"type": "dataset_DatasetPackage", "spdxId": "urn:pkg:d", "name": "corpus-a",
+             "dataset_datasetType": ["text"]},
+            {"type": "software_Package", "spdxId": "urn:pkg:doc", "name": "user-manual",
+             "primaryPurpose": "documentation"},
+            {"type": "Relationship", "spdxId": "urn:rel:train",
+             "relationshipType": "trainedOn", "from": "urn:pkg:m", "to": ["urn:pkg:d"]}
+          ]
+        }"#;
+        let sbom = Spdx3Parser::new().parse_str(doc).expect("parse");
+
+        let model = spdx3_component(&sbom, "model-a");
+        let ml = model.ml_model.as_ref().expect("ml_model");
+        assert!(
+            ml.ethical_considerations.is_empty(),
+            "ai_useSensitivePersonalInformation='no' must not fabricate an EthicalConsideration: {:?}",
+            ml.ethical_considerations
+        );
+        assert_eq!(ml.training_datasets.len(), 1);
+        assert!(
+            sbom.edges.iter().any(|e| {
+                e.from == model.canonical_id
+                    && matches!(&e.relationship, DependencyType::Other(s) if s == "trained-on")
+            }),
+            "TRAINED_ON must emit a graph edge in sbom.edges"
+        );
+
+        let manual = spdx3_component(&sbom, "user-manual");
+        assert_ne!(
+            manual.component_type,
+            ComponentType::Data,
+            "primaryPurpose=documentation must not classify as ComponentType::Data"
         );
     }
 }

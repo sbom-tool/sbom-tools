@@ -628,21 +628,42 @@ impl ComponentChangeComputer {
             .filter_map(|metric| key(metric).map(|key| (key, metric.value.clone())))
             .collect();
 
-        let mut keys: Vec<_> = old_metrics
+        let mut keys: Vec<String> = old_metrics
             .keys()
-            .filter(|key| new_metrics.contains_key(*key))
+            .chain(new_metrics.keys())
             .cloned()
+            .collect::<HashSet<_>>()
+            .into_iter()
             .collect();
         keys.sort();
         let mut changed = 0;
         for key in keys {
-            if old_metrics[&key] != new_metrics[&key] {
-                changes.push(FieldChange {
-                    field: format!("ml_metric:{key}"),
-                    old_value: old_metrics[&key].clone(),
-                    new_value: new_metrics[&key].clone(),
-                });
-                changed += 1;
+            match (old_metrics.get(&key), new_metrics.get(&key)) {
+                (Some(old_val), Some(new_val)) if old_val != new_val => {
+                    changes.push(FieldChange {
+                        field: format!("ml_metric:{key}"),
+                        old_value: old_val.clone(),
+                        new_value: new_val.clone(),
+                    });
+                    changed += 1;
+                }
+                (Some(old_val), None) => {
+                    changes.push(FieldChange {
+                        field: format!("ml_metric:{key}"),
+                        old_value: old_val.clone(),
+                        new_value: None,
+                    });
+                    changed += 1;
+                }
+                (None, Some(new_val)) => {
+                    changes.push(FieldChange {
+                        field: format!("ml_metric:{key}"),
+                        old_value: None,
+                        new_value: new_val.clone(),
+                    });
+                    changed += 1;
+                }
+                _ => {}
             }
         }
         changed
@@ -702,6 +723,40 @@ impl ComponentChangeComputer {
                 new_value: Some(key.to_string()),
             });
             cost += cost_model.ml_training_dataset_added;
+        }
+
+        // Modified metadata (name/purl) on retained training datasets sharing the same key.
+        let mut common: Vec<&str> = old_keys.intersection(&new_keys).copied().collect();
+        common.sort_unstable();
+        for key in common {
+            let old_ref = old
+                .training_datasets
+                .iter()
+                .find(|d| Self::dataset_ref_key(d) == Some(key));
+            let new_ref = new
+                .training_datasets
+                .iter()
+                .find(|d| Self::dataset_ref_key(d) == Some(key));
+            if let (Some(o), Some(n)) = (old_ref, new_ref)
+                && (o.name != n.name || o.purl != n.purl)
+            {
+                let fmt = |d: &crate::model::DatasetRef| {
+                    format!(
+                        "{}{}",
+                        d.name.as_deref().unwrap_or(key),
+                        d.purl
+                            .as_deref()
+                            .map(|p| format!(" ({p})"))
+                            .unwrap_or_default()
+                    )
+                };
+                changes.push(FieldChange {
+                    field: format!("ml_training_dataset:{key}"),
+                    old_value: Some(fmt(o)),
+                    new_value: Some(fmt(n)),
+                });
+                cost += cost_model.metadata_changed;
+            }
         }
 
         cost
@@ -1057,7 +1112,9 @@ const ML_MODEL_NAMED: &[NamedField] = &[
     named("task", "ml_task", true),
     named("quantization", "ml_quantization", true),
     named("model_card_url", "ml_model_card", true),
-    named("training_datasets", "ml_training_dataset", false),
+    // Sets: reordering training datasets is not a semantic change; add/remove
+    // and retained-dataset name/purl edits are emitted above.
+    named("training_datasets", "ml_training_dataset", true),
     named("performance_metrics", "ml_metric:", false),
 ];
 
@@ -2131,7 +2188,7 @@ mod tests {
             moved.training_datasets[0].purl = text("pkg:huggingface/acme/corpus@2");
             assert_eq!(
                 reported(&ml_model(), &moved, in_model),
-                ["ml_model.training_datasets"]
+                ["ml_training_dataset:dataset-1"]
             );
 
             let mut measured = ml_model();
@@ -2140,9 +2197,13 @@ mod tests {
                 value: text("0.88"),
                 slice: None,
             });
+            assert_eq!(reported(&ml_model(), &measured, in_model), ["ml_metric:f1"]);
+
+            let mut limited = ml_model();
+            limited.limitations = text("English and French");
             assert_eq!(
-                reported(&ml_model(), &measured, in_model),
-                ["ml_model.performance_metrics"]
+                reported(&ml_model(), &limited, in_model),
+                ["ml_model.limitations"]
             );
 
             let mut without_certificate = crypto();

@@ -147,7 +147,7 @@ source: tests/compliance_snapshots.rs
         "description": "Validation results for BSI/G7 SBOM-for-AI Minimum Elements Readiness, derived only from the supplied SBOM.",
         "findings": [
           {
-            "description": "Overall verdict for BSI/G7 SBOM-for-AI Minimum Elements Readiness: 2 error(s), 5 warning(s), 5 informational finding(s).",
+            "description": "Overall verdict for BSI/G7 SBOM-for-AI Minimum Elements Readiness: 2 error(s), 5 warning(s), 4 informational finding(s).",
             "target": {
               "status": {
                 "state": "not-satisfied"
@@ -553,42 +553,6 @@ source: tests/compliance_snapshots.rs
             },
             "title": "SBOM-BSIAI-SEC-CONTROLS",
             "uuid": "b24974b0-b3d8-5d40-9d3b-35a0fea69c82"
-          },
-          {
-            "description": "\\[BSI-AI\\] Security readiness: no exploitability reference is declared (no SBOM field carries it today)",
-            "links": [
-              {
-                "href": "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements",
-                "rel": "help"
-              }
-            ],
-            "props": [
-              {
-                "name": "finding-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "sbomtools:v1:9abd3f4073d259a1"
-              },
-              {
-                "name": "finding-key",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "bsi-ai|SBOM-BSIAI-SEC-EXPLOITABILITY|document"
-              }
-            ],
-            "related-observations": [
-              {
-                "observation-uuid": "b31d0046-a61c-5abc-99ff-4447577431b3"
-              }
-            ],
-            "remarks": "Declare the BSI/G7 SBOM-for-AI minimum elements: document author, data-format name + version, timestamp, generation tool, and signature; the primary AI system, its producer, and its data-flow/usage; runtime/framework infrastructure links; and AI-specific security controls / exploitability references where they can be expressed.",
-            "target": {
-              "status": {
-                "state": "not-satisfied"
-              },
-              "target-id": "sbom-bsiai-sec-exploitability",
-              "type": "objective-id"
-            },
-            "title": "SBOM-BSIAI-SEC-EXPLOITABILITY",
-            "uuid": "f994a186-f3d6-5e5b-a1ea-2e8f4109836c"
           }
         ],
         "observations": [
@@ -1320,60 +1284,6 @@ source: tests/compliance_snapshots.rs
               "discovery"
             ],
             "uuid": "1d01e8d5-2a0d-5aac-8921-c658741dcdad"
-          },
-          {
-            "collected": "2026-10-12T00:00:00Z",
-            "description": "\\[BSI-AI\\] Security readiness: no exploitability reference is declared (no SBOM field carries it today)",
-            "links": [
-              {
-                "href": "https://www.cisa.gov/resources-tools/resources/software-bill-materials-ai-minimum-elements",
-                "rel": "reference",
-                "text": "BSI/G7 AI-SBOM: Security / Exploitability reference"
-              }
-            ],
-            "methods": [
-              "EXAMINE"
-            ],
-            "props": [
-              {
-                "name": "severity",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "info"
-              },
-              {
-                "name": "requirement",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "BSI/G7 SBOM-for-AI — Security / Exploitability reference"
-              },
-              {
-                "name": "rule-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "SBOM-BSIAI-SEC-EXPLOITABILITY"
-              },
-              {
-                "name": "sarif-rule-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "SBOM-BSIAI-SEC-EXPLOITABILITY"
-              },
-              {
-                "class": "BsiSbomForAi",
-                "name": "standard-ref",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "Security / Exploitability reference"
-              }
-            ],
-            "subjects": [
-              {
-                "subject-uuid": "437ee9e2-a952-570e-b55f-7013564da526",
-                "title": "aibom-complete-app (CycloneDX 1.6 SBOM)",
-                "type": "resource"
-              }
-            ],
-            "title": "SBOM-BSIAI-SEC-EXPLOITABILITY",
-            "types": [
-              "discovery"
-            ],
-            "uuid": "b31d0046-a61c-5abc-99ff-4447577431b3"
           }
         ],
         "props": [
@@ -1410,7 +1320,7 @@ source: tests/compliance_snapshots.rs
           {
             "name": "info-count",
             "ns": "https://sbom.tools/ns/oscal",
-            "value": "5"
+            "value": "4"
           },
           {
             "name": "passed-count",
@@ -1433,9 +1343,9 @@ source: tests/compliance_snapshots.rs
         },
         "start": "2026-10-12T00:00:00Z",
         "title": "sbom-tools validation assessment — BSI/G7 SBOM-for-AI Minimum Elements Readiness",
-        "uuid": "17d8d3d7-15f2-5021-bc78-4faea9954f7f"
+        "uuid": "b31d0046-a61c-5abc-99ff-4447577431b3"
       }
     ],
-    "uuid": "c732acca-6b5f-5cb2-ab71-bc9613250314"
+    "uuid": "f994a186-f3d6-5e5b-a1ea-2e8f4109836c"
   }
 }

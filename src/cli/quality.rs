@@ -611,6 +611,26 @@ fn format_ai_readiness_report(
         lines.push(String::new());
     }
 
+    // Surface the embedded compliance verdict (EU AI Act Annex IV readiness)
+    // so `--fail-on-noncompliant` never gates on a hidden result.
+    let (comp_status, comp_color) = if !report.compliance.is_applicable() {
+        ("N/A", if use_color { "\x1b[33m" } else { "" })
+    } else if report.compliance.is_compliant {
+        ("COMPLIANT", if use_color { "\x1b[32m" } else { "" })
+    } else {
+        ("NON-COMPLIANT", if use_color { "\x1b[31m" } else { "" })
+    };
+    lines.push(format!(
+        "Compliance ({}): {}{}{} ({} errors, {} warnings)",
+        report.compliance.level.name(),
+        comp_color,
+        comp_status,
+        reset,
+        report.compliance.error_count,
+        report.compliance.warning_count
+    ));
+    lines.push(String::new());
+
     lines.join("\n")
 }
 

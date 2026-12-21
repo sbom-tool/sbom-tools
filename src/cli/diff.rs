@@ -98,9 +98,8 @@ pub fn run_diff(config: DiffConfig) -> Result<i32> {
             .map(|run| run.outcome(crate::pipeline::EnrichmentSource::Kev, &config.enrichment)),
     )?;
 
-    // Compute the diff
-    let mut result = compute_diff(&config, &old_parsed.sbom, &new_parsed.sbom)?;
-    result.ml_regressions = find_ml_regressions(&result);
+    // Compute the diff (DiffEngine::diff populates `ml_regressions` automatically)
+    let result = compute_diff(&config, &old_parsed.sbom, &new_parsed.sbom)?;
 
     // Determine exit code before potentially moving result into TUI
     let exit_code = determine_exit_code(&config, &result);
@@ -229,37 +228,9 @@ fn determine_exit_code(config: &DiffConfig, result: &crate::diff::DiffResult) ->
     exit_codes::SUCCESS
 }
 
-fn find_ml_regressions(result: &crate::diff::DiffResult) -> Vec<crate::diff::MlRegression> {
-    result
-        .components
-        .modified
-        .iter()
-        .flat_map(|component| {
-            component.field_changes.iter().filter_map(move |change| {
-                let metric = change.field.strip_prefix("ml_metric:")?;
-                let higher_is_better = crate::diff::ml_metric_higher_is_better(metric)?;
-                let previous_value = change.old_value.as_deref()?.parse::<f64>().ok()?;
-                let new_value = change.new_value.as_deref()?.parse::<f64>().ok()?;
-                let regressed = if higher_is_better {
-                    new_value < previous_value
-                } else {
-                    new_value > previous_value
-                };
-                regressed.then(|| crate::diff::MlRegression {
-                    component: component.name.clone(),
-                    metric: metric.to_string(),
-                    previous_value,
-                    new_value,
-                })
-            })
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
-    use super::find_ml_regressions;
-    use crate::diff::{ChangeType, ComponentChange, DiffResult, FieldChange};
+    use crate::diff::{ChangeType, ComponentChange, DiffResult, FieldChange, find_ml_regressions};
     use crate::pipeline::OutputTarget;
     use std::path::PathBuf;
 

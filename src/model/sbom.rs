@@ -1190,20 +1190,18 @@ impl Component {
         let Some(ml_model) = ml_model else {
             return;
         };
-        // The one float of the record is hashed by its bits, with 0.0 and
-        // -0.0 as one value and every NaN as one: as text they are not.
-        match ml_model.energy_kwh_training {
-            Some(energy) => {
-                let mut rest = ml_model.clone();
-                rest.energy_kwh_training = None;
-                Self::extend_with_record(hasher_input, &rest);
-                Self::extend_with_optional_f64(hasher_input, Some(energy));
-            }
-            None => {
-                Self::extend_with_record(hasher_input, ml_model);
-                Self::extend_with_optional_f64(hasher_input, None);
-            }
-        }
+        // Canonicalize set-semantics lists so reordering them never causes a
+        // spurious hash miss against set-based diffing, and hash the float via
+        // canonical bits (0.0 == -0.0, all NaNs equal).
+        let mut normalized = ml_model.clone();
+        let energy = normalized.energy_kwh_training.take();
+        normalized.training_datasets.sort_by(|a, b| {
+            (&a.reference, &a.name, &a.purl).cmp(&(&b.reference, &b.name, &b.purl))
+        });
+        normalized.use_cases.sort();
+        normalized.data_preprocessing.sort();
+        Self::extend_with_record(hasher_input, &normalized);
+        Self::extend_with_optional_f64(hasher_input, energy);
     }
 
     pub(super) fn extend_with_dataset(
@@ -1211,7 +1209,12 @@ impl Component {
         dataset: &Option<crate::model::DatasetInfo>,
     ) {
         if let Some(dataset) = dataset {
-            Self::extend_with_record(hasher_input, dataset);
+            let mut normalized = dataset.clone();
+            normalized.sensitivity_classifications.sort();
+            normalized.governance_owners.sort();
+            normalized.preprocessing.sort();
+            normalized.anonymization.sort();
+            Self::extend_with_record(hasher_input, &normalized);
         }
     }
 
@@ -1579,5 +1582,52 @@ mod tests {
             .with_version("1.0.0".to_string())
             .with_purl("pkg:npm/beta".to_string());
         assert_eq!(sbom.claim_canonical_id(&mut dup), id1);
+    }
+
+    #[test]
+    fn ml_and_dataset_set_order_does_not_change_content_hash() {
+        use crate::model::{DatasetInfo, DatasetRef, MlModelInfo};
+
+        let make_model = |datasets: Vec<DatasetRef>, use_cases: Vec<&str>| {
+            let mut c = Component::new("llm".to_string(), "llm-1".to_string());
+            c.ml_model = Some(Box::new(MlModelInfo {
+                training_datasets: datasets,
+                use_cases: use_cases.into_iter().map(String::from).collect(),
+                ..Default::default()
+            }));
+            c.calculate_content_hash();
+            c.content_hash
+        };
+        let ds_a = DatasetRef {
+            reference: Some("ds-a".to_string()),
+            name: Some("Alpha".to_string()),
+            purl: None,
+        };
+        let ds_b = DatasetRef {
+            reference: Some("ds-b".to_string()),
+            name: Some("Beta".to_string()),
+            purl: None,
+        };
+        assert_eq!(
+            make_model(vec![ds_a.clone(), ds_b.clone()], vec!["chat", "code"]),
+            make_model(vec![ds_b, ds_a], vec!["code", "chat"]),
+            "reordering ML set fields must keep content_hash identical"
+        );
+
+        let make_ds = |sens: Vec<&str>, owners: Vec<&str>| {
+            let mut c = Component::new("corpus".to_string(), "ds-1".to_string());
+            c.dataset = Some(DatasetInfo {
+                sensitivity_classifications: sens.into_iter().map(String::from).collect(),
+                governance_owners: owners.into_iter().map(String::from).collect(),
+                ..Default::default()
+            });
+            c.calculate_content_hash();
+            c.content_hash
+        };
+        assert_eq!(
+            make_ds(vec!["pii", "financial"], vec!["Alice", "Bob"]),
+            make_ds(vec!["financial", "pii"], vec!["Bob", "Alice"]),
+            "reordering dataset set fields must keep content_hash identical"
+        );
     }
 }
