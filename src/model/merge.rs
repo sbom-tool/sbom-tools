@@ -76,14 +76,31 @@ impl DuplicateComponent {
     }
 
     /// Count one more entry, with its format id and the fields its merge
-    /// found in conflict.
+    /// found in conflict. The format ids are in order, each once, after
+    /// [`Self::settle`].
     pub(super) fn count_entry(&mut self, format_id: String, conflicts: BTreeSet<&'static str>) {
         self.entries += 1;
-        insert_sorted(&mut self.format_ids, format_id);
+        self.format_ids.push(format_id);
         for field in conflicts {
             insert_sorted(&mut self.conflicts, field.to_string());
         }
     }
+
+    /// Put the format ids in order, each once.
+    pub(super) fn settle(&mut self) {
+        self.format_ids.sort_unstable();
+        self.format_ids.dedup();
+    }
+}
+
+/// What the merges of one component have put off (see
+/// [`Component::merge_duplicate_deferred`]) beyond its own value lists:
+/// which of its organizations had the URLs and contacts of another entry
+/// added, and so hold them unsorted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct UnsettledMerge {
+    supplier: bool,
+    manufacturer: bool,
 }
 
 /// Insert `value` into the sorted, duplicate-free `list`.
@@ -171,6 +188,29 @@ fn union_identifiers<T: Serialize>(kept: &mut Vec<T>, other: Vec<T>) {
     }
 }
 
+/// The first half of [`union_identifiers`], for a merge that is settled
+/// later: the other entry's values are added at the end, and the smaller of
+/// the two first values is kept in front. [`settle_identifiers`] does the
+/// rest; several of these followed by one of it leave the list a
+/// [`union_identifiers`] after each would.
+fn append_identifiers<T: Serialize>(kept: &mut Vec<T>, other: Vec<T>) {
+    let other_in_front = match (kept.first(), other.first()) {
+        (Some(a), Some(b)) => sort_key(b) < sort_key(a),
+        _ => false,
+    };
+    let at = kept.len();
+    kept.extend(other);
+    if other_in_front {
+        kept.swap(0, at);
+    }
+}
+
+/// Sort a list filled by [`append_identifiers`], each value once, with its
+/// first value still first.
+fn settle_identifiers<T: Serialize>(list: &mut Vec<T>) {
+    union_identifiers(list, Vec::new());
+}
+
 /// Keep one value of a single-valued field: an absent value takes the other
 /// entry's, and of two different values the one that sorts first is kept.
 /// Returns whether the two entries disagree.
@@ -229,17 +269,43 @@ fn pick_text(kept: &mut Option<String>, other: Option<String>) -> bool {
 }
 
 /// [`pick_known`] for an organization, known when its name is: two entries
-/// naming the same organization add up its URLs and contacts.
-fn pick_organization(kept: &mut Option<Organization>, other: Option<Organization>) -> bool {
+/// naming the same organization add up its URLs and contacts. They are
+/// added at the end, and `unsorted` is set: [`settle_organization`] sorts
+/// them. An organization that replaces the kept one has its lists as its
+/// entry gave them, and `unsorted` is cleared.
+fn pick_organization(
+    kept: &mut Option<Organization>,
+    other: Option<Organization>,
+    unsorted: &mut bool,
+) -> bool {
     match (kept.as_mut(), other) {
         (Some(current), Some(incoming)) if current.name == incoming.name => {
-            union_sorted(&mut current.urls, incoming.urls);
-            union_sorted(&mut current.contacts, incoming.contacts);
+            current.urls.extend(incoming.urls);
+            current.contacts.extend(incoming.contacts);
+            *unsorted = true;
             false
         }
-        (_, other) => pick_known(kept, other, |org| {
-            org.as_ref().is_some_and(|org| is_known(&org.name))
-        }),
+        (_, other) => {
+            let name_before = kept.as_ref().map(|org| org.name.clone());
+            let disagree = pick_known(kept, other, |org| {
+                org.as_ref().is_some_and(|org| is_known(&org.name))
+            });
+            // The pick is decided by the name, the first key of the JSON
+            // form, so the unsorted lists have no say in it.
+            if kept.as_ref().map(|org| &org.name) != name_before.as_ref() {
+                *unsorted = false;
+            }
+            disagree
+        }
+    }
+}
+
+/// Sort the URLs and contacts of an organization that
+/// [`pick_organization`] added to, each value once.
+fn settle_organization(organization: &mut Option<Organization>) {
+    if let Some(organization) = organization {
+        union_sorted(&mut organization.urls, Vec::new());
+        union_sorted(&mut organization.contacts, Vec::new());
     }
 }
 
@@ -286,6 +352,28 @@ impl Component {
     /// rule but are not reported: they differ whenever the entries do. The
     /// content hash is recomputed.
     pub fn merge_duplicate(&mut self, other: Self) -> BTreeSet<&'static str> {
+        let mut owed = UnsettledMerge::default();
+        let conflicts = self.merge_duplicate_deferred(other, &mut owed);
+        self.settle_merge(owed);
+        conflicts
+    }
+
+    /// [`Self::merge_duplicate`] without its last step: every single value
+    /// is decided, but the values of a list are only added at its end, and
+    /// the content hash is left as it was. [`Self::settle_merge`] sorts the
+    /// lists and computes the hash; any number of these followed by one of
+    /// it leave the component as a [`Self::merge_duplicate`] for each entry
+    /// would.
+    ///
+    /// Sorting a list means writing each of its values as JSON, so a merge
+    /// that sorts costs as much as everything merged before it: a component
+    /// listed thousands of times took the square of that to load. `owed`
+    /// carries what the later step must know, from one merge to the next.
+    pub(crate) fn merge_duplicate_deferred(
+        &mut self,
+        other: Self,
+        owed: &mut UnsettledMerge,
+    ) -> BTreeSet<&'static str> {
         let mut conflicts = BTreeSet::new();
         let mut record = |field: &'static str, disagree: bool| {
             if disagree {
@@ -343,13 +431,13 @@ impl Component {
         } = identifiers;
         let ids = &mut self.identifiers;
         record("identifiers.purl", pick_text(&mut ids.purl, purl));
-        union_identifiers(&mut ids.cpe, cpe);
-        union_identifiers(&mut ids.swhid, swhid);
+        append_identifiers(&mut ids.cpe, cpe);
+        append_identifiers(&mut ids.swhid, swhid);
         record("identifiers.swid", pick_text(&mut ids.swid, swid));
         if format_id < ids.format_id {
             ids.format_id = format_id;
         }
-        union_sorted(&mut ids.aliases, aliases);
+        ids.aliases.extend(aliases);
 
         record(
             "component_type",
@@ -362,43 +450,22 @@ impl Component {
             concluded,
             evidence,
         } = licenses;
-        // Keyed by the expression alone: the resolved name is display
-        // metadata, and of two names the one that sorts first is kept. A
-        // licence that is not known adds nothing beside a known one.
-        union_sorted_by(
-            &mut self.licenses.declared,
-            declared,
-            |license| license.expression.clone(),
-            |kept, other| {
-                pick(&mut kept.resolved_name, other.resolved_name);
-            },
-        );
-        if self.licenses.declared.iter().any(known_license) {
-            self.licenses.declared.retain(known_license);
-        }
+        self.licenses.declared.extend(declared);
         record(
             "licenses.concluded",
             pick_known(&mut self.licenses.concluded, concluded, |l| {
                 l.as_ref().is_some_and(known_license)
             }),
         );
-        union_sorted(&mut self.licenses.evidence, evidence);
+        self.licenses.evidence.extend(evidence);
 
-        record("supplier", pick_organization(&mut self.supplier, supplier));
-        // A hash both entries carry keeps the authored provenance if either
-        // entry has it (provenance is no part of the JSON form).
-        union_sorted_by(
-            &mut self.hashes,
-            hashes,
-            sort_key,
-            |kept: &mut Hash, other| {
-                if other.provenance == HashProvenance::Authored {
-                    kept.provenance = HashProvenance::Authored;
-                }
-            },
+        record(
+            "supplier",
+            pick_organization(&mut self.supplier, supplier, &mut owed.supplier),
         );
-        union_sorted(&mut self.external_refs, external_refs);
-        union_sorted(&mut self.vulnerabilities, vulnerabilities);
+        self.hashes.extend(hashes);
+        self.external_refs.extend(external_refs);
+        self.vulnerabilities.extend(vulnerabilities);
         record("vex_status", pick(&mut self.vex_status, vex_status));
 
         let ComponentExtensions {
@@ -407,8 +474,8 @@ impl Component {
             raw,
             source_json,
         } = extensions;
-        union_sorted(&mut self.extensions.properties, properties);
-        union_sorted(&mut self.extensions.annotations, annotations);
+        self.extensions.properties.extend(properties);
+        self.extensions.annotations.extend(annotations);
         pick(&mut self.extensions.raw, raw);
         pick(&mut self.extensions.source_json, source_json);
 
@@ -417,7 +484,7 @@ impl Component {
         record("author", pick_text(&mut self.author, author));
         record(
             "manufacturer",
-            pick_organization(&mut self.manufacturer, manufacturer),
+            pick_organization(&mut self.manufacturer, manufacturer, &mut owed.manufacturer),
         );
         record("group", pick_text(&mut self.group, group));
         record(
@@ -438,8 +505,58 @@ impl Component {
         );
         record("scope", pick_scope(&mut self.scope, scope));
 
-        self.calculate_content_hash();
         conflicts
+    }
+
+    /// The last step of a merge, after one or more
+    /// [`Self::merge_duplicate_deferred`]: every value of a list once, in
+    /// order, and the content hash of the result.
+    pub(crate) fn settle_merge(&mut self, owed: UnsettledMerge) {
+        let ids = &mut self.identifiers;
+        settle_identifiers(&mut ids.cpe);
+        settle_identifiers(&mut ids.swhid);
+        union_sorted(&mut ids.aliases, Vec::new());
+
+        // Keyed by the expression alone: the resolved name is display
+        // metadata, and of two names the one that sorts first is kept. A
+        // licence that is not known adds nothing beside a known one.
+        union_sorted_by(
+            &mut self.licenses.declared,
+            Vec::new(),
+            |license| license.expression.clone(),
+            |kept, other| {
+                pick(&mut kept.resolved_name, other.resolved_name);
+            },
+        );
+        if self.licenses.declared.iter().any(known_license) {
+            self.licenses.declared.retain(known_license);
+        }
+        union_sorted(&mut self.licenses.evidence, Vec::new());
+
+        if owed.supplier {
+            settle_organization(&mut self.supplier);
+        }
+        if owed.manufacturer {
+            settle_organization(&mut self.manufacturer);
+        }
+        // A hash several entries carry keeps the authored provenance if any
+        // entry has it (provenance is no part of the JSON form).
+        union_sorted_by(
+            &mut self.hashes,
+            Vec::new(),
+            sort_key,
+            |kept: &mut Hash, other| {
+                if other.provenance == HashProvenance::Authored {
+                    kept.provenance = HashProvenance::Authored;
+                }
+            },
+        );
+        union_sorted(&mut self.external_refs, Vec::new());
+        union_sorted(&mut self.vulnerabilities, Vec::new());
+        union_sorted(&mut self.extensions.properties, Vec::new());
+        union_sorted(&mut self.extensions.annotations, Vec::new());
+
+        self.calculate_content_hash();
     }
 }
 
@@ -601,6 +718,110 @@ mod tests {
         for other in &merged[1..] {
             assert_eq!(other, &merged[0]);
         }
+    }
+
+    /// The component, its content hash and the duplicate records of an SBOM
+    /// that holds one component.
+    fn merged(sbom: &NormalizedSbom) -> (String, u64, String) {
+        assert_eq!(sbom.components.len(), 1);
+        let component = sbom.components.values().next().expect("one component");
+        let records: Vec<&DuplicateComponent> = sbom.duplicate_components.values().collect();
+        (
+            serde_json::to_string(component).expect("serializes"),
+            component.content_hash,
+            serde_json::to_string(&records).expect("serializes"),
+        )
+    }
+
+    /// A parser merges every repeat first and sorts once
+    /// ([`NormalizedSbom::add_component_deferred`], then
+    /// [`NormalizedSbom::settle_duplicates`]); [`NormalizedSbom::add_component`]
+    /// sorts at each repeat. The two give the same component, hash and
+    /// record for every order of the entries.
+    #[test]
+    fn sorting_once_gives_what_sorting_at_every_repeat_gives() {
+        let org = |name: &str, urls: &[&str]| {
+            let mut org = Organization::new(name.to_string());
+            org.urls = urls.iter().map(|url| (*url).to_string()).collect();
+            org
+        };
+        let mut entries = three_entries();
+        // Two entries name one supplier, with URLs out of order; a third
+        // names another. A manufacturer only one entry names keeps its URLs
+        // as that entry gave them.
+        entries[0].supplier = Some(org("OpenJS Foundation", &["https://b", "https://a"]));
+        entries[1].supplier = Some(org("OpenJS Foundation", &["https://c", "https://a"]));
+        entries[2].supplier = Some(org("Acme", &["https://z", "https://y"]));
+        entries[2].manufacturer = Some(org("Zeta", &["https://z", "https://y"]));
+        entries[0].identifiers.cpe = vec![
+            "cpe:2.3:a:m:lodash:4.17.21:*:*:*:*:*:*:*".to_string(),
+            "cpe:2.3:a:b:lodash:4.17.21:*:*:*:*:*:*:*".to_string(),
+        ];
+        entries[1].identifiers.cpe = vec![
+            "cpe:2.3:a:z:lodash:4.17.21:*:*:*:*:*:*:*".to_string(),
+            "cpe:2.3:a:a:lodash:4.17.21:*:*:*:*:*:*:*".to_string(),
+        ];
+        entries[1].identifiers.aliases = vec!["lodash-js".to_string(), "Lodash".to_string()];
+        let mut fourth = entry("ref-d");
+        fourth.hashes = vec![hash("cc"), hash("aa")];
+        fourth
+            .licenses
+            .add_declared(LicenseExpression::new("NOASSERTION".to_string()));
+        fourth.manufacturer = Some(org("Acme", &["https://q", "https://p"]));
+        entries.push(fourth);
+
+        let orders = permutations(&entries);
+        assert_eq!(orders.len(), 24);
+        for order in orders {
+            let at_every_repeat = sbom_of(order.clone());
+            let mut once = NormalizedSbom::default();
+            for component in order {
+                once.add_component_deferred(component);
+            }
+            assert_eq!(once.unsettled.len(), 1, "the merges are owed a sort");
+            once.settle_duplicates();
+            assert!(once.unsettled.is_empty());
+            assert_eq!(merged(&once), merged(&at_every_repeat));
+        }
+    }
+
+    /// A manufacturer that only one entry names is not touched by the
+    /// merge: its URLs stay as the entry gave them, in either order of the
+    /// entries, sorted once or at every repeat.
+    #[test]
+    fn an_organization_of_one_entry_keeps_its_urls_as_given() {
+        let mut named = entry("ref-a");
+        let mut zeta = Organization::new("Zeta".to_string());
+        zeta.urls = vec!["https://z".to_string(), "https://a".to_string()];
+        named.manufacturer = Some(zeta.clone());
+        let bare = entry("ref-b");
+        for order in permutations(&[named, bare]) {
+            let sbom = sbom_of(order);
+            let component = sbom.components.values().next().expect("one component");
+            assert_eq!(component.manufacturer, Some(zeta.clone()));
+        }
+    }
+
+    /// A component of another version under a taken id replaces the one
+    /// there; when that one still owes a sort, the newcomer owes none and
+    /// keeps its lists as given, and the record's format ids are in order.
+    #[test]
+    fn a_replacement_owes_nothing_of_the_component_it_replaces() {
+        let mut sbom = NormalizedSbom::default();
+        sbom.add_component_deferred(entry("ref-b"));
+        sbom.add_component_deferred(entry("ref-a"));
+        assert_eq!(sbom.unsettled.len(), 1);
+        let mut newcomer = entry("ref-c").with_version("5.0.0".to_string());
+        newcomer.canonical_id = entry("ref-a").canonical_id;
+        newcomer.hashes = vec![hash("bb"), hash("aa")];
+        sbom.add_component_deferred(newcomer.clone());
+        assert!(sbom.unsettled.is_empty());
+        sbom.settle_duplicates();
+
+        let component = sbom.components.values().next().expect("one component");
+        assert_eq!(component.hashes, newcomer.hashes);
+        let record = sbom.duplicate_components.values().next().expect("record");
+        assert_eq!(record.format_ids, ["ref-a", "ref-b"]);
     }
 
     #[test]

@@ -3240,9 +3240,19 @@ impl SbomStats {
                 .map_or_else(|| "Unknown".to_string(), std::string::ToString::to_string);
             *ecosystem_counts.entry(eco).or_insert(0) += 1;
 
-            // Count licenses
-            for lic in &comp.licenses.declared {
-                *license_counts.entry(lic.expression.clone()).or_insert(0) += 1;
+            // Count licenses: components per licence, so one that states a
+            // licence twice counts once for it. A count is then never more
+            // than the number of components, which the bars rely on.
+            let mut stated: Vec<&str> = comp
+                .licenses
+                .declared
+                .iter()
+                .map(|lic| lic.expression.as_str())
+                .collect();
+            stated.sort_unstable();
+            stated.dedup();
+            for expression in stated {
+                *license_counts.entry(expression.to_string()).or_insert(0) += 1;
             }
             if comp.licenses.declared.is_empty() {
                 *license_counts.entry("Unknown".to_string()).or_insert(0) += 1;

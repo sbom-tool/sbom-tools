@@ -732,7 +732,9 @@ fn vuln_breakdown_lines(app: &ViewApp) -> Vec<Line<'static>> {
     let add_severity_line = |lines: &mut Vec<Line>, label: &str, count: usize, color: Color| {
         let pct = (count as f64 / total as f64 * 100.0) as usize;
         let bar_width = 20;
-        let filled = (count * bar_width / total.max(1)).max(usize::from(count > 0));
+        let filled = (count * bar_width / total.max(1))
+            .max(usize::from(count > 0))
+            .min(bar_width);
         let scheme = colors();
 
         lines.push(Line::from(vec![
@@ -796,7 +798,9 @@ fn eol_breakdown_lines(app: &ViewApp) -> Vec<Line<'static>> {
     let add_eol_line = |lines: &mut Vec<Line>, label: &str, count: usize, color: Color| {
         let pct = (count as f64 / total as f64 * 100.0) as usize;
         let bar_width = 20;
-        let filled = (count * bar_width / total.max(1)).max(usize::from(count > 0));
+        let filled = (count * bar_width / total.max(1))
+            .max(usize::from(count > 0))
+            .min(bar_width);
         let scheme = colors();
 
         lines.push(Line::from(vec![
@@ -882,7 +886,9 @@ fn ecosystem_dist_lines(app: &ViewApp, max_rows: usize) -> Vec<Line<'static>> {
     for (i, (eco, count)) in ecosystems.iter().take(shown).enumerate() {
         let pct = (**count as f64 / total as f64 * 100.0) as usize;
         let bar_width = 25;
-        let filled = (**count * bar_width / total).max(usize::from(**count > 0));
+        let filled = (**count * bar_width / total)
+            .max(usize::from(**count > 0))
+            .min(bar_width);
         let color = palette[i % palette.len()];
 
         lines.push(Line::from(vec![
@@ -976,7 +982,9 @@ fn license_dist_lines(app: &ViewApp, max_rows: usize) -> Vec<Line<'static>> {
     for (i, (lic, count)) in licenses.iter().take(shown).enumerate() {
         let pct = (**count as f64 / total as f64 * 100.0) as usize;
         let bar_width = 25;
-        let filled = (**count * bar_width / total).max(usize::from(**count > 0));
+        let filled = (**count * bar_width / total)
+            .max(usize::from(**count > 0))
+            .min(bar_width);
         let color = palette[i % palette.len()];
 
         lines.push(Line::from(vec![

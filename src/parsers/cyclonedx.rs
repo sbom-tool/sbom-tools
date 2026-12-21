@@ -54,13 +54,21 @@ impl CycloneDxParser {
         Ok(self.convert_to_normalized(cdx))
     }
 
-    /// Parse a `CycloneDX` BOM from a JSON reader (streaming - doesn't buffer entire file)
+    /// Parse a `CycloneDX` BOM from a JSON reader.
+    ///
+    /// `serde_json::from_reader` stops at the first value and would accept bytes
+    /// that `from_str` refuses. `Deserializer::end` applies that same trailing-byte
+    /// check, so the reader and the string agree.
     pub fn parse_json_reader<R: std::io::Read>(
         &self,
         reader: R,
     ) -> Result<NormalizedSbom, ParseError> {
-        let cdx: CycloneDxBom =
-            serde_json::from_reader(reader).map_err(|e| ParseError::JsonError(e.to_string()))?;
+        let mut deserializer = serde_json::Deserializer::from_reader(reader);
+        let cdx = CycloneDxBom::deserialize(&mut deserializer)
+            .map_err(|e| ParseError::JsonError(e.to_string()))?;
+        deserializer
+            .end()
+            .map_err(|e| ParseError::JsonError(e.to_string()))?;
 
         Ok(self.convert_to_normalized(cdx))
     }
@@ -202,7 +210,7 @@ impl CycloneDxParser {
                 }
             }
 
-            sbom.add_component(comp);
+            sbom.add_component_deferred(comp);
             super::lift_disclosure_url(&mut sbom);
         }
 
@@ -251,7 +259,7 @@ impl CycloneDxParser {
                     DependencyType::Contains,
                 ));
             }
-            sbom.add_component(comp);
+            sbom.add_component_deferred(comp);
             for child in children.into_iter().flatten().rev() {
                 comp_stack.push((Some(canonical_id.clone()), child));
             }
@@ -280,11 +288,15 @@ impl CycloneDxParser {
                     DependencyType::Contains,
                 ));
             }
-            sbom.add_component(comp);
+            sbom.add_component_deferred(comp);
             for child in children.into_iter().flatten().rev() {
                 svc_stack.push((Some(canonical_id.clone()), child));
             }
         }
+
+        // Every component is in: sort the value lists of those the document
+        // lists more than once (once, here, not at each repeat).
+        sbom.settle_duplicates();
 
         // Merge purl fallback keys now that every bom-ref is registered:
         // a purl key must never shadow a real bom-ref, and the earliest
@@ -502,20 +514,8 @@ impl CycloneDxParser {
             .and_then(|lc| lc.phase.clone().or_else(|| lc.name.clone()));
 
         // Extract completeness declaration from compositions
-        let completeness_declaration = cdx
-            .compositions
-            .as_ref()
-            .and_then(|comps| comps.first())
-            .and_then(|comp| comp.aggregate.as_deref())
-            .map_or(CompletenessDeclaration::Unknown, |agg| match agg {
-                "complete" => CompletenessDeclaration::Complete,
-                "incomplete" => CompletenessDeclaration::Incomplete,
-                "incomplete_first_party_only" => CompletenessDeclaration::IncompleteFirstPartyOnly,
-                "incomplete_third_party_only" => CompletenessDeclaration::IncompleteThirdPartyOnly,
-                "unknown" => CompletenessDeclaration::Unknown,
-                "not_specified" => CompletenessDeclaration::NotSpecified,
-                _ => CompletenessDeclaration::Unknown,
-            });
+        let completeness_declaration =
+            declared_completeness(cdx.compositions.as_deref().unwrap_or_default());
 
         // Extract signature info
         let signature = cdx.signature.as_ref().map(|sig| SignatureInfo {
@@ -652,22 +652,7 @@ impl CycloneDxParser {
         }
 
         // Set licenses
-        if let Some(licenses) = &cdx.licenses {
-            for lic in licenses {
-                if let Some(license) = &lic.license {
-                    let expr = license
-                        .id
-                        .clone()
-                        .or_else(|| license.name.clone())
-                        .unwrap_or_else(|| "NOASSERTION".to_string());
-                    comp.licenses.add_declared(LicenseExpression::new(expr));
-                }
-                if let Some(expr) = &lic.expression {
-                    comp.licenses
-                        .add_declared(LicenseExpression::new(expr.clone()));
-                }
-            }
-        }
+        set_licenses(&mut comp, cdx.licenses.as_deref());
 
         // Set supplier. organizationalEntity has no required fields, so a
         // supplier may carry only a URL — fall back to it as the name
@@ -1253,23 +1238,8 @@ impl CycloneDxParser {
 
         comp.supplier = svc.provider.as_ref().and_then(organization);
 
-        // Declared service licenses (same licenseChoice shape as components)
-        if let Some(licenses) = &svc.licenses {
-            for lic in licenses {
-                if let Some(license) = &lic.license {
-                    let expr = license
-                        .id
-                        .clone()
-                        .or_else(|| license.name.clone())
-                        .unwrap_or_else(|| "NOASSERTION".to_string());
-                    comp.licenses.add_declared(LicenseExpression::new(expr));
-                }
-                if let Some(expr) = &lic.expression {
-                    comp.licenses
-                        .add_declared(LicenseExpression::new(expr.clone()));
-                }
-            }
-        }
+        // Service licenses (same licenseChoice shape as components)
+        set_licenses(&mut comp, svc.licenses.as_deref());
 
         for endpoint in svc.endpoints.iter().flatten() {
             comp.external_refs.push(ExternalReference {
@@ -1357,6 +1327,10 @@ impl CycloneDxParser {
             }
         }
         vuln_ref.description = super::capped_description(&vuln.description);
+        // `created` is when the record entered its database, not when it
+        // was published: it is not taken for the publication date.
+        vuln_ref.published = vuln.published.as_deref().and_then(vulnerability_date);
+        vuln_ref.modified = vuln.updated.as_deref().and_then(vulnerability_date);
 
         // Parse CVSS scores
         if let Some(ratings) = &vuln.ratings {
@@ -2701,6 +2675,9 @@ struct CdxService {
 struct CdxLicenseChoice {
     license: Option<CdxLicense>,
     expression: Option<String>,
+    /// Of an `expression` (CycloneDX 1.6+): `declared` or `concluded`. A
+    /// `license` carries its own.
+    acknowledgement: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2710,6 +2687,10 @@ struct CdxLicense {
     id: Option<String>,
     name: Option<String>,
     url: Option<String>,
+    /// CycloneDX 1.6+: `declared` (what the author states) or `concluded`
+    /// (what an analysis found). An attribute in XML.
+    #[serde(alias = "@acknowledgement")]
+    acknowledgement: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -3546,6 +3527,11 @@ struct CdxVulnerability {
     workaround: Option<String>,
     ratings: Option<Vec<CdxRating>>,
     cwes: Option<Vec<u32>>,
+    /// When the record was first published (CycloneDX 1.4+): the day the
+    /// remediation deadline counts from.
+    published: Option<String>,
+    /// When the record was last updated (CycloneDX 1.4+).
+    updated: Option<String>,
     affects: Option<Vec<CdxAffects>>,
     analysis: Option<CdxAnalysis>,
 }
@@ -3938,10 +3924,12 @@ impl From<CdxComponentXml> for CdxComponent {
                     CdxLicenseChoiceXml::License(license) => CdxLicenseChoice {
                         license: Some(license),
                         expression: None,
+                        acknowledgement: None,
                     },
                     CdxLicenseChoiceXml::Expression(expression) => CdxLicenseChoice {
                         license: None,
-                        expression: Some(expression),
+                        expression: Some(expression.expression),
+                        acknowledgement: expression.acknowledgement,
                     },
                 })
                 .collect()
@@ -4031,7 +4019,17 @@ enum CdxLicenseChoiceXml {
     #[serde(rename = "license")]
     License(CdxLicense),
     #[serde(rename = "expression")]
-    Expression(String),
+    Expression(CdxExpressionXml),
+}
+
+/// An `<expression>` element: the expression is its text, the
+/// acknowledgement (CycloneDX 1.6+) an attribute.
+#[derive(Debug, Deserialize)]
+struct CdxExpressionXml {
+    #[serde(rename = "@acknowledgement")]
+    acknowledgement: Option<String>,
+    #[serde(rename = "$value", default)]
+    expression: String,
 }
 
 /// Hashes wrapper element for XML format
@@ -4624,6 +4622,8 @@ struct CdxVulnerabilityXml {
     workaround: Option<String>,
     ratings: Option<CdxRatingsXml>,
     cwes: Option<CdxCwesXml>,
+    published: Option<String>,
+    updated: Option<String>,
     affects: Option<CdxAffectsXml>,
     analysis: Option<CdxAnalysisXml>,
 }
@@ -4698,6 +4698,8 @@ impl From<CdxVulnerabilityXml> for CdxVulnerability {
             workaround: xml.workaround,
             ratings: xml.ratings.map(|r| r.rating),
             cwes: xml.cwes.map(|c| c.cwe),
+            published: xml.published,
+            updated: xml.updated,
             affects: xml.affects.map(|a| {
                 a.target
                     .into_iter()
@@ -4715,6 +4717,113 @@ impl From<CdxVulnerabilityXml> for CdxVulnerability {
             }),
         }
     }
+}
+
+/// The licences of a component or service: the declared ones, and the one
+/// concluded.
+///
+/// An entry says which it is in its `acknowledgement` (CycloneDX 1.6+);
+/// one that says nothing, or a value the format does not define, is
+/// declared, as every entry of an earlier version is. Several concluded
+/// entries are one conclusion, that all of them apply, joined the way the
+/// SPDX writer joins several declared ones.
+fn set_licenses(comp: &mut Component, licenses: Option<&[CdxLicenseChoice]>) {
+    let mut concluded: Vec<String> = Vec::new();
+    let mut add = |expression: String, acknowledgement: Option<&str>| {
+        if acknowledgement == Some("concluded") {
+            concluded.push(expression);
+        } else {
+            comp.licenses
+                .add_declared(LicenseExpression::new(expression));
+        }
+    };
+    for choice in licenses.into_iter().flatten() {
+        if let Some(license) = &choice.license {
+            let expression = license
+                .id
+                .clone()
+                .or_else(|| license.name.clone())
+                .unwrap_or_else(|| "NOASSERTION".to_string());
+            add(expression, license.acknowledgement.as_deref());
+        }
+        if let Some(expression) = &choice.expression {
+            add(expression.clone(), choice.acknowledgement.as_deref());
+        }
+    }
+    if concluded.len() > 1 {
+        let joined: Vec<String> = concluded.iter().map(|e| format!("({e})")).collect();
+        concluded = vec![joined.join(" AND ")];
+    }
+    if let Some(expression) = concluded.pop() {
+        comp.licenses.concluded = Some(LicenseExpression::new(expression));
+    }
+}
+
+/// The completeness a document declares: the least any of its compositions
+/// claims, whatever their order.
+///
+/// Each composition states the completeness of one part of the document.
+/// The whole is complete when every part is said to be; one part said to be
+/// incomplete makes the whole incomplete, of that kind when it is the only
+/// kind stated; and a part nobody vouches for (`unknown`, `not_specified`, a
+/// value this version does not know, no `aggregate`) beside complete ones
+/// leaves the whole unknown.
+fn declared_completeness(compositions: &[CdxComposition]) -> CompletenessDeclaration {
+    use CompletenessDeclaration as D;
+    let stated: Vec<D> = compositions
+        .iter()
+        .map(|composition| match composition.aggregate.as_deref() {
+            Some("complete") => D::Complete,
+            Some("incomplete") => D::Incomplete,
+            // CycloneDX 1.5 narrows the two kinds to proprietary or open
+            // source parts; each is still its kind.
+            Some(
+                "incomplete_first_party_only"
+                | "incomplete_first_party_proprietary_only"
+                | "incomplete_first_party_opensource_only",
+            ) => D::IncompleteFirstPartyOnly,
+            Some(
+                "incomplete_third_party_only"
+                | "incomplete_third_party_proprietary_only"
+                | "incomplete_third_party_opensource_only",
+            ) => D::IncompleteThirdPartyOnly,
+            Some("not_specified") => D::NotSpecified,
+            _ => D::Unknown,
+        })
+        .collect();
+    let Some(first) = stated.first() else {
+        return D::Unknown;
+    };
+    let mut incomplete = stated.iter().filter(|d| {
+        matches!(
+            d,
+            D::Incomplete | D::IncompleteFirstPartyOnly | D::IncompleteThirdPartyOnly
+        )
+    });
+    if let Some(kind) = incomplete.next() {
+        return if incomplete.all(|other| other == kind) {
+            kind.clone()
+        } else {
+            D::Incomplete
+        };
+    }
+    if stated.iter().all(|d| d == first) {
+        first.clone()
+    } else {
+        D::Unknown
+    }
+}
+
+/// A date of a vulnerability record: an RFC 3339 timestamp, or a date
+/// without a time (some producers write one), read as the start of that day
+/// in UTC. Anything else is no date.
+fn vulnerability_date(text: &str) -> Option<jiff::Timestamp> {
+    let text = text.trim();
+    crate::utils::time::parse_rfc3339(text).ok().or_else(|| {
+        crate::utils::time::parse_date(text)
+            .ok()
+            .map(crate::utils::time::midnight_utc)
+    })
 }
 
 /// Services wrapper element for XML format
@@ -4769,10 +4878,12 @@ impl From<CdxServiceXml> for CdxService {
                         CdxLicenseChoiceXml::License(license) => CdxLicenseChoice {
                             license: Some(license),
                             expression: None,
+                            acknowledgement: None,
                         },
                         CdxLicenseChoiceXml::Expression(expression) => CdxLicenseChoice {
                             license: None,
-                            expression: Some(expression),
+                            expression: Some(expression.expression),
+                            acknowledgement: expression.acknowledgement,
                         },
                     })
                     .collect()

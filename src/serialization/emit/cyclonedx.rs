@@ -241,8 +241,13 @@ fn emit_component_type(ty: &ComponentType) -> String {
 
 /// Emit a `licenses` array from declared + concluded expressions.
 ///
-/// A concluded expression identical to a declared one (common for SPDX inputs
-/// where `licenseConcluded == licenseDeclared`) is not emitted twice.
+/// The concluded expression is marked `acknowledgement: "concluded"`
+/// (CycloneDX 1.6+), so a reader can tell it from the declared ones; it is
+/// written also when a declared one says the same (common for SPDX inputs
+/// where `licenseConcluded == licenseDeclared`), since that the analysis
+/// agrees with the author is what it states. Declared entries carry no
+/// acknowledgement: an entry without one reads as declared, and the model
+/// does not say whether its source stated it.
 fn emit_licenses(component: &Component) -> Option<Value> {
     let mut seen: Vec<&str> = Vec::new();
     let mut items = Vec::new();
@@ -252,10 +257,18 @@ fn emit_licenses(component: &Component) -> Option<Value> {
             items.push(license_choice(expr));
         }
     }
-    if let Some(concluded) = &component.licenses.concluded
-        && !seen.contains(&concluded.expression.as_str())
-    {
-        items.push(license_choice(concluded));
+    if let Some(concluded) = &component.licenses.concluded {
+        let mut choice = license_choice(concluded);
+        // The acknowledgement of an expression sits beside it; that of a
+        // licence, inside the `license` object.
+        let holder = match choice.get_mut("license") {
+            Some(license) => license,
+            None => &mut choice,
+        };
+        if let Some(object) = holder.as_object_mut() {
+            object.insert("acknowledgement".to_string(), json!("concluded"));
+        }
+        items.push(choice);
     }
     if items.is_empty() {
         None

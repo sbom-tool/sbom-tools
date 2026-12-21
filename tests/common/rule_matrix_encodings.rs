@@ -6,10 +6,9 @@
 //! verdict that differs between two encodings of one fixture is either a
 //! format difference a matrix row declares or a bug. Where a format has a
 //! field the parser does not read (SPDX 3 `software_sbomType`, agent emails,
-//! `validUntilTime`, `hasDynamicLink`; CycloneDX
-//! `licenses[].acknowledgement`), the renderer still writes it: a parser gap
-//! must show up as a failing case, never as a field the renderer quietly
-//! left out.
+//! `validUntilTime`, `hasDynamicLink`), the renderer still writes it: a
+//! parser gap must show up as a failing case, never as a field the renderer
+//! quietly left out.
 //!
 //! A field the format has no counterpart for at all is left out and reported
 //! in [`Rendered::dropped`]. [`Encoding::no_counterpart`] lists every such
@@ -104,8 +103,7 @@ const DYNAMIC_LINKS_GAP: (&str, &str) = (
 );
 const CONCLUDED_LICENSE_GAP: (&str, &str) = (
     "component.concluded_license",
-    "a concluded licence before CycloneDX 1.6, which introduced licenses[].acknowledgement \
-     (the parser reads it as no more than a licence, as it reads every CycloneDX licence)",
+    "a concluded licence before CycloneDX 1.6, which introduced licenses[].acknowledgement",
 );
 
 const DESCRIBED_GAP: (&str, &str) = (

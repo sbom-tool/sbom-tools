@@ -533,7 +533,8 @@ verdict. These checks are skipped today:
 | `cisa-2026` | `SBOM-CISA2026-SIGNATURE`, `-GENERATION-CONTEXT`, `-COVERAGE` | The SBOM is SPDX 2.x, which has no field for a signature, the lifecycle phase or a completeness declaration. |
 | `fsct` | `SBOM-FSCT-SIGNATURE` | The SBOM is SPDX 2.x, which cannot carry a document signature, as for `cisa-2026`. |
 | `fsct` | `SBOM-FSCT-SBOM-TYPE` | The SBOM is SPDX: sbom-tools reads the SBOM type from CycloneDX `metadata.lifecycles` only. |
-| `fsct` | `SBOM-FSCT-DYNAMIC-DEPS`, `SBOM-FSCT-LICENSE-CONCLUDED` | The SBOM is CycloneDX: its dependency graph cannot mark a dependency dynamic, runtime or provided, and sbom-tools reads concluded licenses from SPDX only. |
+| `fsct` | `SBOM-FSCT-DYNAMIC-DEPS` | The SBOM is CycloneDX: its dependency graph cannot mark a dependency dynamic, runtime or provided. |
+| `fsct` | `SBOM-FSCT-LICENSE-CONCLUDED` | The SBOM is CycloneDX before 1.6, which cannot mark a license as concluded (`licenses[].acknowledgement` came with 1.6), or its spec version does not parse. |
 | `cra`, `cra-phase1` | `SBOM-CRA-ANNEX-IV`, `SBOM-CRA-ANNEX-VIII` | No product class is pinned (`--cra-product-class`, or `productClass` in the CRA sidecar). |
 | `cra`, `cra-phase1` | The four `SBOM-CRA-PRE-8-RQ-02-*` hardware checks | The SBOM lists no device, firmware or device-driver component. |
 | `pqc` | `SBOM-PQC-PROTO-003` | The run is not `--pqc-mode deadline --pqc-profile federal`. |

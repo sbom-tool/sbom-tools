@@ -33,10 +33,11 @@
 //!   dependency graph cannot express the positive signal, so the readiness
 //!   note is gated to SPDX input.
 //! - `SBOM-FSCT-LICENSE-CONCLUDED` (the concluded-attestation prong of
-//!   `SBOM-FSCT-LICENSE-ALL`): concluded licenses are parsed only from SPDX
-//!   `PackageLicenseConcluded`; the CycloneDX 1.6
-//!   `licenses[].acknowledgement` field is not parsed, so the prong is gated
-//!   to SPDX input.
+//!   `SBOM-FSCT-LICENSE-ALL`): a concluded licence is SPDX
+//!   `PackageLicenseConcluded` or a CycloneDX licence acknowledged as
+//!   `concluded` (`licenses[].acknowledgement`, CycloneDX 1.6+). CycloneDX
+//!   before 1.6 cannot say which licence is concluded, so the prong is
+//!   gated to SPDX and CycloneDX 1.6 or later.
 //!
 //! A gated check is listed as not evaluated on the formats it skips, so its
 //! silence there does not read as a pass.
@@ -98,9 +99,9 @@ impl ComplianceChecker {
 const CYCLONEDX_NO_DYNAMIC_DEPS: &str =
     "a CycloneDX dependency graph cannot mark a dependency dynamic, runtime or provided";
 
-/// Why SBOM-FSCT-LICENSE-CONCLUDED did not run on CycloneDX.
-const CYCLONEDX_CONCLUDED_NOT_READ: &str = "sbom-tools reads concluded licenses from SPDX \
-     (PackageLicenseConcluded) only, not the CycloneDX licenses[].acknowledgement";
+/// Why SBOM-FSCT-LICENSE-CONCLUDED did not run on CycloneDX before 1.6.
+const CYCLONEDX_CONCLUDED_NEEDS_1_6: &str = "CycloneDX before 1.6 cannot mark a license as \
+     concluded (licenses[].acknowledgement came with 1.6)";
 
 /// Why SBOM-FSCT-SBOM-TYPE did not run on SPDX.
 const SPDX_SBOM_TYPE_NOT_READ: &str = "sbom-tools reads the SBOM type from CycloneDX \
@@ -1226,9 +1227,23 @@ fn fsct_aspirational_goals(
     let doc = ev.document();
     let cyclonedx = *doc.format == SbomFormat::CycloneDx;
     let spdx2 = doc.spdx2;
+    // A CycloneDX document can say which licence is concluded from 1.6 on.
+    // One whose version does not parse is not asked either: the gate cannot
+    // tell, and must not false-fail.
+    let concluded_expressible = !cyclonedx
+        || doc
+            .spec_version
+            .is_some_and(|version| version >= crate::model::SpecVersion::new(1, 6, 0));
     if cyclonedx {
         not_evaluated.push("SBOM-FSCT-DYNAMIC-DEPS", CYCLONEDX_NO_DYNAMIC_DEPS);
-        not_evaluated.push("SBOM-FSCT-LICENSE-CONCLUDED", CYCLONEDX_CONCLUDED_NOT_READ);
+        if !concluded_expressible {
+            let reason = if doc.spec_version.is_some() {
+                CYCLONEDX_CONCLUDED_NEEDS_1_6
+            } else {
+                SPEC_VERSION_UNPARSED
+            };
+            not_evaluated.push("SBOM-FSCT-LICENSE-CONCLUDED", reason);
+        }
     } else {
         not_evaluated.push("SBOM-FSCT-SBOM-TYPE", SPDX_SBOM_TYPE_NOT_READ);
     }
@@ -1323,17 +1338,24 @@ fn fsct_aspirational_goals(
             observed: None,
         });
     }
-    // …including concluded-license attestation. Evidence-gated to SPDX
-    // (PackageLicenseConcluded): the CycloneDX 1.6 licenses[].acknowledgement
-    // field is not parsed, so CycloneDX input must not false-fail.
-    if !cyclonedx && pkg_total > 0 && !evidence.has_concluded_license {
+    // …including concluded-license attestation. Evidence-gated to the
+    // formats that can say it: SPDX (PackageLicenseConcluded) and CycloneDX
+    // 1.6+ (licenses[].acknowledgement), so an older CycloneDX document
+    // does not false-fail.
+    if concluded_expressible && pkg_total > 0 && !evidence.has_concluded_license {
         violations.push(Violation {
             severity: ViolationSeverity::Info,
             category: ViolationCategory::LicenseInfo,
-            message: "[CISA FSCT 3e §2.2.2.7] No component carries a concluded-license \
-                      attestation (SPDX PackageLicenseConcluded) — aspirational alongside \
-                      declared license information"
-                .to_string(),
+            message: if cyclonedx {
+                "[CISA FSCT 3e §2.2.2.7] No component carries a concluded-license \
+                 attestation (a CycloneDX license with acknowledgement \"concluded\") — \
+                 aspirational alongside declared license information"
+            } else {
+                "[CISA FSCT 3e §2.2.2.7] No component carries a concluded-license \
+                 attestation (SPDX PackageLicenseConcluded) — aspirational alongside \
+                 declared license information"
+            }
+            .to_string(),
             element: None,
             requirement: "CISA FSCT 3e §2.2.2.7: Concluded license attestation (Aspirational \
                           Goal)"

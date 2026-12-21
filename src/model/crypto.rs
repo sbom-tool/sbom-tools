@@ -2504,10 +2504,22 @@ fn hybrid_of(
     hybrid_roles_match(&classical, &pq).then(|| AlgorithmClassification::hybrid(classical, pq))
 }
 
+/// The longest token read as two algorithm names glued together, in bytes.
+/// The longest names of one token are 15 long ("BRAINPOOLP512R1"), so two
+/// of them are under half of it.
+const MAX_GLUED_HYBRID_LEN: usize = 64;
+
 /// A classical and a post-quantum algorithm glued into one token, in either
 /// order ("X25519MLKEM768", "MLKEM768X25519", "RSA3072MLDSA65"): the first
 /// split where both halves classify and make a hybrid.
 fn concatenated_hybrid(token: &str, guarded: bool) -> Option<AlgorithmClassification> {
+    // Every split is tried and each try reads both halves, so the work
+    // grows with the square of the token's length. The text comes from the
+    // SBOM (a component name, a bom-ref): a long token is a blob or a hash,
+    // not two algorithm names.
+    if token.len() > MAX_GLUED_HYBRID_LEN {
+        return None;
+    }
     let part = |s: &str| {
         if guarded && is_overgeneric_span(s) {
             return None;
