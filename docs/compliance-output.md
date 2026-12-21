@@ -808,6 +808,30 @@ references its algorithms is judged by those references. Every other
 protocol negotiates its algorithms, so one that names none still cannot be
 verified (`-PROTO-UNKNOWN`).
 
+## Where a cryptographic asset comes from
+
+A finding of `cnsa2` or `pqc` on a cryptographic asset ends with where the
+asset comes from, when the SBOM's relationships say so:
+
+```text
+'RSA-2048' (RSA-2048) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by openssl 3.2.1; used by payments-core 2.4.0
+```
+
+- **implemented by**: the components whose CycloneDX dependency entry lists
+  the asset under `provides`, which is how a CBOM states that a library
+  implements an algorithm.
+- **used by**: the components whose entry lists the asset under
+  `dependsOn`. Not another cryptographic asset (a protocol that depends on
+  an algorithm has its own finding, which names the algorithm), and not the
+  document's primary component, which uses every asset of its own CBOM.
+
+Each list is in the order of the SBOM's relationships, names a component
+once, with its version when it states one, and is cut after three (`a, b, c
+and 4 more`). An asset no relationship names reads as before. The note is on
+every finding about the asset, in `message` only: it is no part of the
+finding's key, so a finding keeps its `finding_id` when an SBOM starts to
+state its relationships, and a baseline written before still matches.
+
 ## Post-quantum algorithms outside the NIST standards
 
 A CBOM can name a post-quantum algorithm that NIST has not standardized.

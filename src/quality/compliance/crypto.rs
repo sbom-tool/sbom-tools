@@ -1677,6 +1677,60 @@ fn asset_finding(
     }
 }
 
+/// How many components [`origin_note`] names in a list before it counts
+/// the rest.
+const ORIGIN_NAMED: usize = 3;
+
+/// Where a cryptographic asset comes from, as the end of a finding's
+/// message: the components that implement it and the ones that use it, as
+/// the SBOM's relationships state them ("; implemented by openssl 3.2.1;
+/// used by payments-core 2.4.0"). Empty when no relationship names the
+/// asset. A finding says an algorithm is in the product; this says which
+/// dependency to replace or reconfigure.
+fn origin_note(comp: &ComponentView<'_, '_>) -> String {
+    fn named<'e, 'a: 'e>(
+        components: impl ExactSizeIterator<Item = ComponentView<'e, 'a>>,
+    ) -> Option<String> {
+        let rest = components.len().saturating_sub(ORIGIN_NAMED);
+        let names: Vec<String> = components
+            .take(ORIGIN_NAMED)
+            .map(|c| match c.version().value.known() {
+                Some(version) => format!("{} {version}", c.name()),
+                None => c.name().to_string(),
+            })
+            .collect();
+        if names.is_empty() {
+            return None;
+        }
+        let names = names.join(", ");
+        Some(if rest == 0 {
+            names
+        } else {
+            format!("{names} and {rest} more")
+        })
+    }
+    let implemented = named(comp.implemented_by()).map(|names| format!("; implemented by {names}"));
+    let used = named(comp.used_by()).map(|names| format!("; used by {names}"));
+    [implemented, used].into_iter().flatten().collect()
+}
+
+/// End the message of each of `findings`, which are the findings on the
+/// cryptographic asset `comp`, with where the asset comes from
+/// ([`origin_note`]). A message is no part of a finding's key, so the note
+/// changes no finding id.
+fn note_origin(comp: &ComponentView<'_, '_>, findings: &mut [Violation]) {
+    if findings.is_empty() {
+        return;
+    }
+    let note = origin_note(comp);
+    if note.is_empty() {
+        return;
+    }
+    for finding in findings {
+        finding.message.push_str(&note);
+    }
+}
+
 // ════════════════════════════════════════════════════════════════════
 // Keys: a certificate's subject key, key material, the TLS 1.3 key exchange
 // ════════════════════════════════════════════════════════════════════
@@ -1869,6 +1923,7 @@ impl ComplianceChecker {
             let Some(cp) = comp.crypto_properties() else {
                 continue;
             };
+            let first_finding = violations.len();
 
             match cp.asset_type {
                 CryptoAssetType::Algorithm => {
@@ -2015,6 +2070,7 @@ impl ComplianceChecker {
                 // Unrecognized asset kinds get no CNSA 2.0 evaluation.
                 _ => {}
             }
+            note_origin(&comp, &mut violations[first_finding..]);
         }
 
         // CNSA2-000: no cryptographic inventory to evaluate — a "compliant"
@@ -2846,6 +2902,7 @@ impl ComplianceChecker {
             let Some(cp) = comp.crypto_properties() else {
                 continue;
             };
+            let first_finding = violations.len();
 
             match cp.asset_type {
                 CryptoAssetType::Algorithm => {
@@ -3061,6 +3118,7 @@ impl ComplianceChecker {
                 // count toward the inventory gate.
                 _ => {}
             }
+            note_origin(&comp, &mut violations[first_finding..]);
         }
 
         // PQC-000: no cryptographic inventory. Reporting "compliant" when there

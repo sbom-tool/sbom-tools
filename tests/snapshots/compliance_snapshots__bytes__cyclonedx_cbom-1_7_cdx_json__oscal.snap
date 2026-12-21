@@ -100,7 +100,7 @@ source: tests/compliance_snapshots.rs
             "uuid": "154ca43e-4061-5cab-9be2-d424127d37a0"
           },
           {
-            "description": "'ML-KEM-768' uses ML-KEM-768, CNSA 2.0 requires ML-KEM-1024 only",
+            "description": "'ML-KEM-768' uses ML-KEM-768, CNSA 2.0 requires ML-KEM-1024 only; implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
@@ -136,7 +136,7 @@ source: tests/compliance_snapshots.rs
             "uuid": "b4be4076-37cf-5df0-99f4-3f76543cb894"
           },
           {
-            "description": "'ML-DSA-65' uses ML-DSA-65, CNSA 2.0 requires ML-DSA-87 only",
+            "description": "'ML-DSA-65' uses ML-DSA-65, CNSA 2.0 requires ML-DSA-87 only; implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
@@ -172,7 +172,7 @@ source: tests/compliance_snapshots.rs
             "uuid": "1f2ebc0d-6136-5332-8318-5a71b7033e6f"
           },
           {
-            "description": "'SLH-DSA-SHAKE-256s' uses SLH-DSA, which is NIST-approved (FIPS 205) but not part of CNSA 2.0",
+            "description": "'SLH-DSA-SHAKE-256s' uses SLH-DSA, which is NIST-approved (FIPS 205) but not part of CNSA 2.0; implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
@@ -208,7 +208,7 @@ source: tests/compliance_snapshots.rs
             "uuid": "d82fff83-f6e7-5bb7-87b7-4471aae4b665"
           },
           {
-            "description": "'X25519' (ECDH) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm",
+            "description": "'X25519' (ECDH) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm; implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
@@ -244,7 +244,7 @@ source: tests/compliance_snapshots.rs
             "uuid": "7e864cc4-bc80-5877-b8ee-7e8169e7845d"
           },
           {
-            "description": "'X25519-ML-KEM-768' uses the hybrid X25519 + ML-KEM-768, which CNSA 2.0 does not approve: ML-KEM-768 is not ML-KEM-1024, and X25519 is not a CNSA 1.0 algorithm (ECDH or ECDSA over P-384, or RSA or DH of 3072 bits or more)",
+            "description": "'X25519-ML-KEM-768' uses the hybrid X25519 + ML-KEM-768, which CNSA 2.0 does not approve: ML-KEM-768 is not ML-KEM-1024, and X25519 is not a CNSA 1.0 algorithm (ECDH or ECDSA over P-384, or RSA or DH of 3072 bits or more); implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
@@ -280,7 +280,7 @@ source: tests/compliance_snapshots.rs
             "uuid": "b827b7a1-7381-54d1-8b6c-30377cc6f886"
           },
           {
-            "description": "'ECDSA-P521' (ECDSA) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm",
+            "description": "'ECDSA-P521' (ECDSA) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm; implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
@@ -549,7 +549,7 @@ source: tests/compliance_snapshots.rs
         "observations": [
           {
             "collected": "2026-10-12T00:00:00Z",
-            "description": "'ML-KEM-768' uses ML-KEM-768, CNSA 2.0 requires ML-KEM-1024 only",
+            "description": "'ML-KEM-768' uses ML-KEM-768, CNSA 2.0 requires ML-KEM-1024 only; implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
@@ -623,7 +623,7 @@ source: tests/compliance_snapshots.rs
           },
           {
             "collected": "2026-10-12T00:00:00Z",
-            "description": "'ML-DSA-65' uses ML-DSA-65, CNSA 2.0 requires ML-DSA-87 only",
+            "description": "'ML-DSA-65' uses ML-DSA-65, CNSA 2.0 requires ML-DSA-87 only; implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
@@ -697,7 +697,7 @@ source: tests/compliance_snapshots.rs
           },
           {
             "collected": "2026-10-12T00:00:00Z",
-            "description": "'SLH-DSA-SHAKE-256s' uses SLH-DSA, which is NIST-approved (FIPS 205) but not part of CNSA 2.0",
+            "description": "'SLH-DSA-SHAKE-256s' uses SLH-DSA, which is NIST-approved (FIPS 205) but not part of CNSA 2.0; implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
@@ -771,7 +771,7 @@ source: tests/compliance_snapshots.rs
           },
           {
             "collected": "2026-10-12T00:00:00Z",
-            "description": "'X25519' (ECDH) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm",
+            "description": "'X25519' (ECDH) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm; implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
@@ -845,7 +845,7 @@ source: tests/compliance_snapshots.rs
           },
           {
             "collected": "2026-10-12T00:00:00Z",
-            "description": "'X25519-ML-KEM-768' uses the hybrid X25519 + ML-KEM-768, which CNSA 2.0 does not approve: ML-KEM-768 is not ML-KEM-1024, and X25519 is not a CNSA 1.0 algorithm (ECDH or ECDSA over P-384, or RSA or DH of 3072 bits or more)",
+            "description": "'X25519-ML-KEM-768' uses the hybrid X25519 + ML-KEM-768, which CNSA 2.0 does not approve: ML-KEM-768 is not ML-KEM-1024, and X25519 is not a CNSA 1.0 algorithm (ECDH or ECDSA over P-384, or RSA or DH of 3072 bits or more); implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
@@ -919,7 +919,7 @@ source: tests/compliance_snapshots.rs
           },
           {
             "collected": "2026-10-12T00:00:00Z",
-            "description": "'ECDSA-P521' (ECDSA) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm",
+            "description": "'ECDSA-P521' (ECDSA) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm; implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
@@ -1215,7 +1215,7 @@ source: tests/compliance_snapshots.rs
             "uuid": "a4b632ea-c06f-5757-a7b4-8d763fe24d1a"
           },
           {
-            "description": "'X25519' (ECDH) is quantum-vulnerable and must migrate to PQC (IR 8547)",
+            "description": "'X25519' (ECDH) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://csrc.nist.gov/projects/post-quantum-cryptography",
@@ -1251,7 +1251,7 @@ source: tests/compliance_snapshots.rs
             "uuid": "8c718fec-7415-5e4f-ab71-23a81ac5542e"
           },
           {
-            "description": "'ECDSA-P521' (ECDSA) is quantum-vulnerable and must migrate to PQC (IR 8547)",
+            "description": "'ECDSA-P521' (ECDSA) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://csrc.nist.gov/projects/post-quantum-cryptography",
@@ -1753,7 +1753,7 @@ source: tests/compliance_snapshots.rs
         "observations": [
           {
             "collected": "2026-10-12T00:00:00Z",
-            "description": "'X25519' (ECDH) is quantum-vulnerable and must migrate to PQC (IR 8547)",
+            "description": "'X25519' (ECDH) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://csrc.nist.gov/projects/post-quantum-cryptography",
@@ -1838,7 +1838,7 @@ source: tests/compliance_snapshots.rs
           },
           {
             "collected": "2026-10-12T00:00:00Z",
-            "description": "'ECDSA-P521' (ECDSA) is quantum-vulnerable and must migrate to PQC (IR 8547)",
+            "description": "'ECDSA-P521' (ECDSA) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://csrc.nist.gov/projects/post-quantum-cryptography",

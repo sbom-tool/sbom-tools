@@ -18,6 +18,7 @@ mod cra_product_class_tests;
 mod cra_readiness_tests;
 mod crypto_hybrid_tests;
 mod crypto_name_limits_tests;
+mod crypto_origin_tests;
 mod crypto_other_kems_tests;
 mod crypto_tls_groups_tests;
 mod crypto_vocabulary_tests;
