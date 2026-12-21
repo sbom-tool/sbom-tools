@@ -6422,6 +6422,128 @@ fn the_source_rows_after_a_key_are_those_of_a_full_rebuild() {
     }
 }
 
+/// A click on a Source panel selects the row under the pointer in that
+/// panel, and makes it the active one. The click was mapped through the
+/// active panel whichever panel it landed on: with the panels unlocked, a
+/// click on the old SBOM moved the cursor of the new one, by the new one's
+/// scroll position, and the old panel stayed inactive.
+#[test]
+fn a_click_on_a_source_panel_selects_in_that_panel() {
+    use crate::tui::app_states::SourceSide;
+    use crate::tui::events::mouse::handle_mouse_event;
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    pin_theme();
+    let selection = crate::tui::theme::colors().selection;
+    let mut app = demo_app(TabKind::Source);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 24))
+        .expect("TestBackend terminal");
+    // The screen rows that show a cursor in the left half (the old SBOM)
+    // and in the right half (the new one).
+    let mut cursor_rows = |app: &mut App| -> [Vec<u16>; 2] {
+        let frame = terminal
+            .draw(|frame| {
+                app.prepare_render();
+                render(frame, app);
+            })
+            .expect("the frame draws");
+        [0..60u16, 60..120u16].map(|columns| {
+            (0..24u16)
+                .filter(|&y| {
+                    columns.clone().any(|x| {
+                        let cell = &frame.buffer[(x, y)];
+                        cell.bg == selection
+                            || cell.modifier.contains(ratatui::style::Modifier::REVERSED)
+                    })
+                })
+                .collect()
+        })
+    };
+    let click = |app: &mut App, column: u16, row: u16| {
+        handle_mouse_event(
+            app,
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
+    };
+
+    // Both panels show a cursor, on their first row, at the same screen row.
+    assert_eq!(app.source_state().active_side, SourceSide::New);
+    let [old_rows, new_rows] = cursor_rows(&mut app);
+    assert_eq!(old_rows.len(), 1);
+    assert_eq!(old_rows, new_rows);
+    let first = old_rows[0];
+
+    // Unlock the panels and open every node, then take the new panel far
+    // enough down that it scrolls: the two panels now show different rows.
+    app.source_state_mut().toggle_sync();
+    app.source_state_mut().old_panel.expand_all();
+    app.source_state_mut().new_panel.expand_all();
+    cursor_rows(&mut app);
+    for _ in 0..30 {
+        handle_key_event(&mut app, key(KeyCode::Down));
+    }
+    cursor_rows(&mut app);
+    let source = app.source_state();
+    assert_eq!(source.new_panel.selected, 30);
+    assert!(source.new_panel.scroll_offset > 0, "the new panel scrolled");
+    assert_eq!(
+        (source.old_panel.selected, source.old_panel.scroll_offset),
+        (0, 0),
+        "the old panel stayed at the top"
+    );
+
+    // A click on the old panel, three rows below its first row.
+    click(&mut app, 20, first + 3);
+    let [old_rows, _] = cursor_rows(&mut app);
+    let source = app.source_state();
+    assert_eq!(source.old_panel.selected, 3, "the row under the pointer");
+    assert_eq!(
+        old_rows,
+        [first + 3],
+        "the cursor is drawn where the click was"
+    );
+    assert_eq!(
+        source.active_side,
+        SourceSide::Old,
+        "the clicked panel is active"
+    );
+    assert_eq!(
+        source.new_panel.selected, 30,
+        "the other panel is left alone"
+    );
+
+    // The keys now move the panel that was clicked.
+    handle_key_event(&mut app, key(KeyCode::Down));
+    assert_eq!(app.source_state().old_panel.selected, 4);
+    assert_eq!(app.source_state().new_panel.selected, 30);
+
+    // And a click on the new panel: its own rows, by its own scroll position.
+    let scrolled = app.source_state().new_panel.scroll_offset;
+    click(&mut app, 90, first + 2);
+    cursor_rows(&mut app);
+    let source = app.source_state();
+    assert_eq!(source.active_side, SourceSide::New);
+    assert_eq!(source.new_panel.selected, scrolled + 2);
+    assert_eq!(
+        source.old_panel.selected, 4,
+        "the other panel is left alone"
+    );
+
+    // A click between the rows of no panel selects nothing: the border
+    // column between the two panels, and the top border.
+    click(&mut app, 59, first + 5);
+    click(&mut app, 20, first - 3);
+    let source = app.source_state();
+    assert_eq!(source.active_side, SourceSide::New);
+    assert_eq!(source.new_panel.selected, scrolled + 2);
+    assert_eq!(source.old_panel.selected, 4);
+}
+
 /// A click on a row of the Source tree selects that row, in both panels
 /// while they are locked. The click was mapped to a row as if the list began
 /// right under the panel's border; the change summary line and the path

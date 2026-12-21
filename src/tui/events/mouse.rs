@@ -83,12 +83,17 @@ pub fn handle_mouse_event(app: &mut App, mouse: MouseEvent) {
             // Handle click on list items
             // Layout: header (2 rows) + filter bar (3 rows) + content
             // Content area starts around row 5, with 1-row header inside tables
-            // Clicks inside the Source detail strip must not fall through
-            // to the tree-list index math below it.
-            if app.active_tab == crate::tui::TabKind::Source
-                && let Some(top) = app.source_state().detail_strip_top
-                && y >= top
-            {
+            // The Source tab has two lists side by side: the click goes to
+            // the one under the pointer. A click inside the detail strip
+            // below them selects nothing.
+            if app.active_tab == crate::tui::TabKind::Source {
+                if app
+                    .source_state()
+                    .detail_strip_top
+                    .is_none_or(|top| y < top)
+                {
+                    handle_source_click(app, x, y);
+                }
                 return;
             }
 
@@ -107,29 +112,39 @@ pub fn handle_mouse_event(app: &mut App, mouse: MouseEvent) {
 /// Handle a click on a list item
 pub(super) fn handle_list_click(app: &mut App, clicked_index: usize, _x: u16) {
     match app.active_tab {
-        crate::tui::TabKind::Components => {
-            if clicked_index < app.components_state().total {
-                app.components_state_mut().selected = clicked_index;
-            }
+        crate::tui::TabKind::Components if clicked_index < app.components_state().total => {
+            app.components_state_mut().selected = clicked_index;
         }
-        crate::tui::TabKind::Vulnerabilities => {
-            if clicked_index < app.vulnerabilities_state().total {
-                app.vulnerabilities_state_mut().selected = clicked_index;
-            }
+        crate::tui::TabKind::Vulnerabilities
+            if clicked_index < app.vulnerabilities_state().total =>
+        {
+            app.vulnerabilities_state_mut().selected = clicked_index;
         }
-        crate::tui::TabKind::Dependencies => {
-            if clicked_index < app.dependencies_state().total {
-                app.dependencies_state_mut().selected = clicked_index;
-            }
-        }
-        crate::tui::TabKind::Source => {
-            // The click's row counts from the first row drawn, of the
-            // active panel whichever panel the pointer is over.
-            let source = app.source_state_mut();
-            let first_drawn = source.active_panel().scroll_offset;
-            source.select_row(first_drawn + clicked_index);
+        crate::tui::TabKind::Dependencies if clicked_index < app.dependencies_state().total => {
+            app.dependencies_state_mut().selected = clicked_index;
         }
         _ => {}
+    }
+}
+
+/// A click on the Source tab: select the row under the pointer, in the
+/// panel under the pointer, which becomes the active one. Each panel is
+/// read by its own rows and its own scroll position: with the panels
+/// unlocked they show different parts of their documents.
+fn handle_source_click(app: &mut App, x: u16, y: u16) {
+    use crate::tui::app_states::SourceSide;
+
+    let source = app.source_state_mut();
+    let hit = [
+        (SourceSide::Old, &source.old_panel),
+        (SourceSide::New, &source.new_panel),
+    ]
+    .into_iter()
+    .find_map(|(side, panel)| {
+        crate::tui::shared::source::row_at(panel, x, y).map(|row| (side, row))
+    });
+    if let Some((side, row)) = hit {
+        source.select_row(side, row);
     }
 }
 
@@ -179,13 +194,6 @@ fn diff_click_index(app: &App, y: u16) -> Option<usize> {
             }
             // The render skips by exactly the (pre-clamped) scroll offset.
             Some(deps.scroll_offset + row)
-        }
-        crate::tui::TabKind::Source => {
-            // The rows of the list as the last frame laid them out: below
-            // the panel's border, its change summary line and its path line.
-            let rows = app.source_state().active_panel().rows_area;
-            let row = y.checked_sub(rows.y)?;
-            (row < rows.height).then_some(usize::from(row))
         }
         _ => None,
     }

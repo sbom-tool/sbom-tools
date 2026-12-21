@@ -252,6 +252,30 @@ pub fn prepare_source_panel(state: &mut SourcePanelState, area: Rect) {
     state.rows_area = layout.rows;
 }
 
+/// The row of the list (a row of the tree, or a line of the text) that the
+/// last frame drew at this screen position, if it drew one there. A click
+/// is mapped to a row through it: by the panel's own rows and its own
+/// scroll position.
+pub(crate) fn row_at(state: &SourcePanelState, column: u16, row: u16) -> Option<usize> {
+    let rows = state.rows_area;
+    if !rows.contains(ratatui::layout::Position::new(column, row)) {
+        return None;
+    }
+    let below_first = usize::from(row - rows.y);
+    match state.view_mode {
+        SourceViewMode::Tree => {
+            let index = state.scroll_offset + below_first;
+            (index < state.cached_flat_items.len()).then_some(index)
+        }
+        // The text is not always drawn from the scroll position on: with
+        // folded regions the lines that are left are windowed around the
+        // selection. The renderer's own list says which line is where.
+        SourceViewMode::Raw => build_visible_lines(state, usize::from(rows.height))
+            .get(below_first)
+            .copied(),
+    }
+}
+
 /// Draw the path line: the end of the path when it is too long.
 fn render_path_line(
     frame: &mut Frame,

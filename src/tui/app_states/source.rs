@@ -1403,6 +1403,21 @@ impl SourcePanelState {
         prev
     }
 
+    /// Select row `index` (a row of the tree, or a line of the text), if
+    /// the panel has one.
+    pub fn select_row(&mut self, index: usize) {
+        let rows = match self.view_mode {
+            SourceViewMode::Tree => {
+                self.ensure_flat_cache();
+                self.cached_flat_items.len()
+            }
+            SourceViewMode::Raw => self.raw_lines.len(),
+        };
+        if index < rows {
+            self.selected = index;
+        }
+    }
+
     pub fn select_next(&mut self) {
         let max = self.effective_count();
         if max > 0 && self.selected < max.saturating_sub(1) {
@@ -2464,26 +2479,15 @@ impl SourceDiffState {
         self.alignment_applied = true;
     }
 
-    /// Select row `index` of the active panel, if it has one: the row a
-    /// click landed on. With the panels locked the other panel follows to
-    /// the same row, as it does for the keys.
-    pub fn select_row(&mut self, index: usize) {
-        let synced = self.is_synced();
-        let select = |panel: &mut SourcePanelState| {
-            let rows = match panel.view_mode {
-                SourceViewMode::Tree => {
-                    panel.ensure_flat_cache();
-                    panel.cached_flat_items.len()
-                }
-                SourceViewMode::Raw => panel.raw_lines.len(),
-            };
-            if index < rows {
-                panel.selected = index;
-            }
-        };
-        select(self.active_panel_mut());
-        if synced {
-            select(self.inactive_panel_mut());
+    /// Select row `index` of the panel on `side`, if it has one, and make
+    /// that panel the active one: the row a click landed on. With the
+    /// panels locked the other panel follows to the same row, as it does
+    /// for the keys.
+    pub fn select_row(&mut self, side: SourceSide, index: usize) {
+        self.active_side = side;
+        self.active_panel_mut().select_row(index);
+        if self.is_synced() {
+            self.inactive_panel_mut().select_row(index);
         }
     }
 }

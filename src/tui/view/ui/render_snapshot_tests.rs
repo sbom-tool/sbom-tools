@@ -2500,6 +2500,97 @@ fn the_source_tree_keeps_its_cursor_row_on_screen() {
     assert!(scrolled, "the test needs a list longer than the panel");
 }
 
+/// A click on a row of the Source tab selects that row and gives the list
+/// the focus. The view app ignored the click: the tab was left out of the
+/// mouse handling because the first row of its list is not at a fixed
+/// place.
+#[test]
+fn a_click_on_a_source_row_selects_that_row() {
+    use crate::tui::view::app::FocusPanel;
+    use crate::tui::view::events::handle_mouse_event;
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    // Click on the text `needle` of the last frame, then draw the next one.
+    fn click_on(app: &mut ViewApp, needle: &str) {
+        let text = render_to_text(120, 40, |frame| render(frame, app));
+        let (row, column) = text
+            .lines()
+            .enumerate()
+            .find_map(|(row, line)| {
+                line.find(needle)
+                    .map(|at| (row as u16, line[..at].chars().count() as u16))
+            })
+            .unwrap_or_else(|| panic!("{needle} is not on the screen:\n{text}"));
+        handle_mouse_event(
+            app,
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
+        render_to_text(120, 40, |frame| render(frame, app));
+    }
+    fn selected_node(app: &ViewApp) -> &str {
+        &app.source_state.cached_flat_items[app.source_state.selected].node_id
+    }
+    fn selected_line(app: &ViewApp) -> &str {
+        &app.source_state.raw_lines[app.source_state.selected]
+    }
+
+    // The tree.
+    let mut app = demo_view_app(ViewTab::Source);
+    click_on(&mut app, "specVersion: \"1.5\"");
+    assert!(
+        selected_node(&app).ends_with("specVersion"),
+        "selected {}",
+        selected_node(&app)
+    );
+    click_on(&mut app, "dependencies: []");
+    assert!(
+        selected_node(&app).ends_with("dependencies"),
+        "selected {}",
+        selected_node(&app)
+    );
+
+    // The list takes the focus from the map; a click on the map leaves the
+    // list's selection alone.
+    app.focus_panel = FocusPanel::Right;
+    click_on(&mut app, "bomFormat: \"CycloneDX\"");
+    assert!(selected_node(&app).ends_with("bomFormat"));
+    assert_eq!(app.focus_panel, FocusPanel::Left);
+    click_on(&mut app, "9 components");
+    assert!(selected_node(&app).ends_with("bomFormat"));
+
+    // The text.
+    handle_key_event(&mut app, key(KeyCode::Char('v')));
+    click_on(&mut app, "\"purl\": \"pkg:npm/lodash@4.17.21\"");
+    assert!(
+        selected_line(&app).contains("pkg:npm/lodash@4.17.21"),
+        "selected {}",
+        selected_line(&app)
+    );
+
+    // With a region folded, the lines below it are drawn right under its
+    // first line: the click selects the line that is drawn, not the one
+    // that would be there without the fold.
+    click_on(&mut app, "\"components\": [");
+    assert!(selected_line(&app).contains("\"components\": ["));
+    handle_key_event(&mut app, key(KeyCode::Char('z')));
+    assert_eq!(
+        app.source_state.folded_lines.len(),
+        1,
+        "components is folded"
+    );
+    click_on(&mut app, "\"dependencies\": [");
+    assert!(
+        selected_line(&app).contains("\"dependencies\": ["),
+        "selected {}",
+        selected_line(&app)
+    );
+}
+
 /// The text view of the Source tab shows every line it draws whole,
 /// whichever line is selected. The guide of the selected scope was drawn at
 /// the scope's own indent on every line at least as deep, in and out of the
