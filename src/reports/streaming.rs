@@ -159,6 +159,7 @@ impl<'w, W: Write> NdjsonWriter<'w, W> {
             components_renamed: result.summary.components_renamed,
             vulnerabilities_introduced: result.summary.vulnerabilities_introduced,
             vulnerabilities_resolved: result.summary.vulnerabilities_resolved,
+            graph_changes: result.graph_summary.as_ref().map(|s| s.total_changes),
             semantic_score: result.semantic_score,
         };
         self.write_item(&summary)?;
@@ -180,6 +181,10 @@ impl<'w, W: Write> NdjsonWriter<'w, W> {
             }
             for dep in &result.dependencies.removed {
                 self.write_tagged("dependency_removed", dep)?;
+            }
+            // The graph changes of `--graph-diff`
+            for change in &result.graph_changes {
+                self.write_tagged("graph_change", change)?;
             }
         }
 
@@ -377,6 +382,10 @@ struct NdjsonSummary<'a> {
     components_renamed: usize,
     vulnerabilities_introduced: usize,
     vulnerabilities_resolved: usize,
+    /// How many graph changes `--graph-diff` found. Omitted when the run
+    /// did not diff the graphs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    graph_changes: Option<usize>,
     semantic_score: f64,
 }
 

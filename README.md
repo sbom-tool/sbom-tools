@@ -443,7 +443,7 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--fail-on-vex-gap` | Exit with code 4 if introduced vulnerabilities lack VEX statements |
 | `--fail-on-kev` | Exit with code 6 if an introduced vulnerability is in CISA's KEV catalog (implies `--kev` enrichment) |
 | `--fail-on-ml-regression` | Exit with code 7 if a supported numeric ML metric regresses |
-| `--graph-diff` | Enable dependency graph structure diffing |
+| `--graph-diff` | Enable dependency graph structure diffing. The changes are in the Graph tab, in Markdown, and in the machine formats: `reports.graph_changes` with the counts under `summary.graph_changes` in `-o json`, one `graph_change` record each in `-o ndjson` |
 | `--ecosystem-rules <path>` | Change the per-ecosystem name normalization rules (see [Ecosystem rules](#ecosystem-rules)) |
 | `--no-ecosystem-rules` | Compare names as written, without per-ecosystem normalization |
 | `--matching-rules <path>` | Declare equivalent and excluded components (see [Ecosystem rules](#ecosystem-rules)) |

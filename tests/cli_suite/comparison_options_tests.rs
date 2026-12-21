@@ -49,10 +49,8 @@ fn graph_changes(command: &str, config: Option<&Path>, flags: &[&str]) -> usize 
         Some(path) => run.arg("--config").arg(path),
         None => run.arg("--no-config"),
     };
-    // `diff -o json` does not list graph changes; its summary counts them.
-    let format = if command == "diff" { "summary" } else { "json" };
     let output = run
-        .args([command, OLD, NEW, "-o", format])
+        .args([command, OLD, NEW, "-o", "json"])
         .args(flags)
         .output()
         .expect("run sbom-tools");
@@ -63,21 +61,9 @@ fn graph_changes(command: &str, config: Option<&Path>, flags: &[&str]) -> usize 
         String::from_utf8_lossy(&output.stderr)
     );
 
-    if command == "diff" {
-        // "Graph Changes:" and, on the next line, a count for each kind.
-        let Some(at) = stdout.find("Graph Changes:") else {
-            return 0;
-        };
-        return stdout[at..]
-            .lines()
-            .nth(1)
-            .expect("the counts follow the heading")
-            .split(|c: char| !c.is_ascii_digit())
-            .filter_map(|number| number.parse::<usize>().ok())
-            .sum();
-    }
     let report: serde_json::Value = serde_json::from_str(&stdout).expect("JSON report");
     let diff = match command {
+        "diff" => &report["reports"],
         "diff-multi" => &report["comparisons"][0]["diff"],
         "timeline" => &report["incremental_diffs"][0],
         "matrix" => &report["diffs"][0],

@@ -113,6 +113,7 @@ impl ReportGenerator for JsonReporter {
                     persistent: result.summary.vulnerabilities_persistent,
                 },
                 metadata_changes: result.summary.metadata_changes_count,
+                graph_changes: result.graph_summary.as_ref(),
                 semantic_score: result.semantic_score,
             },
             cra_compliance,
@@ -144,6 +145,15 @@ impl ReportGenerator for JsonReporter {
                             added: &result.dependencies.added,
                             removed: &result.dependencies.removed,
                         })
+                    } else {
+                        None
+                    },
+                    // The list a graph diff made, empty or not; a run
+                    // without one has no list.
+                    graph_changes: if result.graph_summary.is_some()
+                        && config.includes(ReportType::Dependencies)
+                    {
+                        Some(&result.graph_changes)
                     } else {
                         None
                     },
@@ -299,7 +309,7 @@ impl ReportGenerator for JsonReporter {
 #[derive(Serialize)]
 struct JsonDiffReport<'a> {
     metadata: JsonReportMetadata,
-    summary: JsonSummary,
+    summary: JsonSummary<'a>,
     cra_compliance: CraCompliance,
     #[serde(skip_serializing_if = "Option::is_none")]
     ml_regressions: Option<&'a [crate::diff::MlRegression]>,
@@ -476,12 +486,16 @@ struct SbomInfo {
 }
 
 #[derive(Serialize)]
-struct JsonSummary {
+struct JsonSummary<'a> {
     total_changes: usize,
     components: ComponentSummary,
     vulnerabilities: VulnerabilitySummary,
     /// Count of document-level metadata changes (author/tool/timestamp/etc.).
     metadata_changes: usize,
+    /// The graph changes of `--graph-diff`, counted by kind and by impact.
+    /// Omitted when the run did not diff the graphs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    graph_changes: Option<&'a crate::diff::GraphChangeSummary>,
     semantic_score: f64,
 }
 
@@ -510,6 +524,11 @@ struct JsonReports<'a> {
     components: Option<ComponentsReport<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     dependencies: Option<DependenciesReport<'a>>,
+    /// The graph changes of `--graph-diff`: the list `diff-multi`,
+    /// `timeline` and `matrix` write. Part of the dependencies section;
+    /// omitted when the run did not diff the graphs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    graph_changes: Option<&'a [crate::diff::DependencyGraphChange]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     licenses: Option<LicensesReport<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
