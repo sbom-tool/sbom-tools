@@ -67,6 +67,9 @@ impl Feed {
 }
 
 /// `sbom-tools` with its home, its config and its caches under `home`.
+///
+/// Where the caches go is told by `HOME` on macOS, by `XDG_CACHE_HOME` on
+/// Linux and by `LOCALAPPDATA` on Windows.
 fn sbom_tools(home: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_sbom-tools"));
     command
@@ -106,6 +109,27 @@ fn watch_once(home: &Path, dir: &Path, cache: &Path, extra: &[&str]) -> Command 
         .arg(cache)
         .args(extra);
     command
+}
+
+/// What one run caches, another must not find: a catalog that one test left
+/// behind answers the next test without a request, and its count of
+/// requests is off. So the cache of a run is inside the home it was given,
+/// on every platform.
+#[test]
+fn the_cache_of_a_run_is_inside_its_home() {
+    let home = tempfile::tempdir().expect("home");
+    let output = sbom_tools(home.path())
+        .args(["--no-config", "cache", "status"])
+        .output()
+        .expect("run sbom-tools");
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let home = home.path().display().to_string();
+    assert!(
+        stdout.contains(&home),
+        "the cache is not under {home}: {stdout}"
+    );
 }
 
 /// The harness sees a KEV lookup when one is made.

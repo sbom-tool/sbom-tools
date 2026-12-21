@@ -30,6 +30,7 @@ fn tool(home: &std::path::Path) -> Command {
     run.env("HOME", home)
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("LOCALAPPDATA", home.join("cache"))
         .arg("--no-config");
     run
 }

@@ -43,6 +43,7 @@ fn graph_changes(command: &str, config: Option<&Path>, flags: &[&str]) -> usize 
     run.env("HOME", home.path())
         .env("XDG_CONFIG_HOME", home.path().join("config"))
         .env("XDG_CACHE_HOME", home.path().join("cache"))
+        .env("LOCALAPPDATA", home.path().join("cache"))
         .env("RUST_LOG", "error");
     match config {
         Some(path) => run.arg("--config").arg(path),

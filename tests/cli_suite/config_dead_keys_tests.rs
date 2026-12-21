@@ -15,6 +15,7 @@ fn sbom_tools(home: &Path) -> Command {
         .env("HOME", home)
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("LOCALAPPDATA", home.join("cache"))
         .env_remove("SBOM_TOOLS_OFFLINE")
         .env("RUST_LOG_STYLE", "never")
         .arg("--no-color");
