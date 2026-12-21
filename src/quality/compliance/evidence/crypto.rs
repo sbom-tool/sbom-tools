@@ -15,9 +15,11 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use super::super::crypto::{Declared, classical_bits_of, classify_crypto_component};
+use super::super::crypto::{Declared, classical_bits_of, crypto_component_identity};
 use super::{ComponentIx, ComponentView, SbomEvidence};
-use crate::model::{AlgorithmClassification, CryptoProperties, NormalizedSbom};
+use crate::model::{
+    AlgorithmClassification, AlgorithmIdentity, CryptoProperties, IdentityConflict, NormalizedSbom,
+};
 
 /// The crypto facts of an SBOM.
 pub(crate) struct CryptoFacts<'a> {
@@ -25,8 +27,9 @@ pub(crate) struct CryptoFacts<'a> {
     /// components share one, the one the inventory lists last wins, as in
     /// `NormalizedSbomIndex`; an empty format id names nothing.
     bom_refs: HashMap<&'a str, ComponentIx>,
-    /// Per component: the algorithm it names, derived on first read.
-    algorithms: Box<[OnceLock<AlgorithmClassification>]>,
+    /// Per component: the algorithm it names, and the contradiction between
+    /// the fields that name it, derived on first read.
+    algorithms: Box<[OnceLock<AlgorithmIdentity>]>,
     /// Per component: what it declares beside that algorithm, derived on
     /// first read.
     declared: Box<[OnceLock<Declared>]>,
@@ -72,10 +75,22 @@ impl<'e, 'a> ComponentView<'e, 'a> {
 
     /// The algorithm the component names: its algorithm properties, OID and
     /// name, classified as the crypto checks classify a crypto asset or the
-    /// target of a crypto reference (see `crypto::classify_crypto_component`).
+    /// target of a crypto reference (see `crypto::crypto_component_identity`).
     pub(crate) fn algorithm(&self) -> &'e AlgorithmClassification {
+        &self.algorithm_identity().classification
+    }
+
+    /// The contradiction between the fields that name the component's
+    /// algorithm, when they name different ones: the family "ML-DSA" on an
+    /// asset named "RSA-2048". [`Self::algorithm`] is then the most severe
+    /// of the readings.
+    pub(crate) fn algorithm_conflict(&self) -> Option<&'e IdentityConflict> {
+        self.algorithm_identity().conflict.as_ref()
+    }
+
+    fn algorithm_identity(&self) -> &'e AlgorithmIdentity {
         self.ev.crypto().algorithms[self.ix.0]
-            .get_or_init(|| classify_crypto_component(self.component))
+            .get_or_init(|| crypto_component_identity(self.component))
     }
 
     /// What the component declares beside its algorithm's identity: its

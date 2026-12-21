@@ -114,6 +114,13 @@ fn base() -> SbomFixture {
     }
 }
 
+/// An ML-KEM asset with the parameter set `set`.
+fn ml_kem(set: &str) -> CryptoAssetFixture {
+    CryptoAssetFixture::algorithm("algo-mlkem", "ML-KEM")
+        .primitive("kem")
+        .parameter_set(set)
+}
+
 fn broken(mutate: impl FnOnce(&mut SbomFixture)) -> SbomFixture {
     let mut fixture = base();
     mutate(&mut fixture);
@@ -335,6 +342,150 @@ fn pqc_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
             broken(|s| s.crypto_mut("algo-aes256").algorithm_mut().quantum_level = None),
             base(),
         ),
+        // A declared quantum level that contradicts the algorithm is a
+        // faulty declaration: the verdict follows the algorithm, so AES-256
+        // declared at level 0 is no quantum-vulnerable algorithm.
+        RuleEntry::tested(
+            "SBOM-PQC-013",
+            Sev::Warning,
+            broken(|s| s.crypto_mut("algo-aes256").algorithm_mut().quantum_level = Some(0)),
+            base(),
+        )
+        .with_firing(
+            "ML-KEM-1024 declared at level 3",
+            Sev::Warning,
+            broken(|s| s.crypto_assets.push(ml_kem("1024").quantum_level(3))),
+        )
+        .with_firing(
+            "ML-KEM-512 declared at level 5",
+            Sev::Warning,
+            broken(|s| s.crypto_assets.push(ml_kem("512").quantum_level(5))),
+        )
+        .with_firing(
+            "RSA-3072 declared at level 5",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-rsa", "RSA")
+                        .primitive("signature")
+                        .parameter_set("3072")
+                        .quantum_level(5),
+                );
+            }),
+        )
+        .with_silent(
+            "ML-KEM-768 declared at its category 3",
+            broken(|s| s.crypto_assets.push(ml_kem("768").quantum_level(3))),
+        ),
+        // A parameter set the standard does not define.
+        RuleEntry::tested(
+            "SBOM-PQC-ALG-PARAM",
+            Sev::Warning,
+            broken(|s| s.crypto_assets.push(ml_kem("2048").quantum_level(5))),
+            broken(|s| s.crypto_assets.push(ml_kem("768").quantum_level(3))),
+        )
+        .with_firing(
+            "XMSS over SHA-512, which SP 800-208 does not approve",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-xmss", "XMSS")
+                        .primitive("signature")
+                        .parameter_set("XMSS-SHA2_10_512")
+                        .quantum_level(5),
+                );
+            }),
+        )
+        .with_silent(
+            "XMSS^MT with an SP 800-208 parameter set",
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-xmssmt", "XMSS")
+                        .primitive("signature")
+                        .parameter_set("XMSSMT-SHA2_20/2_256")
+                        .quantum_level(5),
+                );
+            }),
+        ),
+        // Not a NIST standard as named: a round-3 submission, or FN-DSA
+        // before FIPS 206 is final.
+        RuleEntry::tested(
+            "SBOM-PQC-ALG-DRAFT",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-kyber", "Kyber")
+                        .primitive("kem")
+                        .parameter_set("768")
+                        .quantum_level(3),
+                );
+            }),
+            broken(|s| s.crypto_assets.push(ml_kem("768").quantum_level(3))),
+        )
+        .with_firing(
+            "FN-DSA-512",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-fndsa", "FN-DSA")
+                        .primitive("signature")
+                        .parameter_set("512")
+                        .quantum_level(1),
+                );
+            }),
+        )
+        .with_firing(
+            "SPHINCS+ by name only",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::unidentified_algorithm("algo-sphincs")
+                        .named("SPHINCS+-SHA256-128s-robust")
+                        .primitive("signature")
+                        .quantum_level(1),
+                );
+            }),
+        ),
+        // Fields that name different algorithms; the asset is judged by the
+        // most severe of them.
+        RuleEntry::tested(
+            "SBOM-PQC-ALG-CONFLICT",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-mldsa", "ML-DSA")
+                        .named("RSA-2048")
+                        .primitive("signature")
+                        .parameter_set("87")
+                        .quantum_level(5),
+                );
+            }),
+            base(),
+        )
+        .with_firing(
+            "ML-KEM-768 declared as a signature",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-mlkem768", "ML-KEM")
+                        .primitive("signature")
+                        .parameter_set("768")
+                        .quantum_level(3),
+                );
+            }),
+        )
+        .with_silent(
+            "a name that describes the asset's use",
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-mldsa", "ML-DSA")
+                        .named("Firmware signing, replaces RSA-2048")
+                        .primitive("signature")
+                        .parameter_set("87")
+                        .quantum_level(5),
+                );
+            }),
+        ),
         // Unclassifiable with a declared (non-zero) level: cannot verify. So
         // is a hybrid combiner whose parts cannot be identified.
         RuleEntry::tested(
@@ -446,6 +597,31 @@ fn pqc_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
                         .quantum_level(5),
                 );
             }),
+        )
+        .with_passing(
+            "XMSS^MT, which SP 800-208 approves",
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-xmssmt", "XMSS^MT")
+                        .primitive("signature")
+                        .quantum_level(5),
+                );
+            }),
+        )
+        .with_silent(
+            "CRYSTALS-Kyber is not FIPS 203",
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-kyber", "Kyber")
+                        .primitive("kem")
+                        .parameter_set("768")
+                        .quantum_level(3),
+                );
+            }),
+        )
+        .with_silent(
+            "ML-KEM-2048 is no FIPS 203 parameter set",
+            broken(|s| s.crypto_assets.push(ml_kem("2048").quantum_level(5))),
         ),
         RuleEntry::tested(
             "SBOM-PQC-KEY-001",

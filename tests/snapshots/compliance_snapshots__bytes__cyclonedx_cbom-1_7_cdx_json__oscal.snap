@@ -88,7 +88,7 @@ source: tests/compliance_snapshots.rs
         "description": "Validation results for CNSA 2.0, derived only from the supplied SBOM.",
         "findings": [
           {
-            "description": "Overall verdict for CNSA 2.0: 11 error(s), 0 warning(s), 0 informational finding(s).",
+            "description": "Overall verdict for CNSA 2.0: 8 error(s), 0 warning(s), 0 informational finding(s).",
             "target": {
               "status": {
                 "state": "not-satisfied"
@@ -98,42 +98,6 @@ source: tests/compliance_snapshots.rs
             },
             "title": "CNSA 2.0 compliance roll-up",
             "uuid": "154ca43e-4061-5cab-9be2-d424127d37a0"
-          },
-          {
-            "description": "'ML-KEM-768' quantum level 3 \\< 5, CNSA 2.0 requires Level 5",
-            "links": [
-              {
-                "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
-                "rel": "help"
-              }
-            ],
-            "props": [
-              {
-                "name": "finding-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "sbomtools:v1:db8f934f12fe2eaf"
-              },
-              {
-                "name": "finding-key",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "cnsa2|SBOM-CNSA2-ALG-007|crypto/algorithm/ml-kem-768"
-              }
-            ],
-            "related-observations": [
-              {
-                "observation-uuid": "fba9a99e-0ea2-5e20-b535-a0ad06a373a2"
-              }
-            ],
-            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
-            "target": {
-              "status": {
-                "state": "not-satisfied"
-              },
-              "target-id": "sbom-cnsa2-alg-007",
-              "type": "objective-id"
-            },
-            "title": "SBOM-CNSA2-ALG-007",
-            "uuid": "b4be4076-37cf-5df0-99f4-3f76543cb894"
           },
           {
             "description": "'ML-KEM-768' uses ML-KEM-768, CNSA 2.0 requires ML-KEM-1024 only",
@@ -157,10 +121,10 @@ source: tests/compliance_snapshots.rs
             ],
             "related-observations": [
               {
-                "observation-uuid": "67a44133-f780-56a1-8e8b-e782158b0be0"
+                "observation-uuid": "fba9a99e-0ea2-5e20-b535-a0ad06a373a2"
               }
             ],
-            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "target": {
               "status": {
                 "state": "not-satisfied"
@@ -169,43 +133,7 @@ source: tests/compliance_snapshots.rs
               "type": "objective-id"
             },
             "title": "SBOM-CNSA2-ALG-003",
-            "uuid": "1f2ebc0d-6136-5332-8318-5a71b7033e6f"
-          },
-          {
-            "description": "'ML-DSA-65' quantum level 3 \\< 5, CNSA 2.0 requires Level 5",
-            "links": [
-              {
-                "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
-                "rel": "help"
-              }
-            ],
-            "props": [
-              {
-                "name": "finding-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "sbomtools:v1:326a99536d9bc878"
-              },
-              {
-                "name": "finding-key",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "cnsa2|SBOM-CNSA2-ALG-007|crypto/algorithm/ml-dsa-65"
-              }
-            ],
-            "related-observations": [
-              {
-                "observation-uuid": "eb1c31f7-4d12-508a-bfca-584f566973e8"
-              }
-            ],
-            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
-            "target": {
-              "status": {
-                "state": "not-satisfied"
-              },
-              "target-id": "sbom-cnsa2-alg-007",
-              "type": "objective-id"
-            },
-            "title": "SBOM-CNSA2-ALG-007",
-            "uuid": "d82fff83-f6e7-5bb7-87b7-4471aae4b665"
+            "uuid": "b4be4076-37cf-5df0-99f4-3f76543cb894"
           },
           {
             "description": "'ML-DSA-65' uses ML-DSA-65, CNSA 2.0 requires ML-DSA-87 only",
@@ -229,10 +157,10 @@ source: tests/compliance_snapshots.rs
             ],
             "related-observations": [
               {
-                "observation-uuid": "981dde05-540d-51df-af91-6fade1ed6bef"
+                "observation-uuid": "67a44133-f780-56a1-8e8b-e782158b0be0"
               }
             ],
-            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "target": {
               "status": {
                 "state": "not-satisfied"
@@ -241,7 +169,7 @@ source: tests/compliance_snapshots.rs
               "type": "objective-id"
             },
             "title": "SBOM-CNSA2-ALG-004",
-            "uuid": "7e864cc4-bc80-5877-b8ee-7e8169e7845d"
+            "uuid": "1f2ebc0d-6136-5332-8318-5a71b7033e6f"
           },
           {
             "description": "'SLH-DSA-SHAKE-256s' uses SLH-DSA, which is NIST-approved (FIPS 205) but not part of CNSA 2.0",
@@ -265,10 +193,10 @@ source: tests/compliance_snapshots.rs
             ],
             "related-observations": [
               {
-                "observation-uuid": "39fe3551-439f-52aa-874f-f3faf3885844"
+                "observation-uuid": "eb1c31f7-4d12-508a-bfca-584f566973e8"
               }
             ],
-            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "target": {
               "status": {
                 "state": "not-satisfied"
@@ -277,7 +205,7 @@ source: tests/compliance_snapshots.rs
               "type": "objective-id"
             },
             "title": "SBOM-CNSA2-ALG-008",
-            "uuid": "b827b7a1-7381-54d1-8b6c-30377cc6f886"
+            "uuid": "d82fff83-f6e7-5bb7-87b7-4471aae4b665"
           },
           {
             "description": "'X25519' (ECDH) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm",
@@ -301,10 +229,10 @@ source: tests/compliance_snapshots.rs
             ],
             "related-observations": [
               {
-                "observation-uuid": "623fe7c0-edb6-55ec-8e0b-e99551ecba07"
+                "observation-uuid": "981dde05-540d-51df-af91-6fade1ed6bef"
               }
             ],
-            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "target": {
               "status": {
                 "state": "not-satisfied"
@@ -313,43 +241,7 @@ source: tests/compliance_snapshots.rs
               "type": "objective-id"
             },
             "title": "SBOM-CNSA2-ALG-006",
-            "uuid": "2ec2da08-40b1-5bde-9eee-afe669539dc9"
-          },
-          {
-            "description": "'X25519-ML-KEM-768' quantum level 3 \\< 5, CNSA 2.0 requires Level 5",
-            "links": [
-              {
-                "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
-                "rel": "help"
-              }
-            ],
-            "props": [
-              {
-                "name": "finding-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "sbomtools:v1:ee8a3c54afb74d2d"
-              },
-              {
-                "name": "finding-key",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "cnsa2|SBOM-CNSA2-ALG-007|crypto/algorithm/hybrid-kem"
-              }
-            ],
-            "related-observations": [
-              {
-                "observation-uuid": "c1d6422c-087d-5ff0-b550-543cdae2dbaa"
-              }
-            ],
-            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
-            "target": {
-              "status": {
-                "state": "not-satisfied"
-              },
-              "target-id": "sbom-cnsa2-alg-007",
-              "type": "objective-id"
-            },
-            "title": "SBOM-CNSA2-ALG-007",
-            "uuid": "79f2d551-c932-5695-aeb1-12a4fccbd56a"
+            "uuid": "7e864cc4-bc80-5877-b8ee-7e8169e7845d"
           },
           {
             "description": "'X25519-ML-KEM-768' uses the hybrid X25519 + ML-KEM-768, which CNSA 2.0 does not approve: ML-KEM-768 is not ML-KEM-1024, and X25519 is not a CNSA 1.0 algorithm (ECDH or ECDSA over P-384, or RSA or DH of 3072 bits or more)",
@@ -373,10 +265,10 @@ source: tests/compliance_snapshots.rs
             ],
             "related-observations": [
               {
-                "observation-uuid": "8e9c3c22-6e21-5706-be55-935597f96228"
+                "observation-uuid": "39fe3551-439f-52aa-874f-f3faf3885844"
               }
             ],
-            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "target": {
               "status": {
                 "state": "not-satisfied"
@@ -385,7 +277,7 @@ source: tests/compliance_snapshots.rs
               "type": "objective-id"
             },
             "title": "SBOM-CNSA2-ALG-003",
-            "uuid": "f3d4a657-d199-5c04-a487-fd3357d4e21d"
+            "uuid": "b827b7a1-7381-54d1-8b6c-30377cc6f886"
           },
           {
             "description": "'ECDSA-P521' (ECDSA) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm",
@@ -409,10 +301,10 @@ source: tests/compliance_snapshots.rs
             ],
             "related-observations": [
               {
-                "observation-uuid": "009163a3-2326-59d5-a391-92faa1f1daa8"
+                "observation-uuid": "623fe7c0-edb6-55ec-8e0b-e99551ecba07"
               }
             ],
-            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "target": {
               "status": {
                 "state": "not-satisfied"
@@ -421,7 +313,7 @@ source: tests/compliance_snapshots.rs
               "type": "objective-id"
             },
             "title": "SBOM-CNSA2-ALG-006",
-            "uuid": "a4b632ea-c06f-5757-a7b4-8d763fe24d1a"
+            "uuid": "2ec2da08-40b1-5bde-9eee-afe669539dc9"
           },
           {
             "description": "Protocol 'TLS 1.3 (PQC Hybrid)' cipher suite 'TLS\\_AES\\_256\\_GCM\\_SHA384\\_ML\\_KEM\\_768' includes non-CNSA 2.0 algorithms: X25519 + ML-KEM-768, ML-KEM-768",
@@ -445,10 +337,10 @@ source: tests/compliance_snapshots.rs
             ],
             "related-observations": [
               {
-                "observation-uuid": "b2abdfdd-592c-5adf-a753-653e4a8b96bd"
+                "observation-uuid": "c1d6422c-087d-5ff0-b550-543cdae2dbaa"
               }
             ],
-            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "target": {
               "status": {
                 "state": "not-satisfied"
@@ -457,7 +349,7 @@ source: tests/compliance_snapshots.rs
               "type": "objective-id"
             },
             "title": "SBOM-CNSA2-PROTO-002",
-            "uuid": "8c718fec-7415-5e4f-ab71-23a81ac5542e"
+            "uuid": "79f2d551-c932-5695-aeb1-12a4fccbd56a"
           },
           {
             "description": "Protocol 'TLS 1.3 (PQC Hybrid)' cipher suite 'TLS\\_AES\\_256\\_GCM\\_SHA384' includes non-CNSA 2.0 algorithms: ECDH",
@@ -481,10 +373,10 @@ source: tests/compliance_snapshots.rs
             ],
             "related-observations": [
               {
-                "observation-uuid": "e24050d4-5cc1-5a6b-b966-563c82ed64f1"
+                "observation-uuid": "8e9c3c22-6e21-5706-be55-935597f96228"
               }
             ],
-            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
+            "remarks": "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.",
             "target": {
               "status": {
                 "state": "not-satisfied"
@@ -493,7 +385,7 @@ source: tests/compliance_snapshots.rs
               "type": "objective-id"
             },
             "title": "SBOM-CNSA2-PROTO-002",
-            "uuid": "f0fa95c5-968e-533f-bdb4-f9a9d4eaddf1"
+            "uuid": "f3d4a657-d199-5c04-a487-fd3357d4e21d"
           }
         ],
         "local-definitions": {
@@ -657,75 +549,6 @@ source: tests/compliance_snapshots.rs
         "observations": [
           {
             "collected": "2026-10-12T00:00:00Z",
-            "description": "'ML-KEM-768' quantum level 3 \\< 5, CNSA 2.0 requires Level 5",
-            "links": [
-              {
-                "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
-                "rel": "reference",
-                "text": "CNSA 2.0: CNSSP 15"
-              }
-            ],
-            "methods": [
-              "EXAMINE"
-            ],
-            "props": [
-              {
-                "name": "severity",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "error"
-              },
-              {
-                "name": "requirement",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "CNSA 2.0 Level 5"
-              },
-              {
-                "name": "rule-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "SBOM-CNSA2-ALG-007"
-              },
-              {
-                "name": "sarif-rule-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "SBOM-CNSA2-ALG-007"
-              },
-              {
-                "name": "sbom-element",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "ML-KEM-768"
-              },
-              {
-                "name": "component-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "crypto/algorithm/ml-kem-768"
-              },
-              {
-                "class": "Cnsa2",
-                "name": "standard-ref",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "CNSSP 15"
-              }
-            ],
-            "subjects": [
-              {
-                "subject-uuid": "651925e4-f689-56dd-88c5-af176acd93bc",
-                "title": "quantum-ready-app (CycloneDX 1.7 SBOM)",
-                "type": "resource"
-              },
-              {
-                "subject-uuid": "a9d64021-1c55-5e6a-8a50-52955152509d",
-                "title": "ML-KEM-768",
-                "type": "component"
-              }
-            ],
-            "title": "SBOM-CNSA2-ALG-007",
-            "types": [
-              "discovery"
-            ],
-            "uuid": "fba9a99e-0ea2-5e20-b535-a0ad06a373a2"
-          },
-          {
-            "collected": "2026-10-12T00:00:00Z",
             "description": "'ML-KEM-768' uses ML-KEM-768, CNSA 2.0 requires ML-KEM-1024 only",
             "links": [
               {
@@ -796,76 +619,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "discovery"
             ],
-            "uuid": "67a44133-f780-56a1-8e8b-e782158b0be0"
-          },
-          {
-            "collected": "2026-10-12T00:00:00Z",
-            "description": "'ML-DSA-65' quantum level 3 \\< 5, CNSA 2.0 requires Level 5",
-            "links": [
-              {
-                "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
-                "rel": "reference",
-                "text": "CNSA 2.0: CNSSP 15"
-              }
-            ],
-            "methods": [
-              "EXAMINE"
-            ],
-            "props": [
-              {
-                "name": "severity",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "error"
-              },
-              {
-                "name": "requirement",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "CNSA 2.0 Level 5"
-              },
-              {
-                "name": "rule-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "SBOM-CNSA2-ALG-007"
-              },
-              {
-                "name": "sarif-rule-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "SBOM-CNSA2-ALG-007"
-              },
-              {
-                "name": "sbom-element",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "ML-DSA-65"
-              },
-              {
-                "name": "component-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "crypto/algorithm/ml-dsa-65"
-              },
-              {
-                "class": "Cnsa2",
-                "name": "standard-ref",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "CNSSP 15"
-              }
-            ],
-            "subjects": [
-              {
-                "subject-uuid": "651925e4-f689-56dd-88c5-af176acd93bc",
-                "title": "quantum-ready-app (CycloneDX 1.7 SBOM)",
-                "type": "resource"
-              },
-              {
-                "subject-uuid": "a039a9cd-8bcf-5cac-8467-9f2fce3f0136",
-                "title": "ML-DSA-65",
-                "type": "component"
-              }
-            ],
-            "title": "SBOM-CNSA2-ALG-007",
-            "types": [
-              "discovery"
-            ],
-            "uuid": "eb1c31f7-4d12-508a-bfca-584f566973e8"
+            "uuid": "fba9a99e-0ea2-5e20-b535-a0ad06a373a2"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -939,7 +693,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "discovery"
             ],
-            "uuid": "981dde05-540d-51df-af91-6fade1ed6bef"
+            "uuid": "67a44133-f780-56a1-8e8b-e782158b0be0"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -1013,7 +767,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "discovery"
             ],
-            "uuid": "39fe3551-439f-52aa-874f-f3faf3885844"
+            "uuid": "eb1c31f7-4d12-508a-bfca-584f566973e8"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -1087,76 +841,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "discovery"
             ],
-            "uuid": "623fe7c0-edb6-55ec-8e0b-e99551ecba07"
-          },
-          {
-            "collected": "2026-10-12T00:00:00Z",
-            "description": "'X25519-ML-KEM-768' quantum level 3 \\< 5, CNSA 2.0 requires Level 5",
-            "links": [
-              {
-                "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
-                "rel": "reference",
-                "text": "CNSA 2.0: CNSSP 15"
-              }
-            ],
-            "methods": [
-              "EXAMINE"
-            ],
-            "props": [
-              {
-                "name": "severity",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "error"
-              },
-              {
-                "name": "requirement",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "CNSA 2.0 Level 5"
-              },
-              {
-                "name": "rule-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "SBOM-CNSA2-ALG-007"
-              },
-              {
-                "name": "sarif-rule-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "SBOM-CNSA2-ALG-007"
-              },
-              {
-                "name": "sbom-element",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "X25519-ML-KEM-768"
-              },
-              {
-                "name": "component-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "crypto/algorithm/hybrid-kem"
-              },
-              {
-                "class": "Cnsa2",
-                "name": "standard-ref",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "CNSSP 15"
-              }
-            ],
-            "subjects": [
-              {
-                "subject-uuid": "651925e4-f689-56dd-88c5-af176acd93bc",
-                "title": "quantum-ready-app (CycloneDX 1.7 SBOM)",
-                "type": "resource"
-              },
-              {
-                "subject-uuid": "872a3919-caa2-50a8-83dc-0a8bab65bec1",
-                "title": "X25519-ML-KEM-768",
-                "type": "component"
-              }
-            ],
-            "title": "SBOM-CNSA2-ALG-007",
-            "types": [
-              "discovery"
-            ],
-            "uuid": "c1d6422c-087d-5ff0-b550-543cdae2dbaa"
+            "uuid": "981dde05-540d-51df-af91-6fade1ed6bef"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -1230,7 +915,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "discovery"
             ],
-            "uuid": "8e9c3c22-6e21-5706-be55-935597f96228"
+            "uuid": "39fe3551-439f-52aa-874f-f3faf3885844"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -1304,7 +989,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "discovery"
             ],
-            "uuid": "009163a3-2326-59d5-a391-92faa1f1daa8"
+            "uuid": "623fe7c0-edb6-55ec-8e0b-e99551ecba07"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -1378,7 +1063,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "discovery"
             ],
-            "uuid": "b2abdfdd-592c-5adf-a753-653e4a8b96bd"
+            "uuid": "c1d6422c-087d-5ff0-b550-543cdae2dbaa"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -1452,7 +1137,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "discovery"
             ],
-            "uuid": "e24050d4-5cc1-5a6b-b966-563c82ed64f1"
+            "uuid": "8e9c3c22-6e21-5706-be55-935597f96228"
           }
         ],
         "props": [
@@ -1479,7 +1164,7 @@ source: tests/compliance_snapshots.rs
           {
             "name": "error-count",
             "ns": "https://sbom.tools/ns/oscal",
-            "value": "11"
+            "value": "8"
           },
           {
             "name": "warning-count",
@@ -1499,7 +1184,7 @@ source: tests/compliance_snapshots.rs
           {
             "name": "score",
             "ns": "https://sbom.tools/ns/oscal",
-            "value": "30"
+            "value": "34"
           }
         ],
         "reviewed-controls": {
@@ -1512,7 +1197,7 @@ source: tests/compliance_snapshots.rs
         },
         "start": "2026-10-12T00:00:00Z",
         "title": "sbom-tools validation assessment — CNSA 2.0",
-        "uuid": "eeb1f936-efe8-55db-88d9-9fa7756d5357"
+        "uuid": "009163a3-2326-59d5-a391-92faa1f1daa8"
       },
       {
         "description": "Validation results for NIST PQC Readiness, derived only from the supplied SBOM.",
@@ -1527,7 +1212,7 @@ source: tests/compliance_snapshots.rs
               "type": "objective-id"
             },
             "title": "NIST PQC Readiness compliance roll-up",
-            "uuid": "561d4f28-70fb-5ac8-8227-b4571cf1d096"
+            "uuid": "a4b632ea-c06f-5757-a7b4-8d763fe24d1a"
           },
           {
             "description": "'X25519' (ECDH) is quantum-vulnerable and must migrate to PQC (IR 8547)",
@@ -1551,7 +1236,7 @@ source: tests/compliance_snapshots.rs
             ],
             "related-observations": [
               {
-                "observation-uuid": "b9bd0bc0-1f4e-5c73-8293-365130ae28a9"
+                "observation-uuid": "b2abdfdd-592c-5adf-a753-653e4a8b96bd"
               }
             ],
             "remarks": "Migrate quantum-vulnerable algorithms per NIST IR 8547 (Transition to Post-Quantum Cryptography Standards): adopt ML-KEM (FIPS 203), ML-DSA (FIPS 204), SLH-DSA (FIPS 205) or SP 800-208 stateful hash-based signatures, and retire algorithms disallowed by SP 800-131A Rev. 2.",
@@ -1563,7 +1248,7 @@ source: tests/compliance_snapshots.rs
               "type": "objective-id"
             },
             "title": "SBOM-PQC-001",
-            "uuid": "36c3ea64-969c-5ac1-9a24-6fcac36e3485"
+            "uuid": "8c718fec-7415-5e4f-ab71-23a81ac5542e"
           },
           {
             "description": "'ECDSA-P521' (ECDSA) is quantum-vulnerable and must migrate to PQC (IR 8547)",
@@ -1587,7 +1272,7 @@ source: tests/compliance_snapshots.rs
             ],
             "related-observations": [
               {
-                "observation-uuid": "906121c4-6041-5f5f-b538-5f597c0dcef2"
+                "observation-uuid": "e24050d4-5cc1-5a6b-b966-563c82ed64f1"
               }
             ],
             "remarks": "Migrate quantum-vulnerable algorithms per NIST IR 8547 (Transition to Post-Quantum Cryptography Standards): adopt ML-KEM (FIPS 203), ML-DSA (FIPS 204), SLH-DSA (FIPS 205) or SP 800-208 stateful hash-based signatures, and retire algorithms disallowed by SP 800-131A Rev. 2.",
@@ -1599,7 +1284,7 @@ source: tests/compliance_snapshots.rs
               "type": "objective-id"
             },
             "title": "SBOM-PQC-001",
-            "uuid": "17c0ed9b-1868-52c9-9ded-7cda618447cc"
+            "uuid": "f0fa95c5-968e-533f-bdb4-f9a9d4eaddf1"
           },
           {
             "description": "Protocol 'TLS 1.3 (PQC Hybrid)' cipher suite 'TLS\\_AES\\_256\\_GCM\\_SHA384' includes broken or quantum-vulnerable algorithms: ECDH (quantum-vulnerable)",
@@ -1623,7 +1308,7 @@ source: tests/compliance_snapshots.rs
             ],
             "related-observations": [
               {
-                "observation-uuid": "bfbd1486-5113-594a-8fa1-0dae7d95d3da"
+                "observation-uuid": "eeb1f936-efe8-55db-88d9-9fa7756d5357"
               }
             ],
             "remarks": "Disable SSL and TLS versions below 1.2 (SP 800-52 Rev. 2) and remove broken (SP 800-131A) or quantum-vulnerable (IR 8547) algorithms from negotiated cipher suites and IKEv2 transforms.",
@@ -1635,7 +1320,7 @@ source: tests/compliance_snapshots.rs
               "type": "objective-id"
             },
             "title": "SBOM-PQC-PROTO-002",
-            "uuid": "07c65c74-d5e4-526a-9261-bb4f1d78afa8"
+            "uuid": "561d4f28-70fb-5ac8-8227-b4571cf1d096"
           },
           {
             "description": "'ML-KEM-1024' uses NIST-approved PQC algorithm (FIPS 203/204/205)",
@@ -1649,6 +1334,93 @@ source: tests/compliance_snapshots.rs
                 "name": "finding-key",
                 "ns": "https://sbom.tools/ns/oscal",
                 "value": "pqc|SBOM-PQC-009|crypto/algorithm/ml-kem-1024"
+              }
+            ],
+            "related-observations": [
+              {
+                "observation-uuid": "b9bd0bc0-1f4e-5c73-8293-365130ae28a9"
+              }
+            ],
+            "target": {
+              "status": {
+                "state": "satisfied"
+              },
+              "target-id": "sbom-pqc-009",
+              "type": "objective-id"
+            },
+            "title": "SBOM-PQC-009",
+            "uuid": "36c3ea64-969c-5ac1-9a24-6fcac36e3485"
+          },
+          {
+            "description": "'ML-KEM-768' uses NIST-approved PQC algorithm (FIPS 203/204/205)",
+            "props": [
+              {
+                "name": "finding-id",
+                "ns": "https://sbom.tools/ns/oscal",
+                "value": "sbomtools:v1:1ab07b91d0dfc149"
+              },
+              {
+                "name": "finding-key",
+                "ns": "https://sbom.tools/ns/oscal",
+                "value": "pqc|SBOM-PQC-009|crypto/algorithm/ml-kem-768"
+              }
+            ],
+            "related-observations": [
+              {
+                "observation-uuid": "906121c4-6041-5f5f-b538-5f597c0dcef2"
+              }
+            ],
+            "target": {
+              "status": {
+                "state": "satisfied"
+              },
+              "target-id": "sbom-pqc-009",
+              "type": "objective-id"
+            },
+            "title": "SBOM-PQC-009",
+            "uuid": "17c0ed9b-1868-52c9-9ded-7cda618447cc"
+          },
+          {
+            "description": "'ML-DSA-87' uses NIST-approved PQC algorithm (FIPS 203/204/205)",
+            "props": [
+              {
+                "name": "finding-id",
+                "ns": "https://sbom.tools/ns/oscal",
+                "value": "sbomtools:v1:1e7ace63cafd4753"
+              },
+              {
+                "name": "finding-key",
+                "ns": "https://sbom.tools/ns/oscal",
+                "value": "pqc|SBOM-PQC-009|crypto/algorithm/ml-dsa-87"
+              }
+            ],
+            "related-observations": [
+              {
+                "observation-uuid": "bfbd1486-5113-594a-8fa1-0dae7d95d3da"
+              }
+            ],
+            "target": {
+              "status": {
+                "state": "satisfied"
+              },
+              "target-id": "sbom-pqc-009",
+              "type": "objective-id"
+            },
+            "title": "SBOM-PQC-009",
+            "uuid": "07c65c74-d5e4-526a-9261-bb4f1d78afa8"
+          },
+          {
+            "description": "'ML-DSA-65' uses NIST-approved PQC algorithm (FIPS 203/204/205)",
+            "props": [
+              {
+                "name": "finding-id",
+                "ns": "https://sbom.tools/ns/oscal",
+                "value": "sbomtools:v1:82ab8e3138bc09d9"
+              },
+              {
+                "name": "finding-key",
+                "ns": "https://sbom.tools/ns/oscal",
+                "value": "pqc|SBOM-PQC-009|crypto/algorithm/ml-dsa-65"
               }
             ],
             "related-observations": [
@@ -1667,17 +1439,17 @@ source: tests/compliance_snapshots.rs
             "uuid": "84efeecd-144a-57ee-afb2-1e51c7674689"
           },
           {
-            "description": "'ML-KEM-768' uses NIST-approved PQC algorithm (FIPS 203/204/205)",
+            "description": "'SLH-DSA-SHAKE-256s' uses NIST-approved PQC algorithm (FIPS 203/204/205)",
             "props": [
               {
                 "name": "finding-id",
                 "ns": "https://sbom.tools/ns/oscal",
-                "value": "sbomtools:v1:1ab07b91d0dfc149"
+                "value": "sbomtools:v1:ce3f644b51d4d60e"
               },
               {
                 "name": "finding-key",
                 "ns": "https://sbom.tools/ns/oscal",
-                "value": "pqc|SBOM-PQC-009|crypto/algorithm/ml-kem-768"
+                "value": "pqc|SBOM-PQC-009|crypto/algorithm/slh-dsa-shake-256s"
               }
             ],
             "related-observations": [
@@ -1696,93 +1468,6 @@ source: tests/compliance_snapshots.rs
             "uuid": "69fe9e34-2627-5388-8876-aeec071177ab"
           },
           {
-            "description": "'ML-DSA-87' uses NIST-approved PQC algorithm (FIPS 203/204/205)",
-            "props": [
-              {
-                "name": "finding-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "sbomtools:v1:1e7ace63cafd4753"
-              },
-              {
-                "name": "finding-key",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "pqc|SBOM-PQC-009|crypto/algorithm/ml-dsa-87"
-              }
-            ],
-            "related-observations": [
-              {
-                "observation-uuid": "37df951c-623f-5581-b007-77a96beb12ad"
-              }
-            ],
-            "target": {
-              "status": {
-                "state": "satisfied"
-              },
-              "target-id": "sbom-pqc-009",
-              "type": "objective-id"
-            },
-            "title": "SBOM-PQC-009",
-            "uuid": "4db42921-b578-543b-8d6a-face9ed38757"
-          },
-          {
-            "description": "'ML-DSA-65' uses NIST-approved PQC algorithm (FIPS 203/204/205)",
-            "props": [
-              {
-                "name": "finding-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "sbomtools:v1:82ab8e3138bc09d9"
-              },
-              {
-                "name": "finding-key",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "pqc|SBOM-PQC-009|crypto/algorithm/ml-dsa-65"
-              }
-            ],
-            "related-observations": [
-              {
-                "observation-uuid": "3eb3982e-c409-598b-83ba-5eba11489bc5"
-              }
-            ],
-            "target": {
-              "status": {
-                "state": "satisfied"
-              },
-              "target-id": "sbom-pqc-009",
-              "type": "objective-id"
-            },
-            "title": "SBOM-PQC-009",
-            "uuid": "77d13b9a-31c4-5805-96b1-087fd312993c"
-          },
-          {
-            "description": "'SLH-DSA-SHAKE-256s' uses NIST-approved PQC algorithm (FIPS 203/204/205)",
-            "props": [
-              {
-                "name": "finding-id",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "sbomtools:v1:ce3f644b51d4d60e"
-              },
-              {
-                "name": "finding-key",
-                "ns": "https://sbom.tools/ns/oscal",
-                "value": "pqc|SBOM-PQC-009|crypto/algorithm/slh-dsa-shake-256s"
-              }
-            ],
-            "related-observations": [
-              {
-                "observation-uuid": "141eba7f-1785-57b6-9e66-839d2f2cf14a"
-              }
-            ],
-            "target": {
-              "status": {
-                "state": "satisfied"
-              },
-              "target-id": "sbom-pqc-009",
-              "type": "objective-id"
-            },
-            "title": "SBOM-PQC-009",
-            "uuid": "6c9459a6-60fb-52b7-bb9d-84d634cf283d"
-          },
-          {
             "description": "'X25519-ML-KEM-768' is a PQ/T hybrid (X25519 + ML-KEM-768) whose post-quantum part is NIST-approved (FIPS 203); SP 800-227 §4.6.2 approves the key combination",
             "props": [
               {
@@ -1798,7 +1483,7 @@ source: tests/compliance_snapshots.rs
             ],
             "related-observations": [
               {
-                "observation-uuid": "e182f273-54b9-5f54-b9b7-53f4912f6cf5"
+                "observation-uuid": "37df951c-623f-5581-b007-77a96beb12ad"
               }
             ],
             "target": {
@@ -1809,7 +1494,7 @@ source: tests/compliance_snapshots.rs
               "type": "objective-id"
             },
             "title": "SBOM-PQC-010",
-            "uuid": "b13c04bf-fedf-5f46-b2af-3b48c9784a81"
+            "uuid": "4db42921-b578-543b-8d6a-face9ed38757"
           },
           {
             "description": "'XMSS' uses NIST-approved PQC algorithm (SP 800-208 stateful hash-based signature)",
@@ -1827,7 +1512,7 @@ source: tests/compliance_snapshots.rs
             ],
             "related-observations": [
               {
-                "observation-uuid": "2699df3e-839f-597c-9bbf-8ac4675a223c"
+                "observation-uuid": "3eb3982e-c409-598b-83ba-5eba11489bc5"
               }
             ],
             "target": {
@@ -1838,7 +1523,7 @@ source: tests/compliance_snapshots.rs
               "type": "objective-id"
             },
             "title": "SBOM-PQC-009",
-            "uuid": "af8b1d4f-c7b9-5fe8-8777-c3df88700025"
+            "uuid": "77d13b9a-31c4-5805-96b1-087fd312993c"
           }
         ],
         "local-definitions": {
@@ -2149,7 +1834,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "discovery"
             ],
-            "uuid": "b9bd0bc0-1f4e-5c73-8293-365130ae28a9"
+            "uuid": "b2abdfdd-592c-5adf-a753-653e4a8b96bd"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -2234,7 +1919,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "discovery"
             ],
-            "uuid": "906121c4-6041-5f5f-b538-5f597c0dcef2"
+            "uuid": "e24050d4-5cc1-5a6b-b966-563c82ed64f1"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -2308,7 +1993,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "discovery"
             ],
-            "uuid": "bfbd1486-5113-594a-8fa1-0dae7d95d3da"
+            "uuid": "eeb1f936-efe8-55db-88d9-9fa7756d5357"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -2383,7 +2068,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "control-objective"
             ],
-            "uuid": "b41ead6b-4e0c-5e82-a69b-438841440199"
+            "uuid": "b9bd0bc0-1f4e-5c73-8293-365130ae28a9"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -2458,7 +2143,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "control-objective"
             ],
-            "uuid": "1a81c008-e38f-5ac9-a98c-e62ac3c6d0ee"
+            "uuid": "906121c4-6041-5f5f-b538-5f597c0dcef2"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -2533,7 +2218,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "control-objective"
             ],
-            "uuid": "37df951c-623f-5581-b007-77a96beb12ad"
+            "uuid": "bfbd1486-5113-594a-8fa1-0dae7d95d3da"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -2608,7 +2293,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "control-objective"
             ],
-            "uuid": "3eb3982e-c409-598b-83ba-5eba11489bc5"
+            "uuid": "b41ead6b-4e0c-5e82-a69b-438841440199"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -2683,7 +2368,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "control-objective"
             ],
-            "uuid": "141eba7f-1785-57b6-9e66-839d2f2cf14a"
+            "uuid": "1a81c008-e38f-5ac9-a98c-e62ac3c6d0ee"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -2758,7 +2443,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "control-objective"
             ],
-            "uuid": "e182f273-54b9-5f54-b9b7-53f4912f6cf5"
+            "uuid": "37df951c-623f-5581-b007-77a96beb12ad"
           },
           {
             "collected": "2026-10-12T00:00:00Z",
@@ -2833,7 +2518,7 @@ source: tests/compliance_snapshots.rs
             "types": [
               "control-objective"
             ],
-            "uuid": "2699df3e-839f-597c-9bbf-8ac4675a223c"
+            "uuid": "3eb3982e-c409-598b-83ba-5eba11489bc5"
           }
         ],
         "props": [
@@ -2899,9 +2584,9 @@ source: tests/compliance_snapshots.rs
         },
         "start": "2026-10-12T00:00:00Z",
         "title": "sbom-tools validation assessment — NIST PQC Readiness",
-        "uuid": "9023915c-fdf9-5a8b-88dd-ccda0a246983"
+        "uuid": "141eba7f-1785-57b6-9e66-839d2f2cf14a"
       }
     ],
-    "uuid": "ec5278b8-c960-57c4-85fa-93002ff46d15"
+    "uuid": "6c9459a6-60fb-52b7-bb9d-84d634cf283d"
   }
 }

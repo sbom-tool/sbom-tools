@@ -69,7 +69,7 @@ as_of: 2026-10-12T00:00:00Z
   E SBOM-EO14028-SUPPLIER  - (2/2)
   W SBOM-EO14028-DISCLOSURE  -
   W SBOM-EO14028-INTEGRITY  - (2/2)
-[Cnsa2] NON-COMPLIANT · E16 W0 I0
+[Cnsa2] NON-COMPLIANT · E15 W1 I0
   E SBOM-CNSA2-ALG-001  crypto/algorithm/aes-ecb
   E SBOM-CNSA2-ALG-005  crypto/algorithm/3des
   E SBOM-CNSA2-ALG-005  crypto/algorithm/blowfish
@@ -78,12 +78,12 @@ as_of: 2026-10-12T00:00:00Z
   E SBOM-CNSA2-ALG-005  crypto/algorithm/rc4
   E SBOM-CNSA2-ALG-005  crypto/algorithm/sha1
   E SBOM-CNSA2-ALG-006  crypto/algorithm/dsa-1024
-  E SBOM-CNSA2-ALG-006  crypto/algorithm/rc4
   E SBOM-CNSA2-ALG-006  crypto/algorithm/rsa-1024
   E SBOM-CNSA2-CERT-001  crypto/certificate/expired-cert
   E SBOM-CNSA2-CERT-001  crypto/certificate/sha1-signed
   E SBOM-CNSA2-PROTO-001  crypto/protocol/tls10
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls10 ×3
+  W SBOM-CNSA2-ALG-009  crypto/algorithm/aes-ecb
 [NistPqc] NON-COMPLIANT · E16 W0 I0
   E SBOM-PQC-001  crypto/algorithm/dsa-1024
   E SBOM-PQC-001  crypto/algorithm/rsa-1024

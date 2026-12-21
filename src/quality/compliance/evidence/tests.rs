@@ -1786,7 +1786,7 @@ fn a_crypto_reference_names_the_last_component_with_that_bom_ref() {
 
 #[test]
 fn a_component_is_classified_once_as_the_crypto_checks_classify_it() {
-    use super::super::crypto::{Declared, classify_crypto_component};
+    use super::super::crypto::{Declared, crypto_component_identity};
     use crate::model::{
         AlgorithmClass, AlgorithmProperties, CryptoAssetType, CryptoPrimitive, CryptoProperties,
     };
@@ -1830,7 +1830,10 @@ fn a_component_is_classified_once_as_the_crypto_checks_classify_it() {
     );
     assert_eq!(view(&ev, "lib").algorithm().class, AlgorithmClass::Unknown);
     for (c, comp) in ev.components().zip(sbom.components.values()) {
-        assert_eq!(c.algorithm(), &classify_crypto_component(comp));
+        assert_eq!(
+            c.algorithm(),
+            &crypto_component_identity(comp).classification
+        );
         assert_eq!(
             format!("{:?}", c.algorithm_declared()),
             format!("{:?}", Declared::of(comp))
@@ -3153,13 +3156,17 @@ fn document_graph_and_manufacturer_facts_agree_on_every_fixture() {
 
 #[test]
 fn crypto_facts_agree_with_the_classifier_and_the_index_on_every_fixture() {
-    use super::super::crypto::{Declared, classical_bits_of, classify_crypto_component};
+    use super::super::crypto::{Declared, classical_bits_of, crypto_component_identity};
     for (path, sbom) in fixtures() {
         let at = path.display();
         let ev = SbomEvidence::new(&sbom, as_of());
         for (view, comp) in ev.components().zip(sbom.components.values()) {
             let at = format!("{at}: {}", comp.canonical_id.value());
-            assert_eq!(view.algorithm(), &classify_crypto_component(comp), "{at}");
+            assert_eq!(
+                view.algorithm(),
+                &crypto_component_identity(comp).classification,
+                "{at}"
+            );
             assert_eq!(
                 format!("{:?}", view.algorithm_declared()),
                 format!("{:?}", Declared::of(comp)),

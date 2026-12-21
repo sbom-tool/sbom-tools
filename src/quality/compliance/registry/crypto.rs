@@ -9,7 +9,26 @@ use super::*;
 const REMEDIATION_PQC: &str = "Migrate quantum-vulnerable algorithms per NIST IR 8547 (Transition to Post-Quantum Cryptography Standards): adopt ML-KEM (FIPS 203), ML-DSA (FIPS 204), SLH-DSA (FIPS 205) or SP 800-208 stateful hash-based signatures, and retire algorithms disallowed by SP 800-131A Rev. 2.";
 
 /// CNSA 2.0 allowlist remediation, shared by the CNSA rules.
-const REMEDIATION_CNSA2: &str = "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or SP 800-208 stateful hash-based signatures (LMS/XMSS/HSS); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.";
+const REMEDIATION_CNSA2: &str = "Migrate to the CNSA 2.0 suite: AES-256, SHA-384/SHA-512, ML-KEM-1024, ML-DSA-87, or the SP 800-208 single-tree stateful hash-based signatures LMS and XMSS (not the multi-tree HSS and XMSS^MT); use TLS 1.3 for network protocols. Unclassifiable algorithms cannot be verified — declare an algorithmFamily, OID, or recognizable name.";
+
+/// Remediation for a declared quantum security level that contradicts the
+/// algorithm (SBOM-CNSA2-ALG-007, SBOM-PQC-013).
+const REMEDIATION_LEVEL: &str = "Under CNSA 2.0 and NIST PQC alike, the verdict follows the algorithm, not the declared level. Correct nistQuantumSecurityLevel, or the algorithm identity if that is what is wrong. The level is the NIST security category of the algorithm as parameterized: 1, 3 and 5 for ML-KEM-512, -768 and -1024 (FIPS 203) and for AES-128, -192 and -256; 2, 3 and 5 for ML-DSA-44, -65 and -87 (FIPS 204); 0 for an algorithm a quantum computer breaks, such as RSA, DH and elliptic-curve schemes of any size.";
+
+/// Remediation for an asset whose fields contradict each other
+/// (SBOM-CNSA2-ALG-CONFLICT, SBOM-PQC-ALG-CONFLICT).
+const REMEDIATION_CONFLICT: &str = "An asset whose fields name different algorithms cannot be shown to be on the CNSA 2.0 allowlist or NIST-approved. Make the asset's algorithmFamily, parameterSetIdentifier, oid, ellipticCurve, primitive and name describe one algorithm. Until they do, the asset is judged by the most severe algorithm any of them names. A name counts when it is nothing but an algorithm name (\"RSA-2048\"); a descriptive name does not.";
+
+/// Remediation for AES in ECB mode under CNSA 2.0 (SBOM-CNSA2-ALG-009).
+const REMEDIATION_ECB: &str = "Use an authenticated mode such as AES-256-GCM. ECB encrypts equal plaintext blocks to equal ciphertext blocks. CNSA 2.0 names the cipher and its key size, not the mode, so this is a warning; the draft of SP 800-131A Rev. 3 disallows ECB for encryption, and the NIST PQC check reports it as SBOM-PQC-008.";
+
+/// Remediation for a parameter set its standard does not define
+/// (SBOM-PQC-ALG-PARAM).
+const REMEDIATION_PQC_PARAM: &str = "State a parameter set the standard defines: ML-KEM-512, -768 or -1024 (FIPS 203); ML-DSA-44, -65 or -87 (FIPS 204); SLH-DSA over SHA2 or SHAKE at 128, 192 or 256 bits, small or fast (FIPS 205); LMS and XMSS over SHA-256 or SHAKE256 with 256-bit or 192-bit outputs (SP 800-208). XMSS over SHA-512 or SHAKE128, which RFC 8391 names, is not approved by SP 800-208.";
+
+/// Remediation for a post-quantum algorithm that is not a NIST standard as
+/// named (SBOM-PQC-ALG-DRAFT).
+const REMEDIATION_PQC_DRAFT: &str = "Move to the standardized algorithm: ML-KEM (FIPS 203) for CRYSTALS-Kyber, ML-DSA (FIPS 204) for CRYSTALS-Dilithium, SLH-DSA (FIPS 205) for SPHINCS+. The standards changed the round-3 submissions, so the two do not interoperate; if the implementation already is the standard, name it so. FN-DSA (Falcon) is selected by NIST, but FIPS 206 is not final: plan for the final standard and do not rely on a draft implementation.";
 
 /// NIST PQC protocol remediation.
 const REMEDIATION_PQC_PROTO: &str = "Disable SSL and TLS versions below 1.2 (SP 800-52 Rev. 2) and remove broken (SP 800-131A) or quantum-vulnerable (IR 8547) algorithms from negotiated cipher suites and IKEv2 transforms.";
@@ -19,7 +38,7 @@ const REMEDIATION_PQC_PROTO: &str = "Disable SSL and TLS versions below 1.2 (SP 
 const REMEDIATION_PQC_HASH: &str = "NIST IR 8547 gives SHA-224, SHA-512/224 and SHA3-224 112 bits of collision strength (Table 8), a security level it disallows after 2030 (§4.1.3): replace them with a hash function of at least 128 bits, such as SHA-256, SHA-384, SHA-512 or SHA3-256. State the digest size of every SHA-2 asset, so that it can be judged. The rule reads the algorithm assets of a CBOM, not the hash values that identify components.";
 
 /// NIST PQC certificate remediation.
-const REMEDIATION_PQC_CERT: &str = "Re-issue the certificate with a NIST-approved post-quantum signature algorithm (FIPS 204 ML-DSA, FIPS 205 SLH-DSA, or SP 800-208 LMS/XMSS/HSS).";
+const REMEDIATION_PQC_CERT: &str = "Re-issue the certificate with a NIST-approved post-quantum signature algorithm (FIPS 204 ML-DSA, FIPS 205 SLH-DSA, or SP 800-208 LMS/XMSS/HSS/XMSS^MT).";
 
 /// Remediation for the federal TLS 1.3 deadline (SBOM-PQC-PROTO-003).
 const REMEDIATION_PQC_TLS13: &str = "Support TLS 1.3 or a successor version by January 2, 2030, as EO 14306 and OMB M-26-15 require of federal agencies: enable TLS 1.3, which carries the hybrid and post-quantum key exchanges, and record the version the protocol asset negotiates.";
@@ -72,7 +91,7 @@ pub(super) fn declared_rule_meta(rule_id: &str) -> Option<RuleMeta> {
         "SBOM-CNSA2-ALG-004" => RuleMeta {
             sarif_id: "SBOM-CNSA2-ALG-004",
             name: "Cnsa2SignatureAlgorithm",
-            short_description: "CNSA 2.0: digital signatures must be ML-DSA-87 or SP 800-208 stateful hash-based signatures",
+            short_description: "CNSA 2.0: digital signatures must be pure ML-DSA-87 or the SP 800-208 single-tree schemes LMS and XMSS",
             default_severity: ViolationSeverity::Error,
             refs: &[(K::Cnsa2, CNSA2_CNSSP15)],
             remediation: REMEDIATION_CNSA2,
@@ -87,13 +106,41 @@ pub(super) fn declared_rule_meta(rule_id: &str) -> Option<RuleMeta> {
             remediation: REMEDIATION_CNSA2,
             advice: None,
         },
+        // The declared nistQuantumSecurityLevel contradicts the classified
+        // algorithm: ML-KEM-1024 at level 3, RSA-2048 at level 5. A Warning:
+        // the verdict follows the algorithm. Until 0.5.0 this rule failed
+        // every asymmetric asset that declared a level below 5, an LMS or
+        // XMSS asset with 192-bit outputs included, which CNSA 2.0 approves.
         "SBOM-CNSA2-ALG-007" => RuleMeta {
             sarif_id: "SBOM-CNSA2-ALG-007",
             name: "Cnsa2QuantumSecurityLevel",
-            short_description: "CNSA 2.0: declared quantum security level below Level 5",
+            short_description: "CNSA 2.0: declared quantum security level contradicts the algorithm",
+            default_severity: ViolationSeverity::Warning,
+            refs: &[(K::Cnsa2, CNSA2_CNSSP15)],
+            remediation: REMEDIATION_LEVEL,
+            advice: None,
+        },
+        // ECB mode. CNSA 2.0 names AES-256, not its mode, so a Warning.
+        "SBOM-CNSA2-ALG-009" => RuleMeta {
+            sarif_id: "SBOM-CNSA2-ALG-009",
+            name: "Cnsa2EcbMode",
+            short_description: "CNSA 2.0: AES in ECB mode, which leaks equal plaintext blocks (the suite names the cipher, not the mode)",
+            default_severity: ViolationSeverity::Warning,
+            refs: &[(K::Cnsa2, CNSA2_CNSSP15)],
+            remediation: REMEDIATION_ECB,
+            advice: None,
+        },
+        // The asset contradicts itself: its family, OID, curve and name
+        // name different algorithms (an Error: which algorithm it is cannot
+        // be told, so it cannot be shown to be on the allowlist), or its
+        // primitive is one the algorithm cannot be (a Warning).
+        "SBOM-CNSA2-ALG-CONFLICT" => RuleMeta {
+            sarif_id: "SBOM-CNSA2-ALG-CONFLICT",
+            name: "Cnsa2ContradictoryAlgorithm",
+            short_description: "CNSA 2.0: the asset's fields name different algorithms, so it cannot be shown to be on the allowlist",
             default_severity: ViolationSeverity::Error,
             refs: &[(K::Cnsa2, CNSA2_CNSSP15)],
-            remediation: REMEDIATION_CNSA2,
+            remediation: REMEDIATION_CONFLICT,
             advice: None,
         },
         // Broken/legacy algorithm (SHA-1, MD5, DES, RC4, ...) under the CNSA
@@ -222,6 +269,53 @@ pub(super) fn declared_rule_meta(rule_id: &str) -> Option<RuleMeta> {
             remediation: REMEDIATION_PQC,
             advice: None,
         },
+        // The declared nistQuantumSecurityLevel contradicts the classified
+        // algorithm: AES-256 or ML-KEM-1024 at level 0, RSA-2048 at level 5.
+        // The verdict follows the algorithm, so this is a Warning.
+        "SBOM-PQC-013" => RuleMeta {
+            sarif_id: "SBOM-PQC-013",
+            name: "PqcQuantumAssessmentContradicts",
+            short_description: "NIST PQC: declared quantum security level (nistQuantumSecurityLevel) contradicts the algorithm",
+            default_severity: ViolationSeverity::Warning,
+            refs: &[(K::NistPqc, "FIPS 203/204/205"), (K::NistPqc, "IR 8547")],
+            remediation: REMEDIATION_LEVEL,
+            advice: None,
+        },
+        // A parameter set its standard does not define: ML-KEM-2048,
+        // ML-DSA-99, XMSS over SHA-512.
+        "SBOM-PQC-ALG-PARAM" => RuleMeta {
+            sarif_id: "SBOM-PQC-ALG-PARAM",
+            name: "PqcUndefinedParameterSet",
+            short_description: "NIST PQC: parameter set that the algorithm's standard does not define — readiness cannot be verified",
+            default_severity: ViolationSeverity::Warning,
+            refs: &[(K::NistPqc, "FIPS 203/204/205"), (K::NistPqc, "SP 800-208")],
+            remediation: REMEDIATION_PQC_PARAM,
+            advice: None,
+        },
+        // A post-quantum algorithm NIST has not standardized as named:
+        // FN-DSA (FIPS 206 is not final), or a round-3 submission (Kyber,
+        // Dilithium, SPHINCS+) in place of the standard that replaced it.
+        "SBOM-PQC-ALG-DRAFT" => RuleMeta {
+            sarif_id: "SBOM-PQC-ALG-DRAFT",
+            name: "PqcNotStandardized",
+            short_description: "NIST PQC: post-quantum algorithm that is not a NIST standard as named (FN-DSA; round-3 Kyber, Dilithium, SPHINCS+)",
+            default_severity: ViolationSeverity::Warning,
+            refs: &[(K::NistPqc, "FIPS 203/204/205"), (K::NistPqc, "IR 8547")],
+            remediation: REMEDIATION_PQC_DRAFT,
+            advice: None,
+        },
+        // The asset contradicts itself: its fields name different
+        // algorithms (it is judged by the most severe), or its primitive
+        // is one the algorithm cannot be.
+        "SBOM-PQC-ALG-CONFLICT" => RuleMeta {
+            sarif_id: "SBOM-PQC-ALG-CONFLICT",
+            name: "PqcContradictoryAlgorithm",
+            short_description: "NIST PQC: the asset's fields name different algorithms, or a primitive the algorithm cannot be",
+            default_severity: ViolationSeverity::Warning,
+            refs: &[(K::NistPqc, "IR 8547")],
+            remediation: REMEDIATION_CONFLICT,
+            advice: None,
+        },
         // A PQ/T hybrid (hybrid key exchange or composite signature) whose
         // post-quantum part NIST approves: an approved combination (SP
         // 800-227 §4.6.2 key combiners, IR 8547 §3.2.2 composite
@@ -248,7 +342,7 @@ pub(super) fn declared_rule_meta(rule_id: &str) -> Option<RuleMeta> {
         "SBOM-PQC-008" => RuleMeta {
             sarif_id: "SBOM-PQC-008",
             name: "PqcEcbModeDisallowed",
-            short_description: "NIST SP 800-131A: ECB mode of operation disallowed",
+            short_description: "NIST SP 800-131A Rev. 3 (draft): ECB mode of operation disallowed for encryption",
             default_severity: ViolationSeverity::Error,
             refs: &[(K::NistPqc, "SP 800-131A Rev. 2")],
             remediation: REMEDIATION_PQC,
