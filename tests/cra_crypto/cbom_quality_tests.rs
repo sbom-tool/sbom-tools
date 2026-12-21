@@ -448,6 +448,51 @@ fn a_declaration_decides_no_quality_count() {
     }
 }
 
+/// The profile `quality` scores a fixture with, as its JSON reports it.
+fn cli_profile(fixture: &str, extra: &[&str]) -> String {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sbom-tools"))
+        .args(["--no-config", "--no-color", "quality"])
+        .arg(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(fixture),
+        )
+        .args(["-o", "json", "--as-of", "2026-10-12"])
+        .args(extra)
+        .env("RUST_LOG", "error")
+        .output()
+        .expect("quality runs");
+    assert!(
+        output.status.success(),
+        "{fixture} {extra:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("quality JSON");
+    json["report"]["profile"]
+        .as_str()
+        .expect("the report names its profile")
+        .to_string()
+}
+
+/// `quality` scores a CBOM with the `cbom` profile when none is named: the
+/// `standard` profile grades package fields a cryptographic asset cannot
+/// have, and runs no cryptographic check. A named profile is kept, and an
+/// SBOM is scored as before.
+#[test]
+fn quality_scores_a_cbom_with_the_cbom_profile_by_default() {
+    assert_eq!(cli_profile("cyclonedx/cbom-1.7.cdx.json", &[]), "Cbom");
+    assert_eq!(cli_profile("cyclonedx/cbom-1.6.cdx.xml", &[]), "Cbom");
+    assert_eq!(
+        cli_profile("cyclonedx/cbom-1.7.cdx.json", &["--profile", "standard"]),
+        "Standard"
+    );
+    assert_eq!(
+        cli_profile("cyclonedx/cbom-1.7.cdx.json", &["--profile", "security"]),
+        "Security"
+    );
+    assert_eq!(cli_profile("demo-old.cdx.json", &[]), "Standard");
+}
+
 /// A protocol linked to its algorithms through `relatedCryptographicAssets`
 /// (or `cryptoRefArray` / IKEv2 transforms) counts as linked in the CBOM
 /// refs slot — only cipher suites used to count.

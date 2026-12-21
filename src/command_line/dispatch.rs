@@ -522,15 +522,21 @@ pub(crate) fn run() -> Result<i32> {
                 ),
             );
             // Profile: explicit --profile > config `compliance.profile` >
-            // built-in default (standard). Config values go through the same
-            // alias-aware parser as the CLI flag.
-            let profile = if arg_was_set_sub(sm, "profile") {
-                args.profile
-            } else if let Some(ref p) = app.compliance.profile {
-                p.parse()
-                    .map_err(|e| anyhow::anyhow!("invalid `compliance.profile` in config: {e}"))?
-            } else {
-                args.profile
+            // the document's (cbom for a CBOM, else standard), which the
+            // command picks once it has read the SBOM. Config values go
+            // through the same alias-aware parser as the CLI flag.
+            let profile = match args.profile {
+                Some(named) => Some(named),
+                None => app
+                    .compliance
+                    .profile
+                    .as_ref()
+                    .map(|p| {
+                        p.parse().map_err(|e| {
+                            anyhow::anyhow!("invalid `compliance.profile` in config: {e}")
+                        })
+                    })
+                    .transpose()?,
             };
             let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
             let pqc = args.compliance.pqc(&app)?;

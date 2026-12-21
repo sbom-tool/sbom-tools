@@ -899,7 +899,8 @@ pub struct ComplianceConfig {
     /// (e.g. `[ntia, cra, cra-phase1]`; aliases accepted)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub standards: Vec<String>,
-    /// Default scoring profile for `quality --profile`
+    /// Default scoring profile for `quality --profile`; unset, a CBOM is
+    /// scored with `cbom` and anything else with `standard`
     /// (e.g. `cra`; aliases accepted)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,

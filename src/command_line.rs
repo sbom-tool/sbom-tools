@@ -1250,13 +1250,13 @@ struct QualityArgs {
     /// Path to the SBOM file
     sbom: PathBuf,
 
-    /// Scoring profile
+    /// Scoring profile [default: cbom for a CBOM, standard otherwise]
     ///
     /// Aliases: license (license-compliance), cyber-resilience (cra),
     /// tr-03183/tr03183/bsi-tr-03183-2 (bsi), full (comprehensive),
     /// cryptographic (cbom), ai_readiness (ai-readiness).
-    #[arg(long, value_enum, ignore_case = true, default_value = "standard")]
-    profile: ScoringProfile,
+    #[arg(long, value_enum, ignore_case = true)]
+    profile: Option<ScoringProfile>,
 
     /// Output format (summary, json, sarif, sbomqs-json; auto = summary).
     /// sbomqs-json emits 0-10 scores in the shape of interlynk-io/sbomqs
