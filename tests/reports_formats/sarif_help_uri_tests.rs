@@ -5,8 +5,9 @@
 //!   (canonical EUR-Lex / BSI / NIST / OASIS URLs).
 //! - SARIF rule definitions include `helpUri` for CRA-, BSI-, NTIA-,
 //!   SSDF-, EO-, FDA-, PQC-, CSAF-, CNSA2-prefixed rules (every registered rule, in fact).
-//! - SARIF result `properties.standardHelpUris` parallels `standardIds`
-//!   when violations carry `StandardRef::help_uri`.
+//! - A SARIF result carries its references in `properties.standardRefs`,
+//!   each with its `helpUri`, and nowhere else: `standardIds` and
+//!   `standardHelpUris`, deprecated in v0.4.0, went in v0.5.0.
 
 use crate::clock::checker;
 use sbom_tools::model::{Component, NormalizedSbom};
@@ -102,7 +103,7 @@ fn sarif_output_includes_help_uri_for_cra_rules() {
 }
 
 #[test]
-fn sarif_output_results_include_standard_help_uris() {
+fn sarif_results_carry_their_references_in_standard_refs_alone() {
     let mut sbom = NormalizedSbom::default();
     let c = Component::new("foo".to_string(), "foo".to_string());
     sbom.add_component(c);
@@ -111,14 +112,30 @@ fn sarif_output_results_include_standard_help_uris() {
     let json: serde_json::Value = serde_json::from_str(&sarif).expect("valid JSON");
 
     let results = json["runs"][0]["results"].as_array().expect("results");
+    assert!(!results.is_empty());
+    for r in results {
+        for gone in ["standardIds", "standardHelpUris"] {
+            assert!(
+                r["properties"].get(gone).is_none(),
+                "{} still carries properties.{gone}",
+                r["ruleId"]
+            );
+        }
+    }
     let with_uri = results.iter().any(|r| {
-        r["properties"]["standardHelpUris"]
+        r["properties"]["standardRefs"]
             .as_array()
-            .is_some_and(|a| !a.is_empty())
+            .is_some_and(|refs| {
+                refs.iter().any(|reference| {
+                    reference["helpUri"]
+                        .as_str()
+                        .is_some_and(|uri| uri.contains("eur-lex.europa.eu"))
+                })
+            })
     });
     assert!(
         with_uri,
-        "At least one result should expose properties.standardHelpUris"
+        "At least one result should cite the CRA with its URL in properties.standardRefs"
     );
 }
 

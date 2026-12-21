@@ -875,7 +875,7 @@ finding keys of their own, scoped `diff`, `view`, `quality` or
 | `results[].locations[0].physicalLocation` | The SBOM file (`artifactLocation.uri`, with `uriBaseId: SRCROOT` when relative) and `region.startLine`: the line of the component's `bom-ref`, `SPDXID`, `spdxId` or `@id`, or, for a finding about the document, the line of the CycloneDX `metadata` or the SPDX creation information. A component whose id the text does not state gets line 1, as does every result for a minified, single-line SBOM. |
 | `results[].locations[0].logicalLocations[0]` | For a finding about a component, `name` (its purl, else its `bom-ref`, `SPDXID` or `spdxId`) and `kind: component`. |
 | `results[].partialFingerprints` | `sbomToolsFinding/v1`: the full SHA-256 of the `finding_key` (64 hex digits). `primaryLocationLineHash`: its first 16 hex digits and `:1`. |
-| `results[].properties` | `findingKey` and `findingId` as in `-o json`; `standardIds` (`<label>:<clause>`, e.g. `CRA:Art. 13(8)`) and `standardHelpUris` (the URLs of the references that have one), the references in the compact form of earlier releases, deprecated in v0.4.0 and removed in v0.5.0 (read `standardRefs`); then the finding's [audit fields](#fields-in-every-output): `severity` (as in `-o json`: `Error`, `Warning`, `Info`), `defaultSeverity` and `severitySource` when a [rule setting](#rule-settings) set the rule, `ruleId` (the `rule_id`), `componentId` for a component finding, `affected` and `total` when the violation counts items, `deadline` and `deadlineSource` when [deadline mode](#pqc-deadline-mode) dates the finding, `field` and `observed` (see [Field and observed value](#field-and-observed-value)), `standardRefs` (the references as `-o json` gives them: `{standard, id, helpUri?}`), `remediation` and `helpUri`. A pass carries `ruleId`, `componentId` and `standardRefs`. |
+| `results[].properties` | `findingKey` and `findingId` as in `-o json`; then the finding's [audit fields](#fields-in-every-output): `severity` (as in `-o json`: `Error`, `Warning`, `Info`), `defaultSeverity` and `severitySource` when a [rule setting](#rule-settings) set the rule, `ruleId` (the `rule_id`), `componentId` for a component finding, `affected` and `total` when the violation counts items, `deadline` and `deadlineSource` when [deadline mode](#pqc-deadline-mode) dates the finding, `field` and `observed` (see [Field and observed value](#field-and-observed-value)), `standardRefs` (the references as `-o json` gives them: `{standard, id, helpUri?}`), `remediation` and `helpUri`. A pass carries `ruleId`, `componentId` and `standardRefs`. |
 
 Both fingerprints depend on the finding identity alone, never on a line
 number or the message, so moving, reformatting or reordering the SBOM keeps
@@ -931,9 +931,10 @@ conformity summary, and each `standards[]` entry puts `compliant` before
 `applicable`. The run lists the SBOM in `artifacts` with its SHA-256, and
 states `asOf` and the `subject` as properties. Results carry the finding's
 severity, rule, references, remediation and help URI as properties, as
-`-o json` does. `standardIds` and `standardHelpUris` are deprecated in
-v0.4.0 and removed in v0.5.0: read `standardRefs`, which gives each
-reference's standard, clause and URL.
+`-o json` does. `standardIds` and `standardHelpUris`, the references in the
+compact form of earlier releases, were deprecated in v0.4.0 and removed in
+v0.5.0: read `standardRefs`, which gives each reference's standard, clause
+and URL.
 
 ## Fields in every output
 
@@ -989,9 +990,9 @@ finding, every verdict and the SBOM read the same in all three.
 `category`, `finding_detail` and `score_basis` are in `-o json` only; the
 detail is part of the finding key. A finding built outside the checks, with
 no registered rule (a payload of another tool, say), is the one exception:
-SARIF files it under the standard's fallback rule and cites that rule's
-references in `standardIds`, while its own `rule_id` and references stay as
-they are.
+SARIF files it under the standard's fallback rule, whose descriptor cites
+that rule's references, while its own `rule_id` and references stay as they
+are.
 
 ## Rule catalogue
 

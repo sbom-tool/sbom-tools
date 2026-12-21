@@ -17,9 +17,9 @@ use super::{ReportConfig, ReportError, ReportFormat, ReportGenerator, ReportType
 use crate::diff::{DiffResult, SlaPolicy, SlaStatus, VulnerabilityDetail};
 use crate::model::NormalizedSbom;
 use crate::quality::{
-    ComplianceLevel, ComplianceResult, FindingIdentity, PassedCheck, StandardRef, Violation,
-    ViolationSeverity, compose_finding_key, finding_fingerprint, finding_id,
-    generic_rule_id_for_level, rule_meta, standard_key,
+    ComplianceLevel, ComplianceResult, FindingIdentity, PassedCheck, Violation, ViolationSeverity,
+    compose_finding_key, finding_fingerprint, finding_id, generic_rule_id_for_level, rule_meta,
+    standard_key,
 };
 use jiff::Timestamp;
 use serde::Serialize;
@@ -641,13 +641,7 @@ pub fn generate_ai_readiness_sarif_with(
                 ),
                 keys.claim(AI_READINESS_SCOPE, rule_id, detail, None),
                 locate(artifact, None),
-                SarifResultProperties {
-                    standard_ids: vec![format!("AIBOM:{}", check.id)],
-                    standard_help_uris: rules::rule_help_uri(rule_id)
-                        .map(|u| vec![u.to_string()])
-                        .unwrap_or_default(),
-                    ..SarifResultProperties::default()
-                },
+                SarifResultProperties::default(),
             )
         })
         .collect();
@@ -1495,30 +1489,6 @@ fn violation_result(
 ) -> SarifResult {
     let prefix = label.map(|l| format!("{l} - ")).unwrap_or_default();
     let element = v.element.as_deref().unwrap_or("unknown");
-    // Fallback violations carry no standard_refs (the generic CRA bucket has
-    // none); resolve them from the family-generic rule so fallback results
-    // still carry `properties.standardIds` when the running standard is
-    // known.
-    let fallback_refs: Vec<StandardRef>;
-    let refs: &[StandardRef] = if is_unmapped(v) && v.standard_refs.is_empty() {
-        fallback_refs = rule_meta(rule_id)
-            .map(|m| {
-                m.refs
-                    .iter()
-                    .map(|(kind, id)| StandardRef::new(*kind, *id))
-                    .collect()
-            })
-            .unwrap_or_default();
-        &fallback_refs
-    } else {
-        &v.standard_refs
-    };
-    let standard_ids: Vec<String> = refs
-        .iter()
-        .map(|sr| format!("{}:{}", sarif_standard_label(sr.standard), sr.id))
-        .collect();
-    let standard_help_uris: Vec<String> =
-        refs.iter().filter_map(|sr| sr.help_uri.clone()).collect();
     sarif_result(
         rule_id,
         violation_severity_to_level(v.severity),
@@ -1533,8 +1503,6 @@ fn violation_result(
         key,
         locate(artifact, v.component_id.as_deref()),
         SarifResultProperties {
-            standard_ids,
-            standard_help_uris,
             audit: SarifProperties::of(&audit::violation_fields(result.level, v)),
             ..SarifResultProperties::default()
         },
@@ -1565,16 +1533,6 @@ fn pass_result(
     artifact: Option<&SarifArtifact>,
 ) -> SarifResult {
     let element = pass.element.as_deref().unwrap_or("unknown");
-    let standard_ids: Vec<String> = pass
-        .standard_refs
-        .iter()
-        .map(|sr| format!("{}:{}", sarif_standard_label(sr.standard), sr.id))
-        .collect();
-    let standard_help_uris: Vec<String> = pass
-        .standard_refs
-        .iter()
-        .filter_map(|sr| sr.help_uri.clone())
-        .collect();
     let mut sarif = sarif_result(
         pass.sarif_rule_id(),
         SarifLevel::None,
@@ -1588,41 +1546,12 @@ fn pass_result(
         key,
         locate(artifact, pass.component_id.as_deref()),
         SarifResultProperties {
-            standard_ids,
-            standard_help_uris,
             audit: SarifProperties::of(&audit::pass_fields(result.level, pass)),
             ..SarifResultProperties::default()
         },
     );
     sarif.kind = Some(SarifKind::Pass);
     sarif
-}
-
-/// Compact, hyphen-safe label for a `StandardKind` used in SARIF
-/// `properties.standardIds` strings.
-fn sarif_standard_label(kind: crate::quality::StandardKind) -> &'static str {
-    use crate::quality::StandardKind;
-    match kind {
-        StandardKind::CraArticle => "CRA",
-        StandardKind::CraAnnex => "CRA-Annex",
-        StandardKind::Pren40000_1_3 => "prEN-40000-1-3",
-        StandardKind::BsiTr03183_2 => "BSI-TR-03183-2",
-        StandardKind::NistSsdf => "NIST-SSDF",
-        StandardKind::Eo14028 => "EO-14028",
-        StandardKind::FdaPremarket => "FDA",
-        StandardKind::NtiaMinimum => "NTIA",
-        StandardKind::Csaf2 => "CSAF",
-        StandardKind::Cnsa2 => "CNSA-2.0",
-        StandardKind::NistPqc => "NIST-PQC",
-        StandardKind::EuAiAct => "EU-AI-Act",
-        StandardKind::BsiSbomForAi => "BSI-G7-SBOM-for-AI",
-        StandardKind::Eucc => "EUCC",
-        StandardKind::CisaMinimum2026 => "CISA-2026",
-        StandardKind::PciDss4 => "PCI-DSS-v4",
-        StandardKind::CisaFsct => "CISA-FSCT-3e",
-        StandardKind::EnisaSbomAdvisory => "ENISA-SBOM-TA",
-        StandardKind::Other => "Other",
-    }
 }
 
 // SARIF structures
@@ -1853,18 +1782,6 @@ struct SarifResultProperties {
     /// `sbomtools:v1:` + the first 16 hex digits of the key's SHA-256
     /// (`quality::finding_id`).
     finding_id: String,
-    /// Standard reference IDs in the form `<standard>:<id>`
-    /// (e.g., `prEN-40000-1-3:PRE-7-RQ-07`, `CRA:Art. 13(8)`).
-    /// Plural to match SARIF `properties` extensibility convention.
-    /// Deprecated in v0.4.0 and removed in v0.5.0: a compliance result
-    /// carries its references as `-o json` does, in `standardRefs`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    standard_ids: Vec<String>,
-    /// The canonical URLs of the references that have one, in reference
-    /// order — lifted from `StandardRef::help_uri`. Empty when none of the
-    /// references has a canonical home. Deprecated with `standardIds`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    standard_help_uris: Vec<String>,
     /// Recommendation priority (1 = highest) — quality recommendations only.
     #[serde(skip_serializing_if = "Option::is_none")]
     priority: Option<u8>,
@@ -2183,7 +2100,7 @@ mod tests {
 #[cfg(test)]
 mod passed_check_tests {
     use super::*;
-    use crate::quality::{PassedCheck, StandardKind};
+    use crate::quality::{PassedCheck, StandardKind, StandardRef};
     use serde_json::Value;
     use std::borrow::Cow;
 
@@ -2244,9 +2161,10 @@ mod passed_check_tests {
                 "crypto/algorithm/ml-kem-1024"
             );
             assert_eq!(
-                pass["properties"]["standardIds"][0],
-                "NIST-PQC:FIPS 203/204/205"
+                pass["properties"]["standardRefs"][0]["id"],
+                "FIPS 203/204/205"
             );
+            assert!(pass["properties"].get("standardIds").is_none());
             assert!(
                 pass["message"]["text"]
                     .as_str()

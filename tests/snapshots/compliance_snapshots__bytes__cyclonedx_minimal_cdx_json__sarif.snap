@@ -610,12 +610,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "ntia|SBOM-NTIA-IDENTIFIER|test-app",
             "findingId": "sbomtools:v1:8dbbd0ee3922d90e",
-            "standardIds": [
-              "NTIA:NTIA Minimum Elements"
-            ],
-            "standardHelpUris": [
-              "https://www.ntia.gov/report/2021/minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-NTIA-IDENTIFIER",
             "componentId": "test-app",
@@ -664,12 +658,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "ntia|SBOM-NTIA-SUPPLIER|test-app",
             "findingId": "sbomtools:v1:ab835691e2f798bb",
-            "standardIds": [
-              "NTIA:NTIA Minimum Elements"
-            ],
-            "standardHelpUris": [
-              "https://www.ntia.gov/report/2021/minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-NTIA-SUPPLIER",
             "componentId": "test-app",
@@ -718,12 +706,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "ntia|SBOM-NTIA-SUPPLIER|pkg:npm/lodash@4.17.21",
             "findingId": "sbomtools:v1:f863b422f8675d3b",
-            "standardIds": [
-              "NTIA:NTIA Minimum Elements"
-            ],
-            "standardHelpUris": [
-              "https://www.ntia.gov/report/2021/minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-NTIA-SUPPLIER",
             "componentId": "pkg:npm/lodash@4.17.21",
@@ -772,12 +754,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "ntia|SBOM-NTIA-SUPPLIER|pkg:npm/express@4.18.2",
             "findingId": "sbomtools:v1:3ac7f51e13b33edf",
-            "standardIds": [
-              "NTIA:NTIA Minimum Elements"
-            ],
-            "standardHelpUris": [
-              "https://www.ntia.gov/report/2021/minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-NTIA-SUPPLIER",
             "componentId": "pkg:npm/express@4.18.2",
@@ -826,12 +802,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "ntia|SBOM-NTIA-DEPENDENCY|test-app",
             "findingId": "sbomtools:v1:8b7cd2c62a51b687",
-            "standardIds": [
-              "NTIA:NTIA Minimum Elements"
-            ],
-            "standardHelpUris": [
-              "https://www.ntia.gov/report/2021/minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-NTIA-DEPENDENCY",
             "componentId": "test-app",
@@ -880,12 +850,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "ntia|SBOM-NTIA-ELEMENT-ID|test-app",
             "findingId": "sbomtools:v1:394b5cbe21a02487",
-            "standardIds": [
-              "NTIA:NTIA Minimum Elements"
-            ],
-            "standardHelpUris": [
-              "https://www.ntia.gov/report/2021/minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Info",
             "ruleId": "SBOM-NTIA-ELEMENT-ID",
             "componentId": "test-app",
@@ -929,12 +893,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cisa-2026|SBOM-CISA2026-AUTHOR|document",
             "findingId": "sbomtools:v1:c121631bf022b328",
-            "standardIds": [
-              "CISA-2026:SBOM Author"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CISA2026-AUTHOR",
             "field": "metadata.authors[]",
@@ -976,12 +934,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cisa-2026|SBOM-CISA2026-SIGNATURE|document",
             "findingId": "sbomtools:v1:a8f36f3ede2cbd0f",
-            "standardIds": [
-              "CISA-2026:SBOM Author Signature"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-CISA2026-SIGNATURE",
             "field": "signature",
@@ -1023,12 +975,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cisa-2026|SBOM-CISA2026-GENERATION-CONTEXT|document",
             "findingId": "sbomtools:v1:98b748f2ca790daf",
-            "standardIds": [
-              "CISA-2026:SBOM Generation Context"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-CISA2026-GENERATION-CONTEXT",
             "field": "metadata.lifecycles[]",
@@ -1076,12 +1022,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cisa-2026|SBOM-CISA2026-PRODUCER|test-app",
             "findingId": "sbomtools:v1:237e61efe1f7dfd4",
-            "standardIds": [
-              "CISA-2026:Component Producer"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CISA2026-PRODUCER",
             "componentId": "test-app",
@@ -1130,12 +1070,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cisa-2026|SBOM-CISA2026-IDENTIFIER|test-app",
             "findingId": "sbomtools:v1:17ed5a828034d7b5",
-            "standardIds": [
-              "CISA-2026:Component Identifiers"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CISA2026-IDENTIFIER",
             "componentId": "test-app",
@@ -1184,12 +1118,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cisa-2026|SBOM-CISA2026-HASH|test-app",
             "findingId": "sbomtools:v1:9d8266cde530b4f9",
-            "standardIds": [
-              "CISA-2026:Component Hash Value"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CISA2026-HASH",
             "componentId": "test-app",
@@ -1238,12 +1166,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cisa-2026|SBOM-CISA2026-LICENSE|test-app",
             "findingId": "sbomtools:v1:9942ba05bb3e949d",
-            "standardIds": [
-              "CISA-2026:Component License"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CISA2026-LICENSE",
             "componentId": "test-app",
@@ -1292,12 +1214,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cisa-2026|SBOM-CISA2026-PRODUCER|pkg:npm/lodash@4.17.21",
             "findingId": "sbomtools:v1:ed9b044d1e184c63",
-            "standardIds": [
-              "CISA-2026:Component Producer"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CISA2026-PRODUCER",
             "componentId": "pkg:npm/lodash@4.17.21",
@@ -1346,12 +1262,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cisa-2026|SBOM-CISA2026-HASH|pkg:npm/lodash@4.17.21",
             "findingId": "sbomtools:v1:95cd0336e73dcd72",
-            "standardIds": [
-              "CISA-2026:Component Hash Value"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CISA2026-HASH",
             "componentId": "pkg:npm/lodash@4.17.21",
@@ -1400,12 +1310,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cisa-2026|SBOM-CISA2026-PRODUCER|pkg:npm/express@4.18.2",
             "findingId": "sbomtools:v1:7dfaa34cd5221fcc",
-            "standardIds": [
-              "CISA-2026:Component Producer"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CISA2026-PRODUCER",
             "componentId": "pkg:npm/express@4.18.2",
@@ -1454,12 +1358,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cisa-2026|SBOM-CISA2026-HASH|pkg:npm/express@4.18.2",
             "findingId": "sbomtools:v1:7b85bdafcc0877b0",
-            "standardIds": [
-              "CISA-2026:Component Hash Value"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Error",
             "ruleId": "SBOM-CISA2026-HASH",
             "componentId": "pkg:npm/express@4.18.2",
@@ -1502,14 +1400,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cisa-2026|SBOM-CISA2026-COVERAGE|document",
             "findingId": "sbomtools:v1:17cdd69dc4e4f721",
-            "standardIds": [
-              "CISA-2026:Coverage",
-              "CISA-2026:Explicitly Identifying Unknown Information"
-            ],
-            "standardHelpUris": [
-              "https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom",
-              "https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-CISA2026-COVERAGE",
             "field": "compositions[].aggregate",

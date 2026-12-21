@@ -988,12 +988,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cra|SBOM-CRA-ELEMENT-ID|pkg:cargo/lib-a@2.3.4",
             "findingId": "sbomtools:v1:8d3abdb4f047da6f",
-            "standardIds": [
-              "CRA-Annex:Annex I Part II (1)"
-            ],
-            "standardHelpUris": [
-              "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng"
-            ],
             "severity": "Info",
             "ruleId": "SBOM-CRA-ELEMENT-ID",
             "componentId": "pkg:cargo/lib-a@2.3.4",
@@ -1043,12 +1037,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cra|SBOM-CRA-ELEMENT-ID|pkg:cargo/lib-b@0.9.1",
             "findingId": "sbomtools:v1:1856ab48d3130417",
-            "standardIds": [
-              "CRA-Annex:Annex I Part II (1)"
-            ],
-            "standardHelpUris": [
-              "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng"
-            ],
             "severity": "Info",
             "ruleId": "SBOM-CRA-ELEMENT-ID",
             "componentId": "pkg:cargo/lib-b@0.9.1",
@@ -1092,16 +1080,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cra|SBOM-CRA-SBOM-FRESHNESS|document",
             "findingId": "sbomtools:v1:2423ce73fc79ae3c",
-            "standardIds": [
-              "CRA:Art. 13(7)",
-              "CRA-Annex:Annex I Part II (1)",
-              "ENISA-SBOM-TA:§3.2"
-            ],
-            "standardHelpUris": [
-              "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng",
-              "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng",
-              "https://www.enisa.europa.eu/publications/enisa-technical-advisory-for-software-bill-of-materials"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-CRA-SBOM-FRESHNESS",
             "observed": "2026-01-15T09:00:00Z",
@@ -1153,12 +1131,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cra|SBOM-CRA-VULN-STATEMENT|document",
             "findingId": "sbomtools:v1:f11e52f4b08d0b48",
-            "standardIds": [
-              "CRA-Annex:Annex I Part II (1)"
-            ],
-            "standardHelpUris": [
-              "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng"
-            ],
             "severity": "Info",
             "ruleId": "SBOM-CRA-VULN-STATEMENT",
             "field": "vulnerabilities[]",
@@ -1200,14 +1172,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cra|SBOM-CRA-DOC-INTEGRITY|document",
             "findingId": "sbomtools:v1:1ee40fa737539681",
-            "standardIds": [
-              "CRA-Annex:Annex I Part I (2)(f)",
-              "ENISA-SBOM-TA:§2.2.1"
-            ],
-            "standardHelpUris": [
-              "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng",
-              "https://www.enisa.europa.eu/publications/enisa-technical-advisory-for-software-bill-of-materials"
-            ],
             "severity": "Info",
             "ruleId": "SBOM-CRA-DOC-INTEGRITY",
             "field": "signature",
@@ -1260,12 +1224,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cra-phase1|SBOM-CRA-ELEMENT-ID|pkg:cargo/lib-a@2.3.4",
             "findingId": "sbomtools:v1:f90a7165f75452f6",
-            "standardIds": [
-              "CRA-Annex:Annex I Part II (1)"
-            ],
-            "standardHelpUris": [
-              "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng"
-            ],
             "severity": "Info",
             "ruleId": "SBOM-CRA-ELEMENT-ID",
             "componentId": "pkg:cargo/lib-a@2.3.4",
@@ -1315,12 +1273,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cra-phase1|SBOM-CRA-ELEMENT-ID|pkg:cargo/lib-b@0.9.1",
             "findingId": "sbomtools:v1:10c544cf70ae7cec",
-            "standardIds": [
-              "CRA-Annex:Annex I Part II (1)"
-            ],
-            "standardHelpUris": [
-              "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng"
-            ],
             "severity": "Info",
             "ruleId": "SBOM-CRA-ELEMENT-ID",
             "componentId": "pkg:cargo/lib-b@0.9.1",
@@ -1364,16 +1316,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cra-phase1|SBOM-CRA-SBOM-FRESHNESS|document",
             "findingId": "sbomtools:v1:78fe654fd47ccc0f",
-            "standardIds": [
-              "CRA:Art. 13(7)",
-              "CRA-Annex:Annex I Part II (1)",
-              "ENISA-SBOM-TA:§3.2"
-            ],
-            "standardHelpUris": [
-              "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng",
-              "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng",
-              "https://www.enisa.europa.eu/publications/enisa-technical-advisory-for-software-bill-of-materials"
-            ],
             "severity": "Warning",
             "ruleId": "SBOM-CRA-SBOM-FRESHNESS",
             "observed": "2026-01-15T09:00:00Z",
@@ -1425,12 +1367,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cra-phase1|SBOM-CRA-VULN-STATEMENT|document",
             "findingId": "sbomtools:v1:e48721d2aa6b495f",
-            "standardIds": [
-              "CRA-Annex:Annex I Part II (1)"
-            ],
-            "standardHelpUris": [
-              "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng"
-            ],
             "severity": "Info",
             "ruleId": "SBOM-CRA-VULN-STATEMENT",
             "field": "vulnerabilities[]",
@@ -1472,14 +1408,6 @@ source: tests/compliance_snapshots.rs
           "properties": {
             "findingKey": "cra-phase1|SBOM-CRA-DOC-INTEGRITY|document",
             "findingId": "sbomtools:v1:79540743f5ac8100",
-            "standardIds": [
-              "CRA-Annex:Annex I Part I (2)(f)",
-              "ENISA-SBOM-TA:§2.2.1"
-            ],
-            "standardHelpUris": [
-              "https://eur-lex.europa.eu/eli/reg/2024/2847/oj/eng",
-              "https://www.enisa.europa.eu/publications/enisa-technical-advisory-for-software-bill-of-materials"
-            ],
             "severity": "Info",
             "ruleId": "SBOM-CRA-DOC-INTEGRITY",
             "field": "signature",
