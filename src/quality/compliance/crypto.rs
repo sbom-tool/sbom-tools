@@ -1938,8 +1938,12 @@ fn is_tls13(proto: &ProtocolProperties) -> bool {
 /// 1.3 cipher suite names the cipher and the hash only (RFC 8446 §B.4), so
 /// the key exchange has to come from somewhere else: the groups the suite
 /// offers (CycloneDX 1.7 `tlsGroups`), or a key-establishment algorithm the
-/// suite or the protocol references or names.
-fn tls13_names_key_exchange(proto: &ProtocolProperties, ev: &SbomEvidence<'_>) -> bool {
+/// suite or the protocol references, names or depends on.
+fn tls13_names_key_exchange(
+    comp: &ComponentView<'_, '_>,
+    proto: &ProtocolProperties,
+    ev: &SbomEvidence<'_>,
+) -> bool {
     let referenced = |bom_ref: &String| {
         let (cls, _) = classify_bom_ref(bom_ref, ev);
         establishes_keys(&cls, Declared::of_ref(bom_ref, ev).primitive.as_ref())
@@ -1953,6 +1957,12 @@ fn tls13_names_key_exchange(proto: &ProtocolProperties, ev: &SbomEvidence<'_>) -
                     .any(|cls| establishes_keys(cls, None))
             })
     }) || proto.crypto_ref_array.iter().any(referenced)
+        || algorithms_depended_on(comp, proto).iter().any(|target| {
+            establishes_keys(
+                target.algorithm(),
+                target.algorithm_declared().primitive.as_ref(),
+            )
+        })
 }
 
 /// Finding details of the PROTO-002 findings that judge a protocol's IKEv2
@@ -1963,6 +1973,34 @@ const CRYPTO_REFS_DETAIL: &str = "crypto-refs";
 /// Finding detail of the PROTO-002 finding on the algorithms a protocol's
 /// specification fixes ([`fixed_suite`]).
 const FIXED_SUITE_DETAIL: &str = "fixed-suite";
+/// The finding detail of a protocol judged by the algorithm assets it
+/// depends on.
+const DEPENDS_ON_DETAIL: &str = "depends-on";
+
+/// The algorithm assets a protocol depends on (CycloneDX
+/// `dependencies[].dependsOn`) and names nowhere else: cdxgen states a
+/// protocol's algorithms that way, with no cipher suite. One the protocol
+/// also names in a cipher suite or in its references is judged there.
+fn algorithms_depended_on<'e, 'a>(
+    comp: &ComponentView<'e, 'a>,
+    proto: &ProtocolProperties,
+) -> Vec<ComponentView<'e, 'a>> {
+    comp.uses()
+        .filter(|target| {
+            target
+                .crypto_properties()
+                .is_some_and(|c| c.asset_type == CryptoAssetType::Algorithm)
+        })
+        .filter(|target| {
+            !proto
+                .cipher_suites
+                .iter()
+                .flat_map(|suite| &suite.algorithms)
+                .chain(&proto.crypto_ref_array)
+                .any(|named| target.is_named_by(named))
+        })
+        .collect()
+}
 
 /// The suite a protocol's specification fixes ([`fixed_suite`]).
 struct FixedSuite {
@@ -2635,7 +2673,7 @@ impl ComplianceChecker {
             // versions remain an Error: an allowlist standard cannot
             // affirm TLS 1.3 from a version it cannot read.
             let shown = proto.version.as_deref().map_or_else(
-                || "an unspecified version".to_string(),
+                || "and states no version".to_string(),
                 |v| format!("version {v}"),
             );
             // Deadline mode: TLS 1.2, which CNSA 1.0 still allows, keeps its
@@ -2870,6 +2908,21 @@ impl ComplianceChecker {
             CRYPTO_REFS_DETAIL.to_string(),
             offenders,
         );
+        // PROTO-002: the algorithm assets the protocol depends on.
+        let mut offenders = Vec::new();
+        for target in algorithms_depended_on(comp, proto) {
+            record_named(
+                target.algorithm(),
+                target.classical_bits(),
+                target.algorithm_declared(),
+                &mut offenders,
+            );
+        }
+        push_proto_violation(
+            "depends on".to_string(),
+            DEPENDS_ON_DETAIL.to_string(),
+            offenders,
+        );
         // PROTO-002: a protocol with no cipher agility that names no
         // algorithm is judged by the suite its specification fixes.
         if judged.get() == 0
@@ -2952,7 +3005,7 @@ impl ComplianceChecker {
                 field: None,
                 observed: None,
             });
-        } else if is_tls13(proto) && !tls13_names_key_exchange(proto, ev) {
+        } else if is_tls13(proto) && !tls13_names_key_exchange(comp, proto, ev) {
             // The suites were judged, and they do not say how keys are
             // established: the part of TLS 1.3 that CNSA 2.0 changes. New
             // in this release, so a Warning.
@@ -4103,6 +4156,20 @@ impl ComplianceChecker {
             CRYPTO_REFS_DETAIL.to_string(),
             offenders,
         );
+        // PROTO-002: the algorithm assets the protocol depends on.
+        let mut offenders = Vec::new();
+        for target in algorithms_depended_on(comp, proto) {
+            record(
+                target.algorithm(),
+                target.algorithm_declared(),
+                &mut offenders,
+            );
+        }
+        push_proto_violation(
+            "depends on".to_string(),
+            DEPENDS_ON_DETAIL.to_string(),
+            offenders,
+        );
         // A protocol with no cipher agility that names no algorithm is
         // judged by the suite its specification fixes.
         if judged.get() == 0
@@ -4190,7 +4257,7 @@ impl ComplianceChecker {
                 field: None,
                 observed: None,
             });
-        } else if is_tls13(proto) && !tls13_names_key_exchange(proto, ev) {
+        } else if is_tls13(proto) && !tls13_names_key_exchange(comp, proto, ev) {
             // The suites were judged, and they do not say how keys are
             // established: the part of TLS 1.3 a quantum computer breaks.
             violations.push(Violation {
