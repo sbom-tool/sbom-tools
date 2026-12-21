@@ -129,10 +129,9 @@ fn conformance_all_scoring_profiles_return_valid_json() {
             SbomToolsScoringProfile::AiReadiness => &aibom_c,
         };
 
-        let score_json = consume_result(unsafe {
-            sbom_tools_score_sbom_json(target.as_ptr(), profile as u32)
-        })
-        .expect("each profile should score successfully");
+        let score_json =
+            consume_result(unsafe { sbom_tools_score_sbom_json(target.as_ptr(), profile as u32) })
+                .expect("each profile should score successfully");
 
         let value: serde_json::Value =
             serde_json::from_str(&score_json).expect("score response must be valid JSON");
@@ -267,10 +266,9 @@ fn conformance_required_keys_present_for_all_operations() {
     })
     .expect("score ok");
     let options_c = into_c_string(r#"{"as_of": "2027-01-01"}"#);
-    let envelope = consume_result(unsafe {
-        sbom_tools_validate_json(new_c.as_ptr(), options_c.as_ptr())
-    })
-    .expect("validate ok");
+    let envelope =
+        consume_result(unsafe { sbom_tools_validate_json(new_c.as_ptr(), options_c.as_ptr()) })
+            .expect("validate ok");
     let filter_c = into_c_string("{}");
     let catalog = consume_result(unsafe { sbom_tools_rule_catalog_json(filter_c.as_ptr()) })
         .expect("rule_catalog ok");
