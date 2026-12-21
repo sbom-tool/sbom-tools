@@ -237,6 +237,9 @@ fn panel_layout(state: &SourcePanelState, area: Rect) -> PanelLayout {
 /// shows, the scroll position, which keeps the selection among the rows
 /// the panel has room for, and where those rows are (for the mouse).
 pub fn prepare_source_panel(state: &mut SourcePanelState, area: Rect) {
+    // A search of the tree marks rows of the list and may be waiting to
+    // select one: the list is final here (the diff has aligned its panels).
+    state.sync_search_rows();
     // The selection first: the raw view's layout depends on it.
     state.clamp_selection_to_rows();
     let layout = panel_layout(state, area);
@@ -841,7 +844,7 @@ fn render_source_tree(
             && state.search_query.len() >= 2
             && state.search_matches.binary_search(&abs_idx).is_ok()
         {
-            let is_current = state.search_matches.get(state.search_current) == Some(&abs_idx);
+            let is_current = state.is_current_search_row(abs_idx);
             let display_text = format!(
                 "{}: {}{}",
                 item.display_key, item.value_preview, item.child_count_label
@@ -1271,7 +1274,7 @@ fn render_source_raw(
             && state.search_query.len() >= 2
             && state.search_matches.binary_search(&abs_idx).is_ok()
         {
-            let is_current = state.search_matches.get(state.search_current) == Some(&abs_idx);
+            let is_current = state.is_current_search_row(abs_idx);
             highlight_search_in_row(
                 frame.buffer_mut(),
                 y,
@@ -1783,14 +1786,13 @@ fn render_search_bar(
 
     let cursor = if state.search_active { "\u{2588}" } else { "" };
     let match_info = if state.search_query.len() >= 2 {
-        if state.search_matches.is_empty() {
+        // In the tree view the count is of the whole tree: a match inside
+        // a closed node is counted, and `n` opens the way to it.
+        let count = state.search_match_count();
+        if count == 0 {
             " (no matches)".to_string()
         } else {
-            format!(
-                " ({}/{})",
-                state.search_current + 1,
-                state.search_matches.len()
-            )
+            format!(" ({}/{count})", state.search_current + 1)
         }
     } else {
         String::new()

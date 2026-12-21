@@ -131,8 +131,7 @@ pub fn handle_key_event(app: &mut ViewApp, key: KeyEvent) {
         match key.code {
             KeyCode::Esc => {
                 app.source_state.stop_search();
-                app.source_state.search_query.clear();
-                app.source_state.search_matches.clear();
+                app.source_state.clear_search();
             }
             KeyCode::Enter => {
                 app.source_state.stop_search();

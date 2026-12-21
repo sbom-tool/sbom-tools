@@ -6422,6 +6422,95 @@ fn the_source_rows_after_a_key_are_those_of_a_full_rebuild() {
     }
 }
 
+/// A search of the Source tree in the diff goes to each match, also when
+/// the match is inside a closed node and below gap rows. The two lists are
+/// aligned before each frame, which adds gap rows to them: the match is
+/// selected among the rows as they are drawn.
+#[test]
+fn a_source_search_in_the_diff_goes_to_each_match() {
+    pin_theme();
+    // In each panel; and with the runs of unchanged rows folded into one
+    // line each, which keeps the rows that match out of the fold.
+    for (side_switch, collapsed) in [(false, false), (true, false), (false, true)] {
+        let mut app = demo_app(TabKind::Source);
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40))
+            .expect("TestBackend terminal");
+        source_frame(&mut app, &mut terminal);
+        if side_switch {
+            // Search the old SBOM's panel.
+            app.source_state_mut().toggle_side();
+            source_frame(&mut app, &mut terminal);
+        }
+        if collapsed {
+            app.source_state_mut().new_panel.expand_all();
+            app.source_state_mut().old_panel.expand_all();
+            source_frame(&mut app, &mut terminal);
+            let open = app.source_state().new_panel.cached_flat_items.len();
+            handle_key_event(&mut app, key(KeyCode::Char('u')));
+            source_frame(&mut app, &mut terminal);
+            let panel = &app.source_state().new_panel;
+            assert!(panel.collapse_unchanged);
+            assert!(
+                panel.cached_flat_items.len() < open,
+                "unchanged rows are folded"
+            );
+        }
+
+        let mut below_a_gap = 0;
+        for query in ["express", "lodash", "npm", "mit"] {
+            handle_key_event(&mut app, key(KeyCode::Char('/')));
+            for c in query.chars() {
+                handle_key_event(&mut app, key(KeyCode::Char(c)));
+            }
+            handle_key_event(&mut app, key(KeyCode::Enter));
+            source_frame(&mut app, &mut terminal);
+            let count = app.source_state().active_panel().search_match_count();
+            assert!(count > 0, "{query} is in the document");
+
+            let mut seen = Vec::new();
+            for position in 0..count {
+                let panel = app.source_state().active_panel();
+                let item = &panel.cached_flat_items[panel.selected];
+                assert!(
+                    item.display_key.to_lowercase().contains(query)
+                        || item.value_preview.to_lowercase().contains(query),
+                    "{query}, match {} of {count}: the cursor is on {} ({:?}: {:?})",
+                    position + 1,
+                    item.node_id,
+                    item.display_key,
+                    item.value_preview
+                );
+                assert!(panel.is_current_search_row(panel.selected));
+                if panel.cached_flat_items[..panel.selected]
+                    .iter()
+                    .any(|above| above.node_id.starts_with("__gap_"))
+                {
+                    below_a_gap += 1;
+                }
+                seen.push(item.node_id.clone());
+                handle_key_event(&mut app, key(KeyCode::Char('n')));
+                source_frame(&mut app, &mut terminal);
+            }
+            let panel = app.source_state().active_panel();
+            assert_eq!(
+                panel.cached_flat_items[panel.selected].node_id, seen[0],
+                "after the last match, the first"
+            );
+            seen.sort();
+            seen.dedup();
+            assert_eq!(seen.len(), count, "{query}: each match once");
+
+            handle_key_event(&mut app, key(KeyCode::Char('/')));
+            handle_key_event(&mut app, key(KeyCode::Esc));
+            source_frame(&mut app, &mut terminal);
+        }
+        assert!(
+            below_a_gap > 0,
+            "some match lies below a gap row (old panel: {side_switch}, folded: {collapsed})"
+        );
+    }
+}
+
 /// A click on a Source panel selects the row under the pointer in that
 /// panel, and makes it the active one. The click was mapped through the
 /// active panel whichever panel it landed on: with the panels unlocked, a

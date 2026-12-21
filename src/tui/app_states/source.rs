@@ -780,6 +780,57 @@ fn parse_json_kv(s: &str) -> Option<(String, &str)> {
     s[i + 1..].strip_prefix(": ").map(|rest| (key, rest))
 }
 
+/// What a search found in the tree: every node, in the order of the list
+/// with all nodes open, and which of them match.
+///
+/// The list on the screen has the open nodes only. A search of that list
+/// alone misses a match inside a closed node, so the search reads the whole
+/// tree, and the list is read against this to mark the rows that match and
+/// to find the row of the current match.
+#[derive(Debug, Clone)]
+struct SearchTree {
+    rows: Vec<SearchRow>,
+    /// Positions in `rows` of the matches, ascending.
+    matches: Vec<usize>,
+    /// What the order and the choice of `rows` depend on.
+    sort_mode: SourceSortMode,
+    filter_type: Option<JsonValueType>,
+}
+
+#[derive(Debug, Clone)]
+struct SearchRow {
+    node_id: String,
+    depth: usize,
+    is_expandable: bool,
+}
+
+/// The query of a search, as a test of a text.
+struct SearchTest {
+    /// Set in regex mode.
+    regex: Option<regex::Regex>,
+    /// The query in lower case, for the plain search.
+    query: String,
+}
+
+impl SearchTest {
+    fn has(&self, text: &str) -> bool {
+        match &self.regex {
+            Some(regex) => regex.is_match(text),
+            None => text.to_lowercase().contains(&self.query),
+        }
+    }
+
+    /// Whether a row of the tree matches: its key or its value.
+    fn row(&self, item: &crate::tui::shared::source::FlatJsonItem) -> bool {
+        self.has(&item.display_key) || self.has(&item.value_preview)
+    }
+}
+
+/// A row the list adds for layout: it stands for no node of the tree.
+fn is_placeholder_row(item: &crate::tui::shared::source::FlatJsonItem) -> bool {
+    item.node_id.starts_with("__gap_") || item.node_id.starts_with("__collapsed_")
+}
+
 /// State for a single source panel (used once in `ViewApp`, twice in diff App).
 #[derive(Debug, Clone)]
 pub struct SourcePanelState {
@@ -812,8 +863,28 @@ pub struct SourcePanelState {
     /// Search state
     pub search_query: String,
     pub search_active: bool,
+    /// The rows that match the search and are highlighted: lines of the
+    /// text, or rows of the tree as the list is now. A match inside a
+    /// closed node has no row; `search_tree` has it.
     pub search_matches: Vec<usize>,
+    /// Which match is the current one, among all of them: see
+    /// [`Self::search_match_count`].
     pub search_current: usize,
+    /// Tree view: what a search found in the whole tree, open or not.
+    search_tree: Option<SearchTree>,
+    /// Tree view: the row of the current match, if the list has it now.
+    search_current_row: Option<usize>,
+    /// Tree view: the row a search has just selected. While the selection
+    /// is still there, the next frame puts it on the current match again:
+    /// in the diff the two lists are aligned before the frame, which moves
+    /// the rows.
+    search_selected: Option<usize>,
+    /// The list `search_matches` holds for: how often it was built and how
+    /// often it was aligned.
+    search_rows_stamp: (u64, u64),
+    /// How often the other panel's alignment changed the rows of this list
+    /// (the diff app's gap rows).
+    pub(crate) rows_realigned: u64,
     /// SBOM map panel: selected section index
     pub map_selected: usize,
     /// SBOM map panel: scroll offset for section list
@@ -956,6 +1027,11 @@ impl SourcePanelState {
             search_active: false,
             search_matches: Vec::new(),
             search_current: 0,
+            search_tree: None,
+            search_current_row: None,
+            search_selected: None,
+            search_rows_stamp: (0, 0),
+            rows_realigned: 0,
             map_selected: 0,
             map_scroll_offset: 0,
             change_annotations: HashMap::new(),
@@ -1046,6 +1122,9 @@ impl SourcePanelState {
             return;
         }
 
+        // A row that matches the search is kept, like a changed one: the
+        // search goes to it, and it cannot go to a row that is not there.
+        let search = self.search_test();
         let items = &self.cached_flat_items;
         let mut result: Vec<crate::tui::shared::source::FlatJsonItem> =
             Vec::with_capacity(items.len());
@@ -1054,7 +1133,8 @@ impl SourcePanelState {
 
         for i in 0..items.len() {
             let item = &items[i];
-            let has_annotation = self.find_annotation(&item.node_id).is_some();
+            let has_annotation = self.find_annotation(&item.node_id).is_some()
+                || search.as_ref().is_some_and(|search| search.row(item));
             let is_structural = item.depth <= 1;
 
             if has_annotation || is_structural {
@@ -1224,6 +1304,14 @@ impl SourcePanelState {
                     self.scroll_offset = self.raw_scroll_offset;
                 }
             }
+        }
+
+        // What a search found are rows of the tree or lines of the text:
+        // in the other view the same query is run again. The cursor stays
+        // where the switch has just placed it.
+        if !self.search_query.is_empty() {
+            self.find_search_matches();
+            self.search_rows_stamp = (0, 0);
         }
     }
 
@@ -1545,13 +1633,46 @@ impl SourcePanelState {
 
     pub fn start_search(&mut self) {
         self.search_active = true;
-        self.search_query.clear();
-        self.search_matches.clear();
-        self.search_current = 0;
+        self.clear_search();
     }
 
     pub const fn stop_search(&mut self) {
         self.search_active = false;
+    }
+
+    /// Forget the query and what it found.
+    pub fn clear_search(&mut self) {
+        self.search_query.clear();
+        self.forget_search_matches();
+    }
+
+    fn forget_search_matches(&mut self) {
+        self.search_matches.clear();
+        self.search_current = 0;
+        self.search_tree = None;
+        self.search_current_row = None;
+        self.search_selected = None;
+        if self.collapse_unchanged {
+            // Which rows a collapsed list keeps depends on the search.
+            self.invalidate_flat_cache();
+        }
+    }
+
+    /// The query as a test of a text: `None` when there is nothing to look
+    /// for (a query of one character, or a pattern that does not compile).
+    fn search_test(&self) -> Option<SearchTest> {
+        if self.search_query.len() < 2 {
+            return None;
+        }
+        let regex = if self.search_regex_mode {
+            Some(self.compiled_regex.clone()?)
+        } else {
+            None
+        };
+        Some(SearchTest {
+            regex,
+            query: self.search_query.to_lowercase(),
+        })
     }
 
     pub fn search_push_char(&mut self, c: char) {
@@ -1566,82 +1687,256 @@ impl SourcePanelState {
         self.execute_search();
     }
 
+    /// How many matches the search has: in the tree view all of them, in
+    /// open and in closed nodes.
+    pub fn search_match_count(&self) -> usize {
+        match (self.view_mode, &self.search_tree) {
+            (SourceViewMode::Tree, Some(tree)) => tree.matches.len(),
+            (SourceViewMode::Tree, None) => 0,
+            (SourceViewMode::Raw, _) => self.search_matches.len(),
+        }
+    }
+
+    /// Whether `row` (a row of the tree, or a line of the text) shows the
+    /// current match.
+    pub fn is_current_search_row(&self, row: usize) -> bool {
+        match self.view_mode {
+            SourceViewMode::Tree => self.search_current_row == Some(row),
+            SourceViewMode::Raw => self.search_matches.get(self.search_current) == Some(&row),
+        }
+    }
+
+    /// The node ids of the matches of a tree search, open or not.
+    pub(crate) fn search_match_node_ids(&self) -> impl Iterator<Item = &str> {
+        self.search_tree.iter().flat_map(|tree| {
+            tree.matches
+                .iter()
+                .map(|&position| tree.rows[position].node_id.as_str())
+        })
+    }
+
     pub fn next_search_match(&mut self) {
-        if !self.search_matches.is_empty() {
-            self.search_current = (self.search_current + 1) % self.search_matches.len();
-            self.selected = self.search_matches[self.search_current];
+        let count = self.search_match_count();
+        if count > 0 {
+            self.search_current = (self.search_current + 1) % count;
+            self.go_to_current_search_match();
         }
     }
 
     pub fn prev_search_match(&mut self) {
-        if !self.search_matches.is_empty() {
+        let count = self.search_match_count();
+        if count > 0 {
             self.search_current = if self.search_current == 0 {
-                self.search_matches.len() - 1
+                count - 1
             } else {
                 self.search_current - 1
             };
-            self.selected = self.search_matches[self.search_current];
+            self.go_to_current_search_match();
         }
     }
 
-    pub fn execute_search(&mut self) {
-        self.search_matches.clear();
-        self.search_current = 0;
+    /// Select the current match. In the tree view its row may not be in the
+    /// list: the nodes above it are opened first.
+    fn go_to_current_search_match(&mut self) {
+        match self.view_mode {
+            SourceViewMode::Raw => {
+                if let Some(&line) = self.search_matches.get(self.search_current) {
+                    self.selected = line;
+                }
+            }
+            SourceViewMode::Tree => {
+                let Some(tree) = &self.search_tree else {
+                    return;
+                };
+                let Some(&position) = tree.matches.get(self.search_current) else {
+                    return;
+                };
+                // The nodes above a row: going back through the list, each
+                // row that is less deep than every row after it.
+                let mut depth = tree.rows[position].depth;
+                let mut opened = false;
+                for row in tree.rows[..position].iter().rev() {
+                    if depth == 0 {
+                        break;
+                    }
+                    if row.depth < depth {
+                        depth = row.depth;
+                        opened |= self.expanded.insert(row.node_id.clone());
+                    }
+                }
+                if opened {
+                    self.invalidate_flat_cache();
+                }
+                self.read_search_rows(true);
+                // The diff app aligns the two lists before the frame, which
+                // moves the rows: the match is selected again then.
+                self.search_selected = Some(self.selected);
+            }
+        }
+    }
 
-        if self.search_query.len() < 2 {
+    /// Every row the tree has with all its nodes open: what a search reads.
+    fn all_tree_rows(&self) -> Vec<crate::tui::shared::source::FlatJsonItem> {
+        let mut open = HashSet::new();
+        let mut rows = Vec::new();
+        if let Some(ref tree) = self.json_tree {
+            expand_all_recursive(tree, "", &mut open);
+            crate::tui::shared::source::flatten_json_tree(
+                tree,
+                "",
+                0,
+                &open,
+                &mut rows,
+                true,
+                &[],
+                self.sort_mode,
+                "",
+            );
+        } else if let Some(ref xml) = self.xml_tree {
+            expand_all_xml_recursive(xml, "", &mut open);
+            flatten_xml_tree(xml, "", 0, &open, &mut rows, true, &[]);
+        }
+        if let Some(filter_type) = self.filter_type {
+            rows.retain(|item| item.is_expandable || item.value_type == Some(filter_type));
+        }
+        rows
+    }
+
+    /// Run the query and go to its first match.
+    pub fn execute_search(&mut self) {
+        self.find_search_matches();
+        self.go_to_current_search_match();
+    }
+
+    /// Run the query: what matches, in the tree or in the text. The cursor
+    /// stays where it is.
+    fn find_search_matches(&mut self) {
+        self.forget_search_matches();
+        let Some(search) = self.search_test() else {
+            return;
+        };
+
+        match self.view_mode {
+            SourceViewMode::Tree => {
+                // The whole tree, not the rows of the list: a match inside
+                // a closed node is a match.
+                let rows = self.all_tree_rows();
+                let matches: Vec<usize> = rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, item)| search.row(item))
+                    .map(|(position, _)| position)
+                    .collect();
+                self.search_tree = Some(SearchTree {
+                    rows: rows
+                        .into_iter()
+                        .map(|item| SearchRow {
+                            node_id: item.node_id,
+                            depth: item.depth,
+                            is_expandable: item.is_expandable,
+                        })
+                        .collect(),
+                    matches,
+                    sort_mode: self.sort_mode,
+                    filter_type: self.filter_type,
+                });
+            }
+            SourceViewMode::Raw => {
+                for (i, line) in self.raw_lines.iter().enumerate() {
+                    if search.has(line) {
+                        self.search_matches.push(i);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Bring the highlighted rows of a tree search up to date with the
+    /// list: which of its rows match, and which one is the current match.
+    /// The list changes under a search when a node is opened or closed and
+    /// when the diff app aligns its two panels. Called before each frame;
+    /// it does nothing while the list is the one it last read.
+    pub(crate) fn sync_search_rows(&mut self) {
+        if self.view_mode != SourceViewMode::Tree {
             return;
         }
+        let Some(tree) = self.search_tree.as_ref() else {
+            return;
+        };
+        if tree.sort_mode != self.sort_mode || tree.filter_type != self.filter_type {
+            // The tree is in another order, or shows other leaves, than
+            // when it was searched: search it again, and stay near the
+            // match that was the current one.
+            let current = self.search_current;
+            self.find_search_matches();
+            self.search_current = current.min(self.search_match_count().saturating_sub(1));
+            self.search_rows_stamp = (0, 0);
+        }
+        // A search that has just selected its match selects it again if
+        // the cursor has not been moved since.
+        let select = self.search_selected.take() == Some(self.selected);
+        self.ensure_flat_cache();
+        if select || self.search_rows_stamp != (self.flat_cache_builds, self.rows_realigned) {
+            self.read_search_rows(select);
+        }
+    }
 
-        // Use regex matching if regex mode is on and regex compiles
-        if self.search_regex_mode {
-            // Clone the regex to avoid borrow conflict with ensure_flat_cache
-            if let Some(re) = self.compiled_regex.clone() {
-                match self.view_mode {
-                    SourceViewMode::Tree => {
-                        self.ensure_flat_cache();
-                        for (i, item) in self.cached_flat_items.iter().enumerate() {
-                            if re.is_match(&item.display_key) || re.is_match(&item.value_preview) {
-                                self.search_matches.push(i);
-                            }
-                        }
-                    }
-                    SourceViewMode::Raw => {
-                        for (i, line) in self.raw_lines.iter().enumerate() {
-                            if re.is_match(line) {
-                                self.search_matches.push(i);
-                            }
-                        }
-                    }
+    /// Read the list against what the search found in the whole tree: the
+    /// rows that match, the row of the current match, and with `select` the
+    /// cursor on that row.
+    fn read_search_rows(&mut self, select: bool) {
+        self.ensure_flat_cache();
+        let Some(tree) = self.search_tree.as_ref() else {
+            return;
+        };
+
+        // Walk the whole tree and the list together. A node is in the list
+        // when every node above it is open; the list also has rows that
+        // stand for no node (the diff's gap rows), and may leave rows out
+        // (a run of unchanged rows shown as one line).
+        self.search_matches.clear();
+        self.search_current_row = None;
+        let current = tree.matches.get(self.search_current).copied();
+        let items = &self.cached_flat_items;
+        let mut next_match = 0;
+        let mut row = 0;
+        let mut closed_at: Option<usize> = None;
+        for (position, node) in tree.rows.iter().enumerate() {
+            while tree.matches.get(next_match).is_some_and(|&m| m < position) {
+                next_match += 1;
+            }
+            if let Some(depth) = closed_at {
+                if node.depth > depth {
+                    continue;
+                }
+                closed_at = None;
+            }
+            if node.is_expandable && !self.expanded.contains(&node.node_id) {
+                closed_at = Some(node.depth);
+            }
+            while items.get(row).is_some_and(is_placeholder_row) {
+                row += 1;
+            }
+            let Some(item) = items.get(row) else {
+                break;
+            };
+            if item.node_id != node.node_id || item.depth != node.depth {
+                // Left out of the list.
+                continue;
+            }
+            if tree.matches.get(next_match) == Some(&position) {
+                self.search_matches.push(row);
+                if current == Some(position) {
+                    self.search_current_row = Some(row);
                 }
             }
-            // If regex doesn't compile, no matches (intentional)
-        } else {
-            let query = self.search_query.to_lowercase();
-            match self.view_mode {
-                SourceViewMode::Tree => {
-                    self.ensure_flat_cache();
-                    for (i, item) in self.cached_flat_items.iter().enumerate() {
-                        if item.display_key.to_lowercase().contains(&query)
-                            || item.value_preview.to_lowercase().contains(&query)
-                        {
-                            self.search_matches.push(i);
-                        }
-                    }
-                }
-                SourceViewMode::Raw => {
-                    for (i, line) in self.raw_lines.iter().enumerate() {
-                        if line.to_lowercase().contains(&query) {
-                            self.search_matches.push(i);
-                        }
-                    }
-                }
-            }
+            row += 1;
         }
 
-        // Jump to first match
-        if !self.search_matches.is_empty() {
-            self.selected = self.search_matches[0];
+        if select && let Some(row) = self.search_current_row {
+            self.selected = row;
         }
+        self.search_rows_stamp = (self.flat_cache_builds, self.rows_realigned);
     }
 
     // --- Line numbers ---
@@ -2458,6 +2753,9 @@ impl SourceDiffState {
         // Insert gap items into panels (process from end to avoid shifting)
         insert_gap_items(&mut self.old_panel.cached_flat_items, &old_insertions);
         insert_gap_items(&mut self.new_panel.cached_flat_items, &new_insertions);
+        // The rows moved: what a search highlights is read again.
+        self.old_panel.rows_realigned += 1;
+        self.new_panel.rows_realigned += 1;
 
         // Update visible counts to reflect inserted gaps
         self.old_panel.visible_count = self.old_panel.cached_flat_items.len();

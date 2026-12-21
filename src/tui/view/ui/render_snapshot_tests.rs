@@ -2638,3 +2638,190 @@ fn the_text_view_shows_each_line_whole_whichever_line_is_selected() {
         handle_key_event(&mut app, key(KeyCode::Down));
     }
 }
+
+/// Whether a row of the Source tree has `query` in its key or its value.
+fn source_row_has(item: &crate::tui::shared::source::FlatJsonItem, query: &str) -> bool {
+    item.display_key.to_lowercase().contains(query)
+        || item.value_preview.to_lowercase().contains(query)
+}
+
+/// A search of the Source tree finds a match inside a closed node: it is
+/// counted, and going to it opens the nodes above it. The search looked
+/// through the rows of the list only. The tree opens with its top level
+/// shown, so a search for a package name said "no matches" until the
+/// reader had opened the right nodes by hand.
+#[test]
+fn a_tree_search_finds_a_match_in_a_closed_node() {
+    fn draw(app: &mut ViewApp) -> String {
+        render_to_text(120, 40, |frame| render(frame, app))
+    }
+    fn type_query(app: &mut ViewApp, query: &str) {
+        handle_key_event(app, key(KeyCode::Char('/')));
+        for c in query.chars() {
+            handle_key_event(app, key(KeyCode::Char(c)));
+        }
+    }
+    fn selected(app: &ViewApp) -> &crate::tui::shared::source::FlatJsonItem {
+        &app.source_state.cached_flat_items[app.source_state.selected]
+    }
+
+    // What the whole tree holds, counted with every node open.
+    let expected = {
+        let mut open = demo_view_app(ViewTab::Source);
+        open.source_state.expand_all();
+        open.source_state.ensure_flat_cache();
+        open.source_state
+            .cached_flat_items
+            .iter()
+            .filter(|item| source_row_has(item, "lodash"))
+            .count()
+    };
+    assert!(expected >= 3, "{expected} rows of the demo have lodash");
+
+    let mut app = demo_view_app(ViewTab::Source);
+    assert!(
+        !draw(&mut app).contains("lodash"),
+        "the tree opens with its top level only"
+    );
+
+    type_query(&mut app, "lodash");
+    let text = draw(&mut app);
+    assert!(!text.contains("no matches"), "{text}");
+    assert!(text.contains(&format!("(1/{expected})")), "{text}");
+    assert!(
+        source_row_has(selected(&app), "lodash"),
+        "the first match is selected: {}",
+        selected(&app).node_id
+    );
+    assert!(text.contains("lodash"), "and drawn:\n{text}");
+
+    // `n` goes through every match, in the order of the tree, and back to
+    // the first; `N` goes the other way.
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    let first = selected(&app).node_id.clone();
+    let mut seen = vec![first.clone()];
+    for position in 2..=expected {
+        handle_key_event(&mut app, key(KeyCode::Char('n')));
+        let text = draw(&mut app);
+        assert!(
+            source_row_has(selected(&app), "lodash"),
+            "match {position} is selected: {}",
+            selected(&app).node_id
+        );
+        assert!(text.contains(&format!("({position}/{expected})")), "{text}");
+        seen.push(selected(&app).node_id.clone());
+    }
+    let mut distinct = seen.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(distinct.len(), expected, "each match once: {seen:?}");
+    handle_key_event(&mut app, key(KeyCode::Char('n')));
+    draw(&mut app);
+    assert_eq!(selected(&app).node_id, first, "after the last, the first");
+    handle_key_event(&mut app, key(KeyCode::Char('N')));
+    draw(&mut app);
+    assert_eq!(&selected(&app).node_id, seen.last().unwrap());
+
+    // With the tree closed again the matches are still counted, and `n`
+    // opens the way to the next one.
+    app.source_state.collapse_all();
+    let text = draw(&mut app);
+    assert!(text.contains(&format!("({expected}/{expected})")), "{text}");
+    handle_key_event(&mut app, key(KeyCode::Char('n')));
+    let text = draw(&mut app);
+    assert_eq!(selected(&app).node_id, first);
+    assert!(text.contains(&format!("(1/{expected})")), "{text}");
+
+    // The same with a pattern.
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    handle_key_event(&mut app, key(KeyCode::Esc));
+    app.source_state.collapse_all();
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    handle_key_event(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL),
+    );
+    for c in "lod.sh".chars() {
+        handle_key_event(&mut app, key(KeyCode::Char(c)));
+    }
+    let text = draw(&mut app);
+    assert!(text.contains(&format!("(1/{expected})")), "{text}");
+    assert!(source_row_has(selected(&app), "lodash"));
+
+    // And a text that is nowhere in the document.
+    handle_key_event(&mut app, key(KeyCode::Esc));
+    type_query(&mut app, "no-such-package");
+    assert!(draw(&mut app).contains("no matches"));
+
+    // The text view has lines, not rows of the tree: a switch of view runs
+    // the query again there, and does not move the cursor.
+    handle_key_event(&mut app, key(KeyCode::Esc));
+    type_query(&mut app, "lodash");
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    draw(&mut app);
+    handle_key_event(&mut app, key(KeyCode::Char('v')));
+    let line = app.source_state.selected;
+    let text = draw(&mut app);
+    assert_eq!(app.source_state.selected, line);
+    let lines: Vec<usize> = app
+        .source_state
+        .raw_lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.to_lowercase().contains("lodash"))
+        .map(|(number, _)| number)
+        .collect();
+    assert_eq!(app.source_state.search_matches, lines);
+    assert!(text.contains(&format!("/{})", lines.len())), "{text}");
+    handle_key_event(&mut app, key(KeyCode::Char('v')));
+    let text = draw(&mut app);
+    assert!(text.contains(&format!("/{expected})")), "{text}");
+    for &row in &app.source_state.search_matches {
+        assert!(source_row_has(
+            &app.source_state.cached_flat_items[row],
+            "lodash"
+        ));
+    }
+}
+
+/// The tree of an XML document names a node by the element names on the way
+/// to it, so two `<component>` elements go by one name. A search tells its
+/// matches apart by where they are in the tree, not by that name: each one
+/// is counted and gone to.
+#[test]
+fn a_tree_search_of_an_xml_document_goes_to_each_match() {
+    const XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<bom xmlns="http://cyclonedx.org/schema/bom/1.5" version="1">
+  <components>
+    <component type="library"><name>alpha-lib</name><version>1.0.0</version></component>
+    <component type="library"><name>beta-lib</name><version>2.0.0</version></component>
+    <component type="library"><name>gamma-lib</name><version>3.0.0</version></component>
+  </components>
+</bom>"#;
+    pin_theme();
+    let sbom = crate::parsers::parse_sbom_str(XML).expect("the document parses");
+    let mut app = ViewApp::new(sbom, XML, crate::model::BomProfile::Sbom);
+    app.active_tab = ViewTab::Source;
+    render_to_text(120, 40, |frame| render(frame, &mut app));
+    app.source_state.collapse_all();
+
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    for c in "-lib".chars() {
+        handle_key_event(&mut app, key(KeyCode::Char(c)));
+    }
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    let mut found = Vec::new();
+    for position in 1..=3 {
+        let text = render_to_text(120, 40, |frame| render(frame, &mut app));
+        assert!(text.contains(&format!("({position}/3)")), "{text}");
+        let state = &app.source_state;
+        assert!(state.is_current_search_row(state.selected));
+        found.push(
+            state.cached_flat_items[state.selected]
+                .value_preview
+                .clone(),
+        );
+        handle_key_event(&mut app, key(KeyCode::Char('n')));
+    }
+    assert_eq!(found, ["\"alpha-lib\"", "\"beta-lib\"", "\"gamma-lib\""]);
+}

@@ -420,16 +420,15 @@ fn compute_section_match_counts(
 ) -> HashMap<String, usize> {
     let mut counts: HashMap<String, usize> = HashMap::new();
 
-    if state.search_matches.is_empty() {
+    if state.search_match_count() == 0 {
         return counts;
     }
 
     match state.view_mode {
         SourceViewMode::Tree => {
-            for &idx in &state.search_matches {
-                if let Some(item) = state.cached_flat_items.get(idx)
-                    && let Some(section) = current_section_from_node_id(&item.node_id)
-                {
+            // Every match of the tree, in open and in closed nodes.
+            for node_id in state.search_match_node_ids() {
+                if let Some(section) = current_section_from_node_id(node_id) {
                     *counts.entry(section).or_insert(0) += 1;
                 }
             }
@@ -506,7 +505,7 @@ fn render_source_map(frame: &mut Frame, area: Rect, app: &mut ViewApp, is_focuse
     let current_section = get_current_section(app, &sections);
 
     // Pre-compute search match counts per section
-    let section_match_counts = if app.source_state.search_matches.is_empty() {
+    let section_match_counts = if app.source_state.search_match_count() == 0 {
         HashMap::new()
     } else {
         compute_section_match_counts(&app.source_state, &sections)
