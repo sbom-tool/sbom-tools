@@ -3,10 +3,20 @@
 #[path = "../common/clock.rs"]
 mod clock;
 
+mod cdx_completeness_tests;
+mod cdx_license_acknowledgement_tests;
+mod cdx_vulnerability_dates_tests;
+mod component_field_tests;
+mod determinism_tests;
+mod duplicate_merge_tests;
 mod golden_fixtures;
 mod graph_tests;
+mod hand_built_sbom_diff_tests;
 mod integration_tests;
 mod matching_accuracy_tests;
+mod matching_rules_tests;
+mod parser_content_hash_tests;
+mod parser_paths_tests;
 mod pipeline_receipt_contract_tests;
 mod pipeline_receipt_fingerprint_tests;
 mod pipeline_receipt_generator_tests;
@@ -16,6 +26,8 @@ mod proptest_diff;
 mod proptest_parsers;
 mod proptest_quality;
 mod proptest_types;
+mod qualified_name_tests;
 mod quality_complexity;
+mod quality_recommendation_tests;
 mod rename_reporting_tests;
 mod vuln_classification_tests;

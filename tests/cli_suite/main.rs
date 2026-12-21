@@ -5,8 +5,12 @@ mod json_schema;
 
 mod cli_contract_tests;
 mod cli_standard_alias_tests;
+mod comparison_options_tests;
+mod config_dead_keys_tests;
 mod config_flag_tests;
+mod ecosystem_rules_tests;
 mod json_view_vulnerabilities_tests;
+mod lookalike_tests;
 mod multi_flag_tests;
 mod query_tests;
 mod showcase_cli_tests;

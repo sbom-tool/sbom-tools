@@ -5,7 +5,6 @@
 //! copy of it written out in `diff`, `view`, `vex` and `watch`. The copies
 //! had drifted apart. Each test here asks a command for the KEV catalog and
 //! counts the requests a local feed receives.
-#![cfg(feature = "enrichment")]
 
 use std::path::Path;
 use std::process::{Command, Output, Stdio};

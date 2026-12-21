@@ -14,7 +14,7 @@
 //!
 //! Reads what the other entry points read: CycloneDX 1.4–1.7 (JSON/XML),
 //! SPDX 2.2–2.3 (JSON/tag-value) and SPDX 3.0 (JSON-LD). A document is read
-//! the same by every entry point (`tests/parser_paths_tests.rs`).
+//! the same by every entry point (`tests/pipeline_suite/parser_paths_tests.rs`).
 //!
 //! # Usage
 //!
