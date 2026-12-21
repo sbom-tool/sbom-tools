@@ -95,6 +95,9 @@ pub mod exit_codes {
     pub const KEV_INTRODUCED: i32 = 6;
     /// A supported ML performance metric regressed (--fail-on-ml-regression)
     pub const ML_REGRESSION: i32 = 7;
+    /// The new CBOM's cryptography is worse than the old one's
+    /// (--fail-on-crypto-regression)
+    pub const CRYPTO_REGRESSION: i32 = 8;
 
     // --- Per-command meanings (aliases preserving the numeric values above) ---
 

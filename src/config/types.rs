@@ -786,6 +786,9 @@ pub struct FilterConfig {
     pub fail_on_vex_gap: bool,
     /// Exit with code 7 when a supported ML performance metric regresses.
     pub fail_on_ml_regression: bool,
+    /// Exit with code 8 when the new CBOM's cryptography is worse than the
+    /// old one's: the diff lists a cryptographic downgrade.
+    pub fail_on_crypto_regression: bool,
 }
 
 /// Behavior flags for diff operations
@@ -1250,6 +1253,12 @@ impl DiffConfigBuilder {
     #[must_use]
     pub const fn fail_on_ml_regression(mut self, fail: bool) -> Self {
         self.filtering.fail_on_ml_regression = fail;
+        self
+    }
+
+    #[must_use]
+    pub const fn fail_on_crypto_regression(mut self, fail: bool) -> Self {
+        self.filtering.fail_on_crypto_regression = fail;
         self
     }
 

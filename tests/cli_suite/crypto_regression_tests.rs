@@ -148,3 +148,59 @@ fn a_diff_with_no_downgrade_has_no_list() {
         }
     }
 }
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// `--fail-on-crypto-regression` exits 8 on a downgrade and names each one
+/// on stderr; the report is written all the same.
+#[test]
+fn the_gate_exits_8_on_a_downgrade() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (old, new) = write_pair(dir.path(), OLD, NEW);
+    let output = diff(&old, &new, &["-o", "json", "--fail-on-crypto-regression"]);
+    assert_eq!(output.status.code(), Some(8), "{}", stderr(&output));
+    let said = stderr(&output);
+    for line in [
+        "Crypto regression: post_quantum_removed: no post-quantum key establishment is left",
+        "Crypto regression: weakened: AES-128 is weaker than AES-256",
+        "Crypto regression: introduced: MD5 is broken or disallowed",
+    ] {
+        assert!(said.contains(line), "{said}");
+    }
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    assert_eq!(json["crypto_regressions"].as_array().map(Vec::len), Some(3));
+}
+
+/// The gate passes where there is no downgrade: an upgrade, an unchanged
+/// CBOM, and SBOMs with no crypto asset.
+#[test]
+fn the_gate_passes_without_a_downgrade() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    for (old, new) in [(NEW, OLD), (OLD, OLD), (&[][..], &[][..]), (&[][..], NEW)] {
+        let (old, new) = write_pair(dir.path(), old, new);
+        let output = diff(&old, &new, &["-o", "json", "--fail-on-crypto-regression"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert!(!stderr(&output).contains("Crypto regression"));
+    }
+}
+
+/// The config file sets the gate as the flag does.
+#[test]
+fn the_config_file_sets_the_gate() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (old, new) = write_pair(dir.path(), OLD, NEW);
+    let config = dir.path().join("sbom-tools.yaml");
+    std::fs::write(&config, "filtering:\n  fail_on_crypto_regression: true\n").expect("config");
+    let output = sbom_tools()
+        .arg("--config")
+        .arg(&config)
+        .arg("diff")
+        .arg(&old)
+        .arg(&new)
+        .args(["-o", "json"])
+        .output()
+        .expect("run sbom-tools");
+    assert_eq!(output.status.code(), Some(8), "{}", stderr(&output));
+}

@@ -68,6 +68,8 @@ const fn build_long_version() -> &'static str {
     5  License policy violations found (license-check)
     6  Actively exploited (KEV) vulnerability introduced (--fail-on-kev)
     7  ML performance metric regressed (diff --fail-on-ml-regression)
+    8  Cryptographic downgrade between two CBOMs
+       (diff --fail-on-crypto-regression)
 
 EXAMPLES:
   Comparing SBOMs:
@@ -703,6 +705,8 @@ struct CraSidecarArgs {
     4  VEX gaps found (--fail-on-vex-gap)
     6  Actively exploited (KEV) vulnerability introduced (--fail-on-kev)
     7  ML performance metric regressed (--fail-on-ml-regression)
+    8  Cryptographic downgrade between two CBOMs
+       (--fail-on-crypto-regression)
 
 EXAMPLES:
     sbom-tools diff old.cdx.json new.cdx.json                    # Interactive TUI
@@ -768,6 +772,17 @@ struct DiffArgs {
     /// rouge. Lower is better: loss, error, perplexity, latency.
     #[arg(long)]
     fail_on_ml_regression: bool,
+
+    /// Exit with code 8 if the new CBOM's cryptography is worse than the
+    /// old one's.
+    ///
+    /// A downgrade is a post-quantum algorithm that is gone while a
+    /// quantum-vulnerable one stays, an algorithm weaker than every one of
+    /// its family in the old SBOM (or a lower TLS version), or a broken or
+    /// quantum-vulnerable algorithm of a family the old SBOM did not have.
+    /// The reports list the downgrades with or without this flag.
+    #[arg(long)]
+    fail_on_crypto_regression: bool,
 
     /// Warn about added packages whose name is one edit away from a package
     /// the old SBOM had.

@@ -169,7 +169,8 @@ pub fn run_diff(config: DiffConfig) -> Result<i32> {
 
 /// Determine the appropriate exit code based on diff results and config flags.
 ///
-/// Priority (most specific gate wins): ML regression (7) > VEX gaps (4) >
+/// Priority (most specific gate wins): ML regression (7) > crypto
+/// regression (8) > VEX gaps (4) >
 /// KEV (6) > vulns introduced (2) > changes (1). VEX gaps are checked before
 /// the generic vuln gate because they are more specific — a user who sets
 /// `--fail-on-vex-gap` wants to know about missing VEX statements, not just
@@ -186,6 +187,16 @@ fn determine_exit_code(config: &DiffConfig, result: &crate::diff::DiffResult) ->
             );
         }
         return exit_codes::ML_REGRESSION;
+    }
+    if config.filtering.fail_on_crypto_regression && !result.crypto_regressions.is_empty() {
+        for regression in &result.crypto_regressions {
+            eprintln!(
+                "Crypto regression: {}: {}",
+                regression.kind.as_str(),
+                regression.detail
+            );
+        }
+        return exit_codes::CRYPTO_REGRESSION;
     }
     // Check for VEX gaps first (most specific gate)
     if config.filtering.fail_on_vex_gap {

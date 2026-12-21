@@ -443,6 +443,7 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--fail-on-vex-gap` | Exit with code 4 if a vulnerability of the new SBOM has no VEX statement, whether it was introduced or was there before |
 | `--fail-on-kev` | Exit with code 6 if an introduced vulnerability is in CISA's KEV catalog (implies `--kev` enrichment) |
 | `--fail-on-ml-regression` | Exit with code 7 if a supported numeric ML metric regresses |
+| `--fail-on-crypto-regression` | Exit with code 8 if the new CBOM's cryptography is worse than the old one's (see [Cryptographic downgrades between two CBOMs](#cryptographic-downgrades-between-two-cboms)) |
 | `--graph-diff` | Enable dependency graph structure diffing. The changes are in the Graph tab and in every report that lists changes: a section of Markdown, HTML, the table and CSV (`# Graph Changes`), `reports.graph_changes` with the counts under `summary.graph_changes` in `-o json`, one `graph_change` record each in `-o ndjson`, and one `SBOM-TOOLS-009` result each in `-o sarif` |
 | `--ecosystem-rules <path>` | Change the per-ecosystem name normalization rules (see [Ecosystem rules](#ecosystem-rules)) |
 | `--no-ecosystem-rules` | Compare names as written, without per-ecosystem normalization |
@@ -1215,6 +1216,7 @@ jobs:
 | `5` | License policy violations found (`license-check`) |
 | `6` | Actively exploited (KEV) vulnerability introduced (`--fail-on-kev`) |
 | `7` | Supported ML performance metric regressed (`--fail-on-ml-regression`) |
+| `8` | Cryptographic downgrade between two CBOMs (`--fail-on-crypto-regression`) |
 
 Gate codes only apply to runs that completed successfully and produced their
 report. Every usage error (an unknown flag or standard, an invalid flag value,
@@ -1272,6 +1274,14 @@ depend on asset names or `bom-ref`s. Three things to know when reading it:
   `introduced`: the tool cannot tell a replacement from an addition. And
   when the old SBOM lists no cryptography at all, nothing is listed: that
   does not say it had none.
+
+`--fail-on-crypto-regression` (or `filtering.fail_on_crypto_regression` in
+the config file) turns the list into a gate: with at least one downgrade,
+`diff` writes its report, names each downgrade on stderr and exits 8.
+
+```bash
+sbom-tools diff release.cbom.json build.cbom.json -o summary --fail-on-crypto-regression
+```
 
 ## Configuration
 
