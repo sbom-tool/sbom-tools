@@ -448,12 +448,12 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--no-ecosystem-rules` | Compare names as written, without per-ecosystem normalization |
 | `--matching-rules <path>` | Declare equivalent and excluded components (see [Ecosystem rules](#ecosystem-rules)) |
 | `--cra-violations` | Write every CRA finding of both SBOMs into `-o json`, where the report otherwise carries the CRA summary (see [JSON output contract](#json-output-contract)) |
-| `--fuzzy-preset <preset>` | Matching preset: `strict` (default), `balanced`, `permissive` |
+| `--fuzzy-preset <preset>` | Matching preset: `strict` (default), `balanced`, `permissive`; on a score of several fields (name, version, ecosystem, licenses, supplier, group): `strict-multi` (also `security-focused`), `balanced-multi` |
 | `--enrich-vulns` | Query OSV/KEV databases for vulnerability data |
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |
 | `--vex <path>` | Apply external VEX document(s) (OpenVEX format) |
 | `--exclude-vex-resolved` | Exclude vulnerabilities with VEX status `not_affected` or `fixed` |
-| `--warn-lookalikes` | Warn on stderr about added packages whose name is one edit away from a package the old SBOM had (`crossenv` beside `cross-env`). A prompt to check a name: it does not change the report or the exit code |
+| `--warn-lookalikes` | Warn on stderr about added packages whose name is one edit away from a package the old SBOM had (`crossenv` beside `cross-env`). A prompt to check a name: it does not change the report or the exit code. Legitimate packages trip it too (`dedent` beside `redent`): in real npm and PyPI lockfiles 1.5% to 2.9% of the names are one edit from another name |
 | `--explain-matches` | Show why each component pair was matched |
 | `--severity <level>` | Keep the vulnerabilities at or above a severity (`critical`, `high`, `medium`, `low`), and those with no rating: an unknown severity is not known to be below the threshold, so `--fail-on-vuln` does not pass on it |
 | `--as-of <datetime>`, `--cra-product-class <class>`, `--pqc-mode`, `--pqc-profile`, `--cnsa-category` | Inputs of the compliance checks on both SBOMs (the TUI's compliance tab, the reports' CRA section): the evaluation clock (RFC 3339 or a date; default: the wall clock), the CRA product class and the PQC deadline mode. Each SBOM adds the CRA sidecar found next to it. Taken as `validate` takes them; see [Inputs of a run](docs/compliance-output.md#inputs-of-a-run) |

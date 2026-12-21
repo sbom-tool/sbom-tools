@@ -2163,6 +2163,29 @@ fn map_dilithium_param(p: &str) -> String {
     }
 }
 
+/// Whether a normalized token names the brainpool family or one of its
+/// curves: "BRAINPOOL" alone, a curve of RFC 5639 ("BRAINPOOLP384R1", the
+/// twisted "BRAINPOOLP384T1"), or the name RFC 8734 gives one in TLS 1.3
+/// ("BRAINPOOLP384R1TLS13"). A longer token is not the curve: it may be the
+/// curve glued to another algorithm ("BRAINPOOLP384R1MLKEM1024").
+fn is_brainpool_curve(token: &str) -> bool {
+    let Some(rest) = token.strip_prefix("BRAINPOOL") else {
+        return false;
+    };
+    if rest.is_empty() {
+        return true;
+    }
+    let rest = rest.strip_suffix("TLS13").unwrap_or(rest);
+    let Some(size) = rest.strip_prefix('P').and_then(|sized| {
+        sized
+            .strip_suffix("R1")
+            .or_else(|| sized.strip_suffix("T1"))
+    }) else {
+        return false;
+    };
+    matches!(size, "160" | "192" | "224" | "256" | "320" | "384" | "512")
+}
+
 /// Classify one normalized token (a family string, or a joined name-token
 /// span): direct alias, then trailing `-<digits>` size split, then a trailing
 /// digit run without separator ("AES128").
@@ -2184,7 +2207,7 @@ fn classify_token(token: &str) -> Option<(&'static str, Option<String>)> {
 
     // Brainpool named curves ("brainpoolP256r1", "brainpoolP384t1", …):
     // the whole RFC 5639 family is classical elliptic-curve crypto.
-    if t.starts_with("BRAINPOOL") {
+    if is_brainpool_curve(&t) {
         return Some(("EC", None));
     }
 

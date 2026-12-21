@@ -236,13 +236,14 @@ pub enum FuzzyPreset {
     Balanced,
     /// Permissive matching (fewer false negatives)
     Permissive,
-    /// Strict matching optimized for multi-SBOM comparison
+    /// Strict matching on a multi-field score (name, version, ecosystem,
+    /// licenses, supplier, group)
     #[cfg_attr(feature = "cli", value(alias = "strict_multi"))]
     StrictMulti,
-    /// Balanced matching optimized for multi-SBOM comparison
+    /// Balanced matching on a multi-field score
     #[cfg_attr(feature = "cli", value(alias = "balanced_multi"))]
     BalancedMulti,
-    /// Security-focused matching
+    /// Another name for strict-multi
     #[cfg_attr(feature = "cli", value(alias = "security_focused"))]
     SecurityFocused,
 }

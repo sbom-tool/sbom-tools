@@ -254,6 +254,36 @@ fn look_alikes_that_copy_the_version_are_never_paired_by_default() {
     assert!(paired.is_empty(), "paired at a copied version: {paired:?}");
 }
 
+/// The presets named for strictness and for security never pair two
+/// different packages, at the packages' own versions or at a copied one.
+///
+/// `security-focused` had a threshold of 0.85 on a score that is half the
+/// name and half the other fields. A look-alike in the same ecosystem at the
+/// same version therefore paired on a name score of 0.80: `lodash`/`lodahs`,
+/// which even `balanced` keeps apart, and three more of the pairs above.
+#[test]
+fn the_strict_and_security_presets_never_pair_different_packages() {
+    for preset in ["strict", "strict-multi", "security-focused"] {
+        let config = FuzzyMatchConfig::from_preset(preset).expect(preset);
+        for copy_version in [false, true] {
+            let mut paired = Vec::new();
+            for (old, mut new) in different_packages() {
+                if copy_version {
+                    new.version = old.version.clone();
+                }
+                let engine = DiffEngine::new().with_fuzzy_config(config.clone());
+                if verdict(engine, &old, &new) == Verdict::Paired {
+                    paired.push(format!("{} -> {}", old.name, new.name));
+                }
+            }
+            assert!(
+                paired.is_empty(),
+                "{preset}, copied version: {copy_version}: paired {paired:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn renamed_packages_stay_paired_under_every_preset() {
     for (old, new) in renamed_packages() {
@@ -619,11 +649,7 @@ fn print_accuracy_per_preset() {
             pair.truth.added.len(),
             pair.truth.bumped
         );
-        for (name, config) in [
-            ("strict", FuzzyMatchConfig::strict()),
-            ("balanced", FuzzyMatchConfig::balanced()),
-            ("permissive", FuzzyMatchConfig::permissive()),
-        ] {
+        for (name, config) in all_presets() {
             let measured = accuracy(&pair, Some(config));
             eprintln!(
                 "  {name}: {} false pairings, {} missed renames, e.g. {:?}",
@@ -633,4 +659,42 @@ fn print_accuracy_per_preset() {
             );
         }
     }
+    for (name, config) in all_presets() {
+        let paired = |pairs: Vec<(Pkg, Pkg)>, copy_version: bool| -> Vec<String> {
+            pairs
+                .into_iter()
+                .filter_map(|(old, mut new)| {
+                    if copy_version {
+                        new.version = old.version.clone();
+                    }
+                    let engine = DiffEngine::new().with_fuzzy_config(config.clone());
+                    (verdict(engine, &old, &new) == Verdict::Paired)
+                        .then(|| format!("{}/{}", old.name, new.name))
+                })
+                .collect()
+        };
+        eprintln!(
+            "{name} (threshold {}): different packages paired {:?}; at a copied version {:?}; renames paired {} of {}",
+            config.threshold,
+            paired(different_packages(), false),
+            paired(different_packages(), true),
+            paired(renamed_packages(), false).len(),
+            renamed_packages().len()
+        );
+    }
+}
+
+/// Every named preset, as `--fuzzy-preset` takes them.
+fn all_presets() -> Vec<(&'static str, FuzzyMatchConfig)> {
+    [
+        "strict",
+        "balanced",
+        "permissive",
+        "strict-multi",
+        "balanced-multi",
+        "security-focused",
+    ]
+    .into_iter()
+    .map(|name| (name, FuzzyMatchConfig::from_preset(name).expect(name)))
+    .collect()
 }
