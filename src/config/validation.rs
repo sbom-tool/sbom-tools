@@ -120,16 +120,6 @@ impl Validatable for OutputConfig {
             });
         }
 
-        // Warn about contradictory streaming configuration
-        if self.streaming.disabled && self.streaming.force {
-            errors.push(ConfigError {
-                field: "output.streaming".to_string(),
-                message: "Contradictory streaming config: both 'disabled' and 'force' are true. \
-                          'disabled' takes precedence."
-                    .to_string(),
-            });
-        }
-
         errors
     }
 }

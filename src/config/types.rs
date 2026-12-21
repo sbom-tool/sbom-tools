@@ -593,8 +593,10 @@ pub struct OutputConfig {
     pub report_types: ReportType,
     /// Disable colored output
     pub no_color: bool,
-    /// Streaming configuration for large SBOMs
-    pub streaming: StreamingConfig,
+    /// Deprecated and without effect: `diff -o json` has one layout for
+    /// every input. See [`StreamingConfig`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub streaming: Option<StreamingConfig>,
     /// Optional export filename template for TUI exports.
     ///
     /// Placeholders: `{date}` (YYYY-MM-DD), `{time}` (HHMMSS),
@@ -616,6 +618,12 @@ pub struct OutputConfig {
     /// scanning accepts in a run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sarif_max_results: Option<usize>,
+    /// Write every CRA finding of both SBOMs into `diff -o json`
+    /// (`--cra-violations`). Without it the report carries the CRA summary:
+    /// the verdict, the counts, and how many findings each rule and each
+    /// article has.
+    #[serde(default)]
+    pub cra_violations: bool,
 }
 
 impl Default for OutputConfig {
@@ -625,11 +633,12 @@ impl Default for OutputConfig {
             file: None,
             report_types: ReportType::All,
             no_color: false,
-            streaming: StreamingConfig::default(),
+            streaming: None,
             export_template: None,
             sarif_base: None,
             sarif_category: None,
             sarif_max_results: None,
+            cra_violations: false,
         }
     }
 }
@@ -652,80 +661,29 @@ impl OutputConfig {
     }
 }
 
-/// Streaming configuration for memory-efficient processing of large SBOMs.
+/// The removed `output.streaming` block of a config file.
 ///
-/// When streaming is enabled, the tool uses streaming parsers and reporters
-/// to avoid loading entire SBOMs into memory. This is essential for SBOMs
-/// with thousands of components.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// It was documented as choosing when `diff -o json` switched to a second,
+/// flat layout, and no command read it: the switch came from the size of
+/// the inputs and from `--streaming`. The report now has one layout, so the
+/// block has nothing to choose. A file that still has it keeps loading for
+/// one more release, with a notice.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct StreamingConfig {
-    /// Enable streaming mode automatically for files larger than this threshold (in bytes).
-    /// Default: 10 MB (`10_485_760` bytes)
-    #[cfg_attr(feature = "schema", schemars(range(min = 0)))]
-    pub threshold_bytes: u64,
-    /// Force streaming mode regardless of file size.
-    /// Useful for testing or when processing stdin.
-    pub force: bool,
-    /// Disable streaming mode entirely (always load full SBOMs into memory).
-    pub disabled: bool,
-    /// Enable streaming for stdin input (since size is unknown).
-    /// Default: true
-    pub stream_stdin: bool,
-}
-
-impl Default for StreamingConfig {
-    fn default() -> Self {
-        Self {
-            threshold_bytes: 10 * 1024 * 1024, // 10 MB
-            force: false,
-            disabled: false,
-            stream_stdin: true,
-        }
-    }
-}
-
-impl StreamingConfig {
-    /// Check if streaming should be used for a file of the given size.
-    #[must_use]
-    pub fn should_stream(&self, file_size: Option<u64>, is_stdin: bool) -> bool {
-        if self.disabled {
-            return false;
-        }
-        if self.force {
-            return true;
-        }
-        if is_stdin && self.stream_stdin {
-            return true;
-        }
-        file_size.map_or(self.stream_stdin, |size| size >= self.threshold_bytes)
-    }
-
-    /// Create a streaming config that always streams.
-    #[must_use]
-    pub fn always() -> Self {
-        Self {
-            force: true,
-            ..Default::default()
-        }
-    }
-
-    /// Create a streaming config that never streams.
-    #[must_use]
-    pub fn never() -> Self {
-        Self {
-            disabled: true,
-            ..Default::default()
-        }
-    }
-
-    /// Set the threshold in megabytes.
-    #[must_use]
-    pub const fn with_threshold_mb(mut self, mb: u64) -> Self {
-        self.threshold_bytes = mb * 1024 * 1024;
-        self
-    }
+    /// No effect.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub threshold_bytes: Option<u64>,
+    /// No effect.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub force: Option<bool>,
+    /// No effect.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    /// No effect.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream_stdin: Option<bool>,
 }
 
 /// Matching and comparison configuration

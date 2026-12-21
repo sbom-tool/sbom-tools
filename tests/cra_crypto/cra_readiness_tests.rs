@@ -234,18 +234,52 @@ fn diff_reports_include_cra_compliance() {
         .expect("diff should succeed");
     let config = ReportConfig::default();
 
-    let json = JsonReporter::new()
-        .generate_diff_report(&diff, &old_sbom, &new_sbom, &config)
-        .expect("JSON diff report failed");
-    let json_value: serde_json::Value =
-        serde_json::from_str(&json).expect("Invalid JSON diff report");
-    assert!(json_value.get("cra_compliance").is_some());
-    assert!(
-        !json_value["cra_compliance"]["new"]["violations"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
+    let report = |config: &ReportConfig| -> serde_json::Value {
+        let json = JsonReporter::new()
+            .generate_diff_report(&diff, &old_sbom, &new_sbom, config)
+            .expect("JSON diff report failed");
+        serde_json::from_str(&json).expect("Invalid JSON diff report")
+    };
+
+    // By default the block is a summary: the verdict, the counts, and how
+    // many findings each rule and each article has. The findings themselves
+    // are most of a report, and are written on request.
+    let summary = report(&config);
+    let new = &summary["cra_compliance"]["new"];
+    assert_eq!(new["is_compliant"], false);
+    assert!(new["level"].is_string(), "{new}");
+    assert!(!new["applicability"].is_null(), "{new}");
+    assert!(new["article_summary"].is_object());
+    for list in ["violations", "passed", "evaluated"] {
+        // Left out, not empty: an empty list would read as "none".
+        assert!(new.get(list).is_none(), "`{list}` is in the summary");
+    }
+    let by_rule = new["violations_by_rule"]
+        .as_object()
+        .expect("a count per rule");
+    assert!(!by_rule.is_empty());
+    let counted: u64 = by_rule.values().map(|n| n.as_u64().expect("a count")).sum();
+    let total = ["error_count", "warning_count", "info_count"]
+        .iter()
+        .map(|key| new[*key].as_u64().expect("a severity count"))
+        .sum::<u64>();
+    assert_eq!(counted, total, "every finding is counted under its rule");
+
+    // On request: the same block with every finding.
+    let full = report(&ReportConfig {
+        cra_violations: true,
+        ..ReportConfig::default()
+    });
+    let new_full = &full["cra_compliance"]["new"];
+    let violations = new_full["violations"].as_array().expect("the findings");
+    assert_eq!(violations.len() as u64, total);
+    // The summary is the full block without its three lists: nothing else
+    // is left out, added or different.
+    let mut without_lists = new_full.as_object().expect("an object").clone();
+    for list in ["violations", "passed", "evaluated"] {
+        without_lists.remove(list);
+    }
+    assert_eq!(&without_lists, new.as_object().expect("an object"));
 
     let sarif = SarifReporter::new()
         .generate_diff_report(&diff, &old_sbom, &new_sbom, &config)
@@ -380,7 +414,7 @@ fn run_diff_json(old: &std::path::Path, new: &std::path::Path) -> serde_json::Va
         .arg("diff")
         .arg(old)
         .arg(new)
-        .args(["-o", "json"])
+        .args(["-o", "json", "--cra-violations"])
         .output()
         .expect("diff command should run");
     assert!(
@@ -389,6 +423,53 @@ fn run_diff_json(old: &std::path::Path, new: &std::path::Path) -> serde_json::Va
         String::from_utf8_lossy(&output.stderr)
     );
     serde_json::from_slice(&output.stdout).expect("diff -o json should emit valid JSON")
+}
+
+/// `diff -o json` writes the CRA summary, and `--cra-violations` (or
+/// `output.cra_violations` in the config file) adds the findings.
+#[test]
+fn diff_json_writes_the_cra_findings_on_request() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let old_path = dir.path().join("base.cdx.json");
+    let new_path = dir.path().join("current.cdx.json");
+    std::fs::write(&old_path, SIDECAR_PARITY_SBOM).expect("write old SBOM");
+    std::fs::write(&new_path, SIDECAR_PARITY_SBOM).expect("write new SBOM");
+    let config_path = dir.path().join("config.yaml");
+    std::fs::write(&config_path, "output:\n  cra_violations: true\n").expect("write config");
+
+    let run = |flags: &[&str]| -> serde_json::Value {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_sbom-tools"))
+            .arg("--no-color")
+            .env("RUST_LOG", "error")
+            .args(flags)
+            .arg("diff")
+            .arg(&old_path)
+            .arg(&new_path)
+            .args(["-o", "json"])
+            .output()
+            .expect("diff command should run");
+        assert!(
+            output.status.success(),
+            "diff should exit 0: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).expect("valid JSON")
+    };
+
+    let summary = run(&["--no-config"]);
+    let from_config = run(&["--config", config_path.to_str().expect("a UTF-8 path")]);
+    for side in ["old", "new"] {
+        let block = &summary["cra_compliance"][side];
+        assert!(block.get("violations").is_none(), "{side}: {block}");
+        assert!(block["violations_by_rule"].is_object(), "{side}");
+        assert!(block["article_summary"].is_object(), "{side}");
+        assert!(block["is_compliant"].is_boolean(), "{side}");
+
+        assert!(
+            from_config["cra_compliance"][side]["violations"].is_array(),
+            "the config key asks for the findings ({side})"
+        );
+    }
 }
 
 /// Severities of all Art. 13(17) (security contact) violations in one side of

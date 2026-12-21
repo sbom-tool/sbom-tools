@@ -1183,15 +1183,20 @@ impl QualityScorer {
             });
         }
 
+        // The counts the completeness percentages were made from, and the
+        // number they are of. A percentage turned back into a count was one
+        // too many for about one SBOM in nine, and `total_components` counts
+        // the file entries the percentages leave out.
+        let packages = completeness.package_components.max(1) as f32;
+
         // Priority 1: Missing versions (critical for identification)
-        let missing_versions = total_components
-            - ((completeness.components_with_version / 100.0) * total_components as f32) as usize;
+        let missing_versions = completeness.missing_version;
         if missing_versions > 0 {
             recommendations.push(Recommendation {
                 priority: 1,
                 category: RecommendationCategory::Completeness,
                 message: "Add version information to all components".to_string(),
-                impact: (missing_versions as f32 / total_components.max(1) as f32) * 15.0,
+                impact: (missing_versions as f32 / packages) * 15.0,
                 affected_count: missing_versions,
             });
         }
@@ -1393,23 +1398,19 @@ impl QualityScorer {
         }
 
         // Priority 5: Missing supplier information
-        let missing_suppliers = total_components
-            - ((completeness.components_with_supplier / 100.0) * total_components as f32) as usize;
-        if missing_suppliers > 0
-            && (missing_suppliers as f32 / total_components.max(1) as f32) > 0.5
-        {
+        let missing_suppliers = completeness.missing_supplier;
+        if missing_suppliers > 0 && (missing_suppliers as f32 / packages) > 0.5 {
             recommendations.push(Recommendation {
                 priority: 5,
                 category: RecommendationCategory::Completeness,
                 message: "Add supplier information to components".to_string(),
-                impact: (missing_suppliers as f32 / total_components.max(1) as f32) * 8.0,
+                impact: (missing_suppliers as f32 / packages) * 8.0,
                 affected_count: missing_suppliers,
             });
         }
 
         // Priority 5: Missing hashes
-        let missing_hashes = total_components
-            - ((completeness.components_with_hashes / 100.0) * total_components as f32) as usize;
+        let missing_hashes = completeness.missing_hashes;
         if missing_hashes > 0
             && matches!(
                 self.profile,
@@ -1420,7 +1421,7 @@ impl QualityScorer {
                 priority: 5,
                 category: RecommendationCategory::Integrity,
                 message: "Add cryptographic hashes for integrity verification".to_string(),
-                impact: (missing_hashes as f32 / total_components.max(1) as f32) * 5.0,
+                impact: (missing_hashes as f32 / packages) * 5.0,
                 affected_count: missing_hashes,
             });
         }

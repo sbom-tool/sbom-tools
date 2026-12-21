@@ -16,7 +16,9 @@ pub use diff_stage::{
     apply_post_diff_filters, compute_diff, graph_diff_config_from, validate_post_diff_filters,
 };
 pub use enrich::{AggregatedEnrichmentStats, enrich_sbom_full, enrich_sboms};
-pub use output::{OutputTarget, auto_detect_format, should_use_color, write_output};
+pub use output::{
+    OutputTarget, auto_detect_format, should_use_color, write_output, write_output_with,
+};
 pub use parse::{ParsedSbom, STDIN_PATH, is_stdin_path, parse_sbom_with_context, read_input};
 // The diff TUI (`cli/diff.rs`) resolves each side's run like the report stage.
 #[cfg(feature = "cli")]

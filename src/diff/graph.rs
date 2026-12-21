@@ -482,6 +482,12 @@ fn detect_reparenting(
     let mut suppress_added: HashMap<CanonicalId, HashSet<CanonicalId>> = HashMap::new();
     let mut suppress_removed: HashMap<CanonicalId, HashSet<CanonicalId>> = HashMap::new();
 
+    // The components of the new SBOM that are in the old one too. Only
+    // their edges are compared, so only they have "added" entries.
+    let in_both: HashSet<&CanonicalId> = matches.values().flatten().collect();
+    // One order for a set of parents, whatever order the set yields them in.
+    let by_name = |id: &CanonicalId| (new_graph.get_component_name(id), id.to_string());
+
     for (old_id, new_id_opt) in matches {
         if let Some(new_id) = new_id_opt {
             let old_parents = old_graph.get_parents(old_id);
@@ -505,19 +511,29 @@ fn detect_reparenting(
                 continue;
             }
 
-            // Determine which parents were removed and added
-            let removed_parents: Vec<_> = old_parents_mapped.difference(&new_parents_set).collect();
-            let added_parents: Vec<_> = new_parents_set.difference(&old_parents_mapped).collect();
-
             // Need at least one removed AND one added parent for a proper reparenting.
             // Pure parent-add or parent-remove without the other side is just a
             // dependency add/remove, which is already captured in the main diff loop.
-            if removed_parents.is_empty() || added_parents.is_empty() {
+            //
+            // With several of either, one pair stands for the move, and it is
+            // the same pair on every run: the first removed parent by name,
+            // and the first added parent by name among those that were
+            // already in the old SBOM. The "added" entry of such a parent and
+            // the "removed" entry of the old one are the pair a reparenting
+            // replaces; a parent that is itself new has no entry to replace,
+            // and is chosen only when there is no other.
+            let Some(old_parent) = old_parents_mapped
+                .difference(&new_parents_set)
+                .min_by_key(|id| by_name(id))
+            else {
                 continue;
-            }
-
-            let old_parent = removed_parents[0];
-            let new_parent = added_parents[0];
+            };
+            let Some(new_parent) = new_parents_set
+                .difference(&old_parents_mapped)
+                .min_by_key(|id| (!in_both.contains(*id), by_name(id)))
+            else {
+                continue;
+            };
 
             let component_name = new_graph.get_component_name(new_id);
             let old_parent_name = new_graph.get_component_name(old_parent);
@@ -1434,6 +1450,70 @@ mod tests {
         assert!(
             other_added,
             "The non-reparented parent's add should not be suppressed: {changes:?}"
+        );
+    }
+
+    /// A child that loses one parent and gains two has two candidates for
+    /// "the" new parent. The choice came from the iteration order of a hash
+    /// set, so two runs over one pair of SBOMs disagreed about which edge
+    /// the reparenting stood for. When one of the new parents is itself a
+    /// new component, whose own edges are not listed, they disagreed about
+    /// the number of changes too.
+    #[test]
+    fn a_reparenting_names_the_same_parent_on_every_run() {
+        // Old: alpha -> child.   New: beta -> child, eta -> child.
+        // beta is in both SBOMs; eta is new.
+        let alpha = make_component("alpha");
+        let beta = make_component("beta");
+        let eta = make_component("eta");
+        let child = make_component("child");
+        let id = |c: &Component| c.canonical_id.clone();
+
+        let old_sbom = make_sbom(
+            vec![alpha.clone(), beta.clone(), child.clone()],
+            vec![(id(&alpha), id(&child))],
+        );
+        let new_sbom = make_sbom(
+            vec![alpha.clone(), beta.clone(), eta.clone(), child.clone()],
+            vec![(id(&beta), id(&child)), (id(&eta), id(&child))],
+        );
+
+        let run = || {
+            // A new map each time: its iteration order differs between maps.
+            let mut matches = HashMap::new();
+            for component in [&alpha, &beta, &child] {
+                matches.insert(id(component), Some(id(component)));
+            }
+            let (changes, summary) =
+                diff_dependency_graph(&old_sbom, &new_sbom, &matches, &GraphDiffConfig::default());
+            (format!("{changes:?}"), summary.total_changes, changes)
+        };
+
+        let (first, first_total, changes) = run();
+        for _ in 0..40 {
+            let (again, total, _) = run();
+            assert_eq!(total, first_total, "the number of changes moved");
+            assert_eq!(again, first, "the changes moved");
+        }
+
+        // The parent that was already there is the one the child moved to:
+        // its "added" entry and the old parent's "removed" entry are the
+        // pair a reparenting replaces.
+        let reparented_to: Vec<&CanonicalId> = changes
+            .iter()
+            .filter_map(|c| match &c.change {
+                DependencyChangeType::Reparented { new_parent_id, .. } => Some(new_parent_id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(reparented_to, [&id(&beta)], "{changes:?}");
+        assert!(
+            !changes.iter().any(|c| matches!(
+                &c.change,
+                DependencyChangeType::DependencyAdded { .. }
+                    | DependencyChangeType::DependencyRemoved { .. }
+            )),
+            "the pair is replaced, not listed beside the reparenting: {changes:?}"
         );
     }
 

@@ -640,13 +640,23 @@ struct DiffArgs {
     #[arg(long)]
     recommend_threshold: bool,
 
-    /// Force streaming mode for large SBOM handling (reduces memory usage)
+    /// Write every CRA finding of both SBOMs into `-o json`.
+    ///
+    /// Without it the report carries the CRA summary of each SBOM: the
+    /// verdict, the counts, and how many findings each rule and each article
+    /// has. The findings are most of a report: about 1 KB each, one or more
+    /// per component.
     #[arg(long)]
+    cra_violations: bool,
+
+    /// Removed: `-o json` has one layout for every input. Kept so the flag
+    /// is refused with a pointer instead of as an unknown argument.
+    #[arg(long, hide = true)]
     streaming: bool,
 
-    /// Streaming threshold in MB. Files larger than this use streaming mode.
-    #[arg(long, default_value = "10")]
-    streaming_threshold: u64,
+    /// Removed with `--streaming`.
+    #[arg(long, hide = true)]
+    streaming_threshold: Option<u64>,
 
     // The compliance inputs of both SBOMs; each SBOM adds the CRA sidecar
     // found next to it.
@@ -2272,6 +2282,16 @@ fn run() -> Result<()> {
         );
     }
 
+    // No command read the block. A file that has it keeps loading for one
+    // more release, with this notice.
+    if app.output.streaming.is_some() {
+        tracing::warn!(
+            "output.streaming in the config file is deprecated and has no effect: `diff -o \
+             json` has one layout for every input. Remove the block (it will be an error in \
+             the next release); for one record per line, use `-o ndjson`"
+        );
+    }
+
     // Per-subcommand argument matches, used to detect which CLI flags were set
     // explicitly (vs. left at their clap default).
     let sub_matches = matches.subcommand().map(|(_, m)| m);
@@ -2284,6 +2304,23 @@ fn run() -> Result<()> {
                 tracing::warn!(
                     "--detect-typosquats is deprecated and will be removed in the next \
                      release; use --warn-lookalikes"
+                );
+            }
+            // The flags asked for the second layout of `-o json`. A script
+            // that passes one reads that layout, so it is told, and not
+            // handed the other one.
+            let removed = if args.streaming {
+                Some("--streaming")
+            } else if args.streaming_threshold.is_some() {
+                Some("--streaming-threshold")
+            } else {
+                None
+            };
+            if let Some(flag) = removed {
+                anyhow::bail!(
+                    "{flag} was removed: `diff -o json` has one layout for every input and \
+                     is written to the output as it is produced, so there is no streaming \
+                     mode to choose. Drop the flag; for one record per line, use `-o ndjson`"
                 );
             }
             let fail_on_kev = resolve_bool(args.fail_on_kev, app.behavior.fail_on_kev);
@@ -2311,18 +2348,14 @@ fn run() -> Result<()> {
                     file: args.output_file,
                     report_types: args.reports,
                     no_color: resolve_bool(cli.no_color, app.output.no_color),
-                    streaming: sbom_tools::config::StreamingConfig {
-                        threshold_bytes: args.streaming_threshold * 1024 * 1024,
-                        force: args.streaming,
-                        disabled: false,
-                        stream_stdin: true,
-                    },
+                    streaming: None,
                     export_template: cli.export_template.clone(),
                     sarif_base: args.sarif_base.or_else(|| app.output.sarif_base.clone()),
                     sarif_category: args
                         .sarif_category
                         .or_else(|| app.output.sarif_category.clone()),
                     sarif_max_results: args.sarif_max_results.or(app.output.sarif_max_results),
+                    cra_violations: resolve_bool(args.cra_violations, app.output.cra_violations),
                 },
                 matching: MatchingConfig {
                     fuzzy_preset: resolve(
@@ -2423,13 +2456,14 @@ fn run() -> Result<()> {
                     file: args.output_file,
                     report_types: ReportType::All,
                     no_color: resolve_bool(cli.no_color, app.output.no_color),
-                    streaming: sbom_tools::config::StreamingConfig::default(),
+                    streaming: None,
                     export_template: cli.export_template.clone(),
                     sarif_base: args.sarif_base.or_else(|| app.output.sarif_base.clone()),
                     sarif_category: args
                         .sarif_category
                         .or_else(|| app.output.sarif_category.clone()),
                     sarif_max_results: args.sarif_max_results.or(app.output.sarif_max_results),
+                    cra_violations: false,
                 },
                 validate_ntia: args.validate_ntia,
                 min_severity: args.severity.or_else(|| app.filtering.min_severity.clone()),
@@ -2893,11 +2927,12 @@ fn run() -> Result<()> {
                     file: args.output_file,
                     report_types: ReportType::All,
                     no_color: resolve_bool(cli.no_color, app.output.no_color),
-                    streaming: sbom_tools::config::StreamingConfig::default(),
+                    streaming: None,
                     export_template: None,
                     sarif_base: None,
                     sarif_category: None,
                     sarif_max_results: None,
+                    cra_violations: false,
                 },
                 enrichment,
                 limit: args.limit,
@@ -3002,11 +3037,12 @@ fn run() -> Result<()> {
                     file: args.output_file,
                     report_types: ReportType::All,
                     no_color: resolve_bool(cli.no_color, app.output.no_color),
-                    streaming: sbom_tools::config::StreamingConfig::default(),
+                    streaming: None,
                     export_template: None,
                     sarif_base: None,
                     sarif_category: None,
                     sarif_max_results: None,
+                    cra_violations: false,
                 },
                 enrichment,
                 webhook_url: args.webhook,

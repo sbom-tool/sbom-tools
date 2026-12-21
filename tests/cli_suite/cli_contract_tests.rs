@@ -2709,3 +2709,78 @@ fn a_rules_file_that_cannot_be_loaded_stops_the_multi_sbom_commands() {
         );
     }
 }
+
+/// `view -o json` wrote a vulnerability's VEX status as a Rust debug string
+/// (`"VexStatus { status: NotAffected, justification: Some(…), … }"`): text
+/// with no stable form, which a consumer had to pattern-match. It is the
+/// object the normalized model has, with the same keys and values.
+#[test]
+fn view_json_writes_the_vex_status_as_an_object() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let sbom = dir.path().join("vex.cdx.json");
+    std::fs::write(
+        &sbom,
+        r#"{
+  "bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
+  "components": [
+    {"type": "library", "bom-ref": "a", "name": "alpha", "version": "1.0.0",
+     "purl": "pkg:cargo/alpha@1.0.0"}
+  ],
+  "vulnerabilities": [
+    {"id": "CVE-2024-0001", "source": {"name": "NVD"},
+     "ratings": [{"severity": "high"}],
+     "analysis": {"state": "not_affected", "justification": "code_not_reachable",
+                  "response": ["will_not_fix"],
+                  "detail": "The vulnerable function is never called."},
+     "affects": [{"ref": "a"}]},
+    {"id": "CVE-2024-0002", "source": {"name": "NVD"},
+     "ratings": [{"severity": "low"}],
+     "affects": [{"ref": "a"}]}
+  ]
+}"#,
+    )
+    .expect("write the SBOM");
+
+    let json = |args: &[&str]| -> Value {
+        let output = base_command().args(args).output().expect("run sbom-tools");
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        serde_json::from_str(&stdout(&output)).expect("JSON")
+    };
+    let path = sbom.to_str().expect("a UTF-8 path");
+    let view = json(&["view", path, "-o", "json"]);
+    let normalized = json(&["convert", path, "--to", "normalized"]);
+    let expected = &normalized["components"][0]["component"]["vulnerabilities"]
+        .as_array()
+        .expect("vulnerabilities")
+        .iter()
+        .find(|v| v["id"] == "CVE-2024-0001")
+        .expect("the analysed vulnerability")["vex_status"];
+    assert_eq!(expected["status"], "NotAffected", "{expected}");
+
+    // Both places a vulnerability is listed: the flat list and its component.
+    let listed = [
+        view["vulnerabilities"].as_array().expect("the flat list"),
+        view["components"][0]["vulnerabilities"]
+            .as_array()
+            .expect("the component's list"),
+    ];
+    for list in listed {
+        let analysed = list
+            .iter()
+            .find(|v| v["id"] == "CVE-2024-0001")
+            .expect("the analysed vulnerability");
+        assert!(
+            analysed["vex_status"].is_object(),
+            "{}",
+            analysed["vex_status"]
+        );
+        assert_eq!(&analysed["vex_status"], expected);
+
+        // No statement: the key is left out, as before.
+        let unanalysed = list
+            .iter()
+            .find(|v| v["id"] == "CVE-2024-0002")
+            .expect("the other vulnerability");
+        assert!(unanalysed.get("vex_status").is_none(), "{unanalysed}");
+    }
+}

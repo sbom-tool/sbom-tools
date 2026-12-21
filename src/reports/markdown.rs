@@ -440,8 +440,19 @@ impl ReportGenerator for MarkdownReporter {
                     vex_summary.coverage_pct, vex_summary.with_vex, vex_summary.total_vulns
                 )?;
                 writeln!(md, "| Actionable | {} |", vex_summary.actionable)?;
-                for (state, count) in &vex_summary.by_state {
-                    writeln!(md, "| {state} | {count} |")?;
+                // A row per state that occurs, most pressing first, as the
+                // TUI lists them. The counts sit in a hash map, whose own
+                // order differs from run to run.
+                use crate::model::VexState;
+                for state in [
+                    VexState::Affected,
+                    VexState::UnderInvestigation,
+                    VexState::NotAffected,
+                    VexState::Fixed,
+                ] {
+                    if let Some(count) = vex_summary.by_state.get(&state) {
+                        writeln!(md, "| {state} | {count} |")?;
+                    }
                 }
                 writeln!(md)?;
             }
@@ -623,7 +634,12 @@ impl ReportGenerator for MarkdownReporter {
 
         // Metadata
         writeln!(md, "**Format:** {}", sbom.document.format)?;
-        writeln!(md, "**Version:** {}", sbom.document.format_version)?;
+        // The SBOM's own `specVersion` or `spdxVersion` text.
+        writeln!(
+            md,
+            "**Version:** {}",
+            escape_markdown_inline(&sbom.document.format_version)
+        )?;
         if let Some(name) = &sbom.document.name {
             writeln!(md, "**Name:** {}", escape_markdown_inline(name))?;
         }
@@ -722,9 +738,9 @@ impl ReportGenerator for MarkdownReporter {
                             md,
                             "| {} | {} | {} | {} | {} | {} |",
                             escape_markdown_table(&comp.name),
-                            cp.asset_type,
+                            escape_markdown_table(&cp.asset_type.to_string()),
                             escape_markdown_table(family),
-                            primitive,
+                            escape_markdown_table(&primitive),
                             sec_level,
                             quantum,
                         )?;
@@ -750,7 +766,12 @@ impl ReportGenerator for MarkdownReporter {
                     writeln!(
                         md,
                         "\n**Weak Algorithms:** {}",
-                        metrics.weak_algorithm_names.join(", ")
+                        metrics
+                            .weak_algorithm_names
+                            .iter()
+                            .map(|name| escape_markdown_inline(name))
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     )?;
                 }
             }

@@ -161,11 +161,12 @@ impl AppConfig {
                 file: None,
                 report_types: crate::reports::ReportType::All,
                 no_color: true,
-                streaming: super::types::StreamingConfig::default(),
+                streaming: None,
                 export_template: None,
                 sarif_base: None,
                 sarif_category: None,
                 sarif_max_results: None,
+                cra_violations: false,
             },
             filtering: FilterConfig {
                 only_changes: true,

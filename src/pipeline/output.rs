@@ -4,8 +4,9 @@
 
 use crate::reports::ReportFormat;
 use anyhow::{Context, Result};
-use std::io::IsTerminal;
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::{BufWriter, IsTerminal, Write};
+use std::path::{Path, PathBuf};
 
 /// Target for output - either stdout or a file
 #[derive(Debug, Clone)]
@@ -79,9 +80,106 @@ pub fn write_output(content: &str, target: &OutputTarget, quiet: bool) -> Result
     }
 }
 
+/// Write a report to the target as `write` produces it, instead of from one
+/// string in memory.
+///
+/// The bytes are the ones [`write_output`] writes for the same report:
+/// standard output gets a closing newline and a file does not. A file is
+/// opened at the first byte, so a report that fails before it has written
+/// anything leaves the file as it was.
+pub fn write_output_with<F>(target: &OutputTarget, quiet: bool, write: F) -> Result<()>
+where
+    F: FnOnce(&mut dyn Write) -> Result<()>,
+{
+    match target {
+        OutputTarget::Stdout => {
+            let mut out = BufWriter::new(std::io::stdout().lock());
+            write(&mut out)?;
+            writeln!(out)?;
+            out.flush()?;
+            Ok(())
+        }
+        OutputTarget::File(path) => {
+            let mut out = LazyFile::new(path);
+            write(&mut out)?;
+            out.finish()
+                .with_context(|| format!("Failed to write output to {}", path.display()))?;
+            if !quiet {
+                tracing::info!("Report written to {:?}", path);
+            }
+            Ok(())
+        }
+    }
+}
+
+/// A buffered file that is created at the first write.
+struct LazyFile<'a> {
+    path: &'a Path,
+    file: Option<BufWriter<File>>,
+}
+
+impl<'a> LazyFile<'a> {
+    const fn new(path: &'a Path) -> Self {
+        Self { path, file: None }
+    }
+
+    fn file(&mut self) -> std::io::Result<&mut BufWriter<File>> {
+        if self.file.is_none() {
+            self.file = Some(BufWriter::new(File::create(self.path)?));
+        }
+        Ok(self.file.as_mut().expect("opened above"))
+    }
+
+    /// Write out what is buffered. A report with no bytes is an empty file.
+    fn finish(mut self) -> std::io::Result<()> {
+        self.file()?.flush()
+    }
+}
+
+impl Write for LazyFile<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.file()?.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self.file.as_mut() {
+            Some(file) => file.flush(),
+            None => Ok(()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_is_opened_at_the_first_byte() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("report.json");
+        std::fs::write(&path, "the last report").expect("write");
+        let target = OutputTarget::File(path.clone());
+
+        // A report that fails before its first byte leaves the file alone.
+        let failed = write_output_with(&target, true, |_| anyhow::bail!("no report"));
+        assert!(failed.is_err());
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read"),
+            "the last report"
+        );
+
+        // A report replaces it, with no newline added.
+        write_output_with(&target, true, |out| {
+            out.write_all(b"{}")?;
+            Ok(())
+        })
+        .expect("written");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "{}");
+
+        // A report with no bytes is an empty file.
+        write_output_with(&target, true, |_| Ok(())).expect("written");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "");
+    }
 
     #[test]
     fn test_output_target_from_option_none() {

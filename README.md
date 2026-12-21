@@ -44,7 +44,7 @@ language bindings provide application access to the JSON-oriented C ABI.
 - **Semantic Diffing** — Component-level change detection (added, removed, modified), dependency graph diffing, vulnerability tracking, license change analysis, and document-revision (`version`) tracking
 - **Multi-Format Support** — CycloneDX (1.4–1.7) in JSON and XML, SPDX 2.2–2.3 in JSON and tag-value, and SPDX 3.0 in JSON-LD, with automatic format detection. SPDX RDF/XML is recognized and refused with a hint to convert it to SPDX JSON
 - **Stdin Input** — Every analysis command accepts `-` as the input path, reading the SBOM from standard input so generated/fetched SBOMs can be piped in without temp files (e.g. `syft -o cyclonedx-json . | sbom-tools quality -`)
-- **Streaming Report Output** — Large diff reports are streamed to JSON without buffering the whole document in memory; inputs are capped at 512 MB
+- **One JSON Layout** — `diff -o json` has the same layout for every input (a file, standard input, any size) and is written to the output as it is produced; `-o ndjson` gives one record per line; inputs are capped at 512 MB
 - **Fuzzy Matching** — Multi-tier matching engine using exact PURL match, alias lookup, ecosystem-specific normalization, and string similarity with adaptive thresholds and LSH indexing
 - **Vulnerability Enrichment** — Integration with OSV and KEV databases to track new and resolved vulnerabilities, with VEX (Vulnerability Exploitability eXchange) overlay support (feature-gated)
 - **EOL Detection** — End-of-life status for components via endoflife.date API with TUI visualization and compliance integration (feature-gated)
@@ -447,6 +447,7 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--ecosystem-rules <path>` | Change the per-ecosystem name normalization rules (see [Ecosystem rules](#ecosystem-rules)) |
 | `--no-ecosystem-rules` | Compare names as written, without per-ecosystem normalization |
 | `--matching-rules <path>` | Declare equivalent and excluded components (see [Ecosystem rules](#ecosystem-rules)) |
+| `--cra-violations` | Write every CRA finding of both SBOMs into `-o json`, where the report otherwise carries the CRA summary (see [JSON output contract](#json-output-contract)) |
 | `--fuzzy-preset <preset>` | Matching preset: `strict` (default), `balanced`, `permissive` |
 | `--enrich-vulns` | Query OSV/KEV databases for vulnerability data |
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |
@@ -907,10 +908,29 @@ Which JSON payloads are a compatibility contract, and how firm it is
   renames; `Option` fields serialize as `null`, except a few additive blocks
   (e.g. `crypto_properties`, `document.supplier`, `ml_model`-adjacent
   extensions) that are omitted when absent.
+- **`diff -o json` has one layout.** The top-level keys are `metadata`,
+  `summary`, `cra_compliance` and `reports` (plus `ml_regressions` when
+  there are any), whether an SBOM comes from a file or from standard input
+  and whatever its size. The report is written to the output as it is
+  produced. For one record per line, use `-o ndjson`.
+- **`diff -o json` carries a CRA summary of each SBOM.** `cra_compliance.old`
+  and `cra_compliance.new` hold the verdict and its basis: `is_compliant`,
+  `level`, `error_count`, `warning_count`, `info_count`, `applicability`,
+  `violations_by_rule` (how many findings each rule has, by rule id) and
+  `article_summary` (how many each CRA article has), with
+  `conformity_summary`, `suppressed` and `excluded_components` when they
+  apply. The findings themselves (`violations`, `passed` and `evaluated`)
+  are written with `--cra-violations`, or `output.cra_violations: true` in
+  the config file: they are about 1 KB each and one or more per component,
+  which made them 98% of a report. A summary has no `violations` key, so
+  read the counts and not the absence of a list.
 - **`view -o json` is a projection, not the normalized model.** It emits a
   `summary` block plus, per component, `name`, `version`, `ecosystem`,
   `licenses`, `supplier`, `dependency_kind`, `vulnerability_count`,
-  `vulnerabilities[]`, and optional EOL fields. Domain detail such as
+  `vulnerabilities[]`, and optional EOL fields. A vulnerability's
+  `vex_status` is the normalized model's object (`status`, `justification`,
+  `action_statement`, `impact_statement`, `responses`, `detail`), absent
+  when it has no VEX statement. Domain detail such as
   `crypto_properties`, `ml_model`, or `dataset` is **not** included.
 - **The full normalized document comes from `convert --to normalized`** (or
   the ABI / bindings `parse` calls — the two are byte-identical, pinned by

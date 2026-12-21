@@ -1,32 +1,23 @@
-//! Streaming report generators for memory-efficient output.
+//! NDJSON report output: one JSON record per line.
 //!
-//! This module provides report generators that write directly to output
-//! without buffering the entire report in memory. This is essential for
-//! large SBOMs with thousands of components.
+//! The writer sends each record to the output as it is made, so a report
+//! is never held in memory as a whole. Each line is a complete JSON object
+//! with a `type` field, which suits `jq`, `grep` and line-by-line readers.
 //!
-//! # Supported Formats
-//!
-//! - **JSON Streaming**: Writes JSON incrementally with periodic flushing
-//! - **NDJSON**: Newline-delimited JSON for easy processing of large datasets
+//! The JSON report (`-o json`) is one document with one layout and is also
+//! written as it is produced; see [`JsonReporter`](super::JsonReporter).
 //!
 //! # Example
 //!
 //! ```ignore
-//! use sbom_tools::reports::streaming::{StreamingJsonWriter, NdjsonWriter};
+//! use sbom_tools::reports::streaming::NdjsonWriter;
 //! use std::io::BufWriter;
 //! use std::fs::File;
 //!
-//! // Stream JSON to a file
-//! let file = File::create("report.json")?;
-//! let mut writer = BufWriter::new(file);
-//! let json_writer = StreamingJsonWriter::new(&mut writer, true);
-//! json_writer.write_diff_report(&result, &old, &new, &config)?;
-//!
-//! // Stream NDJSON (one JSON object per line)
 //! let file = File::create("components.ndjson")?;
 //! let mut writer = BufWriter::new(file);
-//! let ndjson = NdjsonWriter::new(&mut writer);
-//! ndjson.write_components(&result.components)?;
+//! let mut ndjson = NdjsonWriter::new(&mut writer);
+//! ndjson.write_diff_components(&result)?;
 //! ```
 
 use super::{ReportConfig, ReportError, ReportFormat, ReportGenerator, ReportType, WriterReporter};
@@ -36,353 +27,6 @@ use crate::utils::time::TimestampExt as _;
 use jiff::Timestamp;
 use serde::Serialize;
 use std::io::Write;
-
-// ============================================================================
-// Streaming JSON Writer
-// ============================================================================
-
-/// A streaming JSON report writer that writes incrementally.
-///
-/// Unlike the standard `JsonReporter`, this writer streams data directly
-/// to the output without building the entire JSON document in memory.
-pub struct StreamingJsonWriter<'w, W: Write> {
-    writer: &'w mut W,
-    pretty: bool,
-    indent_level: usize,
-    flush_interval: usize,
-    items_written: usize,
-}
-
-impl<'w, W: Write> StreamingJsonWriter<'w, W> {
-    /// Create a new streaming JSON writer.
-    pub const fn new(writer: &'w mut W, pretty: bool) -> Self {
-        Self {
-            writer,
-            pretty,
-            indent_level: 0,
-            flush_interval: 100, // Flush every 100 items
-            items_written: 0,
-        }
-    }
-
-    /// Set the flush interval (number of items between flushes).
-    #[must_use]
-    pub fn with_flush_interval(mut self, interval: usize) -> Self {
-        self.flush_interval = interval.max(1);
-        self
-    }
-
-    /// Write the opening brace and increase indent.
-    fn write_object_start(&mut self) -> Result<(), ReportError> {
-        self.write_raw("{")?;
-        self.indent_level += 1;
-        Ok(())
-    }
-
-    /// Write the closing brace and decrease indent.
-    fn write_object_end(&mut self) -> Result<(), ReportError> {
-        self.indent_level = self.indent_level.saturating_sub(1);
-        self.write_newline()?;
-        self.write_indent()?;
-        self.write_raw("}")?;
-        Ok(())
-    }
-
-    /// Write the opening bracket and increase indent.
-    fn write_array_start(&mut self) -> Result<(), ReportError> {
-        self.write_raw("[")?;
-        self.indent_level += 1;
-        Ok(())
-    }
-
-    /// Write the closing bracket and decrease indent.
-    fn write_array_end(&mut self) -> Result<(), ReportError> {
-        self.indent_level = self.indent_level.saturating_sub(1);
-        self.write_newline()?;
-        self.write_indent()?;
-        self.write_raw("]")?;
-        Ok(())
-    }
-
-    /// Write a key-value pair.
-    fn write_key_value<V: Serialize>(
-        &mut self,
-        key: &str,
-        value: &V,
-        trailing_comma: bool,
-    ) -> Result<(), ReportError> {
-        self.write_newline()?;
-        self.write_indent()?;
-        self.write_raw(&format!("\"{key}\":"))?;
-        if self.pretty {
-            self.write_raw(" ")?;
-        }
-
-        let json = if self.pretty {
-            serde_json::to_string_pretty(value)
-        } else {
-            serde_json::to_string(value)
-        }
-        .map_err(|e| ReportError::SerializationError(e.to_string()))?;
-
-        // For pretty printing, re-indent multi-line values
-        if self.pretty && json.contains('\n') {
-            let indented = self.indent_multiline(&json);
-            self.write_raw(&indented)?;
-        } else {
-            self.write_raw(&json)?;
-        }
-
-        if trailing_comma {
-            self.write_raw(",")?;
-        }
-
-        Ok(())
-    }
-
-    /// Write a key and start an array for it.
-    fn write_key_array_start(&mut self, key: &str) -> Result<(), ReportError> {
-        self.write_newline()?;
-        self.write_indent()?;
-        self.write_raw(&format!("\"{key}\":"))?;
-        if self.pretty {
-            self.write_raw(" ")?;
-        }
-        self.write_array_start()?;
-        Ok(())
-    }
-
-    /// Write a single array item.
-    fn write_array_item<V: Serialize>(
-        &mut self,
-        value: &V,
-        trailing_comma: bool,
-    ) -> Result<(), ReportError> {
-        self.write_newline()?;
-        self.write_indent()?;
-
-        let json = if self.pretty {
-            serde_json::to_string_pretty(value)
-        } else {
-            serde_json::to_string(value)
-        }
-        .map_err(|e| ReportError::SerializationError(e.to_string()))?;
-
-        if self.pretty && json.contains('\n') {
-            let indented = self.indent_multiline(&json);
-            self.write_raw(&indented)?;
-        } else {
-            self.write_raw(&json)?;
-        }
-
-        if trailing_comma {
-            self.write_raw(",")?;
-        }
-
-        self.items_written += 1;
-        if self.items_written.is_multiple_of(self.flush_interval) {
-            self.writer.flush()?;
-        }
-
-        Ok(())
-    }
-
-    /// Write raw bytes.
-    fn write_raw(&mut self, s: &str) -> Result<(), ReportError> {
-        self.writer.write_all(s.as_bytes())?;
-        Ok(())
-    }
-
-    /// Write a newline if pretty printing.
-    fn write_newline(&mut self) -> Result<(), ReportError> {
-        if self.pretty {
-            self.write_raw("\n")?;
-        }
-        Ok(())
-    }
-
-    /// Write indentation if pretty printing.
-    fn write_indent(&mut self) -> Result<(), ReportError> {
-        if self.pretty {
-            let indent = "  ".repeat(self.indent_level);
-            self.write_raw(&indent)?;
-        }
-        Ok(())
-    }
-
-    /// Re-indent a multi-line JSON string.
-    fn indent_multiline(&self, json: &str) -> String {
-        let base_indent = "  ".repeat(self.indent_level);
-        let lines: Vec<&str> = json.lines().collect();
-        if lines.len() <= 1 {
-            return json.to_string();
-        }
-
-        let mut result = String::new();
-        result.push_str(lines[0]);
-        for line in &lines[1..] {
-            result.push('\n');
-            result.push_str(&base_indent);
-            result.push_str(line);
-        }
-        result
-    }
-
-    /// Write a complete diff report.
-    pub fn write_diff_report(
-        mut self,
-        result: &DiffResult,
-        old_sbom: &NormalizedSbom,
-        new_sbom: &NormalizedSbom,
-        config: &ReportConfig,
-    ) -> Result<(), ReportError> {
-        self.write_object_start()?;
-
-        // Write metadata
-        let metadata = StreamingMetadata {
-            tool: ToolInfo {
-                name: "sbom-tools".to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
-            },
-            generated_at: Timestamp::now().to_rfc3339(),
-            old_sbom: SbomInfo {
-                format: old_sbom.document.format.to_string(),
-                file_path: config.metadata.old_sbom_path.clone(),
-                component_count: old_sbom.component_count(),
-            },
-            new_sbom: Some(SbomInfo {
-                format: new_sbom.document.format.to_string(),
-                file_path: config.metadata.new_sbom_path.clone(),
-                component_count: new_sbom.component_count(),
-            }),
-        };
-        self.write_key_value("metadata", &metadata, true)?;
-
-        // Write summary. Only emit a trailing comma when at least one report
-        // section follows; otherwise (e.g. an empty `report_types` selection)
-        // the comma would dangle before the closing `}` and produce invalid
-        // JSON.
-        let summary = StreamingSummary {
-            total_changes: result.summary.total_changes,
-            components_added: result.summary.components_added,
-            components_removed: result.summary.components_removed,
-            components_modified: result.summary.components_modified,
-            components_renamed: result.summary.components_renamed,
-            vulnerabilities_introduced: result.summary.vulnerabilities_introduced,
-            vulnerabilities_resolved: result.summary.vulnerabilities_resolved,
-            semantic_score: result.semantic_score,
-        };
-        let any_section = config.includes(ReportType::Components)
-            || config.includes(ReportType::Vulnerabilities)
-            || config.includes(ReportType::Dependencies)
-            || config.includes(ReportType::Licenses);
-        self.write_key_value("summary", &summary, any_section)?;
-
-        // Write components (streamed)
-        if config.includes(ReportType::Components) {
-            self.write_key_array_start("components_added")?;
-            let added_len = result.components.added.len();
-            for (i, comp) in result.components.added.iter().enumerate() {
-                self.write_array_item(comp, i + 1 < added_len)?;
-            }
-            self.write_array_end()?;
-            self.write_raw(",")?;
-
-            self.write_key_array_start("components_removed")?;
-            let removed_len = result.components.removed.len();
-            for (i, comp) in result.components.removed.iter().enumerate() {
-                self.write_array_item(comp, i + 1 < removed_len)?;
-            }
-            self.write_array_end()?;
-            self.write_raw(",")?;
-
-            self.write_key_array_start("components_modified")?;
-            let modified_len = result.components.modified.len();
-            for (i, comp) in result.components.modified.iter().enumerate() {
-                self.write_array_item(comp, i + 1 < modified_len)?;
-            }
-            self.write_array_end()?;
-
-            // Check if more sections follow
-            let has_more = config.includes(ReportType::Vulnerabilities)
-                || config.includes(ReportType::Dependencies)
-                || config.includes(ReportType::Licenses);
-            if has_more {
-                self.write_raw(",")?;
-            }
-        }
-
-        // Write vulnerabilities (streamed)
-        if config.includes(ReportType::Vulnerabilities) {
-            self.write_key_array_start("vulnerabilities_introduced")?;
-            let introduced_len = result.vulnerabilities.introduced.len();
-            for (i, vuln) in result.vulnerabilities.introduced.iter().enumerate() {
-                self.write_array_item(vuln, i + 1 < introduced_len)?;
-            }
-            self.write_array_end()?;
-            self.write_raw(",")?;
-
-            self.write_key_array_start("vulnerabilities_resolved")?;
-            let resolved_len = result.vulnerabilities.resolved.len();
-            for (i, vuln) in result.vulnerabilities.resolved.iter().enumerate() {
-                self.write_array_item(vuln, i + 1 < resolved_len)?;
-            }
-            self.write_array_end()?;
-
-            let has_more =
-                config.includes(ReportType::Dependencies) || config.includes(ReportType::Licenses);
-            if has_more {
-                self.write_raw(",")?;
-            }
-        }
-
-        // Write dependencies (streamed)
-        if config.includes(ReportType::Dependencies) {
-            self.write_key_array_start("dependencies_added")?;
-            let added_len = result.dependencies.added.len();
-            for (i, dep) in result.dependencies.added.iter().enumerate() {
-                self.write_array_item(dep, i + 1 < added_len)?;
-            }
-            self.write_array_end()?;
-            self.write_raw(",")?;
-
-            self.write_key_array_start("dependencies_removed")?;
-            let removed_len = result.dependencies.removed.len();
-            for (i, dep) in result.dependencies.removed.iter().enumerate() {
-                self.write_array_item(dep, i + 1 < removed_len)?;
-            }
-            self.write_array_end()?;
-
-            if config.includes(ReportType::Licenses) {
-                self.write_raw(",")?;
-            }
-        }
-
-        // Write licenses (streamed)
-        if config.includes(ReportType::Licenses) {
-            self.write_key_array_start("licenses_new")?;
-            let new_len = result.licenses.new_licenses.len();
-            for (i, lic) in result.licenses.new_licenses.iter().enumerate() {
-                self.write_array_item(lic, i + 1 < new_len)?;
-            }
-            self.write_array_end()?;
-            self.write_raw(",")?;
-
-            self.write_key_array_start("licenses_removed")?;
-            let removed_len = result.licenses.removed_licenses.len();
-            for (i, lic) in result.licenses.removed_licenses.iter().enumerate() {
-                self.write_array_item(lic, i + 1 < removed_len)?;
-            }
-            self.write_array_end()?;
-        }
-
-        self.write_object_end()?;
-        self.write_newline()?;
-        self.writer.flush()?;
-
-        Ok(())
-    }
-}
 
 // ============================================================================
 // NDJSON Writer (Newline-Delimited JSON)
@@ -561,66 +205,8 @@ impl<'w, W: Write> NdjsonWriter<'w, W> {
 }
 
 // ============================================================================
-// Streaming Reporter Implementation
+// NDJSON Reporter Implementation
 // ============================================================================
-
-/// A streaming JSON reporter that writes incrementally to a `Write` sink.
-///
-/// This wraps `StreamingJsonWriter` to provide the `WriterReporter` trait
-/// with true incremental output (no full-report buffering).
-#[derive(Default)]
-pub struct StreamingJsonReporter {
-    pretty: bool,
-}
-
-impl StreamingJsonReporter {
-    /// Create a new streaming JSON reporter.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self { pretty: true }
-    }
-
-    /// Create a compact (non-pretty) streaming JSON reporter.
-    #[must_use]
-    pub const fn compact() -> Self {
-        Self { pretty: false }
-    }
-}
-
-impl WriterReporter for StreamingJsonReporter {
-    fn write_diff_to<W: Write>(
-        &self,
-        result: &DiffResult,
-        old_sbom: &NormalizedSbom,
-        new_sbom: &NormalizedSbom,
-        config: &ReportConfig,
-        writer: &mut W,
-    ) -> Result<(), ReportError> {
-        let streaming = StreamingJsonWriter::new(writer, self.pretty);
-        streaming.write_diff_report(result, old_sbom, new_sbom, config)
-    }
-
-    fn write_view_to<W: Write>(
-        &self,
-        sbom: &NormalizedSbom,
-        config: &ReportConfig,
-        writer: &mut W,
-    ) -> Result<(), ReportError> {
-        // For view reports, use the regular JSON reporter
-        // (typically smaller, streaming less beneficial)
-        use super::JsonReporter;
-        use super::ReportGenerator;
-
-        let reporter = JsonReporter::new().pretty(self.pretty);
-        let report = reporter.generate_view_report(sbom, config)?;
-        writer.write_all(report.as_bytes())?;
-        Ok(())
-    }
-
-    fn format(&self) -> ReportFormat {
-        ReportFormat::Json
-    }
-}
 
 /// A streaming NDJSON reporter.
 #[derive(Default)]
@@ -707,8 +293,10 @@ impl WriterReporter for NdjsonReporter {
 /// [`NdjsonReporter`] implements [`WriterReporter`] directly so it can stream
 /// without buffering, which makes it incompatible with the blanket
 /// `WriterReporter` impl over `ReportGenerator`. This thin wrapper bridges it
-/// into the `Box<dyn ReportGenerator>` world used by `create_reporter`,
-/// buffering the NDJSON into a `String` on demand.
+/// into the `Box<dyn ReportGenerator>` world used by `create_reporter`: a
+/// diff report goes to a writer record by record
+/// ([`ReportGenerator::write_diff_report`]), and the `generate_*` methods
+/// collect the same records into a `String`.
 #[derive(Default)]
 pub struct NdjsonReportGenerator;
 
@@ -733,6 +321,17 @@ impl ReportGenerator for NdjsonReportGenerator {
         String::from_utf8(buf).map_err(|e| ReportError::SerializationError(e.to_string()))
     }
 
+    fn write_diff_report(
+        &self,
+        result: &DiffResult,
+        old_sbom: &NormalizedSbom,
+        new_sbom: &NormalizedSbom,
+        config: &ReportConfig,
+        mut writer: &mut dyn Write,
+    ) -> Result<(), ReportError> {
+        NdjsonReporter::new().write_diff_to(result, old_sbom, new_sbom, config, &mut writer)
+    }
+
     fn generate_view_report(
         &self,
         sbom: &NormalizedSbom,
@@ -751,43 +350,6 @@ impl ReportGenerator for NdjsonReportGenerator {
 // ============================================================================
 // Helper Types
 // ============================================================================
-
-#[derive(Serialize)]
-struct ToolInfo {
-    name: String,
-    version: String,
-}
-
-#[derive(Serialize)]
-struct SbomInfo {
-    format: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    file_path: Option<String>,
-    component_count: usize,
-}
-
-#[derive(Serialize)]
-struct StreamingMetadata {
-    tool: ToolInfo,
-    generated_at: String,
-    old_sbom: SbomInfo,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    new_sbom: Option<SbomInfo>,
-}
-
-#[derive(Serialize)]
-struct StreamingSummary {
-    total_changes: usize,
-    components_added: usize,
-    components_removed: usize,
-    components_modified: usize,
-    /// How many of `components_modified` pair two components whose names
-    /// differ.
-    components_renamed: usize,
-    vulnerabilities_introduced: usize,
-    vulnerabilities_resolved: usize,
-    semantic_score: f64,
-}
 
 #[derive(Serialize)]
 struct NdjsonMetadata<'a> {
@@ -859,13 +421,6 @@ mod tests {
         let output = String::from_utf8(buffer).unwrap();
         assert!(output.contains("\"type\":\"test_type\""));
         assert!(output.contains("\"data\":42"));
-    }
-
-    #[test]
-    fn test_streaming_json_reporter_implements_writer_reporter() {
-        let reporter = StreamingJsonReporter::new();
-        // Verify it implements WriterReporter (compile-time check via trait method)
-        assert_eq!(WriterReporter::format(&reporter), ReportFormat::Json);
     }
 
     #[test]

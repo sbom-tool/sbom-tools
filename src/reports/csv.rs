@@ -115,11 +115,15 @@ impl ReportGenerator for CsvReporter {
                 .and_then(|e| e.eol_date.map(|d| d.to_string()));
             let eol_date = eol_date.as_deref().unwrap_or("-");
 
+            // A type outside the fixed list carries the SBOM's own text
+            // (`Other("archive")`), quotes included.
+            let component_type = escape_csv(&format!("{:?}", comp.component_type));
+
             // Crypto fields
             let crypto_type = comp
                 .crypto_properties
                 .as_ref()
-                .map(|cp| cp.asset_type.to_string())
+                .map(|cp| escape_csv(&cp.asset_type.to_string()))
                 .unwrap_or_default();
             let algo_family = comp
                 .crypto_properties
@@ -142,11 +146,11 @@ impl ReportGenerator for CsvReporter {
 
             let _ = writeln!(
                 content,
-                "\"{}\",\"{}\",\"{}\",\"{:?}\",\"{}\",\"{}\",{},\"{}\",\"{}\",\"{}\",\"{}\",\"{}\"",
+                "\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",{},\"{}\",\"{}\",\"{}\",\"{}\",\"{}\"",
                 escape_csv(&comp.name),
                 escape_csv_opt(comp.version.as_deref()),
                 ecosystem,
-                comp.component_type,
+                component_type,
                 escape_csv_opt(comp.identifiers.purl.as_deref()),
                 escape_csv(&licenses),
                 vuln_count,

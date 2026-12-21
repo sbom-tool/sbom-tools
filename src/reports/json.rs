@@ -7,6 +7,8 @@ use crate::quality::ComplianceResult;
 use crate::utils::time::TimestampExt as _;
 use jiff::Timestamp;
 use serde::Serialize;
+use std::collections::BTreeMap;
+use std::io::Write;
 
 /// JSON report generator
 pub struct JsonReporter {
@@ -57,11 +59,26 @@ impl ReportGenerator for JsonReporter {
         new_sbom: &NormalizedSbom,
         config: &ReportConfig,
     ) -> Result<String, ReportError> {
+        let mut json = Vec::new();
+        self.write_diff_report(result, old_sbom, new_sbom, config, &mut json)?;
+        String::from_utf8(json).map_err(|e| ReportError::SerializationError(e.to_string()))
+    }
+
+    /// The report goes to the writer as it is serialized: it is never one
+    /// string in memory, whatever its size.
+    fn write_diff_report(
+        &self,
+        result: &DiffResult,
+        old_sbom: &NormalizedSbom,
+        new_sbom: &NormalizedSbom,
+        config: &ReportConfig,
+        writer: &mut dyn Write,
+    ) -> Result<(), ReportError> {
         let old_cra = config.old_cra_compliance_or_bare(old_sbom);
         let new_cra = config.new_cra_compliance_or_bare(new_sbom);
         let cra_compliance = CraCompliance {
-            old: CraComplianceDetail::from_result(old_cra),
-            new: CraComplianceDetail::from_result(new_cra),
+            old: CraComplianceDetail::from_result(old_cra, config.cra_violations),
+            new: CraComplianceDetail::from_result(new_cra, config.cra_violations),
         };
 
         let report = JsonDiffReport {
@@ -158,14 +175,23 @@ impl ReportGenerator for JsonReporter {
             },
         };
 
-        let json = if self.pretty {
-            serde_json::to_string_pretty(&report)
+        // The serializer writes token by token. A buffer of its own turns
+        // those into one call through the `dyn Write` per 64 KiB.
+        let mut out = std::io::BufWriter::with_capacity(64 * 1024, writer);
+        if self.pretty {
+            serde_json::to_writer_pretty(&mut out, &report)
         } else {
-            serde_json::to_string(&report)
+            serde_json::to_writer(&mut out, &report)
         }
-        .map_err(|e| ReportError::SerializationError(e.to_string()))?;
-
-        Ok(json)
+        .map_err(|e| {
+            if e.is_io() {
+                ReportError::IoError(e.into())
+            } else {
+                ReportError::SerializationError(e.to_string())
+            }
+        })?;
+        out.flush()?;
+        Ok(())
     }
 
     fn generate_view_report(
@@ -174,7 +200,9 @@ impl ReportGenerator for JsonReporter {
         config: &ReportConfig,
     ) -> Result<String, ReportError> {
         let cra_result = config.view_cra_compliance_or_bare(sbom);
-        let compliance = CraComplianceDetail::from_result(cra_result);
+        // One SBOM, and its compliance is what the view is for: every
+        // finding.
+        let compliance = CraComplianceDetail::from_result(cra_result, true);
 
         let direct_ids = sbom.direct_dependency_ids();
         let primary_id = sbom.primary_component_id.as_ref();
@@ -282,12 +310,51 @@ struct CraCompliance {
     new: CraComplianceDetail,
 }
 
+/// The CRA compliance of one SBOM of a diff.
+///
+/// A summary unless the report was asked for every finding: the verdict,
+/// the level, the counts and the applicability, with how many findings each
+/// rule and each article has. The findings are about 1 KB each and one or
+/// more per component: written by default they were 98% of a report.
 #[derive(Serialize)]
 struct CraComplianceDetail {
     #[serde(flatten)]
-    result: ComplianceResult,
+    result: CraResult,
+    /// How many findings each rule has, by rule id.
+    violations_by_rule: BTreeMap<&'static str, usize>,
     /// Summary of violations grouped by CRA article
     article_summary: CraArticleSummary,
+}
+
+/// A compliance result, whole or without its per-finding lists.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum CraResult {
+    Full(Box<ComplianceResult>),
+    Summary(serde_json::Map<String, serde_json::Value>),
+}
+
+impl CraResult {
+    /// The lists a summary leaves out. They are left out and not emptied:
+    /// an empty `violations` would read as "no violations".
+    const LISTS: [&'static str; 3] = ["violations", "passed", "evaluated"];
+
+    fn summary(mut result: ComplianceResult) -> Self {
+        // Dropped before the rest is turned into JSON: the lists are most
+        // of a result, and a summary pays for none of them.
+        result.violations = Vec::new();
+        result.passed = Vec::new();
+        result.evaluated = Vec::new();
+        let mut fields = match serde_json::to_value(&result) {
+            Ok(serde_json::Value::Object(fields)) => fields,
+            // A compliance result is a struct of plain data.
+            _ => serde_json::Map::new(),
+        };
+        for list in Self::LISTS {
+            fields.remove(list);
+        }
+        Self::Summary(fields)
+    }
 }
 
 #[derive(Serialize)]
@@ -324,7 +391,11 @@ struct CraArticleSummary {
 }
 
 impl CraComplianceDetail {
-    fn from_result(result: ComplianceResult) -> Self {
+    fn from_result(result: ComplianceResult, with_findings: bool) -> Self {
+        let mut violations_by_rule = BTreeMap::new();
+        for violation in &result.violations {
+            *violations_by_rule.entry(violation.rule_id).or_default() += 1;
+        }
         let mut summary = CraArticleSummary {
             machine_readable: 0,
             art_13_17: 0,
@@ -368,7 +439,12 @@ impl CraComplianceDetail {
         }
 
         Self {
-            result,
+            result: if with_findings {
+                CraResult::Full(Box::new(result))
+            } else {
+                CraResult::summary(result)
+            },
+            violations_by_rule,
             article_summary: summary,
         }
     }
@@ -600,9 +676,11 @@ struct VulnerabilityView {
     /// KEV catalog metadata (due date, ransomware flag, ...).
     #[serde(skip_serializing_if = "Option::is_none")]
     kev_info: Option<KevInfoView>,
-    /// VEX status when an applicable VEX statement is attached.
+    /// VEX status when an applicable VEX statement is attached: the object
+    /// the normalized model has (`status`, `justification`,
+    /// `action_statement`, `impact_statement`, `responses`, `detail`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    vex_status: Option<String>,
+    vex_status: Option<crate::model::VexStatus>,
     /// Short description, when supplied by the source.
     #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<String>,
@@ -647,7 +725,7 @@ impl From<&VulnerabilityRef> for VulnerabilityView {
                 due_date: rfc3339(k.due_date),
                 known_ransomware_use: k.known_ransomware_use,
             }),
-            vex_status: v.vex_status.as_ref().map(|s| format!("{s:?}")),
+            vex_status: v.vex_status.clone(),
             description: v.description.clone(),
             published: v.published.map(rfc3339),
             modified: v.modified.map(rfc3339),
