@@ -981,6 +981,45 @@ mod diff_alignment {
         }
     }
 
+    /// The detail panel of the Components tab shows the first sixteen
+    /// characters of a hash. It cut the value by bytes, so a value that is
+    /// not hex brought the TUI down when the component was selected.
+    #[test]
+    fn the_components_tab_shows_a_hash_value_that_is_not_ascii() {
+        pin_theme();
+        let value = format!("a{}", "é".repeat(20));
+        let document = |with_lib: bool| {
+            let lib = if with_lib {
+                format!(
+                    r#",{{"type": "library", "bom-ref": "lib", "name": "lib", "version": "2.0.0",
+                        "purl": "pkg:npm/lib@2.0.0",
+                        "hashes": [{{"alg": "SHA-256", "content": "{value}"}}]}}"#
+                )
+            } else {
+                String::new()
+            };
+            format!(
+                r#"{{"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
+                    "components": [
+                      {{"type": "library", "bom-ref": "app", "name": "app", "version": "1.0.0",
+                        "purl": "pkg:npm/app@1.0.0"}}{lib}]}}"#
+            )
+        };
+        let (old_src, new_src) = (document(false), document(true));
+        let old = crate::parsers::parse_sbom_str(&old_src).expect("the old document parses");
+        let new = crate::parsers::parse_sbom_str(&new_src).expect("the new document parses");
+        let result = crate::diff::DiffEngine::new()
+            .diff(&old, &new)
+            .expect("the diff succeeds");
+        assert_eq!(result.components.added.len(), 1, "lib is added");
+
+        let mut app = App::new_diff(result, old, new, &old_src, &new_src);
+        app.active_tab = TabKind::Components;
+        let text = render_tab_text(&mut app, 160, 40);
+        let shown = format!("a{}...", "é".repeat(15));
+        assert!(text.contains(&shown), "wanted {shown} in:\n{text}");
+    }
+
     /// A pairing whose name changed is a rename in the reports; the
     /// Components tab called it "modified" and showed the new name alone.
     #[test]

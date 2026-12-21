@@ -51,6 +51,31 @@ pub(crate) const fn floor_char_boundary(s: &str, index: usize) -> usize {
     s.floor_char_boundary(index)
 }
 
+/// A hash value shortened for a detail panel: its first `head` characters,
+/// `...`, and its last `tail` characters. A value of no more than `head +
+/// tail` characters is shown whole.
+///
+/// A digest is hex, but the value is whatever text the document holds, so
+/// it is cut by characters: a cut by bytes panics inside a character that
+/// takes more than one.
+pub(crate) fn shorten_hash(value: &str, head: usize, tail: usize) -> String {
+    let count = value.chars().count();
+    if count <= head + tail {
+        return value.to_string();
+    }
+    let byte_at = |place: usize| {
+        value
+            .char_indices()
+            .nth(place)
+            .map_or(value.len(), |(at, _)| at)
+    };
+    format!(
+        "{}...{}",
+        &value[..byte_at(head)],
+        &value[byte_at(count - tail)..]
+    )
+}
+
 /// RAII guard that switches the terminal into raw + alternate-screen mode on
 /// construction and restores it on drop.
 ///

@@ -909,15 +909,7 @@ fn render_dependency_stats(
 
             // Line 4: Hash (best available, truncated)
             if let Some(hash) = comp.hashes.first() {
-                let hash_display = if hash.value.len() > 16 {
-                    format!(
-                        "{}...{}",
-                        &hash.value[..8],
-                        &hash.value[hash.value.len() - 8..]
-                    )
-                } else {
-                    hash.value.clone()
-                };
+                let hash_display = crate::tui::shared::shorten_hash(&hash.value, 8, 8);
                 lines.push(Line::from(vec![
                     Span::styled(
                         format!("{}: ", hash.algorithm),

@@ -651,11 +651,7 @@ pub fn render_component_info_lines(
     // --- Hashes ---
     if !component.hashes.is_empty() {
         for hash in component.hashes.iter().take(2) {
-            let truncated_value = if hash.value.len() > 16 {
-                format!("{}...", &hash.value[..16])
-            } else {
-                hash.value.clone()
-            };
+            let truncated_value = super::shorten_hash(&hash.value, 16, 0);
             lines.push(Line::from(vec![
                 Span::styled(
                     format!("{}: ", hash.algorithm),
@@ -1030,6 +1026,33 @@ mod tests {
         assert!(text.contains("KEV"), "got:\n{text}");
         assert!(text.contains("EPSS 87%"), "got:\n{text}");
         assert!(text.contains("CVE-2024-0001"), "got:\n{text}");
+    }
+
+    /// A hash value is whatever text the document holds. One that is not
+    /// hex was cut in the middle of a character, and the TUI went down.
+    #[test]
+    fn component_info_shows_a_hash_value_that_is_not_ascii() {
+        use crate::model::{Component, Hash, HashAlgorithm};
+        let mut component = Component::new("lib".to_string(), "lib@1.0".to_string());
+        component.hashes.push(Hash::new(
+            HashAlgorithm::Sha256,
+            format!("a{}", "é".repeat(20)),
+        ));
+        let text = plain_text(&render_component_info_lines(&component, None, 0, 0));
+        assert!(
+            text.contains(&format!("a{}...", "é".repeat(15))),
+            "the first sixteen characters, got:\n{text}"
+        );
+
+        // A hex digest reads as it did.
+        let mut component = Component::new("lib".to_string(), "lib@1.0".to_string());
+        component.hashes.push(Hash::new(
+            HashAlgorithm::Sha256,
+            "0123456789abcdef0123456789abcdef".to_string(),
+        ));
+        let text = plain_text(&render_component_info_lines(&component, None, 0, 0));
+        assert!(text.contains("0123456789abcdef..."), "got:\n{text}");
+        assert!(!text.contains("0123456789abcdef0"), "got:\n{text}");
     }
 
     #[test]

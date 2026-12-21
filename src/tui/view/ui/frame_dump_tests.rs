@@ -395,3 +395,35 @@ fn dump_view_interaction_frames() {
 
     d.finish();
 }
+
+/// A CycloneDX document whose two components carry a hash value that is not
+/// hex: the parser keeps the text as it is.
+fn sbom_with_a_hash_that_is_not_ascii() -> String {
+    let value = format!("a{}z", "é".repeat(20));
+    format!(
+        r#"{{
+  "bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
+  "components": [
+    {{"type": "application", "bom-ref": "app", "name": "app", "version": "1.0.0",
+      "purl": "pkg:npm/app@1.0.0",
+      "hashes": [{{"alg": "SHA-256", "content": "{value}"}}]}},
+    {{"type": "library", "bom-ref": "lib", "name": "lib", "version": "2.0.0",
+      "purl": "pkg:npm/lib@2.0.0",
+      "hashes": [{{"alg": "SHA-256", "content": "{value}"}}]}}
+  ],
+  "dependencies": [{{"ref": "app", "dependsOn": ["lib"]}}]
+}}"#
+    )
+}
+
+/// The Dependencies tab shows the first and the last eight characters of
+/// the selected component's hash. It cut the value by bytes, so a value
+/// that is not hex brought the TUI down as soon as the tab was opened.
+#[test]
+fn the_dependencies_tab_shows_a_hash_value_that_is_not_ascii() {
+    let src = sbom_with_a_hash_that_is_not_ascii();
+    let mut app = view_app(&src, Some(ViewTab::Dependencies));
+    let text = frame(&mut app, 140, 40);
+    let shown = format!("a{}...{}z", "é".repeat(7), "é".repeat(7));
+    assert!(text.contains(&shown), "wanted {shown} in:\n{text}");
+}
