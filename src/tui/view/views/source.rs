@@ -69,7 +69,7 @@ pub fn render_source(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
                 if let Some(item) = app.source_state.cached_flat_items.get(idx)
                     // Skip expandable objects — their labels are already shown as smart previews
                     && !item.is_expandable
-                    && let Some(link) = resolve_source_reference(item, &app.sbom)
+                    && let Some(link) = resolve_source_reference(item, &app.source_state, &app.sbom)
                 {
                     labels.insert(idx, link.display_label);
                 }
@@ -90,7 +90,7 @@ pub fn render_source(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
                         .cached_flat_items
                         .iter()
                         .find(|i| i.node_id == *node_id)
-                    && let Some(link) = resolve_source_reference(item, &app.sbom)
+                    && let Some(link) = resolve_source_reference(item, &app.source_state, &app.sbom)
                 {
                     labels.insert(line_idx, link.display_label);
                     resolved = true;
@@ -245,9 +245,81 @@ fn extract_array_index(node_id: &str) -> Option<usize> {
     }
 }
 
+/// The entry of the document that a node is, or is inside: for
+/// `root.components.[5].name`, the sixth entry of the document's
+/// `components`, as the document lists it.
+///
+/// The parsed SBOM does not keep the document's order: its first component
+/// is the main one from the metadata, nested components follow their
+/// parent, and a vulnerability is stored with each component it affects.
+/// So an entry is found in the SBOM by what it says about itself (see
+/// [`component_of_entry`]), never by its number.
+fn document_entry<'a>(
+    state: &'a crate::tui::app_states::source::SourcePanelState,
+    node_id: &str,
+) -> Option<&'a JsonTreeNode> {
+    let section = current_section_from_node_id(node_id)?;
+    let index = extract_array_index(node_id)?;
+    state.json_tree.as_ref()?.array_entry(&section, index)
+}
+
+/// The component of the SBOM that an entry of the document's `components`
+/// was read into: by its `bom-ref`, else by its name and version.
+fn component_of_entry<'a>(
+    sbom: &'a NormalizedSbom,
+    entry: &JsonTreeNode,
+) -> Option<(&'a crate::model::CanonicalId, &'a Component)> {
+    if let Some(reference) = entry.field_text("bom-ref")
+        && let Some(found) = sbom
+            .components
+            .iter()
+            .find(|(_, component)| component.identifiers.format_id == reference)
+    {
+        return Some(found);
+    }
+    let name = entry.field_text("name")?;
+    let version = entry.field_text("version");
+    let mut named = sbom
+        .components
+        .iter()
+        .filter(|(_, component)| component.name == name);
+    named
+        .clone()
+        .find(|(_, component)| component.version == version)
+        .or_else(|| named.next())
+}
+
+/// The component that a reference of the document names: a `bom-ref`, or
+/// a package URL, which the reader also accepts as a reference.
+fn find_component_by_reference<'a>(
+    sbom: &'a NormalizedSbom,
+    reference: &str,
+) -> Option<(&'a crate::model::CanonicalId, &'a Component)> {
+    sbom.components
+        .iter()
+        .find(|(_, component)| component.identifiers.format_id == reference)
+        .or_else(|| {
+            sbom.components
+                .iter()
+                .find(|(_, component)| component.identifiers.purl.as_deref() == Some(reference))
+        })
+}
+
+/// A component's name with its version, as the labels show it.
+fn component_label(component: &Component) -> String {
+    component.version.as_ref().map_or_else(
+        || component.name.clone(),
+        |version| format!("{}@{version}", component.name),
+    )
+}
+
 /// Build a semantic breadcrumb from a `node_id`, replacing array indices with labels.
 /// e.g., "root.components.[5].name" → "components > lodash@4.17.21 > name"
-fn semantic_breadcrumb(node_id: &str, sbom: &NormalizedSbom) -> String {
+fn semantic_breadcrumb(
+    node_id: &str,
+    state: &crate::tui::app_states::source::SourcePanelState,
+    sbom: &NormalizedSbom,
+) -> String {
     let parts: Vec<&str> = node_id.split('.').collect();
     if parts.len() < 2 {
         return "root".to_string();
@@ -259,12 +331,15 @@ fn semantic_breadcrumb(node_id: &str, sbom: &NormalizedSbom) -> String {
     for (i, part) in parts.iter().enumerate().skip(1) {
         if part.starts_with('[') && part.ends_with(']') {
             if let Ok(idx) = part[1..part.len() - 1].parse::<usize>() {
+                // The entry of the section alone: an index further down
+                // the path belongs to some other array.
                 let label = match prev_section {
-                    "components" => sbom.components.values().nth(idx).map(|c| {
-                        c.version
-                            .as_ref()
-                            .map_or_else(|| c.name.clone(), |v| format!("{}@{}", c.name, v))
-                    }),
+                    "components" if i == 2 => state
+                        .json_tree
+                        .as_ref()
+                        .and_then(|root| root.array_entry("components", idx))
+                        .and_then(|entry| component_of_entry(sbom, entry))
+                        .map(|(_, component)| component_label(component)),
                     _ => None,
                 };
                 result.push(label.unwrap_or_else(|| part.to_string()));
@@ -308,11 +383,12 @@ pub(crate) struct SourceLink {
 /// - Expandable component objects (components.[N]) → Tree tab
 pub(crate) fn resolve_source_reference(
     item: &crate::tui::shared::source::FlatJsonItem,
+    state: &crate::tui::app_states::source::SourcePanelState,
     sbom: &NormalizedSbom,
 ) -> Option<SourceLink> {
     // --- Expandable component/vulnerability objects ---
     if item.is_expandable {
-        return resolve_expandable_object(item, sbom);
+        return resolve_expandable_object(item, state, sbom);
     }
 
     if item.value_preview.is_empty() {
@@ -346,15 +422,11 @@ pub(crate) fn resolve_source_reference(
 
     if is_ref_field || is_depends_on_entry {
         // Try to resolve the reference value to a component
-        if let Some((cid, comp)) = find_component_by_format_id(sbom, val) {
-            let label = comp
-                .version
-                .as_ref()
-                .map_or_else(|| comp.name.clone(), |v| format!("{}@{v}", comp.name));
+        if let Some((cid, comp)) = find_component_by_reference(sbom, val) {
             return Some(SourceLink {
                 tab: ViewTab::Tree,
-                entity_id: cid,
-                display_label: label,
+                entity_id: cid.value().to_string(),
+                display_label: component_label(comp),
             });
         }
     }
@@ -364,33 +436,27 @@ pub(crate) fn resolve_source_reference(
 
 /// Resolve an expandable object node (e.g., components.[3], vulnerabilities.[0]).
 ///
-/// Uses the array index from the node_id to look up the corresponding entity.
+/// The node is, or is inside, an entry of the document; the entry says
+/// which component or vulnerability it is (see [`document_entry`]).
 fn resolve_expandable_object(
     item: &crate::tui::shared::source::FlatJsonItem,
+    state: &crate::tui::app_states::source::SourcePanelState,
     sbom: &NormalizedSbom,
 ) -> Option<SourceLink> {
     let section = current_section_from_node_id(&item.node_id)?;
-    let idx = extract_array_index(&item.node_id)?;
+    let entry = document_entry(state, &item.node_id)?;
 
     match section.as_str() {
         "components" => {
-            let (cid, comp) = sbom.components.iter().nth(idx)?;
-            let label = comp
-                .version
-                .as_ref()
-                .map_or_else(|| comp.name.clone(), |v| format!("{}@{v}", comp.name));
+            let (cid, comp) = component_of_entry(sbom, entry)?;
             Some(SourceLink {
                 tab: ViewTab::Tree,
                 entity_id: cid.value().to_string(),
-                display_label: label,
+                display_label: component_label(comp),
             })
         }
         "vulnerabilities" => {
-            let vuln = sbom
-                .components
-                .values()
-                .flat_map(|c| &c.vulnerabilities)
-                .nth(idx)?;
+            let vuln = vulnerability_of_entry(sbom, entry)?;
             Some(SourceLink {
                 tab: ViewTab::Vulnerabilities,
                 entity_id: vuln.id.clone(),
@@ -401,15 +467,17 @@ fn resolve_expandable_object(
     }
 }
 
-/// Find a component by its format-specific ID (bom-ref, SPDXID).
-fn find_component_by_format_id<'a>(
+/// The vulnerability of the SBOM that an entry of the document's
+/// `vulnerabilities` was read into: by its `id`.
+fn vulnerability_of_entry<'a>(
     sbom: &'a NormalizedSbom,
-    format_id: &str,
-) -> Option<(String, &'a Component)> {
+    entry: &JsonTreeNode,
+) -> Option<&'a crate::model::VulnerabilityRef> {
+    let id = entry.field_text("id")?;
     sbom.components
-        .iter()
-        .find(|(_, c)| c.identifiers.format_id == format_id)
-        .map(|(id, c)| (id.value().to_string(), c))
+        .values()
+        .flat_map(|component| &component.vulnerabilities)
+        .find(|vulnerability| vulnerability.id == id)
 }
 
 /// Pre-compute search match counts per section.
@@ -1013,7 +1081,7 @@ fn render_context(
                 .map_or_else(|| "root".to_string(), String::clone)
         },
         |nid| {
-            let bc = semantic_breadcrumb(nid, &app.sbom);
+            let bc = semantic_breadcrumb(nid, &app.source_state, &app.sbom);
             if bc.is_empty() {
                 "root".to_string()
             } else {
@@ -1078,10 +1146,15 @@ fn render_context(
         // Fall through to component/vulnerability detail below
     }
 
+    // The entry of the document that the cursor is on or inside.
+    let entry = node_id_full
+        .as_deref()
+        .and_then(|node_id| document_entry(&app.source_state, node_id));
+
     // Component context
     if let (Some(section), Some(idx)) = (&section_name, array_idx) {
         if section == "components"
-            && let Some(comp) = app.sbom.components.values().nth(idx)
+            && let Some((_, comp)) = entry.and_then(|entry| component_of_entry(&app.sbom, entry))
         {
             let is_primary = app
                 .sbom
@@ -1227,13 +1300,8 @@ fn render_context(
         }
 
         if section == "vulnerabilities" {
-            // Try to find the vulnerability at this index
-            let vuln = app
-                .sbom
-                .components
-                .values()
-                .flat_map(|c| &c.vulnerabilities)
-                .nth(idx);
+            // The vulnerability the entry names
+            let vuln = entry.and_then(|entry| vulnerability_of_entry(&app.sbom, entry));
             if let Some(v) = vuln {
                 // CVE ID + severity
                 let severity = v.severity.as_ref().map_or("unknown", |s| match s {
@@ -1352,25 +1420,11 @@ fn render_context(
 
         // Dependency context: resolve the ref to a component and show its deps
         if section == "dependencies" {
-            // Try to resolve the dependency's ref to a component
-            let dep_ref = app.sbom.components.values().nth(idx).or_else(|| {
-                // Find by bom-ref from the dependency object's ref field
-                // The JSON dependency array items have a "ref" field with a bom-ref
-                node_id_full.as_ref().and_then(|nid| {
-                    // Get the ref value from the raw lines or flat items
-                    app.source_state
-                        .cached_flat_items
-                        .iter()
-                        .find(|i| i.node_id.starts_with(nid) && i.display_key == "ref")
-                        .and_then(|ref_item| {
-                            let val = ref_item.value_preview.trim_matches('"');
-                            app.sbom
-                                .components
-                                .values()
-                                .find(|c| c.identifiers.format_id == val)
-                        })
-                })
-            });
+            // The component that the entry's `ref` names
+            let dep_ref = entry
+                .and_then(|entry| entry.field_text("ref"))
+                .and_then(|reference| find_component_by_reference(&app.sbom, &reference))
+                .map(|(_, component)| component);
 
             if let Some(comp) = dep_ref {
                 // Show component name

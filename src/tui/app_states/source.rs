@@ -431,6 +431,24 @@ impl JsonTreeNode {
         }
     }
 
+    /// The text of a string field of this object (without its quotes).
+    pub(crate) fn field_text(&self, key: &str) -> Option<String> {
+        find_leaf_str(self.children()?, key)
+    }
+
+    /// The entry at `index` of the array that this object has under
+    /// `section`: with the document's root, an entry of `components`,
+    /// `vulnerabilities` or `dependencies` as the document lists it.
+    pub(crate) fn array_entry(&self, section: &str, index: usize) -> Option<&Self> {
+        let Self::Object { children, .. } = self else {
+            return None;
+        };
+        match children.iter().find(|child| child.key() == section)? {
+            Self::Array { children, .. } => children.get(index),
+            _ => None,
+        }
+    }
+
     /// Extract a smart preview label for an array element based on the parent array's key.
     ///
     /// Returns a human-readable summary for collapsed object nodes that are children

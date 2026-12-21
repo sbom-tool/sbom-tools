@@ -2645,6 +2645,151 @@ fn source_row_has(item: &crate::tui::shared::source::FlatJsonItem, query: &str) 
         || item.value_preview.to_lowercase().contains(query)
 }
 
+/// The map of the Source tab describes the entry the cursor is on, and
+/// Enter goes to it. Both took the number of the entry in its array of the
+/// document as a position in the parsed SBOM, whose first component is the
+/// main one from the metadata: on a document that names its main component
+/// every component was described as the one before it, and Enter opened
+/// the wrong one. A vulnerability was taken by position among the
+/// vulnerabilities of the components in their order, and a dependency as a
+/// component of that position.
+#[test]
+fn the_source_map_describes_the_entry_under_the_cursor() {
+    /// The map panel of a drawn frame: each line from the panel's left edge.
+    fn map_panel(text: &str) -> String {
+        let column = text
+            .lines()
+            .find_map(|line| line.find("┌ SBOM Map").map(|at| line[..at].chars().count()))
+            .expect("the map panel is drawn");
+        text.lines()
+            .map(|line| line.chars().skip(column).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    /// Put the cursor on a node of the open tree and draw.
+    fn select(app: &mut ViewApp, node_id: &str) -> String {
+        app.source_state.expand_all();
+        app.source_state.ensure_flat_cache();
+        let row = app
+            .source_state
+            .cached_flat_items
+            .iter()
+            .position(|item| item.node_id == node_id)
+            .unwrap_or_else(|| panic!("{node_id} is a row of the tree"));
+        app.source_state.select_row(row);
+        render_to_text(220, 40, |frame| render(frame, app))
+    }
+    fn text<'a>(entry: &'a serde_json::Value, field: &str) -> &'a str {
+        entry[field]
+            .as_str()
+            .unwrap_or_else(|| panic!("{field} in {entry}"))
+    }
+
+    let document: serde_json::Value =
+        serde_json::from_str(crate::tui::test_support::DEMO_NEW).expect("the demo is JSON");
+    assert!(
+        document["metadata"]["component"].is_object(),
+        "the demo names its main component"
+    );
+    let components = document["components"].as_array().expect("components");
+    assert!(components.len() >= 3);
+
+    for (index, component) in components.iter().enumerate() {
+        let label = format!("{}@{}", text(component, "name"), text(component, "version"));
+        let mut app = demo_view_app(ViewTab::Source);
+        let node_id = format!("root.components.[{index}]");
+        let map = map_panel(&select(&mut app, &node_id));
+        assert!(
+            map.contains(&format!("components > {label}")),
+            "the path of {node_id} names {label}:\n{map}"
+        );
+        assert!(
+            map.contains(&format!(" {label} (")),
+            "the map describes {label} at {node_id}:\n{map}"
+        );
+
+        // A field of the entry is the same entry.
+        let map = map_panel(&select(&mut app, &format!("{node_id}.name")));
+        assert!(
+            map.contains(&format!(" {label} (")),
+            "{node_id}.name:\n{map}"
+        );
+
+        // A number further down the path is not a component's: the first
+        // license of this component was labelled as the first component.
+        let map = map_panel(&select(&mut app, &format!("{node_id}.licenses.[0]")));
+        assert!(
+            map.contains(&format!("components > {label} > licenses > [0]")),
+            "{node_id}.licenses.[0]:\n{map}"
+        );
+
+        // The text view describes the same entry on the same line.
+        select(&mut app, &format!("{node_id}.name"));
+        handle_key_event(&mut app, key(KeyCode::Char('v')));
+        let map = map_panel(&render_to_text(220, 40, |frame| render(frame, &mut app)));
+        assert!(
+            map.contains(&format!(" {label} (")),
+            "{node_id}.name in the text view:\n{map}"
+        );
+        handle_key_event(&mut app, key(KeyCode::Char('v')));
+
+        // Enter on the entry goes to that component.
+        select(&mut app, &node_id);
+        handle_key_event(&mut app, key(KeyCode::Enter));
+        assert_eq!(app.active_tab, ViewTab::Tree, "{node_id}");
+        let crumb = app.navigation_ctx.breadcrumbs.last().expect("a way back");
+        assert_eq!(crumb.label, label, "{node_id}");
+        let selected = app.selected_component.as_deref().expect("a component");
+        let opened = app
+            .sbom
+            .components
+            .iter()
+            .find(|(id, _)| id.value() == selected)
+            .map(|(_, component)| component.name.as_str());
+        assert_eq!(opened, Some(text(component, "name")), "{node_id}");
+    }
+
+    let vulnerabilities = document["vulnerabilities"]
+        .as_array()
+        .expect("vulnerabilities");
+    assert!(vulnerabilities.len() >= 2);
+    for (index, vulnerability) in vulnerabilities.iter().enumerate() {
+        let id = text(vulnerability, "id");
+        let mut app = demo_view_app(ViewTab::Source);
+        let node_id = format!("root.vulnerabilities.[{index}]");
+        let map = map_panel(&select(&mut app, &node_id));
+        assert!(
+            map.contains(&format!(" {id} (")),
+            "{node_id} is {id}:\n{map}"
+        );
+
+        handle_key_event(&mut app, key(KeyCode::Enter));
+        assert_eq!(app.active_tab, ViewTab::Vulnerabilities, "{node_id}");
+        let crumb = app.navigation_ctx.breadcrumbs.last().expect("a way back");
+        assert_eq!(crumb.label, id, "{node_id}");
+    }
+
+    // A dependency is described by the component its `ref` names, here by
+    // package URL.
+    let dependencies = document["dependencies"].as_array().expect("dependencies");
+    assert!(dependencies.len() >= 3);
+    for (index, dependency) in dependencies.iter().enumerate() {
+        let reference = text(dependency, "ref");
+        let component = components
+            .iter()
+            .find(|component| component["purl"].as_str() == Some(reference))
+            .unwrap_or_else(|| panic!("{reference} is a component of the demo"));
+        let label = format!("{}@{}", text(component, "name"), text(component, "version"));
+        let mut app = demo_view_app(ViewTab::Source);
+        let node_id = format!("root.dependencies.[{index}]");
+        let map = map_panel(&select(&mut app, &node_id));
+        assert!(
+            map.contains(&format!(" {label}")),
+            "{node_id} ({reference}) is {label}:\n{map}"
+        );
+    }
+}
+
 /// The row a search goes to is drawn. The search bar is drawn in the last
 /// row of the panel, and the list used all of the panel's rows: a match
 /// that the list had to scroll down to was put in the last row, under the

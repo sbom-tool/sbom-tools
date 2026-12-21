@@ -28,7 +28,7 @@ fn source_enter_action(app: &ViewApp) -> Option<SourceEnterAction> {
                 .cached_flat_items
                 .get(app.source_state.selected)?;
             // Try cross-tab link first (works for both leaf refs AND expandable components)
-            if let Some(link) = resolve_source_reference(item, &app.sbom) {
+            if let Some(link) = resolve_source_reference(item, &app.source_state, &app.sbom) {
                 // For expandable items that resolve (component/vuln objects), navigate
                 // For leaf refs, navigate
                 return Some(SourceEnterAction::Link(link));
@@ -52,7 +52,8 @@ fn source_enter_action(app: &ViewApp) -> Option<SourceEnterAction> {
                 .cached_flat_items
                 .iter()
                 .find(|i| i.node_id == *node_id)?;
-            resolve_source_reference(item, &app.sbom).map(SourceEnterAction::Link)
+            resolve_source_reference(item, &app.source_state, &app.sbom)
+                .map(SourceEnterAction::Link)
         }
     }
 }
