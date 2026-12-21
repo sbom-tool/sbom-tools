@@ -32,19 +32,26 @@ impl OutputTarget {
 
 /// Auto-detect the output format based on TTY and output target
 ///
-/// Returns TUI for interactive terminals (stdout to TTY),
-/// otherwise returns Summary for non-interactive contexts.
+/// Returns TUI when the report goes to a terminal and the keys come from one,
+/// otherwise Summary. With an SBOM piped in on standard input
+/// (`syft … | sbom-tools diff base.json -`) the screen is a terminal and the
+/// keyboard is not: the TUI refuses to start there, so the summary is what
+/// the run shows.
 #[must_use]
 pub fn auto_detect_format(format: ReportFormat, target: &OutputTarget) -> ReportFormat {
     match format {
-        ReportFormat::Auto => {
-            if target.is_terminal() {
-                ReportFormat::Tui
-            } else {
-                ReportFormat::Summary
-            }
-        }
+        ReportFormat::Auto => auto_format(target.is_terminal(), std::io::stdin().is_terminal()),
         other => other,
+    }
+}
+
+/// What `auto` stands for: the TUI needs a terminal for its screen and for
+/// its keys, and without both the run prints the summary.
+const fn auto_format(output_is_terminal: bool, input_is_terminal: bool) -> ReportFormat {
+    if output_is_terminal && input_is_terminal {
+        ReportFormat::Tui
+    } else {
+        ReportFormat::Summary
     }
 }
 
@@ -247,6 +254,17 @@ mod tests {
             auto_detect_format(ReportFormat::Sarif, &target),
             ReportFormat::Sarif
         );
+    }
+
+    /// `syft … | sbom-tools diff base.json -` in a terminal: the report goes
+    /// to a terminal and the keys cannot come from one. `auto` chose the TUI
+    /// by the output alone, and the TUI then refused to start (exit 3).
+    #[test]
+    fn auto_is_the_tui_only_with_a_terminal_for_the_screen_and_for_the_keys() {
+        assert_eq!(auto_format(true, true), ReportFormat::Tui);
+        assert_eq!(auto_format(true, false), ReportFormat::Summary);
+        assert_eq!(auto_format(false, true), ReportFormat::Summary);
+        assert_eq!(auto_format(false, false), ReportFormat::Summary);
     }
 
     #[test]
