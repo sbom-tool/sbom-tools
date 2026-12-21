@@ -2499,3 +2499,51 @@ fn the_source_tree_keeps_its_cursor_row_on_screen() {
     }
     assert!(scrolled, "the test needs a list longer than the panel");
 }
+
+/// The text view of the Source tab shows every line it draws whole,
+/// whichever line is selected. The guide of the selected scope was drawn at
+/// the scope's own indent on every line at least as deep, in and out of the
+/// scope: on a line exactly as deep, that column holds the first character
+/// of the text, so `"bomFormat"` was shown as `┆bomFormat"`.
+#[test]
+fn the_text_view_shows_each_line_whole_whichever_line_is_selected() {
+    let mut app = demo_view_app(ViewTab::Source);
+    handle_key_event(&mut app, key(KeyCode::Char('v')));
+    assert!(
+        app.source_state.show_indent_guides,
+        "guides are on by default"
+    );
+
+    for selected in 0..60 {
+        let text = render_to_text(120, 40, |frame| render(frame, &mut app));
+        assert_eq!(app.source_state.selected, selected);
+        let mut checked = 0;
+        for row in text.lines() {
+            // A row of the list: "│", a fold marker or a space, the line
+            // number, " │ ", the text.
+            let Some((gutter, shown)) = row.strip_prefix('│').and_then(|r| r.split_once(" │ "))
+            else {
+                continue;
+            };
+            let Ok(number) = gutter
+                .trim_start_matches(['▼', '▶', ' '])
+                .trim()
+                .parse::<usize>()
+            else {
+                continue;
+            };
+            let line = app.source_state.raw_lines[number - 1].trim();
+            assert!(
+                shown.contains(line),
+                "line {number} with line {} selected: {line:?} is drawn as {shown:?}",
+                selected + 1
+            );
+            checked += 1;
+        }
+        assert!(
+            checked > 20,
+            "{checked} lines were read from the frame:\n{text}"
+        );
+        handle_key_event(&mut app, key(KeyCode::Down));
+    }
+}

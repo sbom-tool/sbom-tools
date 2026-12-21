@@ -1148,18 +1148,27 @@ fn render_source_raw(
                 }
 
                 // Active scope indent guide: single guide at the enclosing
-                // scope level, skipping structural-only lines for cleanliness
+                // scope level, skipping structural-only lines for cleanliness.
+                // It runs from the line after the one that opens the scope
+                // to the line before the one that closes it: there the
+                // guide's column is indentation. On a line as deep as the
+                // opening line (that line itself, and its siblings outside
+                // the scope) the column holds the first character of the
+                // text, which the guide would replace.
                 if state.show_indent_guides
                     && has_json_tree
                     && state.h_scroll_offset == 0
                     && !is_structural
                     && let Some(scope_level) = scope_indent_level
+                    && let Some((scope_start, scope_end)) = enclosing_scope
+                    && abs_idx > scope_start
+                    && abs_idx < scope_end
                 {
                     let leading_spaces = line.len() - line.trim_start().len();
                     let indent_size = 2; // serde_json pretty-print indent
                     let line_depth = leading_spaces / indent_size;
-                    // Render on lines at or deeper than the scope content
-                    if line_depth >= scope_level {
+                    // Only where the column is indentation
+                    if line_depth > scope_level {
                         let guide_offset = (scope_level * indent_size) as u16;
                         let gx = content_x + guide_offset;
                         if gx < remaining
