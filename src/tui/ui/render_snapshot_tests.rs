@@ -981,6 +981,148 @@ mod diff_alignment {
         }
     }
 
+    /// The detail panel of the Components tab shows the first sixteen
+    /// characters of a hash. It cut the value by bytes, so a value that is
+    /// not hex brought the TUI down when the component was selected.
+    #[test]
+    fn the_components_tab_shows_a_hash_value_that_is_not_ascii() {
+        pin_theme();
+        let value = format!("a{}", "é".repeat(20));
+        let document = |with_lib: bool| {
+            let lib = if with_lib {
+                format!(
+                    r#",{{"type": "library", "bom-ref": "lib", "name": "lib", "version": "2.0.0",
+                        "purl": "pkg:npm/lib@2.0.0",
+                        "hashes": [{{"alg": "SHA-256", "content": "{value}"}}]}}"#
+                )
+            } else {
+                String::new()
+            };
+            format!(
+                r#"{{"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
+                    "components": [
+                      {{"type": "library", "bom-ref": "app", "name": "app", "version": "1.0.0",
+                        "purl": "pkg:npm/app@1.0.0"}}{lib}]}}"#
+            )
+        };
+        let (old_src, new_src) = (document(false), document(true));
+        let old = crate::parsers::parse_sbom_str(&old_src).expect("the old document parses");
+        let new = crate::parsers::parse_sbom_str(&new_src).expect("the new document parses");
+        let result = crate::diff::DiffEngine::new()
+            .diff(&old, &new)
+            .expect("the diff succeeds");
+        assert_eq!(result.components.added.len(), 1, "lib is added");
+
+        let mut app = App::new_diff(result, old, new, &old_src, &new_src);
+        app.active_tab = TabKind::Components;
+        let text = render_tab_text(&mut app, 160, 40);
+        let shown = format!("a{}...", "é".repeat(15));
+        assert!(text.contains(&shown), "wanted {shown} in:\n{text}");
+    }
+
+    /// A license name is free text. The diff's Licenses tab looks for the
+    /// operators of an expression in every license it lists, and went down
+    /// on a name with a character of more than one byte.
+    #[test]
+    fn the_licenses_tab_lists_a_license_name_that_is_not_ascii() {
+        use super::{handle_key_event, key};
+        use crossterm::event::KeyCode;
+
+        pin_theme();
+        let document = |license: &str| {
+            format!(
+                r#"{{"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
+                    "components": [
+                      {{"type": "library", "bom-ref": "lib", "name": "lib", "version": "1.0.0",
+                        "purl": "pkg:npm/lib@1.0.0",
+                        "licenses": [{{"license": {{"name": "{license}"}}}}]}}]}}"#
+            )
+        };
+        let old_src = document("MIT");
+        let new_src = document("Copyright © 2020 Example Corp");
+        let old = crate::parsers::parse_sbom_str(&old_src).expect("the old document parses");
+        let new = crate::parsers::parse_sbom_str(&new_src).expect("the new document parses");
+        let result = crate::diff::DiffEngine::new()
+            .diff(&old, &new)
+            .expect("the diff succeeds");
+
+        let mut app = App::new_diff(result, old, new, &old_src, &new_src);
+        app.active_tab = TabKind::Licenses;
+        let text = render_tab_text(&mut app, 160, 40);
+        assert!(text.contains("Copyright © 2020 Example Corp"), "{text}");
+        for code in [KeyCode::Down, KeyCode::Tab, KeyCode::Down, KeyCode::Up] {
+            handle_key_event(&mut app, key(code));
+            render_tab_text(&mut app, 160, 40);
+        }
+    }
+
+    /// Every tab of the diff draws two documents whose text is not ASCII,
+    /// at every size and while the selection moves.
+    #[test]
+    fn every_tab_draws_a_diff_whose_text_is_not_ascii() {
+        use super::{handle_key_event, key};
+        use crate::tui::test_support::{DEMO_NEW, DEMO_OLD, with_text_that_is_not_ascii};
+        use crossterm::event::KeyCode;
+
+        pin_theme();
+        let tabs = [
+            TabKind::Summary,
+            TabKind::Components,
+            TabKind::Dependencies,
+            TabKind::Licenses,
+            TabKind::Vulnerabilities,
+            TabKind::Quality,
+            TabKind::Compliance,
+            TabKind::SideBySide,
+            TabKind::GraphChanges,
+            TabKind::Source,
+        ];
+        let moves = [
+            KeyCode::Down,
+            KeyCode::Down,
+            KeyCode::Enter,
+            KeyCode::Right,
+            KeyCode::Down,
+            KeyCode::Tab,
+            KeyCode::Down,
+            KeyCode::PageDown,
+            KeyCode::End,
+            KeyCode::Up,
+            KeyCode::Left,
+            KeyCode::Home,
+            // A search for text that is not ASCII, and a correction of it.
+            KeyCode::Char('/'),
+            KeyCode::Char('é'),
+            KeyCode::Char('í'),
+            KeyCode::Backspace,
+            KeyCode::Enter,
+            KeyCode::Down,
+            KeyCode::Esc,
+        ];
+        for free_text_only in [true, false] {
+            let old_src = with_text_that_is_not_ascii(DEMO_OLD, free_text_only);
+            let new_src = with_text_that_is_not_ascii(DEMO_NEW, free_text_only);
+            for tab in tabs {
+                let old = crate::parsers::parse_sbom_str(&old_src).expect("the old one parses");
+                let new = crate::parsers::parse_sbom_str(&new_src).expect("the new one parses");
+                let result = crate::diff::DiffEngine::new()
+                    .diff(&old, &new)
+                    .expect("the diff succeeds");
+                let mut app = App::new_diff(result, old, new, &old_src, &new_src);
+                app.active_tab = tab;
+                for (w, h) in [(40, 12), (80, 24), (120, 40), (200, 60)] {
+                    let text = render_tab_text(&mut app, w, h);
+                    assert!(!text.is_empty(), "{tab:?} at {w}x{h}");
+                }
+                for code in moves {
+                    handle_key_event(&mut app, key(code));
+                    render_tab_text(&mut app, 120, 40);
+                    render_tab_text(&mut app, 40, 12);
+                }
+            }
+        }
+    }
+
     /// A pairing whose name changed is a rename in the reports; the
     /// Components tab called it "modified" and showed the new name alone.
     #[test]

@@ -55,6 +55,89 @@ pub struct ComponentIndex {
     entries: HashMap<Arc<CanonicalId>, NormalizedEntry>,
     /// All component IDs (for fallback)
     all_ids: Vec<Arc<CanonicalId>>,
+    /// Ecosystem -> what the ranking of [`Self::find_candidates`] reads of
+    /// the components in it.
+    ranked_by_ecosystem: HashMap<String, RankBucket>,
+    /// The number each trigram of the index goes by in a [`RankBucket`].
+    trigram_numbers: HashMap<String, u32>,
+}
+
+/// The components of one ecosystem as the same-ecosystem ranking reads
+/// them. The ranking orders the components whose names are of a similar
+/// length by how many of their trigrams the source has, for every source
+/// that found no exact match: a diff of two SBOMs with little in common
+/// ranks every component of one against every component of the other.
+///
+/// So the bucket is laid out for that question. The components lie by name
+/// length, which makes "of a similar length" a range of places. Each
+/// trigram lists the places that have it, so a source counts its overlap
+/// with the components that share a trigram with it and never looks at the
+/// others. Ties are broken by a number, not by comparing two ids.
+#[derive(Default)]
+struct RankBucket {
+    /// The components, by the length of their names.
+    entries: Vec<RankEntry>,
+    /// Trigram number -> where its places are in `posting_places`.
+    postings: HashMap<u32, std::ops::Range<usize>>,
+    /// For each trigram, the places in `entries` of the components whose
+    /// names have it, in order. A name that has the trigram twice is there
+    /// twice, as the trigram is twice in [`NormalizedEntry::trigrams`].
+    posting_places: Vec<u32>,
+}
+
+/// A component on its way into a [`RankBucket`]: its id, the length of its
+/// name and its trigrams by number.
+type RankComponent = (Arc<CanonicalId>, usize, Vec<u32>);
+
+struct RankEntry {
+    id: Arc<CanonicalId>,
+    name_length: usize,
+    /// The component's place among the bucket's ids in order: the ranking
+    /// breaks a tie by id, and compares this instead of the two strings.
+    id_rank: u32,
+}
+
+impl RankBucket {
+    /// Sort the components by name length, number them by id, and list the
+    /// places of each trigram.
+    fn build(components: &[RankComponent]) -> Self {
+        let mut by_id: Vec<usize> = (0..components.len()).collect();
+        by_id.sort_by(|&a, &b| components[a].0.value().cmp(components[b].0.value()));
+        let mut id_ranks = vec![0u32; components.len()];
+        for (rank, &at) in by_id.iter().enumerate() {
+            id_ranks[at] = rank as u32;
+        }
+
+        let mut order: Vec<usize> = (0..components.len()).collect();
+        order.sort_by_key(|&at| components[at].1);
+
+        let mut entries = Vec::with_capacity(components.len());
+        let mut places_of: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (place, &at) in order.iter().enumerate() {
+            let (id, name_length, trigrams) = &components[at];
+            for trigram in trigrams {
+                places_of.entry(*trigram).or_default().push(place as u32);
+            }
+            entries.push(RankEntry {
+                id: Arc::clone(id),
+                name_length: *name_length,
+                id_rank: id_ranks[at],
+            });
+        }
+
+        let mut postings = HashMap::with_capacity(places_of.len());
+        let mut posting_places = Vec::new();
+        for (trigram, places) in places_of {
+            let start = posting_places.len();
+            posting_places.extend(places);
+            postings.insert(trigram, start..posting_places.len());
+        }
+        Self {
+            entries,
+            postings,
+            posting_places,
+        }
+    }
 }
 
 impl ComponentIndex {
@@ -70,6 +153,8 @@ impl ComponentIndex {
         let mut by_qualified_name: HashMap<String, Vec<Arc<CanonicalId>>> = HashMap::new();
         let mut entries: HashMap<Arc<CanonicalId>, NormalizedEntry> = HashMap::new();
         let mut all_ids: Vec<Arc<CanonicalId>> = Vec::new();
+        let mut rank_components: HashMap<String, Vec<RankComponent>> = HashMap::new();
+        let mut trigram_numbers: HashMap<String, u32> = HashMap::new();
 
         for (id, comp) in &sbom.components {
             let entry = Self::normalize_component(comp);
@@ -82,6 +167,20 @@ impl ComponentIndex {
                     .entry(eco.clone())
                     .or_default()
                     .push(Arc::clone(&arc_id));
+
+                let trigrams: Vec<u32> = entry
+                    .trigrams
+                    .iter()
+                    .map(|trigram| {
+                        let next = trigram_numbers.len() as u32;
+                        *trigram_numbers.entry(trigram.clone()).or_insert(next)
+                    })
+                    .collect();
+                rank_components.entry(eco.clone()).or_default().push((
+                    Arc::clone(&arc_id),
+                    entry.name_length,
+                    trigrams,
+                ));
             }
 
             // Index by name prefix
@@ -118,6 +217,11 @@ impl ComponentIndex {
             by_qualified_name,
             entries,
             all_ids,
+            ranked_by_ecosystem: rank_components
+                .into_iter()
+                .map(|(ecosystem, components)| (ecosystem, RankBucket::build(&components)))
+                .collect(),
+            trigram_numbers,
         }
     }
 
@@ -319,10 +423,6 @@ impl ComponentIndex {
         let mut candidates: Vec<Arc<CanonicalId>> = Vec::new();
         let mut seen: HashSet<Arc<CanonicalId>> = HashSet::new();
 
-        // Pre-compute the source trigram set once for ranking within buckets.
-        let source_trigrams: HashSet<&str> =
-            source_entry.trigrams.iter().map(String::as_str).collect();
-
         // Priority 0: the components that go by one of the source's
         // qualified names. No length filter: the two spellings of one
         // package differ by the length of the namespace.
@@ -341,45 +441,96 @@ impl ComponentIndex {
         // ecosystem bucket is larger than max_candidates (insertion order would
         // otherwise cut the real match purely by where it landed in the SBOM).
         if let Some(ref eco) = source_entry.ecosystem
-            && let Some(ids) = self.by_ecosystem.get(eco)
+            && let Some(bucket) = self.ranked_by_ecosystem.get(eco)
         {
-            let mut ranked: Vec<(usize, &Arc<CanonicalId>)> = Vec::new();
-            for id in ids {
-                if id.as_ref() != source_id
-                    && !seen.contains(id)
-                    && let Some(entry) = self.entries.get(id.as_ref())
-                {
-                    let len_diff = (source_entry.name_length as i32 - entry.name_length as i32)
-                        .unsigned_abs() as usize;
-                    if len_diff <= max_length_diff {
-                        let overlap = entry
-                            .trigrams
-                            .iter()
-                            .filter(|t| source_trigrams.contains(t.as_str()))
-                            .count();
-                        ranked.push((overlap, id));
+            // The source's trigrams by number, each once. One the index has
+            // never seen overlaps with nothing.
+            let mut source_trigrams: Vec<u32> = source_entry
+                .trigrams
+                .iter()
+                .filter_map(|trigram| self.trigram_numbers.get(trigram).copied())
+                .collect();
+            source_trigrams.sort_unstable();
+            source_trigrams.dedup();
+
+            // The components whose names are of a similar length lie
+            // together.
+            let shortest = source_entry.name_length.saturating_sub(max_length_diff);
+            let longest = source_entry.name_length.saturating_add(max_length_diff);
+            let first = bucket
+                .entries
+                .partition_point(|entry| entry.name_length < shortest);
+            let last = first
+                + bucket.entries[first..].partition_point(|entry| entry.name_length <= longest);
+
+            // How many of each one's trigrams the source has, counted from
+            // the source's side: only a component that shares a trigram
+            // with the source is touched.
+            let mut overlaps = vec![0u32; last - first];
+            let mut sharing: Vec<u32> = Vec::new();
+            for trigram in &source_trigrams {
+                let Some(places) = bucket.postings.get(trigram) else {
+                    continue;
+                };
+                for &place in &bucket.posting_places[places.clone()] {
+                    if (first..last).contains(&(place as usize)) {
+                        let overlap = &mut overlaps[place as usize - first];
+                        if *overlap == 0 {
+                            sharing.push(place);
+                        }
+                        *overlap += 1;
                     }
                 }
             }
-            // Higher overlap first; ties broken by ID for deterministic output.
-            // Only the top max_candidates survive the final truncate, so
-            // select-then-sort just that prefix instead of sorting (and
-            // Arc-cloning) the entire ecosystem bucket — for mono-ecosystem
-            // SBOMs the bucket is the whole component set and the full sort
-            // made candidate generation O(n² log n) per diff.
-            let rank_order = |a: &(usize, &Arc<CanonicalId>), b: &(usize, &Arc<CanonicalId>)| {
-                b.0.cmp(&a.0).then_with(|| a.1.value().cmp(b.1.value()))
+
+            // Higher overlap first; ties broken by ID for deterministic
+            // output. A key is the overlap, the id's rank and the place: it
+            // orders as `(overlap descending, id)` does.
+            let key = |place: u32| {
+                (
+                    std::cmp::Reverse(overlaps[place as usize - first]),
+                    bucket.entries[place as usize].id_rank,
+                    place,
+                )
             };
-            let keep = max_candidates.min(ranked.len());
+            let mut ranked: Vec<(std::cmp::Reverse<u32>, u32, u32)> =
+                sharing.iter().map(|&place| key(place)).collect();
+
+            // The source itself and the candidates already found are not
+            // candidates. They are few, so they are taken out of the top of
+            // the ranking, which is read that much further, and no id is
+            // compared for the rest of the bucket.
+            let wanted = max_candidates.saturating_add(seen.len() + 1);
+            if ranked.len() < wanted {
+                // Too few share a trigram with the source: the others of a
+                // similar length follow them, in the order of their ids.
+                ranked.extend(
+                    (first..last)
+                        .filter(|place| overlaps[place - first] == 0)
+                        .map(|place| key(place as u32)),
+                );
+            }
+
+            // Only the top of the ranking survives the final truncate, so
+            // select-then-sort just that prefix instead of sorting the
+            // whole of it.
+            let keep = wanted.min(ranked.len());
             if keep > 0 {
                 if keep < ranked.len() {
-                    ranked.select_nth_unstable_by(keep - 1, rank_order);
+                    ranked.select_nth_unstable(keep - 1);
                     ranked.truncate(keep);
                 }
-                ranked.sort_by(rank_order);
-                for (_, id) in ranked {
-                    candidates.push(Arc::clone(id));
-                    seen.insert(Arc::clone(id));
+                ranked.sort_unstable();
+                let mut taken = 0;
+                for (_, _, place) in ranked {
+                    if taken == max_candidates {
+                        break;
+                    }
+                    let id = &bucket.entries[place as usize].id;
+                    if id.as_ref() != source_id && seen.insert(Arc::clone(id)) {
+                        candidates.push(Arc::clone(id));
+                        taken += 1;
+                    }
                 }
             }
         }
@@ -409,13 +560,17 @@ impl ComponentIndex {
 
         // Priority 3: Similar prefixes (1-char difference in prefix)
         // Iterated in sorted prefix order so truncation is deterministic
-        if candidates.len() < max_candidates && source_entry.prefix.len() >= 2 {
-            let prefix_2 = &source_entry.prefix[..2.min(source_entry.prefix.len())];
+        //
+        // The first two characters, not the first two bytes: a prefix is up
+        // to three characters, and a cut at the second byte is inside a
+        // letter of more than one ("möbius", "日本語").
+        let prefix_2: String = source_entry.prefix.chars().take(2).collect();
+        if candidates.len() < max_candidates && prefix_2.chars().count() == 2 {
             let mut similar_prefixes: Vec<_> = self
                 .by_prefix
                 .iter()
                 .filter(|(prefix, _)| {
-                    prefix.starts_with(prefix_2) && *prefix != &source_entry.prefix
+                    prefix.starts_with(prefix_2.as_str()) && *prefix != &source_entry.prefix
                 })
                 .collect();
             similar_prefixes.sort_by(|a, b| a.0.cmp(b.0));
@@ -980,6 +1135,183 @@ mod tests {
             .and_then(ComponentIndex::extract_ecosystem)
             .map(|eco_str| Ecosystem::from_purl_type(&eco_str));
         comp
+    }
+
+    /// The same-ecosystem ranking as it is defined: every component of the
+    /// source's ecosystem within the length difference that is not a
+    /// candidate already, by the number of its trigrams the source has,
+    /// then by id.
+    fn ranked_plainly(
+        index: &ComponentIndex,
+        source_id: &CanonicalId,
+        source: &NormalizedEntry,
+        already_found: &HashSet<CanonicalId>,
+        max_candidates: usize,
+        max_length_diff: usize,
+    ) -> Vec<CanonicalId> {
+        let source_trigrams: HashSet<&str> = source.trigrams.iter().map(String::as_str).collect();
+        let ecosystem = source.ecosystem.as_ref().expect("an ecosystem");
+        let mut ranked: Vec<(usize, &CanonicalId)> = index
+            .by_ecosystem
+            .get(ecosystem)
+            .into_iter()
+            .flatten()
+            .filter(|id| id.as_ref() != source_id && !already_found.contains(id.as_ref()))
+            .filter_map(|id| {
+                let entry = &index.entries[id];
+                (source.name_length.abs_diff(entry.name_length) <= max_length_diff).then(|| {
+                    let overlap = entry
+                        .trigrams
+                        .iter()
+                        .filter(|trigram| source_trigrams.contains(trigram.as_str()))
+                        .count();
+                    (overlap, id.as_ref())
+                })
+            })
+            .collect();
+        ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.value().cmp(b.1.value())));
+        ranked.truncate(max_candidates);
+        ranked.into_iter().map(|(_, id)| id.clone()).collect()
+    }
+
+    /// Names over a small alphabet, so that trigrams repeat within a name
+    /// ("aaab-aaa") and between names; some short, some not ASCII.
+    fn generated_sbom(seed: u64, count: usize, tag: &str) -> NormalizedSbom {
+        let mut state = seed;
+        let mut next = |bound: usize| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((state >> 33) as usize) % bound
+        };
+        let alphabet = ['a', 'b', 'c', '-', 'x', 'ñ'];
+        let mut sbom = NormalizedSbom::new(DocumentMetadata::default());
+        for number in 0..count {
+            let length = 1 + next(14);
+            let name: String = (0..length)
+                .map(|_| alphabet[next(alphabet.len())])
+                .collect();
+            let ecosystem = ["npm", "pypi"][next(2)];
+            let mut component = Component::new(name.clone(), format!("{tag}-{number}"));
+            component.version = Some("1.0.0".to_string());
+            component.identifiers.purl = Some(format!("pkg:{ecosystem}/{name}@1.0.0"));
+            component.ecosystem = Some(Ecosystem::from_purl_type(ecosystem));
+            sbom.add_component(component);
+        }
+        sbom
+    }
+
+    /// The ranking reads trigrams as sorted numbers. It gives the candidates
+    /// the plain computation gives, in the same order: for a source of the
+    /// index and for one of another SBOM (whose trigrams the index may not
+    /// know), whether the ranking is cut short or not.
+    #[test]
+    fn the_ecosystem_ranking_is_the_plain_ranking() {
+        let indexed = generated_sbom(7, 400, "new");
+        let other = generated_sbom(99, 120, "old");
+        let index = ComponentIndex::build(&indexed);
+
+        let mut compared = 0;
+        for (sbom, own) in [(&indexed, true), (&other, false)] {
+            for (id, component) in &sbom.components {
+                let entry = if own {
+                    index.get_entry(id).expect("indexed").clone()
+                } else {
+                    ComponentIndex::normalize_component(component)
+                };
+                assert!(entry.qualified_names.is_empty(), "no namespace in play");
+                for (max_candidates, max_length_diff) in [(5, 2), (25, 4), (1000, 3)] {
+                    let expected = ranked_plainly(
+                        &index,
+                        id,
+                        &entry,
+                        &HashSet::new(),
+                        max_candidates,
+                        max_length_diff,
+                    );
+                    let found = index.find_candidates(id, &entry, max_candidates, max_length_diff);
+                    // The ranked candidates come first; the lookups by
+                    // prefix and by trigram fill what room is left.
+                    assert_eq!(
+                        found[..expected.len().min(found.len())],
+                        expected[..],
+                        "{} ({max_candidates} candidates, length difference {max_length_diff})",
+                        component.name
+                    );
+                    compared += expected.len();
+                }
+            }
+        }
+        assert!(compared > 10_000, "the ranking was exercised: {compared}");
+    }
+
+    /// A component found by its qualified name is a candidate before the
+    /// ranking and is not ranked again: the ranking gives the next best in
+    /// its place.
+    #[test]
+    fn the_ecosystem_ranking_leaves_out_the_candidates_already_found() {
+        let mut indexed = NormalizedSbom::new(DocumentMetadata::default());
+        for number in 0..60 {
+            let name = format!("widget-{number:02}");
+            let mut component = Component::new(name.clone(), format!("new-{number}"));
+            component.version = Some("1.0.0".to_string());
+            component.group = Some("org.acme".to_string());
+            component.identifiers.purl = Some(format!("pkg:maven/org.acme/{name}@1.0.0"));
+            component.ecosystem = Some(Ecosystem::from_purl_type("maven"));
+            indexed.add_component(component);
+        }
+        let index = ComponentIndex::build(&indexed);
+
+        let mut compared = 0;
+        for number in 0..60 {
+            // The other spelling of one package: the group in the name.
+            let mut source = Component::new(
+                format!("org.acme:widget-{number:02}"),
+                format!("old-{number}"),
+            );
+            source.version = Some("1.0.0".to_string());
+            source.ecosystem = Some(Ecosystem::from_purl_type("maven"));
+            let source_id = source.canonical_id.clone();
+            let entry = ComponentIndex::normalize_component(&source);
+            assert!(!entry.qualified_names.is_empty());
+
+            let by_name: HashSet<CanonicalId> = index
+                .entries
+                .iter()
+                .filter(|(_, other)| {
+                    other
+                        .qualified_names
+                        .iter()
+                        .any(|name| entry.qualified_names.contains(name))
+                })
+                .map(|(id, _)| id.as_ref().clone())
+                .collect();
+            assert_eq!(by_name.len(), 1, "the package under its other spelling");
+
+            for (max_candidates, max_length_diff) in [(3, 30), (10, 30), (1000, 30)] {
+                let found =
+                    index.find_candidates(&source_id, &entry, max_candidates, max_length_diff);
+                let unique: HashSet<&CanonicalId> = found.iter().collect();
+                assert_eq!(unique.len(), found.len(), "no candidate twice");
+                assert!(by_name.contains(&found[0]), "found by name first");
+
+                let expected = ranked_plainly(
+                    &index,
+                    &source_id,
+                    &entry,
+                    &by_name,
+                    max_candidates,
+                    max_length_diff,
+                );
+                // The limit is on the candidates in all, so the last of
+                // the ranking gives way to the one found by name.
+                let ranked = &found[1..];
+                assert!(ranked.len() >= expected.len().saturating_sub(1));
+                assert_eq!(ranked[..], expected[..ranked.len()]);
+                compared += ranked.len();
+            }
+        }
+        assert!(compared > 1_000, "the ranking was exercised: {compared}");
     }
 
     #[test]

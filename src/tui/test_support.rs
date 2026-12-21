@@ -167,3 +167,88 @@ pub(crate) fn demo_matrix() -> crate::diff::MatrixResult {
         .matrix(&sboms, Some(0.5))
         .expect("matrix must succeed")
 }
+
+/// Keys whose values hold free text: a name, a version, a digest, a
+/// description. The rest hold a word of the format (a type, an algorithm
+/// family, a severity) or a reference.
+const FREE_TEXT_KEYS: [&str; 16] = [
+    "name",
+    "version",
+    "group",
+    "description",
+    "content",
+    "detail",
+    "recommendation",
+    "purl",
+    "cpe",
+    "author",
+    "publisher",
+    "url",
+    "text",
+    "value",
+    "title",
+    "comment",
+];
+
+/// Keys whose values say what the document is: with another value the
+/// document is not read at all.
+const FORMAT_KEYS: [&str; 5] = [
+    "bomFormat",
+    "specVersion",
+    "$schema",
+    "spdxVersion",
+    "dataLicense",
+];
+
+/// A JSON document with the text of its string values made not ASCII: each
+/// lowercase vowel gets an accent, so every value that had one holds
+/// characters of more than one byte. A reference stays a reference, because
+/// both of its ends change alike.
+///
+/// With `free_text_only` the values under [`FREE_TEXT_KEYS`] change and the
+/// words of the format stay; without it every value changes but the ones
+/// under [`FORMAT_KEYS`], so the words of the format are unknown ones.
+pub(crate) fn with_text_that_is_not_ascii(src: &str, free_text_only: bool) -> String {
+    fn accent(text: &str) -> String {
+        text.chars()
+            .map(|c| match c {
+                'a' => 'á',
+                'e' => 'é',
+                'i' => 'í',
+                'o' => 'ó',
+                'u' => 'ú',
+                other => other,
+            })
+            .collect()
+    }
+
+    fn walk(value: &mut serde_json::Value, key: Option<&str>, free_text_only: bool) {
+        match value {
+            serde_json::Value::String(text) => {
+                let change = match key {
+                    Some(key) if FORMAT_KEYS.contains(&key) => false,
+                    Some(key) => !free_text_only || FREE_TEXT_KEYS.contains(&key),
+                    None => !free_text_only,
+                };
+                if change {
+                    *text = accent(text);
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    walk(item, key, free_text_only);
+                }
+            }
+            serde_json::Value::Object(fields) => {
+                for (name, field) in fields {
+                    walk(field, Some(name.as_str()), free_text_only);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut document: serde_json::Value = serde_json::from_str(src).expect("the fixture is JSON");
+    walk(&mut document, None, free_text_only);
+    serde_json::to_string_pretty(&document).expect("a JSON value serializes")
+}

@@ -1494,6 +1494,7 @@ impl SbomParser for Spdx3Parser {
 
     fn detect(&self, content: &str) -> FormatDetection {
         use crate::parsers::contains_json_key;
+        use std::cell::LazyCell;
 
         let content = super::strip_bom(content);
         let trimmed = content.trim();
@@ -1509,46 +1510,53 @@ impl SbomParser for Spdx3Parser {
         // two spdx.org/rdf/{3,v3} context URLs below, and the bare word was
         // the exact vector for an unrelated document (e.g. one that mentions
         // "spdx3" in a description or property) to be misrouted here.
+        //
+        // Each marker is a search of the whole document, and one that is not
+        // there is read to the end. A marker is looked for when the answer
+        // depends on it, and not before: a CycloneDX document is ruled out
+        // in two searches, not eight.
         let has_context = contains_json_key(content, "@context");
-        let has_spdx3_context =
-            content.contains("spdx.org/rdf/3") || content.contains("spdx.org/rdf/v3");
-        let has_type_spdx_document =
-            contains_json_key(content, "type") && content.contains("\"SpdxDocument\"");
+        let has_spdx3_context = LazyCell::new(|| {
+            content.contains("spdx.org/rdf/3") || content.contains("spdx.org/rdf/v3")
+        });
         let has_spdx_id = contains_json_key(content, "spdxId");
-        let has_creation_info = contains_json_key(content, "creationInfo");
-        let has_element = contains_json_key(content, "element");
-        let has_root_element = contains_json_key(content, "rootElement");
+        let has_type_spdx_document = LazyCell::new(|| {
+            contains_json_key(content, "type") && content.contains("\"SpdxDocument\"")
+        });
+        let has_creation_info = LazyCell::new(|| contains_json_key(content, "creationInfo"));
+        let has_element = LazyCell::new(|| contains_json_key(content, "element"));
+        let has_root_element = LazyCell::new(|| contains_json_key(content, "rootElement"));
 
         // Extract version
-        let version = Self::extract_spec_version(content);
+        let version = LazyCell::new(|| Self::extract_spec_version(content));
 
-        if has_context && has_spdx3_context {
+        if has_context && *has_spdx3_context {
             // Definitely SPDX 3.0 JSON-LD
             let mut detection =
                 FormatDetection::with_confidence(FormatConfidence::CERTAIN).variant("JSON-LD");
-            if let Some(v) = version {
-                detection = detection.version(&v);
+            if let Some(v) = version.as_deref() {
+                detection = detection.version(v);
             }
             return detection;
         }
 
-        if has_type_spdx_document && has_spdx_id {
+        if has_spdx_id && *has_type_spdx_document {
             // Very likely SPDX 3.0
             let mut detection =
                 FormatDetection::with_confidence(FormatConfidence::HIGH).variant("JSON-LD");
-            if let Some(v) = version {
-                detection = detection.version(&v);
+            if let Some(v) = version.as_deref() {
+                detection = detection.version(v);
             }
             return detection;
         }
 
-        if has_context && (has_creation_info || has_element || has_root_element) {
+        if has_context && (*has_creation_info || *has_element || *has_root_element) {
             // Might be SPDX 3.0
             let mut detection = FormatDetection::with_confidence(FormatConfidence::MEDIUM)
                 .variant("JSON-LD")
                 .warning("Missing SpdxDocument type marker");
-            if let Some(v) = version {
-                detection = detection.version(&v);
+            if let Some(v) = version.as_deref() {
+                detection = detection.version(v);
             }
             return detection;
         }

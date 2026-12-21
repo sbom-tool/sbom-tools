@@ -1730,6 +1730,7 @@ impl SbomParser for CycloneDxParser {
     fn detect(&self, content: &str) -> crate::parsers::traits::FormatDetection {
         use crate::parsers::contains_json_key;
         use crate::parsers::traits::{FormatConfidence, FormatDetection};
+        use std::cell::LazyCell;
 
         let content = super::strip_bom(content);
         let trimmed = content.trim();
@@ -1740,31 +1741,39 @@ impl SbomParser for CycloneDxParser {
             // specVersion, $schema, components) must appear as actual JSON
             // keys, not merely as a coincidental string VALUE elsewhere in
             // the document (e.g. a component literally named "specVersion").
+            //
+            // Each marker is a search of the whole document, and one that is
+            // not there is read to the end. A marker is looked for when the
+            // answer depends on it, and not before: a document of another
+            // format is told apart in three searches, not six.
             let has_bom_format = contains_json_key(content, "bomFormat");
-            let has_cyclonedx = content.contains("CycloneDX") || content.contains("cyclonedx");
-            let has_spec_version = contains_json_key(content, "specVersion");
-            let has_schema = contains_json_key(content, "$schema") && content.contains("cyclonedx");
+            let has_cyclonedx =
+                LazyCell::new(|| content.contains("CycloneDX") || content.contains("cyclonedx"));
+            let has_spec_version = LazyCell::new(|| contains_json_key(content, "specVersion"));
+            let has_schema = LazyCell::new(|| {
+                contains_json_key(content, "$schema") && content.contains("cyclonedx")
+            });
 
             // Extract version if possible
-            let version = Self::extract_json_version(content);
+            let version = LazyCell::new(|| Self::extract_json_version(content));
 
-            if has_bom_format && has_cyclonedx {
+            if has_bom_format && *has_cyclonedx {
                 // Definitely CycloneDX JSON
                 let mut detection =
                     FormatDetection::with_confidence(FormatConfidence::CERTAIN).variant("JSON");
-                if let Some(v) = version {
-                    detection = detection.version(&v);
+                if let Some(v) = version.as_deref() {
+                    detection = detection.version(v);
                 }
                 return detection;
-            } else if has_bom_format || has_schema {
+            } else if has_bom_format || *has_schema {
                 // Likely CycloneDX JSON
                 let mut detection =
                     FormatDetection::with_confidence(FormatConfidence::HIGH).variant("JSON");
-                if let Some(v) = version {
-                    detection = detection.version(&v);
+                if let Some(v) = version.as_deref() {
+                    detection = detection.version(v);
                 }
                 return detection;
-            } else if has_spec_version && contains_json_key(content, "components") {
+            } else if *has_spec_version && contains_json_key(content, "components") {
                 // Might be CycloneDX JSON (missing bomFormat but has structure)
                 return FormatDetection::with_confidence(FormatConfidence::MEDIUM)
                     .variant("JSON")

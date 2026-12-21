@@ -829,11 +829,7 @@ fn render_diff_detail(
             && !full_comp.hashes.is_empty()
         {
             for hash in full_comp.hashes.iter().take(2) {
-                let truncated_value = if hash.value.len() > 16 {
-                    format!("{}...", &hash.value[..16])
-                } else {
-                    hash.value.clone()
-                };
+                let truncated_value = crate::tui::shared::shorten_hash(&hash.value, 16, 0);
                 lines.push(Line::from(vec![
                     Span::styled(
                         format!("{}: ", hash.algorithm),
