@@ -898,6 +898,118 @@ impl QuantumPosture {
     }
 }
 
+/// What a diff of two CBOMs compares of an algorithm asset: the algorithm
+/// as the NIST PQC check reads it, its posture, and how strong it is
+/// beside the others of its family. Built from the classification the
+/// check judges, so `diff` calls a change a downgrade exactly when
+/// `validate` thinks less of the new algorithm than of the old one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AlgorithmStanding {
+    /// The algorithm, as findings name it: "AES-128", "HMAC-SHA-256",
+    /// "X25519 + ML-KEM-768".
+    pub(crate) label: String,
+    /// The family it is compared within: the family of the part it is
+    /// judged by (a hybrid by its post-quantum part), under its
+    /// construction, so an HMAC is not measured against a bare hash:
+    /// "AES", "RSA", "ML-KEM", "HMAC-SHA-2". ECDSA, ECDH and a curve
+    /// algorithm of unstated use ("EC") are one family, "ECC": they are
+    /// ordered by the same curves, and an asset that declares its curve
+    /// and no family is read as "EC" whichever of the two it is.
+    pub(crate) family: String,
+    /// Broken, quantum-vulnerable or safe. Never
+    /// [`QuantumPosture::Unverified`]: an algorithm the check cannot verify
+    /// has no standing.
+    pub(crate) posture: QuantumPosture,
+    /// Its strength beside the others of its family, where the family has
+    /// an order: the NIST security category of a parameter set, else a
+    /// size in bits (a key, a modulus, a digest, a curve). `None` where
+    /// the name states none.
+    pub(crate) strength: Option<u32>,
+    /// Whether it is post-quantum: a NIST post-quantum algorithm, or a
+    /// hybrid with one.
+    pub(crate) post_quantum: bool,
+    /// Whether it establishes keys (a KEM, a key agreement, or a hybrid of
+    /// the two), as opposed to signing or encrypting.
+    pub(crate) establishes_keys: bool,
+}
+
+impl AlgorithmStanding {
+    /// The standing of the algorithm asset `comp`. `None` for a component
+    /// that is no algorithm asset, and for an algorithm the check cannot
+    /// verify (see [`QuantumPosture::Unverified`]) or cannot name.
+    pub(crate) fn of_asset(comp: &Component) -> Option<Self> {
+        let cp = comp.crypto_properties.as_ref()?;
+        if cp.asset_type != CryptoAssetType::Algorithm {
+            return None;
+        }
+        let algo = cp.algorithm_properties.as_ref();
+        let cls = crypto_component_identity(comp).classification;
+        let posture = QuantumPosture::of(&cls, algo.and_then(|a| a.nist_quantum_security_level));
+        if posture == QuantumPosture::Unverified {
+            return None;
+        }
+        let subject = pqc_subject(&cls);
+        let family = match subject.family.as_deref()? {
+            "ECDSA" | "ECDH" | "EC" => "ECC",
+            family => family,
+        };
+        let family = match subject.construction.as_deref() {
+            Some(construction) => format!("{construction}-{family}"),
+            None => family.to_string(),
+        };
+        Some(Self {
+            label: cls.label(),
+            family,
+            posture,
+            strength: comparable_strength(subject),
+            post_quantum: matches!(subject.class, AlgorithmClass::PostQuantum(_)),
+            establishes_keys: establishes_keys(&cls, algo.map(|a| &a.primitive)),
+        })
+    }
+}
+
+/// How strong an algorithm is beside the others of its family (see
+/// [`AlgorithmStanding::strength`]): its NIST security category, else its
+/// numeric parameter (AES-128, RSA-2048, SHA-384), else the size its curve
+/// is named by (P-256, secp384r1, brainpoolP512r1).
+fn comparable_strength(subject: &AlgorithmClassification) -> Option<u32> {
+    if let Some(category) = security_category(subject) {
+        return Some(u32::from(category));
+    }
+    if let Some(bits) = subject.parameter_bits() {
+        return Some(bits);
+    }
+    if subject.class != AlgorithmClass::ClassicalQuantumVulnerable {
+        return None;
+    }
+    // A curve's name states its size as its first run of digits.
+    let parameter = subject.parameter.as_deref()?;
+    let digits: String = parameter
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(char::is_ascii_digit)
+        .collect();
+    (digits.len() >= 3).then(|| digits.parse().ok()).flatten()
+}
+
+/// The version of a TLS or DTLS protocol asset, for a diff of two CBOMs:
+/// the protocol as findings name it ("TLS", "DTLS") and its version as the
+/// version gates of both crypto checks read it. `None` for any other
+/// asset, and for a version that cannot be read.
+pub(crate) fn tls_version_of(comp: &Component) -> Option<(&'static str, (u32, u32))> {
+    let proto = comp
+        .crypto_properties
+        .as_ref()?
+        .protocol_properties
+        .as_ref()?;
+    let protocol = match proto.protocol_type {
+        ProtocolType::Tls => "TLS",
+        ProtocolType::Dtls => "DTLS",
+        _ => return None,
+    };
+    Some((protocol, parse_tls_version(proto.version.as_deref()?)?))
+}
+
 /// CNSA 2.0 verdict on a keyed construction that names no primitive: it
 /// cannot be shown to be built on an approved one. Like a SHA-2 or AES
 /// asset of unspecified size, it fails the rule of the primitive it is

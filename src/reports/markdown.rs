@@ -101,6 +101,12 @@ impl ReportGenerator for MarkdownReporter {
             {
                 writeln!(md, "- [Graph Changes](#graph-changes)")?;
             }
+            if !result.crypto_regressions.is_empty() {
+                writeln!(
+                    md,
+                    "- [Cryptographic Downgrades](#cryptographic-downgrades)"
+                )?;
+            }
             writeln!(md, "- [CRA Compliance](#cra-compliance)")?;
             writeln!(md)?;
         }
@@ -606,6 +612,25 @@ impl ReportGenerator for MarkdownReporter {
                 }
                 writeln!(md)?;
             }
+        }
+
+        // Cryptographic downgrades between two CBOMs
+        if !result.crypto_regressions.is_empty() {
+            writeln!(md, "## Cryptographic Downgrades\n")?;
+            writeln!(md, "| Kind | Algorithm | Was | Downgrade | Assets |")?;
+            writeln!(md, "|------|-----------|-----|-----------|--------|")?;
+            for regression in &result.crypto_regressions {
+                writeln!(
+                    md,
+                    "| {} | {} | {} | {} | {} |",
+                    regression.kind.as_str(),
+                    escape_markdown_table(&regression.algorithm),
+                    escape_markdown_table(regression.previous.as_deref().unwrap_or("-")),
+                    escape_markdown_table(&regression.detail),
+                    escape_markdown_table(&regression.components.join(", ")),
+                )?;
+            }
+            writeln!(md)?;
         }
 
         // CRA Compliance section

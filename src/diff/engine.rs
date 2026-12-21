@@ -352,6 +352,10 @@ impl DiffEngine {
         }
 
         result.ml_regressions = super::result::find_ml_regressions(result);
+        // What the change means for the cryptography of two CBOMs. Read
+        // from the two inventories, so it needs no matching and costs one
+        // pass over each SBOM's components.
+        result.crypto_regressions = super::crypto::crypto_regressions(old_filtered, new_filtered);
         result.semantic_score = self.compute_semantic_score(result, old_filtered, new_filtered);
         result.calculate_summary();
     }
