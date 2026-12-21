@@ -496,6 +496,15 @@ fn cnsa2_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
                 );
             }),
         ),
+        // ECB: the suite names the cipher, not the mode, so a Warning.
+        RuleEntry::tested(
+            "SBOM-CNSA2-ALG-009",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_mut("algo-aes256").algorithm_mut().mode = Some("ecb".to_string());
+            }),
+            base(),
+        ),
         // Fields that name different algorithms: which one the asset is
         // cannot be told. A primitive the algorithm cannot be is a Warning.
         RuleEntry::tested(

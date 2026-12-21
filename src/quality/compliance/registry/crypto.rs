@@ -19,6 +19,9 @@ const REMEDIATION_LEVEL: &str = "Under CNSA 2.0 and NIST PQC alike, the verdict 
 /// (SBOM-CNSA2-ALG-CONFLICT, SBOM-PQC-ALG-CONFLICT).
 const REMEDIATION_CONFLICT: &str = "An asset whose fields name different algorithms cannot be shown to be on the CNSA 2.0 allowlist or NIST-approved. Make the asset's algorithmFamily, parameterSetIdentifier, oid, ellipticCurve, primitive and name describe one algorithm. Until they do, the asset is judged by the most severe algorithm any of them names. A name counts when it is nothing but an algorithm name (\"RSA-2048\"); a descriptive name does not.";
 
+/// Remediation for AES in ECB mode under CNSA 2.0 (SBOM-CNSA2-ALG-009).
+const REMEDIATION_ECB: &str = "Use an authenticated mode such as AES-256-GCM. ECB encrypts equal plaintext blocks to equal ciphertext blocks. CNSA 2.0 names the cipher and its key size, not the mode, so this is a warning; the NIST PQC check reports ECB as SBOM-PQC-008.";
+
 /// Remediation for a parameter set its standard does not define
 /// (SBOM-PQC-ALG-PARAM).
 const REMEDIATION_PQC_PARAM: &str = "State a parameter set the standard defines: ML-KEM-512, -768 or -1024 (FIPS 203); ML-DSA-44, -65 or -87 (FIPS 204); SLH-DSA over SHA2 or SHAKE at 128, 192 or 256 bits, small or fast (FIPS 205); LMS and XMSS over SHA-256 or SHAKE256 with 256-bit or 192-bit outputs (SP 800-208). XMSS over SHA-512 or SHAKE128, which RFC 8391 names, is not approved by SP 800-208.";
@@ -115,6 +118,16 @@ pub(super) fn declared_rule_meta(rule_id: &str) -> Option<RuleMeta> {
             default_severity: ViolationSeverity::Warning,
             refs: &[(K::Cnsa2, CNSA2_CNSSP15)],
             remediation: REMEDIATION_LEVEL,
+            advice: None,
+        },
+        // ECB mode. CNSA 2.0 names AES-256, not its mode, so a Warning.
+        "SBOM-CNSA2-ALG-009" => RuleMeta {
+            sarif_id: "SBOM-CNSA2-ALG-009",
+            name: "Cnsa2EcbMode",
+            short_description: "CNSA 2.0: AES in ECB mode, which leaks equal plaintext blocks (the suite names the cipher, not the mode)",
+            default_severity: ViolationSeverity::Warning,
+            refs: &[(K::Cnsa2, CNSA2_CNSSP15)],
+            remediation: REMEDIATION_ECB,
             advice: None,
         },
         // The asset contradicts itself: its family, OID, curve and name

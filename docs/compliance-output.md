@@ -329,8 +329,9 @@ is the same in both modes and carries no deadline: a quantum security level
 that contradicts the algorithm (`SBOM-CNSA2-ALG-007`, `SBOM-PQC-013`),
 fields that name different algorithms (`SBOM-CNSA2-ALG-CONFLICT`,
 `SBOM-PQC-ALG-CONFLICT`), a parameter set its standard does not define
-(`SBOM-PQC-ALG-PARAM`), and a post-quantum algorithm that is not a NIST
-standard as named (`SBOM-PQC-ALG-DRAFT`).
+(`SBOM-PQC-ALG-PARAM`), a post-quantum algorithm that is not a NIST
+standard as named (`SBOM-PQC-ALG-DRAFT`), and AES in ECB mode under
+`cnsa2` (`SBOM-CNSA2-ALG-009`).
 `--pqc-profile` and `--cnsa-category` need `--pqc-mode deadline`; without
 it either is a usage error (exit `3`). Like the other
 [inputs of a run](#inputs-of-a-run), the three flags are taken by every

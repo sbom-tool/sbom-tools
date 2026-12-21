@@ -1863,6 +1863,24 @@ impl ComplianceChecker {
             ));
         }
 
+        // ALG-009: ECB. CNSA 2.0 names the cipher and its key size, not the
+        // mode, so this is a Warning: ECB encrypts equal blocks alike and
+        // NIST no longer approves it for encryption (SP 800-131A).
+        if algo.and_then(|a| a.mode.as_ref()) == Some(&crate::model::CryptoMode::Ecb) {
+            violations.push(algorithm_finding(
+                comp,
+                ViolationSeverity::Warning,
+                "SBOM-CNSA2-ALG-009",
+                "CNSA 2.0: mode of operation",
+                format!(
+                    "'{}' uses ECB mode, which leaks equal plaintext blocks; CNSA 2.0 names the \
+                     cipher, not the mode, and NIST disallows ECB for encryption (SP 800-131A)",
+                    comp.name()
+                ),
+                observed("ecb"),
+            ));
+        }
+
         judged
     }
 
