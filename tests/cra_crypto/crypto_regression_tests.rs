@@ -334,3 +334,14 @@ fn the_diff_engine_reports_the_downgrades() {
     let json = serde_json::to_value(&same).expect("JSON");
     assert!(json.get("crypto_regressions").is_none());
 }
+
+/// A curve in the name orders elliptic-curve algorithms as a declared one
+/// does.
+#[test]
+fn a_curve_in_the_name_is_compared() {
+    assert_eq!(
+        brief(&regressions(&["ECDSA-P384"], &["ECDSA-P256"])),
+        ["weakened: ECDSA-P-256 <- ECDSA-P-384"]
+    );
+    assert!(regressions(&["ECDSA-P256"], &["ECDH-secp384r1"]).is_empty());
+}

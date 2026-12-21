@@ -1056,7 +1056,7 @@ source: tests/compliance_snapshots.rs
           "ruleIndex": 6,
           "level": "error",
           "message": {
-            "text": "CNSA 2.0: 'ECDSA-P521' (ECDSA) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm; implemented by quantum-crypto-lib 1.5.0 (Requirement: CNSA 2.0 PQC Migration) [Element: ECDSA-P521]"
+            "text": "CNSA 2.0: 'ECDSA-P521' (ECDSA-P-521) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm; implemented by quantum-crypto-lib 1.5.0 (Requirement: CNSA 2.0 PQC Migration) [Element: ECDSA-P521]"
           },
           "locations": [
             {
@@ -1087,7 +1087,7 @@ source: tests/compliance_snapshots.rs
             "severity": "Error",
             "ruleId": "SBOM-CNSA2-ALG-006",
             "componentId": "crypto/algorithm/ecdsa-p521",
-            "observed": "ECDSA",
+            "observed": "ECDSA-P-521",
             "standardRefs": [
               {
                 "standard": "Cnsa2",
@@ -1253,7 +1253,7 @@ source: tests/compliance_snapshots.rs
           "ruleIndex": 21,
           "level": "error",
           "message": {
-            "text": "NIST PQC Readiness: 'ECDSA-P521' (ECDSA) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0 (Requirement: IR 8547: quantum-vulnerable) [Element: ECDSA-P521]"
+            "text": "NIST PQC Readiness: 'ECDSA-P521' (ECDSA-P-521) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0 (Requirement: IR 8547: quantum-vulnerable) [Element: ECDSA-P521]"
           },
           "locations": [
             {
@@ -1284,7 +1284,7 @@ source: tests/compliance_snapshots.rs
             "severity": "Error",
             "ruleId": "SBOM-PQC-001",
             "componentId": "crypto/algorithm/ecdsa-p521",
-            "observed": "ECDSA",
+            "observed": "ECDSA-P-521",
             "standardRefs": [
               {
                 "standard": "NistPqc",

@@ -3255,6 +3255,20 @@ fn full_hit(tokens: &[&str], guarded: bool) -> Option<(NameHit, usize)> {
         },
     };
     let rest = &tokens[span..];
+    // ECDSA or ECDH with the curve named next is one algorithm over that
+    // curve ("ECDSA-P384", "ECDH secp384r1"), as when the curve is in its
+    // own field: not an algorithm of no stated curve beside a curve of no
+    // stated use.
+    if cls.parameter.is_none()
+        && matches!(cls.family.as_deref(), Some("ECDSA" | "ECDH"))
+        && let Some((NameHit::Primitive(curve), len)) = longest_hit(rest, guarded)
+        && curve.family.as_deref() == Some("EC")
+        && curve.parameter.is_some()
+    {
+        cls.parameter = curve.parameter;
+        span += len;
+    }
+    let rest = &tokens[span..];
     if let Pq(kind) = cls.class {
         let hash_based = matches!(
             kind,

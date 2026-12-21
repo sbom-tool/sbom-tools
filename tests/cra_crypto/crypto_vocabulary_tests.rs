@@ -1072,3 +1072,114 @@ fn previously_unknown_names_get_their_real_verdict() {
         );
     }
 }
+
+/// A curve written in an algorithm's name is the algorithm's curve, as one
+/// declared in its own field is: "ECDSA-P384" is ECDSA over P-384. It was
+/// read as ECDSA of no stated curve beside a curve of no stated use.
+#[test]
+fn a_curve_in_the_name_sizes_the_algorithm() {
+    for (name, label) in [
+        ("ECDSA-P384", "ECDSA-P-384"),
+        ("ECDSA-P-384", "ECDSA-P-384"),
+        ("ECDSA P-256", "ECDSA-P-256"),
+        ("ECDSA_P521", "ECDSA-P-521"),
+        ("ECDSA-secp256r1", "ECDSA-P-256"),
+        ("ECDSA-prime256v1", "ECDSA-P-256"),
+        ("ECDH-P384", "ECDH-P-384"),
+        ("ECDH-secp384r1", "ECDH-P-384"),
+        ("ECDHE-P256", "ECDH-P-256"),
+        ("ECDSA-secp256k1", "ECDSA-secp256k1"),
+    ] {
+        let cls = named(name);
+        assert_eq!(cls.label(), label, "{name}");
+        assert_eq!(
+            cls.class,
+            AlgorithmClass::ClassicalQuantumVulnerable,
+            "{name}"
+        );
+        // One algorithm, not an algorithm and a curve.
+        assert_eq!(
+            sbom_tools::model::classify_algorithm_names(name).len(),
+            1,
+            "{name}"
+        );
+    }
+    // A name with no curve states none, and a digest is no curve. A
+    // Brainpool curve is read as elliptic-curve cryptography and keeps no
+    // name, so it sizes nothing.
+    for (name, label) in [
+        ("ECDSA", "ECDSA"),
+        ("ecdsa-with-SHA384", "ECDSA"),
+        ("ECDH-ES", "ECDH"),
+        ("ECDH-brainpoolP384r1", "ECDH"),
+    ] {
+        assert_eq!(named(name).label(), label, "{name}");
+    }
+    // A hybrid's classical part is sized as before.
+    assert_eq!(
+        named("ECDH P-384 plus ML-KEM-1024").label(),
+        "ECDH-P-384 + ML-KEM-1024"
+    );
+}
+
+/// CNSA 1.0 allows ECDSA and ECDH over P-384, so deadline mode dates them:
+/// the name states the curve as well as the field does.
+#[test]
+fn cnsa_deadline_mode_reads_the_curve_from_the_name() {
+    let cbom = |names: &[&str]| {
+        let assets: Vec<String> = names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                format!(
+                    r#"{{"type": "cryptographic-asset", "bom-ref": "a{i}", "name": "{name}",
+                        "cryptoProperties": {{"assetType": "algorithm",
+                        "algorithmProperties": {{"primitive": "other"}}}}}}"#
+                )
+            })
+            .collect();
+        parse_sbom_str(&format!(
+            r#"{{"bomFormat": "CycloneDX", "specVersion": "1.7", "version": 1,
+                "metadata": {{"timestamp": "2026-10-01T00:00:00Z"}},
+                "components": [{}]}}"#,
+            assets.join(",")
+        ))
+        .expect("the CBOM parses")
+    };
+    let sbom = cbom(&["ECDSA-P384", "ECDH-secp384r1", "ECDSA-P256"]);
+    let result = crate::clock::checker(ComplianceLevel::Cnsa2)
+        .with_pqc_mode(sbom_tools::quality::PqcMode::Deadline)
+        .check(&sbom);
+    let on = |element: &str| {
+        result
+            .violations
+            .iter()
+            .find(|v| v.element.as_deref() == Some(element))
+            .unwrap_or_else(|| panic!("no finding on {element}"))
+    };
+    for p384 in ["ECDSA-P384", "ECDH-secp384r1"] {
+        let finding = on(p384);
+        assert_eq!(finding.rule_id, "SBOM-CNSA2-ALG-006");
+        assert_eq!(
+            finding.severity,
+            ViolationSeverity::Warning,
+            "{}",
+            finding.message
+        );
+        assert!(finding.deadline.is_some(), "{}", finding.message);
+    }
+    // P-256 was never a CNSA algorithm: no transition applies.
+    let finding = on("ECDSA-P256");
+    assert_eq!(
+        finding.severity,
+        ViolationSeverity::Error,
+        "{}",
+        finding.message
+    );
+    assert!(finding.deadline.is_none(), "{}", finding.message);
+    assert!(
+        finding.message.contains("no transition applies"),
+        "{}",
+        finding.message
+    );
+}

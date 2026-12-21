@@ -280,7 +280,7 @@ source: tests/compliance_snapshots.rs
             "uuid": "b827b7a1-7381-54d1-8b6c-30377cc6f886"
           },
           {
-            "description": "'ECDSA-P521' (ECDSA) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm; implemented by quantum-crypto-lib 1.5.0",
+            "description": "'ECDSA-P521' (ECDSA-P-521) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm; implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
@@ -919,7 +919,7 @@ source: tests/compliance_snapshots.rs
           },
           {
             "collected": "2026-10-12T00:00:00Z",
-            "description": "'ECDSA-P521' (ECDSA) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm; implemented by quantum-crypto-lib 1.5.0",
+            "description": "'ECDSA-P521' (ECDSA-P-521) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm; implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
@@ -964,7 +964,7 @@ source: tests/compliance_snapshots.rs
               {
                 "name": "observed",
                 "ns": "https://sbom.tools/ns/oscal",
-                "value": "ECDSA"
+                "value": "ECDSA-P-521"
               },
               {
                 "class": "Cnsa2",
@@ -1251,7 +1251,7 @@ source: tests/compliance_snapshots.rs
             "uuid": "8c718fec-7415-5e4f-ab71-23a81ac5542e"
           },
           {
-            "description": "'ECDSA-P521' (ECDSA) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0",
+            "description": "'ECDSA-P521' (ECDSA-P-521) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://csrc.nist.gov/projects/post-quantum-cryptography",
@@ -1838,7 +1838,7 @@ source: tests/compliance_snapshots.rs
           },
           {
             "collected": "2026-10-12T00:00:00Z",
-            "description": "'ECDSA-P521' (ECDSA) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0",
+            "description": "'ECDSA-P521' (ECDSA-P-521) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0",
             "links": [
               {
                 "href": "https://csrc.nist.gov/projects/post-quantum-cryptography",
@@ -1888,7 +1888,7 @@ source: tests/compliance_snapshots.rs
               {
                 "name": "observed",
                 "ns": "https://sbom.tools/ns/oscal",
-                "value": "ECDSA"
+                "value": "ECDSA-P-521"
               },
               {
                 "class": "NistPqc",

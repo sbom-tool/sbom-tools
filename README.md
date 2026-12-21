@@ -1266,8 +1266,8 @@ The two inventories are compared, not matched assets, so the list does not
 depend on asset names or `bom-ref`s. Three things to know when reading it:
 
 - A strength is compared only where both algorithms state one: a key or
-  digest size, a NIST security category, a declared curve. `ECDSA` with no
-  curve is not below `ECDSA` on P-384.
+  digest size, a NIST security category, a curve (in the name or in
+  `ellipticCurve`). `ECDSA` with no curve is not below `ECDSA` on P-384.
 - An algorithm `pqc` cannot verify (unknown, a parameter set its standard
   does not define, not a standard as named) is on neither side.
 - A move between quantum-vulnerable families (ECDSA to RSA) is listed as
