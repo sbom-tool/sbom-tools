@@ -50,7 +50,6 @@ fn json(command: &str, flags: &[&str]) -> Value {
 fn ndjson(flags: &[&str]) -> Vec<Value> {
     output_of("diff", "ndjson", flags)
         .lines()
-        .filter(|line| !line.is_empty())
         .map(|line| serde_json::from_str(line).expect("a JSON record"))
         .collect()
 }

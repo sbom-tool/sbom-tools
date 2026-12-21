@@ -625,6 +625,76 @@ fn invalid_merge_dedup_strategy_is_rejected_at_parse() {
     );
 }
 
+/// Standard output ends with one newline, whatever the format. A report that
+/// ends its last line itself got a second one: `-o ndjson` ended with an
+/// empty line, which a reader that takes every line for a record refuses,
+/// and `-o csv` with an empty row.
+#[test]
+fn standard_output_ends_with_one_newline() {
+    let old = fixture_arg("demo-old.cdx.json");
+    let new = fixture_arg("demo-new.cdx.json");
+    let (old, new) = (old.as_str(), new.as_str());
+    let diff_and_view = [
+        "json",
+        "ndjson",
+        "sarif",
+        "markdown",
+        "html",
+        "csv",
+        "summary",
+        "table",
+        "side-by-side",
+    ];
+    let mut cases: Vec<Vec<&str>> = Vec::new();
+    for format in diff_and_view {
+        cases.push(vec!["diff", old, new, "-o", format]);
+        cases.push(vec!["view", new, "-o", format]);
+    }
+    for format in ["summary", "json", "sarif", "sbomqs-json"] {
+        cases.push(vec!["quality", new, "-o", format]);
+    }
+    for format in ["summary", "json", "sarif", "oscal-json"] {
+        cases.push(vec!["validate", new, "-o", format]);
+    }
+    for format in ["table", "json", "csv"] {
+        cases.push(vec!["query", new, "--name", "lodash", "-o", format]);
+    }
+    cases.push(vec!["rules", "-o", "json"]);
+    cases.push(vec!["rules", "-o", "markdown"]);
+
+    let mut wrong = Vec::new();
+    for args in &cases {
+        let output = base_command()
+            .arg("--no-config")
+            .args(args)
+            .output()
+            .expect("the command runs");
+        assert!(
+            matches!(output.status.code(), Some(0..=2)),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+        let text = stdout(&output);
+        assert!(!text.trim().is_empty(), "{args:?} printed nothing");
+        if !text.ends_with('\n') || text.ends_with("\n\n") {
+            let end: String = text
+                .chars()
+                .rev()
+                .take(12)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            wrong.push(format!(
+                "{} {} ends with {end:?}",
+                args[0],
+                args[args.len() - 1]
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn diff_ndjson_output_emits_one_json_object_per_line() {
     let output = base_command()
@@ -638,10 +708,11 @@ fn diff_ndjson_output_emits_one_json_object_per_line() {
     assert!(output.status.success(), "{}", stderr(&output));
     let text = stdout(&output);
 
-    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let lines: Vec<&str> = text.lines().collect();
     assert!(lines.len() >= 2, "expected multiple NDJSON lines: {text}");
 
-    // Every non-empty line must be a standalone JSON object.
+    // Every line must be a standalone JSON object: no empty line, the last
+    // included.
     for line in &lines {
         let value: serde_json::Value = serde_json::from_str(line)
             .unwrap_or_else(|e| panic!("line is not valid json: {line}: {e}"));

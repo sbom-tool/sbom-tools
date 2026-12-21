@@ -783,6 +783,11 @@ impl ReportGenerator for MarkdownReporter {
             write_cra_compliance_view(&mut md, &cra)?;
         }
 
+        // A section ends with the blank line that sets it off from the next;
+        // the report ends with its last line.
+        md.truncate(md.trim_end_matches('\n').len());
+        md.push('\n');
+
         Ok(md)
     }
 
