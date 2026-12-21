@@ -428,6 +428,41 @@ impl ReportGenerator for SarifReporter {
             }
         }
 
+        // Add dependency graph change results (`--graph-diff`). A change is a
+        // note; one with a critical or high impact is a warning.
+        if config.includes(ReportType::Dependencies) {
+            for change in &result.graph_changes {
+                let level = match change.impact {
+                    crate::diff::GraphChangeImpact::Critical
+                    | crate::diff::GraphChangeImpact::High => SarifLevel::Warning,
+                    crate::diff::GraphChangeImpact::Medium
+                    | crate::diff::GraphChangeImpact::Low => SarifLevel::Note,
+                };
+                if level == SarifLevel::Note && !self.include_info {
+                    continue;
+                }
+                let row = super::graph_changes::GraphChangeRow::of(change);
+                // The kind and what it concerns tell one change of a
+                // component from another.
+                let detail = format!("{}:{}", change.change.kind(), row.details());
+                let component = change.component_id.value();
+                results.push(sarif_result(
+                    "SBOM-TOOLS-009",
+                    level,
+                    format!(
+                        "Dependency graph change ({} impact): {} {}: {}",
+                        row.impact,
+                        row.component,
+                        row.kind.to_lowercase(),
+                        row.details()
+                    ),
+                    new_keys.claim(DIFF_SCOPE, "SBOM-TOOLS-009", Some(&detail), Some(component)),
+                    locate(new, Some(component)),
+                    SarifResultProperties::default(),
+                ));
+            }
+        }
+
         // Add document-metadata change results (author/tool/timestamp/spec-version/etc.)
         for change in &result.metadata_changes {
             let old_value = change.old_value.as_deref().unwrap_or("(none)");

@@ -434,7 +434,9 @@ fn diff_and_view_sarif_declare_the_cra_phase2_rules() {
         .iter()
         .take_while(|id| id.starts_with("SBOM-TOOLS-") || id.starts_with("SBOM-EOL-"))
         .collect();
-    assert_eq!(tool_rules.len(), 10, "{diff:?}");
+    // Nine change-tracking rules (the graph change rule is the ninth) and two
+    // end-of-life rules.
+    assert_eq!(tool_rules.len(), 11, "{diff:?}");
     assert_eq!(
         diff[tool_rules.len()..],
         *rules_for_level(ComplianceLevel::CraPhase2)

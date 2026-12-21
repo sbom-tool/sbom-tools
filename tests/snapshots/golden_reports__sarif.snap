@@ -150,6 +150,23 @@ expression: "render(&SarifReporter::new())"
               }
             },
             {
+              "id": "SBOM-TOOLS-009",
+              "name": "DependencyGraphChanged",
+              "shortDescription": {
+                "text": "The dependency graph was changed"
+              },
+              "fullDescription": {
+                "text": "A dependency was added or removed, changed its relationship, moved to another parent or changed its depth between the two SBOMs (diff --graph-diff)."
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "help": {
+                "text": "Confirm that the change is expected. A dependency that became direct, or moved under another component, changes who answers for it and what a vulnerability in it reaches.",
+                "markdown": "Confirm that the change is expected. A dependency that became direct, or moved under another component, changes who answers for it and what a vulnerability in it reaches."
+              }
+            },
+            {
               "id": "SBOM-EOL-001",
               "name": "ComponentEndOfLife",
               "shortDescription": {
@@ -1834,7 +1851,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-CREATOR",
-          "ruleIndex": 49,
+          "ruleIndex": 50,
           "level": "error",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): SBOM must have creator/tool information (Requirement: Document creator identification) [Element: unknown]"
@@ -1880,7 +1897,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ART-13-16",
-          "ruleIndex": 25,
+          "ruleIndex": 26,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Art. 13(16)] SBOM should identify the manufacturer (organization) (Requirement: CRA Art. 13(16): Manufacturer identification) [Element: unknown]"
@@ -1926,7 +1943,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ART-13-17-CONTACT",
-          "ruleIndex": 12,
+          "ruleIndex": 13,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Art. 13(17)] SBOM should include a security contact or vulnerability disclosure reference (Requirement: CRA Art. 13(17): Vulnerability disclosure contact) [Element: unknown]"
@@ -1977,7 +1994,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ART-13-8",
-          "ruleIndex": 19,
+          "ruleIndex": 20,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Art. 13(8) / 13(19)] Consider specifying a support end date for security updates (Requirement: CRA Art. 13(8) / 13(19): Support period disclosure) [Element: unknown]"
@@ -2028,7 +2045,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ANNEX-I-TRACEABILITY",
-          "ruleIndex": 30,
+          "ruleIndex": 31,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part II (1)] Primary component 'acme-webapp' missing unique identifier (PURL/CPE) for cross-update traceability (Requirement: CRA Annex I Part II (1): Product identifier traceability across updates) [Element: acme-webapp]"
@@ -2085,7 +2102,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-CVD-POLICY",
-          "ruleIndex": 18,
+          "ruleIndex": 19,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part II (5)] SBOM should reference a coordinated vulnerability disclosure policy (advisories URL or disclosure URL) (Requirement: CRA Annex I Part II (5): Coordinated vulnerability disclosure policy) [Element: unknown]"
@@ -2135,7 +2152,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-LIFECYCLE",
-          "ruleIndex": 21,
+          "ruleIndex": 22,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Art. 13(8) / Annex II (7)] Consider including component lifecycle/end-of-support information (Requirement: CRA Annex II (7): Component lifecycle status) [Element: unknown]"
@@ -2181,7 +2198,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ANNEX-V",
-          "ruleIndex": 41,
+          "ruleIndex": 42,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex V] Missing reference to the EU Declaration of Conformity (attestation or certification external reference) for product class Default (Requirement: CRA Annex V: EU Declaration of Conformity reference) [Element: unknown]"
@@ -2222,7 +2239,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-SERIAL",
-          "ruleIndex": 50,
+          "ruleIndex": 51,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): SBOM should have a serial number/unique identifier (Requirement: Document unique identification) [Element: unknown]"
@@ -2268,7 +2285,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ANNEX-I-IDENTIFIER",
-          "ruleIndex": 29,
+          "ruleIndex": 30,
           "level": "error",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I, [PRE-7-RQ-07]] Component 'acme-webapp' missing unique identifier (PURL/CPE/SWHID/SWID) (Requirement: CRA Annex I / prEN 40000-1-3 [PRE-7-RQ-07]: Unique component identifier (PURL/CPE/SWHID/SWID)) [Element: acme-webapp]"
@@ -2330,7 +2347,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-COMPONENT-SUPPLIER",
-          "ruleIndex": 27,
+          "ruleIndex": 28,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part II (1)] Component 'acme-webapp' missing supplier/manufacturer (Requirement: CRA Annex I Part II (1): Component supplier information) [Element: acme-webapp]"
@@ -2387,7 +2404,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ANNEX-I-INTEGRITY",
-          "ruleIndex": 33,
+          "ruleIndex": 34,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part I (2)(f)] Component 'acme-webapp' missing cryptographic hash (recommended for integrity) (Requirement: CRA Annex I Part I (2)(f): Component integrity information (hash)) [Element: acme-webapp]"
@@ -2440,7 +2457,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-COMPONENT-SUPPLIER",
-          "ruleIndex": 27,
+          "ruleIndex": 28,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part II (1)] Component 'lodash' missing supplier/manufacturer (Requirement: CRA Annex I Part II (1): Component supplier information) [Element: lodash]"
@@ -2497,7 +2514,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ANNEX-I-INTEGRITY",
-          "ruleIndex": 33,
+          "ruleIndex": 34,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part I (2)(f)] Component 'lodash' missing cryptographic hash (recommended for integrity) (Requirement: CRA Annex I Part I (2)(f): Component integrity information (hash)) [Element: lodash]"
@@ -2550,7 +2567,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-COMPONENT-SUPPLIER",
-          "ruleIndex": 27,
+          "ruleIndex": 28,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part II (1)] Component 'express' missing supplier/manufacturer (Requirement: CRA Annex I Part II (1): Component supplier information) [Element: express]"
@@ -2607,7 +2624,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ANNEX-I-INTEGRITY",
-          "ruleIndex": 33,
+          "ruleIndex": 34,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part I (2)(f)] Component 'express' missing cryptographic hash (recommended for integrity) (Requirement: CRA Annex I Part I (2)(f): Component integrity information (hash)) [Element: express]"
@@ -2660,7 +2677,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-COMPONENT-SUPPLIER",
-          "ruleIndex": 27,
+          "ruleIndex": 28,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part II (1)] Component 'dayjs' missing supplier/manufacturer (Requirement: CRA Annex I Part II (1): Component supplier information) [Element: dayjs]"
@@ -2717,7 +2734,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ANNEX-I-INTEGRITY",
-          "ruleIndex": 33,
+          "ruleIndex": 34,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part I (2)(f)] Component 'dayjs' missing cryptographic hash (recommended for integrity) (Requirement: CRA Annex I Part I (2)(f): Component integrity information (hash)) [Element: dayjs]"
@@ -2770,7 +2787,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-COMPONENT-SUPPLIER",
-          "ruleIndex": 27,
+          "ruleIndex": 28,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part II (1)] Component 'axios' missing supplier/manufacturer (Requirement: CRA Annex I Part II (1): Component supplier information) [Element: axios]"
@@ -2827,7 +2844,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ANNEX-I-INTEGRITY",
-          "ruleIndex": 33,
+          "ruleIndex": 34,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part I (2)(f)] Component 'axios' missing cryptographic hash (recommended for integrity) (Requirement: CRA Annex I Part I (2)(f): Component integrity information (hash)) [Element: axios]"
@@ -2880,7 +2897,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-COMPONENT-SUPPLIER",
-          "ruleIndex": 27,
+          "ruleIndex": 28,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part II (1)] Component 'react' missing supplier/manufacturer (Requirement: CRA Annex I Part II (1): Component supplier information) [Element: react]"
@@ -2937,7 +2954,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ANNEX-I-INTEGRITY",
-          "ruleIndex": 33,
+          "ruleIndex": 34,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part I (2)(f)] Component 'react' missing cryptographic hash (recommended for integrity) (Requirement: CRA Annex I Part I (2)(f): Component integrity information (hash)) [Element: react]"
@@ -2990,7 +3007,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-COMPONENT-SUPPLIER",
-          "ruleIndex": 27,
+          "ruleIndex": 28,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part II (1)] Component 'typescript' missing supplier/manufacturer (Requirement: CRA Annex I Part II (1): Component supplier information) [Element: typescript]"
@@ -3047,7 +3064,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ANNEX-I-INTEGRITY",
-          "ruleIndex": 33,
+          "ruleIndex": 34,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part I (2)(f)] Component 'typescript' missing cryptographic hash (recommended for integrity) (Requirement: CRA Annex I Part I (2)(f): Component integrity information (hash)) [Element: typescript]"
@@ -3100,7 +3117,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-COMPONENT-SUPPLIER",
-          "ruleIndex": 27,
+          "ruleIndex": 28,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part II (1)] Component 'zod' missing supplier/manufacturer (Requirement: CRA Annex I Part II (1): Component supplier information) [Element: zod]"
@@ -3157,7 +3174,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ANNEX-I-INTEGRITY",
-          "ruleIndex": 33,
+          "ruleIndex": 34,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part I (2)(f)] Component 'zod' missing cryptographic hash (recommended for integrity) (Requirement: CRA Annex I Part I (2)(f): Component integrity information (hash)) [Element: zod]"
@@ -3210,7 +3227,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-COMPONENT-SUPPLIER",
-          "ruleIndex": 27,
+          "ruleIndex": 28,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part II (1)] Component 'prisma' missing supplier/manufacturer (Requirement: CRA Annex I Part II (1): Component supplier information) [Element: prisma]"
@@ -3267,7 +3284,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ANNEX-I-INTEGRITY",
-          "ruleIndex": 33,
+          "ruleIndex": 34,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part I (2)(f)] Component 'prisma' missing cryptographic hash (recommended for integrity) (Requirement: CRA Annex I Part I (2)(f): Component integrity information (hash)) [Element: prisma]"
@@ -3320,7 +3337,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ANNEX-I-DEPENDENCY",
-          "ruleIndex": 34,
+          "ruleIndex": 35,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): Primary component 'acme-webapp' participates in no dependency relationship (Requirement: CRA Annex I: Dependency relationships) [Element: acme-webapp]"
@@ -3373,7 +3390,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ELEMENT-ID",
-          "ruleIndex": 54,
+          "ruleIndex": 55,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): Component 'acme-webapp' may be missing bom-ref (Requirement: CycloneDX: bom-ref for dependency tracking) [Element: acme-webapp]"
@@ -3422,7 +3439,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ELEMENT-ID",
-          "ruleIndex": 54,
+          "ruleIndex": 55,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): Component 'lodash' may be missing bom-ref (Requirement: CycloneDX: bom-ref for dependency tracking) [Element: lodash]"
@@ -3471,7 +3488,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ELEMENT-ID",
-          "ruleIndex": 54,
+          "ruleIndex": 55,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): Component 'express' may be missing bom-ref (Requirement: CycloneDX: bom-ref for dependency tracking) [Element: express]"
@@ -3520,7 +3537,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ELEMENT-ID",
-          "ruleIndex": 54,
+          "ruleIndex": 55,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): Component 'dayjs' may be missing bom-ref (Requirement: CycloneDX: bom-ref for dependency tracking) [Element: dayjs]"
@@ -3569,7 +3586,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ELEMENT-ID",
-          "ruleIndex": 54,
+          "ruleIndex": 55,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): Component 'axios' may be missing bom-ref (Requirement: CycloneDX: bom-ref for dependency tracking) [Element: axios]"
@@ -3618,7 +3635,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ELEMENT-ID",
-          "ruleIndex": 54,
+          "ruleIndex": 55,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): Component 'react' may be missing bom-ref (Requirement: CycloneDX: bom-ref for dependency tracking) [Element: react]"
@@ -3667,7 +3684,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ELEMENT-ID",
-          "ruleIndex": 54,
+          "ruleIndex": 55,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): Component 'typescript' may be missing bom-ref (Requirement: CycloneDX: bom-ref for dependency tracking) [Element: typescript]"
@@ -3716,7 +3733,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ELEMENT-ID",
-          "ruleIndex": 54,
+          "ruleIndex": 55,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): Component 'zod' may be missing bom-ref (Requirement: CycloneDX: bom-ref for dependency tracking) [Element: zod]"
@@ -3765,7 +3782,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ELEMENT-ID",
-          "ruleIndex": 54,
+          "ruleIndex": 55,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): Component 'prisma' may be missing bom-ref (Requirement: CycloneDX: bom-ref for dependency tracking) [Element: prisma]"
@@ -3814,7 +3831,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-SBOM-FRESHNESS",
-          "ruleIndex": 10,
+          "ruleIndex": 11,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Art. 13(7) / Annex I Part II (1)] SBOM is [N] days old; keep the documented component inventory current when components change (Requirement: CRA Art. 13(7) / Annex I Part II (1): SBOM freshness) [Element: unknown]"
@@ -3865,7 +3882,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ART-13-5",
-          "ruleIndex": 16,
+          "ruleIndex": 17,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Art. 13(5)] 1/9 components (11%) missing license information needed to evidence third-party due diligence (Requirement: CRA Art. 13(5): Third-party due diligence (license tracking)) [Element: unknown]"
@@ -3913,7 +3930,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ANNEX-I-SUPPLY-CHAIN-TRANSITIVE",
-          "ruleIndex": 32,
+          "ruleIndex": 33,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part II / [PRE-7-RQ-03]] 9/9 transitive dependencies (100%) missing supplier (recommended): acme-webapp, lodash, express, dayjs, axios, …and 4 more (Requirement: CRA Annex I Part II / prEN 40000-1-3 [PRE-7-RQ-03]: Transitive dependency supplier (recommended)) [Element: unknown]"
@@ -3969,7 +3986,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-DOC-INTEGRITY",
-          "ruleIndex": 40,
+          "ruleIndex": 41,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Annex I Part I (2)(f)] SBOM carries no integrity protection: sign the document, or reference from the product an attestation or certification that carries its hash (a serial number identifies the document but does not protect it) (Requirement: CRA Annex I Part I (2)(f): Document signature/integrity) [Element: unknown]"
@@ -4015,7 +4032,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ART-13-2",
-          "ruleIndex": 42,
+          "ruleIndex": 43,
           "level": "warning",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Art. 13(2)] No documented risk assessment referenced — add an externalReference of type 'risk-assessment' or supply riskAssessmentUrl in the CRA sidecar (Requirement: CRA Art. 13(2): Documented risk assessment) [Element: unknown]"
@@ -4056,7 +4073,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ART-14-PSIRT",
-          "ruleIndex": 43,
+          "ruleIndex": 44,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Art. 14] PSIRT URL missing — [ART14] (Requirement: CRA Art. 14: PSIRT contact for external vulnerability reports) [Element: unknown]"
@@ -4096,7 +4113,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ART-14-EARLY-WARNING",
-          "ruleIndex": 44,
+          "ruleIndex": 45,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Art. 14(2)(a)] 24-hour early-warning channel missing — document the ENISA/CSIRT contact before 2026-09-11 (Requirement: CRA Art. 14(2)(a): 24-hour early-warning channel) [Element: unknown]"
@@ -4141,7 +4158,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ART-14-NOTIFICATION",
-          "ruleIndex": 45,
+          "ruleIndex": 46,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Art. 14(2)(b) / 14(4)(b)] 72-hour notification channel missing — document this contact before 2026-09-11 (Requirement: CRA Art. 14(2)(b): 72-hour notification channel) [Element: unknown]"
@@ -4186,7 +4203,7 @@ expression: "render(&SarifReporter::new())"
         },
         {
           "ruleId": "SBOM-CRA-ART-14-ENISA",
-          "ruleIndex": 46,
+          "ruleIndex": 47,
           "level": "note",
           "message": {
             "text": "New SBOM - EU CRA Phase 2 (2027): [CRA Art. 14(7)] No record of how the manufacturer reaches the ENISA single reporting platform — Art. 14 notifications go through it from 2026-09-11; set `enisaReportingPlatformId` in the CRA sidecar (Requirement: CRA Art. 14(7): ENISA single reporting platform) [Element: unknown]"

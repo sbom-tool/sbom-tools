@@ -9,7 +9,7 @@ mod comparison_options_tests;
 mod config_dead_keys_tests;
 mod config_flag_tests;
 mod ecosystem_rules_tests;
-mod graph_diff_json_tests;
+mod graph_diff_report_tests;
 mod json_view_vulnerabilities_tests;
 mod lookalike_tests;
 mod multi_flag_tests;

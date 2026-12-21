@@ -204,6 +204,60 @@ fn write_diff_metadata_table(html: &mut String, result: &DiffResult) -> std::fmt
     writeln!(html, "</div>")
 }
 
+/// Write the dependency graph changes of a diff (`--graph-diff`): the counts
+/// by kind, then a row for each change.
+fn write_diff_graph_table(html: &mut String, result: &DiffResult) -> std::fmt::Result {
+    writeln!(html, "<div class=\"section\" id=\"graph-changes\">")?;
+    writeln!(html, "    <h2>Graph Changes</h2>")?;
+    if let Some(summary) = &result.graph_summary {
+        writeln!(
+            html,
+            "    <p>{} added, {} removed, {} relationship changed, {} reparented, {} depth changed</p>",
+            summary.dependencies_added,
+            summary.dependencies_removed,
+            summary.relationship_changed,
+            summary.reparented,
+            summary.depth_changed,
+        )?;
+    }
+    writeln!(html, "    <table>")?;
+    writeln!(html, "        <thead>")?;
+    writeln!(html, "            <tr>")?;
+    writeln!(html, "                <th>Impact</th>")?;
+    writeln!(html, "                <th>Type</th>")?;
+    writeln!(html, "                <th>Component</th>")?;
+    writeln!(html, "                <th>Details</th>")?;
+    writeln!(html, "            </tr>")?;
+    writeln!(html, "        </thead>")?;
+    writeln!(html, "        <tbody>")?;
+
+    for change in &result.graph_changes {
+        let row = super::graph_changes::GraphChangeRow::of(change);
+        writeln!(html, "            <tr>")?;
+        writeln!(
+            html,
+            "                <td>{}</td>",
+            row.impact.to_uppercase()
+        )?;
+        writeln!(html, "                <td>{}</td>", row.kind)?;
+        writeln!(
+            html,
+            "                <td>{}</td>",
+            escape_html(row.component)
+        )?;
+        writeln!(
+            html,
+            "                <td>{}</td>",
+            escape_html(&row.details())
+        )?;
+        writeln!(html, "            </tr>")?;
+    }
+
+    writeln!(html, "        </tbody>")?;
+    writeln!(html, "    </table>")?;
+    writeln!(html, "</div>")
+}
+
 /// Write the component changes table for diff reports.
 fn write_diff_component_table(html: &mut String, result: &DiffResult) -> std::fmt::Result {
     writeln!(html, "<div class=\"section\" id=\"component-changes\">")?;
@@ -1087,6 +1141,8 @@ impl ReportGenerator for HtmlReporter {
         let has_vulns = config.includes(ReportType::Vulnerabilities)
             && !result.vulnerabilities.introduced.is_empty();
         let has_metadata = !result.metadata_changes.is_empty();
+        let has_graph_changes =
+            config.includes(ReportType::Dependencies) && !result.graph_changes.is_empty();
         let mut toc_entries: Vec<(&str, &str)> = Vec::new();
         if has_metadata {
             toc_entries.push(("metadata-changes", "Metadata"));
@@ -1096,6 +1152,9 @@ impl ReportGenerator for HtmlReporter {
         }
         if has_vulns {
             toc_entries.push(("vulnerabilities", "Vulnerabilities"));
+        }
+        if has_graph_changes {
+            toc_entries.push(("graph-changes", "Graph Changes"));
         }
         toc_entries.push(("cra-compliance", "CRA Compliance"));
         write_toc(&mut html, &toc_entries)?;
@@ -1147,6 +1206,11 @@ impl ReportGenerator for HtmlReporter {
         // Vulnerability changes
         if has_vulns {
             write_diff_vuln_table(&mut html, result, &config.sla)?;
+        }
+
+        // Dependency graph changes
+        if has_graph_changes {
+            write_diff_graph_table(&mut html, result)?;
         }
 
         // End-of-Life section

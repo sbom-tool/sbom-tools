@@ -21,6 +21,7 @@ mod compliance_json;
 pub mod csaf;
 mod csv;
 pub mod escape;
+mod graph_changes;
 mod html;
 mod json;
 mod markdown;
