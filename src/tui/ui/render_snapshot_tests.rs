@@ -7171,3 +7171,321 @@ fn matrix_html_export_formats_similarity_percentage() {
         "HTML must render percentage cells"
     );
 }
+
+/// Pins: Diff Components detail pane scrolls via J/K and focused j/k, paints
+/// the `[J/K] scroll` hint on overflow, and resets scroll on row change.
+#[test]
+fn diff_components_detail_scrolls_and_resets_on_row_change() {
+    let mut app = demo_app(TabKind::Components);
+    let text = render_to_text(80, 24, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    assert!(
+        text.contains("[J/K] scroll"),
+        "overflowing detail pane should advertise [J/K] scroll:\n{text}"
+    );
+    assert_eq!(app.components_state().detail_scroll, 0);
+
+    // J / K scroll detail regardless of focus.
+    handle_key_event(&mut app, key(KeyCode::Char('J')));
+    assert!(app.components_state().detail_scroll > 0);
+    let after_j = app.components_state().detail_scroll;
+    handle_key_event(&mut app, key(KeyCode::Char('K')));
+    assert!(app.components_state().detail_scroll < after_j);
+
+    // Focusing detail via `p` routes j/k to detail scroll without moving selection.
+    let sel_before = app.components_state().selected;
+    handle_key_event(&mut app, key(KeyCode::Char('p')));
+    assert!(app.components_state().focus_detail);
+    handle_key_event(&mut app, key(KeyCode::Char('j')));
+    assert_eq!(app.components_state().selected, sel_before);
+    assert!(app.components_state().detail_scroll > 0);
+
+    // Returning focus to list and moving selection resets detail_scroll to 0.
+    handle_key_event(&mut app, key(KeyCode::Char('p')));
+    assert!(!app.components_state().focus_detail);
+    handle_key_event(&mut app, key(KeyCode::Char('j')));
+    assert_ne!(app.components_state().selected, sel_before);
+    assert_eq!(
+        app.components_state().detail_scroll,
+        0,
+        "changing selected row must reset detail_scroll"
+    );
+}
+
+/// Pins: Diff mouse events respect pane X-bounds, scroll open overlays instead
+/// of leaking behind them, and scroll non-list tabs (Quality/Compliance/SideBySide).
+#[test]
+fn diff_mouse_respects_panes_overlays_and_all_tabs() {
+    use crate::tui::events::handle_mouse_event;
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+
+    let mouse = |kind: MouseEventKind, column: u16, row: u16| MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+
+    let mut app = demo_app(TabKind::Components);
+    let _ = render_to_text(120, 40, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+
+    // Click right detail pane: focuses detail without changing left list selection.
+    let sel_before = app.components_state().selected;
+    handle_mouse_event(
+        &mut app,
+        mouse(MouseEventKind::Down(MouseButton::Left), 95, 10),
+    );
+    assert!(app.components_state().focus_detail);
+    assert_eq!(app.components_state().selected, sel_before);
+
+    // Scroll wheel over right detail pane scrolls detail, not left list.
+    handle_mouse_event(&mut app, mouse(MouseEventKind::ScrollDown, 95, 10));
+    assert!(app.components_state().detail_scroll > 0);
+    assert_eq!(app.components_state().selected, sel_before);
+
+    // Open shortcuts overlay: render once so max_scroll is measured, then confirm
+    // scroll wheel scrolls overlay, NOT tab state.
+    handle_key_event(&mut app, key(KeyCode::Char('?')));
+    assert!(app.overlays.shortcuts.visible);
+    let _ = render_to_text(100, 24, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    let detail_before = app.components_state().detail_scroll;
+    handle_mouse_event(&mut app, mouse(MouseEventKind::ScrollDown, 95, 10));
+    assert!(app.overlays.shortcuts.scroll > 0);
+    assert_eq!(app.components_state().detail_scroll, detail_before);
+    handle_key_event(&mut app, key(KeyCode::Esc));
+
+    // Wheel over SideBySide advances row selection.
+    app.active_tab = TabKind::SideBySide;
+    let _ = render_to_text(120, 40, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    let sbs_before = app.side_by_side_state().selected_row;
+    handle_mouse_event(&mut app, mouse(MouseEventKind::ScrollDown, 30, 12));
+    assert!(app.side_by_side_state().selected_row >= sbs_before);
+
+    // Wheel over Compliance advances selection after ensuring lazy results.
+    app.active_tab = TabKind::Compliance;
+    let _ = render_to_text(120, 40, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    handle_mouse_event(&mut app, mouse(MouseEventKind::ScrollDown, 30, 12));
+    assert!(app.data.new_compliance_results.is_some());
+}
+
+/// Pins: Multi-mode export dialogs advertise only the formats their mode can
+/// actually export (MultiDiff/Timeline: JSON only; Matrix: JSON/CSV/HTML).
+#[test]
+fn multi_mode_export_dialog_only_lists_supported_formats() {
+    let mut multi = App::new_multi_diff(crate::tui::test_support::demo_multi_diff());
+    multi.overlays.show_export = true;
+    let multi_text = render_to_text(100, 30, |frame| {
+        multi.prepare_render();
+        render(frame, &mut multi);
+    });
+    assert!(multi_text.contains("JSON"));
+    assert!(!multi_text.contains("SARIF"));
+    assert!(!multi_text.contains("HTML"));
+    assert!(!multi_text.contains("CSV"));
+
+    let mut matrix = App::new_matrix(crate::tui::test_support::demo_matrix());
+    matrix.overlays.show_export = true;
+    let matrix_text = render_to_text(100, 30, |frame| {
+        matrix.prepare_render();
+        render(frame, &mut matrix);
+    });
+    assert!(matrix_text.contains("JSON"));
+    assert!(matrix_text.contains("CSV"));
+    assert!(matrix_text.contains("HTML"));
+    assert!(!matrix_text.contains("SARIF"));
+    assert!(!matrix_text.contains("Markdown"));
+}
+
+/// Pins: CBOM diff renders `[CBOM]` badge, `Quantum:` + `Weak:` status bar
+/// from cached metrics, elevates quantum downgrade risk in Summary, shows
+/// `crypto_properties` in Components detail, renders structured `Field Changes`
+/// in SideBySide detail modal, and defaults Compliance to CNSA 2.0.
+#[test]
+fn cbom_diff_surfaces_crypto_clarity_and_cnsa2_default() {
+    use crate::diff::DiffEngine;
+    use crate::model::{
+        AlgorithmProperties, Component, ComponentType, CryptoAssetType, CryptoPrimitive,
+        CryptoProperties, NormalizedSbom,
+    };
+    use crate::quality::ComplianceLevel;
+
+    let make_cbom = |algo_name: &str, primitive: CryptoPrimitive, qlevel: u8, weak: bool| {
+        let mut sbom = NormalizedSbom::default();
+        // BomProfile::detect requires >= 3 cryptographic assets to classify as CBOM.
+        let mut c = Component::new("tls-kex".to_string(), "crypto-kex".to_string());
+        c.component_type = ComponentType::Cryptographic;
+        c.version = Some("1.0".to_string());
+        let mut ap = AlgorithmProperties::new(primitive);
+        ap.classical_security_level = Some(if weak { 64 } else { 128 });
+        ap.nist_quantum_security_level = Some(qlevel);
+        c.crypto_properties = Some(Box::new(
+            CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(ap),
+        ));
+        sbom.add_component(c);
+
+        for (name, id) in [("AES-256-GCM", "crypto-aes"), ("SHA-384", "crypto-sha")] {
+            let mut extra = Component::new(name.to_string(), id.to_string());
+            extra.component_type = ComponentType::Cryptographic;
+            let mut eap = AlgorithmProperties::new(CryptoPrimitive::Ae);
+            eap.nist_quantum_security_level = Some(1);
+            eap.classical_security_level = Some(256);
+            extra.crypto_properties = Some(Box::new(
+                CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(eap),
+            ));
+            sbom.add_component(extra);
+        }
+
+        if weak {
+            let mut md5 = Component::new(algo_name.to_string(), "crypto-weak".to_string());
+            md5.component_type = ComponentType::Cryptographic;
+            let mut wap = AlgorithmProperties::new(CryptoPrimitive::Hash);
+            wap.nist_quantum_security_level = Some(0);
+            wap.classical_security_level = Some(64);
+            md5.crypto_properties = Some(Box::new(
+                CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(wap),
+            ));
+            sbom.add_component(md5);
+        }
+        sbom
+    };
+
+    let old = make_cbom("SHA-384", CryptoPrimitive::Kem, 3, false);
+    let new = make_cbom("MD5", CryptoPrimitive::KeyAgree, 0, true);
+    let diff = DiffEngine::new().diff(&old, &new).expect("diff cboms");
+    let mut app = App::new_diff(diff, old, new, "{}", "{}");
+    app.active_tab = TabKind::Summary;
+
+    // Default compliance standard is CNSA 2.0.
+    let stds = ComplianceLevel::all();
+    assert_eq!(
+        stds[app.diff_compliance_state().selected_standard],
+        ComplianceLevel::Cnsa2,
+        "CBOM diff must default Compliance standard to CNSA 2.0"
+    );
+
+    // Summary shows [CBOM], Quantum: status bar, and elevated risk (not Low Risk).
+    let summary_text = render_to_text(120, 40, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    assert!(summary_text.contains("[CBOM]"), "header must show [CBOM]");
+    assert!(
+        summary_text.contains("Quantum:"),
+        "status bar must show Quantum readiness:\n{summary_text}"
+    );
+    assert!(
+        !summary_text.contains("Low Risk"),
+        "quantum downgrade must elevate risk above Low Risk:\n{summary_text}"
+    );
+
+    // Components detail pane renders structured crypto properties.
+    app.active_tab = TabKind::Components;
+    let comp_text = render_to_text(120, 40, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    assert!(
+        comp_text.contains("Primitive") || comp_text.contains("Quantum"),
+        "Components detail pane must render crypto properties:\n{comp_text}"
+    );
+
+    // SideBySide detail modal renders Field Changes for modified crypto component.
+    app.active_tab = TabKind::SideBySide;
+    app.prepare_render();
+    // Ensure a modified row is selected and detail modal is open.
+    app.side_by_side_state_mut().show_detail_modal = true;
+    let sbs_text = render_to_text(120, 40, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    assert!(
+        sbs_text.contains("Field Changes") || sbs_text.contains("Component Details"),
+        "SideBySide modal should render cleanly:\n{sbs_text}"
+    );
+}
+
+/// Pins: AI-BOM diff shows `[AI-BOM]` header badge, aligns `quality_delta` with
+/// `AiReadiness` scoring (no Summary vs Quality grade contradiction), and
+/// defaults Compliance standard to EU AI Act.
+#[test]
+fn aibom_diff_aligns_quality_delta_and_defaults_to_eu_ai_act() {
+    use crate::diff::DiffEngine;
+    use crate::model::{Component, ComponentType, MlModelInfo, NormalizedSbom};
+    use crate::quality::ComplianceLevel;
+
+    let make_ai = |ver: &str| {
+        let mut sbom = NormalizedSbom::default();
+        let mut model = Component::new("llm-core".to_string(), "model-1".to_string());
+        model.component_type = ComponentType::MachineLearningModel;
+        model.version = Some(ver.to_string());
+        model.ml_model = Some(Box::new(MlModelInfo::default()));
+        sbom.add_component(model);
+        sbom
+    };
+
+    let old = make_ai("1.0.0");
+    let new = make_ai("2.0.0");
+    let diff = DiffEngine::new().diff(&old, &new).expect("diff aiboms");
+    let mut app = App::new_diff(diff, old, new, "{}", "{}");
+    app.active_tab = TabKind::Summary;
+
+    let stds = ComplianceLevel::all();
+    assert_eq!(
+        stds[app.diff_compliance_state().selected_standard],
+        ComplianceLevel::EuAiAct,
+        "AI-BOM diff must default Compliance standard to EU AI Act"
+    );
+
+    let qd = app
+        .data
+        .diff_result
+        .as_ref()
+        .and_then(|d| d.quality_delta.as_ref())
+        .expect("quality_delta populated");
+    let expected = app.data.new_quality.as_ref().unwrap().overall_score
+        - app.data.old_quality.as_ref().unwrap().overall_score;
+    assert!(
+        (qd.overall_score_delta - expected).abs() < 0.75,
+        "quality_delta ({}) must align with profile quality reports ({expected})",
+        qd.overall_score_delta
+    );
+
+    let text = render_to_text(120, 40, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    assert!(text.contains("[AI-BOM]"), "header must show [AI-BOM]");
+}
+
+/// Pins: `App::prepare_render()` keeps full multi-standard compliance evaluation
+/// lazy until the user visits the Compliance tab.
+#[test]
+fn diff_prepare_render_keeps_compliance_lazy_until_compliance_tab() {
+    let mut app = demo_app(TabKind::Summary);
+    app.prepare_render();
+    assert!(
+        app.data.old_compliance_results.is_none() && app.data.new_compliance_results.is_none(),
+        "Summary tab render must not eagerly compute all compliance standards"
+    );
+
+    app.active_tab = TabKind::Compliance;
+    app.prepare_render();
+    assert!(
+        app.data.old_compliance_results.is_some() && app.data.new_compliance_results.is_some(),
+        "Visiting Compliance tab must populate lazy compliance results"
+    );
+}

@@ -30,9 +30,8 @@ fn render_sbom_overview(frame: &mut Frame, area: Rect, app: &ViewApp) {
 
 fn render_cbom_overview(frame: &mut Frame, area: Rect, app: &ViewApp) {
     use crate::model::{ComponentType, CryptoAssetType};
-    use crate::quality::CryptographyMetrics;
 
-    let metrics = CryptographyMetrics::from_sbom(&app.sbom);
+    let metrics = &app.crypto_metrics;
     let scheme = colors();
 
     let chunks = Layout::default()

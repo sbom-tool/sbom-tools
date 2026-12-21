@@ -19,6 +19,8 @@ pub struct ComponentsState {
     pub security_filter: crate::tui::viewmodel::security_filter::SecurityFilterState,
     /// Scroll offset preserved between frames for stable viewport
     pub scroll_offset: usize,
+    /// Vertical scroll offset for the right-hand Component Details pane (J/K)
+    pub detail_scroll: u16,
 }
 
 impl ComponentsState {
@@ -33,6 +35,7 @@ impl ComponentsState {
             focus_detail: false,
             security_filter: crate::tui::viewmodel::security_filter::SecurityFilterState::new(),
             scroll_offset: 0,
+            detail_scroll: 0,
         }
     }
 
@@ -51,6 +54,7 @@ impl ComponentsState {
             ComponentFilter::EolRisk => ComponentFilter::All,
         };
         self.selected = 0; // Reset selection on filter change
+        self.detail_scroll = 0;
         self.multi_selected.clear(); // Clear multi-selection on filter change
     }
 
@@ -61,6 +65,7 @@ impl ComponentsState {
             ComponentSort::Ecosystem => ComponentSort::MatchScore,
             ComponentSort::MatchScore => ComponentSort::Name,
         };
+        self.detail_scroll = 0;
     }
 
     /// Toggle selection of current item in multi-select mode
@@ -102,6 +107,9 @@ impl ListNavigation for ComponentsState {
     }
 
     fn set_selected(&mut self, idx: usize) {
+        if self.selected != idx {
+            self.detail_scroll = 0;
+        }
         self.selected = idx;
     }
 

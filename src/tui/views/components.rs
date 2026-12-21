@@ -608,11 +608,12 @@ fn render_component_table(
         Style::default().fg(scheme.text_muted)
     };
 
-    let table = Table::new(rows.clone(), widths)
+    let row_count = rows.len();
+    let table = Table::new(rows, widths)
         .header(header)
         .block(
             Block::default()
-                .title(format!(" Components ({}) ", rows.len()))
+                .title(format!(" Components ({row_count}) "))
                 .title_style(table_title_style)
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(table_border_color)),
@@ -632,14 +633,14 @@ fn render_component_table(
 
     // Render scrollbar
     let scroll_offset = state.offset();
-    if rows.len() > area.height.saturating_sub(3) as usize {
+    if row_count > area.height.saturating_sub(3) as usize {
         widgets::render_scrollbar(
             frame,
             area.inner(Margin {
                 vertical: 1,
                 horizontal: 0,
             }),
-            rows.len(),
+            row_count,
             scroll_offset,
         );
     }
@@ -889,20 +890,51 @@ fn render_diff_detail(
             }
         }
 
-        // ML model / dataset metadata (CycloneDX ML BOM, SPDX 3.0 AI). Resolve from the
-        // new SBOM, falling back to the old one so removed components still display.
-        let ml_comp = full_component.or_else(|| {
-            ctx.old_sbom.as_ref().and_then(|sbom| {
-                sbom.components
-                    .get(&crate::model::CanonicalId::from_format_id(&comp.id))
+        // ML model / dataset / crypto metadata (CycloneDX ML-BOM / CBOM, SPDX 3.0 AI).
+        // Resolve from the new SBOM, falling back to the old one so removed components display.
+        let (detail_comp, detail_sbom) = full_component
+            .zip(ctx.new_sbom)
+            .or_else(|| {
+                ctx.old_sbom.and_then(|sbom| {
+                    sbom.components
+                        .get(&crate::model::CanonicalId::from_format_id(&comp.id))
+                        .map(|c| (c, sbom))
+                })
             })
-        });
-        if let Some(fc) = ml_comp {
+            .unzip();
+        if let Some(fc) = detail_comp {
             lines.extend(crate::tui::shared::components::render_ml_dataset_lines(
                 fc.ml_model.as_deref(),
                 fc.dataset.as_ref(),
                 area.width,
             ));
+            if let Some(ref cp) = fc.crypto_properties {
+                use crate::tui::shared::crypto as sc;
+                lines.push(Line::from(""));
+                lines.push(Line::from(vec![
+                    Span::styled("━━━ ", Style::default().fg(colors().border)),
+                    Span::styled(
+                        format!("Crypto ({})", cp.asset_type),
+                        Style::default().fg(colors().primary).bold(),
+                    ),
+                    Span::styled(" ━━━", Style::default().fg(colors().border)),
+                ]));
+                if let Some(ref algo) = cp.algorithm_properties {
+                    lines.extend(sc::algorithm_detail_lines(&fc.name, algo));
+                }
+                if let Some(sbom) = detail_sbom {
+                    let refs = sc::CryptoRefLookup::new(sbom);
+                    if let Some(ref cert) = cp.certificate_properties {
+                        lines.extend(sc::certificate_detail_lines(cert, &refs));
+                    }
+                    if let Some(ref mat) = cp.related_crypto_material_properties {
+                        lines.extend(sc::key_material_detail_lines(mat, &refs));
+                    }
+                    if let Some(ref proto) = cp.protocol_properties {
+                        lines.extend(sc::protocol_detail_lines(proto, &refs));
+                    }
+                }
+            }
         }
 
         // Match confidence (item 1.5) — show how old/new components were correlated
@@ -1188,6 +1220,7 @@ fn render_diff_detail(
             lines,
             " Component Details ",
             ctx.components.focus_detail,
+            ctx.components.detail_scroll,
         );
     } else {
         render_empty_detail(frame, area, ctx.components.focus_detail);

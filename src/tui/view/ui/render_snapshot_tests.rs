@@ -3206,3 +3206,158 @@ fn view_search_jump_respects_cbom_profile() {
         "CBOM search jump must land on Algorithms, not hidden Tree tab"
     );
 }
+
+/// Pins: `ViewApp` `?` help overlay surfaces tab-specific shortcuts, `g` jumps
+/// to first item on non-grouping tabs (matching `G`), and `J`/`K` scroll detail
+/// panes on Tree as well as Models/Datasets.
+#[test]
+fn view_help_shows_tab_shortcuts_and_g_and_jk_work_consistently() {
+    // 1. CBOM Algorithms: `?` renders "This Tab" shortcuts, G -> g jumps last -> first.
+    let mut cbom = cbom_view_app(ViewTab::Algorithms);
+    handle_key_event(&mut cbom, key(KeyCode::Char('?')));
+    let help_text = render_to_text(120, 40, |frame| {
+        render(frame, &mut cbom);
+    });
+    assert!(
+        help_text.contains("This Tab") && help_text.contains("Cycle sort"),
+        "help overlay must include per-tab shortcuts for Algorithms:\n{help_text}"
+    );
+    handle_key_event(&mut cbom, key(KeyCode::Esc));
+
+    handle_key_event(&mut cbom, key(KeyCode::Char('G')));
+    assert!(cbom.algorithms_selected > 0);
+    handle_key_event(&mut cbom, key(KeyCode::Char('g')));
+    assert_eq!(
+        cbom.algorithms_selected, 0,
+        "'g' must jump to first item on Algorithms"
+    );
+
+    // 2. Tree tab: J/K scroll component_detail_scroll.
+    let mut sbom = demo_view_app(ViewTab::Tree);
+    handle_key_event(&mut sbom, key(KeyCode::Char('J')));
+    assert_eq!(sbom.component_detail_scroll, 1);
+    handle_key_event(&mut sbom, key(KeyCode::Char('K')));
+    assert_eq!(sbom.component_detail_scroll, 0);
+}
+
+/// Pins: `ViewApp` status bar displays `Filtered: -N/M` when CLI display
+/// filters removed components from `sbom`.
+#[test]
+fn view_status_bar_surfaces_cli_filtered_badge() {
+    let mut app = demo_view_app(ViewTab::Overview);
+    let mut whole = app.sbom.clone();
+    whole.add_component(crate::model::Component::new(
+        "extra-filtered-pkg".to_string(),
+        "extra-1".to_string(),
+    ));
+    app.unfiltered_sbom = Some(whole);
+
+    let text = render_to_text(120, 40, |frame| {
+        render(frame, &mut app);
+    });
+    assert!(
+        text.contains("Filtered: -1/"),
+        "status bar must surface active CLI display filter:\n{text}"
+    );
+}
+
+/// Pins: `ViewApp` mouse clicks select CBOM/AI-BOM list rows only inside the
+/// left pane, wheel over right detail pane scrolls details, and wheel with Help
+/// open scrolls the help modal instead of leaking to tabs behind it.
+#[test]
+fn view_mouse_respects_panes_overlays_and_cbom_rows() {
+    use crate::tui::view::events::handle_mouse_event;
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+
+    let mouse = |kind: MouseEventKind, column: u16, row: u16| MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+
+    // CBOM Algorithms: left-pane click selects row; right-pane click does not.
+    let mut cbom = cbom_view_app(ViewTab::Algorithms);
+    let _ = render_to_text(120, 40, |frame| {
+        render(frame, &mut cbom);
+    });
+    assert_eq!(cbom.algorithms_selected, 0);
+    handle_mouse_event(
+        &mut cbom,
+        mouse(MouseEventKind::Down(MouseButton::Left), 20, 6),
+    );
+    assert!(
+        cbom.algorithms_selected > 0,
+        "left-pane click must select clicked algorithm row"
+    );
+    let sel_after_left = cbom.algorithms_selected;
+    handle_mouse_event(
+        &mut cbom,
+        mouse(MouseEventKind::Down(MouseButton::Left), 95, 5),
+    );
+    assert_eq!(
+        cbom.algorithms_selected, sel_after_left,
+        "right-pane click must not mutate left list selection"
+    );
+
+    // Tree: wheel over right pane scrolls detail; wheel with Help open scrolls help.
+    let mut sbom = demo_view_app(ViewTab::Tree);
+    let _ = render_to_text(120, 40, |frame| {
+        render(frame, &mut sbom);
+    });
+    let tree_sel = sbom.tree_state.selected;
+    handle_mouse_event(&mut sbom, mouse(MouseEventKind::ScrollDown, 95, 10));
+    assert!(sbom.component_detail_scroll > 0);
+    assert_eq!(sbom.tree_state.selected, tree_sel);
+
+    sbom.show_help = true;
+    let _ = render_to_text(120, 30, |frame| {
+        render(frame, &mut sbom);
+    });
+    let detail_before = sbom.component_detail_scroll;
+    handle_mouse_event(&mut sbom, mouse(MouseEventKind::ScrollDown, 95, 10));
+    assert!(sbom.help_scroll > 0);
+    assert_eq!(sbom.component_detail_scroll, detail_before);
+}
+
+/// Pins: `ViewApp` defaults Compliance standard by BOM profile (CNSA 2.0 for
+/// CBOM, EU AI Act for AI-BOM) and updates both compliance default and
+/// `quality_state.total_recommendations` when cycling profile via `'P'`.
+#[test]
+fn view_profile_defaults_compliance_standard_and_resyncs_on_p_switch() {
+    use crate::quality::ComplianceLevel;
+
+    let stds = ComplianceLevel::all();
+    let cbom = cbom_view_app(ViewTab::Overview);
+    assert_eq!(
+        stds[cbom.compliance_state.selected_standard],
+        ComplianceLevel::Cnsa2,
+        "CBOM ViewApp must default Compliance to CNSA 2.0"
+    );
+
+    let mut aibom = aibom_view_app(ViewTab::Overview);
+    assert_eq!(
+        stds[aibom.compliance_state.selected_standard],
+        ComplianceLevel::EuAiAct,
+        "AI-BOM ViewApp must default Compliance to EU AI Act"
+    );
+
+    // Cycle profile via 'P': AiBom -> Sbom -> Cbom.
+    handle_key_event(&mut aibom, key(KeyCode::Char('P')));
+    assert_eq!(aibom.bom_profile, crate::model::BomProfile::Sbom);
+    assert_eq!(
+        aibom.quality_state.total_recommendations,
+        aibom.quality_report.recommendations.len()
+    );
+    handle_key_event(&mut aibom, key(KeyCode::Char('P')));
+    assert_eq!(aibom.bom_profile, crate::model::BomProfile::Cbom);
+    assert_eq!(
+        stds[aibom.compliance_state.selected_standard],
+        ComplianceLevel::Cnsa2,
+        "switching to CBOM via 'P' must default Compliance to CNSA 2.0"
+    );
+    assert_eq!(
+        aibom.quality_state.total_recommendations,
+        aibom.quality_report.recommendations.len()
+    );
+}

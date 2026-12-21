@@ -23,6 +23,6 @@ Filter:  All   Sort: Name  │  [f] filter  [s] sort  [Q] quick filters  [v] mul
 │   +  typescript       —         5.0.4    ││                                  │
 │   -  underscore       1.12.0    —        ││━━━ Security Analysis ━━━         │
 │   +  zod              —         3.21.4   ││Risk Level:  Low                  │
-└──────────────────────────────────────────┘└──────────────────────────────────┘
+└──────────────────────────────────────────┘└ [J/K] scroll ────────────────────┘
  Components: 9→9 │ Changes: 18 │ New vulns: 2 (1 Critical) │ Similarity: 58%
      …  Tab switch  / search  e export  ? help  q quit [y] copy acme-webapp

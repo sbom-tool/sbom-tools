@@ -33,7 +33,7 @@ pub fn render_crypto(frame: &mut Frame, area: Rect, app: &ViewApp) {
         return;
     }
 
-    let metrics = CryptographyMetrics::from_sbom(&app.sbom);
+    let metrics = &app.crypto_metrics;
 
     // Layout: header (2 text lines + borders) + main content
     let chunks = Layout::default()
@@ -42,7 +42,7 @@ pub fn render_crypto(frame: &mut Frame, area: Rect, app: &ViewApp) {
         .split(area);
 
     // ── Header: quantum readiness summary ──
-    render_header(frame, chunks[0], &metrics);
+    render_header(frame, chunks[0], metrics);
 
     // ── Main: left list + right detail ──
     let panels = Layout::default()

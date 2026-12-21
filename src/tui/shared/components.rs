@@ -767,13 +767,15 @@ pub fn render_component_info_lines(
     lines
 }
 
-/// Render a detail panel: wraps `lines` in a bordered Paragraph with focus-aware styling.
+/// Render a scrollable detail panel: wraps `lines` in a bordered Paragraph with
+/// focus-aware styling and clamps `scroll` against the wrapped line count.
 pub fn render_detail_block(
     frame: &mut Frame,
     area: Rect,
     lines: Vec<Line<'_>>,
     title: &str,
     focused: bool,
+    scroll: u16,
 ) {
     let scheme = colors();
     let border_color = if focused {
@@ -787,15 +789,28 @@ pub fn render_detail_block(
         Style::default().fg(scheme.text_muted)
     };
 
+    let inner_width = area.width.saturating_sub(2);
+    let visible_rows = area.height.saturating_sub(2) as usize;
+    let total_rows = crate::tui::shared::text::wrapped_line_count(&lines, inner_width);
+    let max_scroll = total_rows.saturating_sub(visible_rows) as u16;
+    let clamped_scroll = scroll.min(max_scroll);
+
+    let mut block = Block::default()
+        .title(title)
+        .title_style(title_style)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(border_color));
+    if max_scroll > 0 {
+        block = block.title_bottom(Line::styled(
+            " [J/K] scroll ",
+            Style::default().fg(scheme.text_muted),
+        ));
+    }
+
     let detail = Paragraph::new(lines)
-        .block(
-            Block::default()
-                .title(title)
-                .title_style(title_style)
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(border_color)),
-        )
-        .wrap(Wrap { trim: true });
+        .block(block)
+        .wrap(Wrap { trim: true })
+        .scroll((clamped_scroll, 0));
 
     frame.render_widget(detail, area);
 }

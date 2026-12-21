@@ -28,7 +28,6 @@ use crate::tui::toggle_theme;
 use crossterm::event::{
     self, Event as CrosstermEvent, KeyCode, KeyEvent, KeyModifiers, MouseEvent,
 };
-use std::time::Duration;
 
 pub use mouse::handle_mouse_event;
 
@@ -45,38 +44,25 @@ pub enum Event {
     Resize(u16, u16),
 }
 
-/// Event handler
-pub struct EventHandler {
-    /// Tick rate in milliseconds
-    tick_rate: Duration,
-}
+/// Event-driven terminal event handler.
+///
+/// Blocks directly on `crossterm::event::read()` instead of busy-polling on a
+/// timer, so the Diff/Multi TUI performs zero idle wakeups and zero idle redraws.
+#[derive(Default)]
+pub struct EventHandler;
 
 impl EventHandler {
-    /// Create a new event handler
-    pub const fn new(tick_rate: u64) -> Self {
-        Self {
-            tick_rate: Duration::from_millis(tick_rate),
-        }
-    }
-
-    /// Poll for the next event
+    /// Block until the next actionable terminal event arrives.
     pub fn next(&self) -> Result<Event, std::io::Error> {
-        if event::poll(self.tick_rate)? {
+        loop {
             match event::read()? {
-                CrosstermEvent::Key(key) => Ok(Event::Key(key)),
-                CrosstermEvent::Mouse(mouse) => Ok(Event::Mouse(mouse)),
-                CrosstermEvent::Resize(width, height) => Ok(Event::Resize(width, height)),
-                _ => Ok(Event::Tick),
+                CrosstermEvent::Key(key) => return Ok(Event::Key(key)),
+                CrosstermEvent::Mouse(mouse) => return Ok(Event::Mouse(mouse)),
+                CrosstermEvent::Resize(width, height) => return Ok(Event::Resize(width, height)),
+                // Ignore focus/paste noise without triggering redundant redraws.
+                _ => {}
             }
-        } else {
-            Ok(Event::Tick)
         }
-    }
-}
-
-impl Default for EventHandler {
-    fn default() -> Self {
-        Self::new(250)
     }
 }
 
@@ -590,6 +576,9 @@ pub fn get_yank_text(app: &super::App) -> Option<String> {
 
 /// Handle `y` / `Ctrl+C` to copy the focused item to clipboard.
 fn handle_yank(app: &mut super::App) {
+    if app.mode == super::AppMode::Diff && app.active_tab == super::TabKind::Compliance {
+        app.ensure_compliance_results();
+    }
     let Some(text) = get_yank_text(app) else {
         app.set_status_message("Nothing selected to copy");
         return;
