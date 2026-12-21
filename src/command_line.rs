@@ -885,7 +885,7 @@ struct ViewArgs {
 JSON OUTPUT:
     -o json emits the sbom-tools/compliance/v2 envelope (one object for any
     number of standards; schema: schemas/compliance/v2.schema.json). The
-    pre-0.4 layout stays available with --json-schema v1 until v0.5.0.
+    pre-0.4 layout (--json-schema v1) was removed in v0.5.0.
     The envelope states the instant every standard was judged at (as_of)
     and the SBOM it judged (subject: SHA-256, format, file name, and how the
     document was read). Checks the SBOM passed (e.g. a NIST-approved PQC
@@ -958,8 +958,8 @@ struct ValidateArgs {
     #[arg(long)]
     require_applicable: bool,
 
-    /// Layout of `-o json`: v2 (default) is the sbom-tools/compliance/v2
-    /// envelope; v1 is the deprecated pre-0.4 layout, removed in v0.5.0
+    /// Layout of `-o json`: v2, the sbom-tools/compliance/v2 envelope, is
+    /// the only one (the pre-0.4 layout went in v0.5.0)
     #[arg(long, value_enum, default_value_t = cli::ValidateJsonSchema::V2, value_name = "VERSION")]
     json_schema: cli::ValidateJsonSchema,
 

@@ -371,33 +371,6 @@ fn deadline_mode_reaches_validate_and_both_tuis() {
     );
 }
 
-/// `validate -o json --json-schema v1` for one standard: the result's own
-/// serialization, the shape the TUI's compliance JSON export writes.
-fn validate_v1(sbom: &Path, out: &Path, standard: StandardSelector) -> String {
-    run_validate(
-        sbom.to_path_buf(),
-        vec![standard],
-        ReportFormat::Json,
-        Some(out.to_path_buf()),
-        false,
-        false,
-        None,
-        Some(PRODUCT_CLASS.to_string()),
-        Some(AS_OF),
-        false,
-        ValidateJsonSchema::V1,
-        None,
-        None,
-        false,
-        crate::reports::DEFAULT_SARIF_MAX_RESULTS,
-        PqcOptions::default(),
-        &crate::cli::RuleOptions::default(),
-        &[],
-    )
-    .expect("validate runs");
-    std::fs::read_to_string(out).expect("validate wrote the result")
-}
-
 /// `view --vulnerable-only` lists the two vulnerable components of the demo
 /// SBOM, but its compliance tab, the tab's JSON export and the quality score
 /// judge all nine components: what `validate` and `quality` report for the
@@ -442,7 +415,8 @@ fn a_filtered_view_judges_the_whole_sbom_as_validate_does() {
     );
 
     // The compliance tab's JSON export, of CRA Phase 2, is the result
-    // `validate --standard cra --json-schema v1` writes.
+    // itself: the findings and the counts `validate` reports for the
+    // standard.
     let selected = ComplianceLevel::all()
         .iter()
         .position(|level| *level == ComplianceLevel::CraPhase2)
@@ -456,16 +430,36 @@ fn a_filtered_view_judges_the_whole_sbom_as_validate_does() {
     );
     assert!(export.success, "{}", export.message);
     let exported = std::fs::read_to_string(&export.path).expect("the export is written");
-    let validated = validate_v1(
-        &sbom_path,
-        &dir.path().join("validate-v1.json"),
-        StandardSelector::Cra,
-    );
+    let exported: serde_json::Value = serde_json::from_str(&exported).expect("the export is JSON");
+    let validated = validate_json
+        .as_array()
+        .expect("validate lists its results")
+        .iter()
+        .find(|result| result["standard"] == "cra")
+        .expect("validate judged CRA Phase 2");
+    let findings = |violations: &serde_json::Value| -> Vec<[serde_json::Value; 3]> {
+        violations
+            .as_array()
+            .expect("violations")
+            .iter()
+            .map(|violation| {
+                [
+                    violation["severity"].clone(),
+                    violation["message"].clone(),
+                    violation["element"].clone(),
+                ]
+            })
+            .collect()
+    };
+    assert!(!findings(&exported["violations"]).is_empty());
     assert_eq!(
-        exported.trim_end(),
-        validated.trim_end(),
-        "the filtered view's compliance export must equal validate's"
+        findings(&exported["violations"]),
+        findings(&validated["violations"]),
+        "the filtered view's compliance export must list validate's findings"
     );
+    assert_eq!(exported["error_count"], validated["counts"]["error"]);
+    assert_eq!(exported["warning_count"], validated["counts"]["warning"]);
+    assert_eq!(exported["info_count"], validated["counts"]["info"]);
 
     // The quality score is the whole SBOM's, as `quality` scores it.
     let whole_sbom = parse_sbom_with_context(&sbom_path, false)

@@ -1884,7 +1884,7 @@ proptest! {
             }
         }
 
-        // `--json-schema v1`: the results without their passed checks.
+        // The results' own serialization, without their passed checks.
         let v1: Vec<ComplianceResult> = results
             .iter()
             .map(|result| {

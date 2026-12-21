@@ -211,8 +211,8 @@ and a single finding halved the score of any SBOM, however large.
 
 ## Violations
 
-Each violation carries the same fields as in the v1 layout, plus its finding
-identity.
+Each violation carries the fields it had in the pre-0.4 layout, plus its
+finding identity.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -733,20 +733,12 @@ promises:
 - **A breaking change would get a new schema id** (`sbom-tools/compliance/v3`)
   and a new schema file.
 
-`--json-schema v1` prints the pre-0.4 layout until v0.5.0, and warns on stderr
-that it is deprecated: a bare result object for one standard, an array of them
-for several, each with `is_compliant`, `level` (e.g. `NtiaMinimum`),
-`error_count`/`warning_count`/`info_count`, `applicability`, `violations`
-(without `finding_id`/`finding_key`), and `conformity_summary`, the
-[checks not evaluated](#checks-not-evaluated) (`evaluated`), the rules the
-[rule settings](#rule-settings) turned off (`suppressed`) and
-`excluded_components` when present.
-The v1 layout keeps that shape and predates passed checks, so they do not
-appear in it at all: before v0.4.0 they were Info violations
-(`SBOM-PQC-009`, `SBOM-PQC-010`), and a v1 consumer now sees fewer Info
-violations and a lower `info_count`. The not-applicable markers
-`SBOM-AIACT-NA` and `SBOM-BSIAI-NA` are gone from v1 `violations` too:
-`applicability` carries that verdict, as it already did. To migrate:
+The pre-0.4 layout (`--json-schema v1`) was deprecated in v0.4.0 and removed
+in v0.5.0; `--json-schema` takes `v2` alone. That layout was a bare result
+object for one standard and an array of them for several, each with
+`is_compliant`, `level` (e.g. `NtiaMinimum`),
+`error_count`/`warning_count`/`info_count`, `applicability` and `violations`
+(without `finding_id`/`finding_key`). To migrate:
 
 | v1 | v2 |
 |---|---|

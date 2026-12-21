@@ -30,11 +30,12 @@ pub const VALIDATE_OUTPUT_FORMATS: &[ReportFormat] = &[
 ];
 
 /// Layout of `validate -o json` (`--json-schema`).
+///
+/// There is one. The pre-0.4 layout (`v1`: a bare result object for one
+/// standard, an array of them for several) was deprecated in v0.4 and
+/// removed in v0.5.0; the option stays for the layout that follows `v2`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
 pub enum ValidateJsonSchema {
-    /// Deprecated pre-0.4 layout, removed in v0.5.0: a bare result object
-    /// for one standard, an array of them for several
-    V1,
     /// The `sbom-tools/compliance/v2` envelope: one object for any number
     /// of standards
     #[default]
@@ -155,13 +156,6 @@ pub fn run_validate(
         judged_at,
         sarif,
     };
-
-    if !summary && output == ReportFormat::Json && json_schema == ValidateJsonSchema::V1 {
-        tracing::warn!(
-            "--json-schema v1 is deprecated and will be removed in v0.5.0; the default \
-             v2 envelope is described in docs/compliance-output.md"
-        );
-    }
 
     if results.len() == 1 {
         let result = &results[0];
@@ -289,8 +283,6 @@ fn write_compliance_output(
                 &provenance.assessed,
                 provenance.judged_at,
             )?,
-            ValidateJsonSchema::V1 => serde_json::to_string_pretty(&v1_result(result))
-                .map_err(|e| anyhow::anyhow!("Failed to serialize compliance JSON: {e}"))?,
         },
         ReportFormat::Sarif => generate_compliance_sarif_with(result, &provenance.sarif)?,
         ReportFormat::OscalJson => crate::reports::oscal::generate_assessment_results_at(
@@ -303,17 +295,6 @@ fn write_compliance_output(
 
     write_output(&content, &target, false)?;
     Ok(())
-}
-
-/// `result` as the deprecated `--json-schema v1` layout prints it: the
-/// result's own serialization without the passed checks, which that layout
-/// predates. A passed check simply does not appear there (it used to be an
-/// Info violation). The checks not evaluated stay: they are a field of
-/// their own and change no other, so the layout keeps meaning what it did.
-fn v1_result(result: &ComplianceResult) -> ComplianceResult {
-    let mut v1 = result.clone();
-    v1.passed.clear();
-    v1
 }
 
 /// Compact summary for CI badge generation
@@ -386,11 +367,6 @@ fn write_multi_compliance_output(
         ReportFormat::Json => match json_schema {
             ValidateJsonSchema::V2 => {
                 generate_compliance_json_at(results, &provenance.assessed, provenance.judged_at)?
-            }
-            ValidateJsonSchema::V1 => {
-                let v1: Vec<ComplianceResult> = results.iter().map(v1_result).collect();
-                serde_json::to_string_pretty(&v1)
-                    .map_err(|e| anyhow::anyhow!("Failed to serialize compliance JSON: {e}"))?
             }
         },
         ReportFormat::Sarif => {
