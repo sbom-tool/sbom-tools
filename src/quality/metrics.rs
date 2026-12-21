@@ -2405,9 +2405,9 @@ mod tests {
         let mut sbom = NormalizedSbom::default();
         let mut c = Component::new("mystery-asset".to_string(), "ma@1".to_string());
         c.component_type = ComponentType::Cryptographic;
-        c.crypto_properties = Some(CryptoProperties::new(CryptoAssetType::Other(
+        c.crypto_properties = Some(Box::new(CryptoProperties::new(CryptoAssetType::Other(
             "unknown".to_string(),
-        )));
+        ))));
         sbom.add_component(c);
 
         let m = CryptographyMetrics::from_sbom(&sbom);
@@ -2435,10 +2435,10 @@ mod tests {
         let mut c = Component::new("opaque-cert".to_string(), "oc@1".to_string());
         c.component_type = ComponentType::Cryptographic;
         // Certificate with no signatureAlgorithmRef: classified, unlinked.
-        c.crypto_properties = Some(
+        c.crypto_properties = Some(Box::new(
             CryptoProperties::new(CryptoAssetType::Certificate)
                 .with_certificate_properties(CertificateProperties::new()),
-        );
+        ));
         sbom.add_component(c);
 
         let m = CryptographyMetrics::from_sbom(&sbom);
@@ -2464,10 +2464,10 @@ mod tests {
             let mut c = Component::new(name.to_string(), format!("{name}@1"));
             c.component_type = ComponentType::Cryptographic;
             let mat = RelatedCryptoMaterialProperties::new(mtype).with_size(size);
-            c.crypto_properties = Some(
+            c.crypto_properties = Some(Box::new(
                 CryptoProperties::new(CryptoAssetType::RelatedCryptoMaterial)
                     .with_related_crypto_material_properties(mat),
-            );
+            ));
             c
         };
         let mut sbom = NormalizedSbom::default();

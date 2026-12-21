@@ -13,9 +13,15 @@ mod report_stage;
 #[cfg(feature = "cli")]
 pub(crate) use diff_stage::load_ecosystem_rules;
 pub use diff_stage::{
-    apply_post_diff_filters, compute_diff, graph_diff_config_from, validate_post_diff_filters,
+    DiffDiagnostics, MatchExplanation, apply_post_diff_filters, compute_diff,
+    compute_diff_with_diagnostics, graph_diff_config_from, validate_post_diff_filters,
 };
-pub use enrich::{AggregatedEnrichmentStats, enrich_sbom_full, enrich_sboms};
+#[cfg(feature = "enrichment")]
+pub use enrich::enrich_sbom_full_with;
+pub use enrich::{
+    AggregatedEnrichmentStats, EnrichmentEvent, EnrichmentSource, SourceOutcome, enrich_sbom_full,
+    enrich_sboms,
+};
 pub use output::{
     OutputTarget, auto_detect_format, should_use_color, write_output, write_output_with,
 };
@@ -27,8 +33,8 @@ pub use report_stage::{discover_cra_sidecar, output_report, output_report_with_s
 
 #[cfg(feature = "enrichment")]
 pub use parse::{
-    build_enrichment_config, enrich_eol, enrich_epss, enrich_huggingface, enrich_kev, enrich_sbom,
-    enrich_staleness, enrich_vex,
+    apply_vex, build_enrichment_config, enrich_eol, enrich_epss, enrich_huggingface, enrich_kev,
+    enrich_sbom, enrich_staleness, enrich_vex,
 };
 
 /// Structured pipeline error types for better diagnostics.

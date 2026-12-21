@@ -14,13 +14,13 @@ fn outcome<E>(result: Result<NormalizedSbom, E>) -> Option<String> {
 
 // One document, one result, by whichever entry point it is read.
 //
-// `parse_sbom_str` decides the format on the whole text; the reader
-// (`FormatDetector::parse_reader`) decides on the start of the stream and
-// parses JSON straight from it, and the streaming parser is built on the
-// reader. A document that one of them loads and another refuses, or that
-// they load to different SBOMs, is a defect. The first byte picks the size
-// of the reader's buffer, so that the format keys fall inside and outside
-// of what it sees first.
+// `parse_sbom_str` decides the format on the whole text. So does the reader
+// (`FormatDetector::parse_reader`), which reads the stream to its end first,
+// and the streaming parser is built on the reader. A document that one of
+// them loads and another refuses, or that they load to different SBOMs, is
+// a defect: this target found a reader that settled the format on its first
+// buffer. The first byte picks the size of the reader's buffer, so that the
+// format keys fall inside and outside of what it sees first.
 //
 // `tests/pipeline_suite/parser_paths_tests.rs` asks the same of every fixture.
 fuzz_target!(|data: &[u8]| {

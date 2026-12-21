@@ -13,9 +13,10 @@ use anyhow::{Result, bail};
 
 /// Run the diff command, returning the desired exit code.
 ///
-/// Enrichment is handled based on the `enrichment` feature flag and the
-/// `config.enrichment.enabled` setting. When the feature is disabled,
-/// enrichment settings are silently ignored.
+/// Both SBOMs are enriched with every source `config.enrichment` asks for
+/// ([`crate::pipeline::enrich_sbom_full`]). A build without the `enrichment`
+/// feature runs none of them and says so; a gate that needs their data then
+/// fails the run rather than pass on data that is missing.
 ///
 /// The caller is responsible for calling `std::process::exit()` with the
 /// returned code when it is non-zero.
@@ -74,162 +75,28 @@ pub fn run_diff(config: DiffConfig) -> Result<i32> {
         );
     }
 
-    // Enrich with OSV vulnerability data if enabled (runtime feature check)
-    #[cfg(feature = "enrichment")]
-    let mut enrichment_warnings: Vec<&str> = Vec::new();
+    // Enrich both SBOMs with every source the configuration asks for, the
+    // way every command does. A source that failed has said why on stderr.
+    let old_enrichment =
+        crate::pipeline::enrich_sbom_full(old_parsed.sbom_mut(), &config.enrichment, quiet);
+    let new_enrichment =
+        crate::pipeline::enrich_sbom_full(new_parsed.sbom_mut(), &config.enrichment, quiet);
+    super::warn_enrichment_unavailable(&old_enrichment);
+    let enrichment_runs = [&old_enrichment, &new_enrichment];
 
-    #[cfg(feature = "enrichment")]
-    let enrichment_stats = {
-        if config.enrichment.enabled {
-            let osv_config = crate::pipeline::build_enrichment_config(&config.enrichment);
-            let stats_old = crate::pipeline::enrich_sbom(old_parsed.sbom_mut(), &osv_config, quiet);
-            let stats_new = crate::pipeline::enrich_sbom(new_parsed.sbom_mut(), &osv_config, quiet);
-            // `enrich_sbom` has already printed the cause to stderr.
-            super::require_vuln_data(
-                super::VulnGates::of(&config.behavior, &config.filtering),
-                [&stats_old, &stats_new].iter().any(|s| {
-                    s.as_ref()
-                        .is_none_or(crate::enrichment::EnrichmentStats::is_incomplete)
-                }),
-            )?;
-            if stats_old.is_none() || stats_new.is_none() {
-                enrichment_warnings.push("OSV vulnerability enrichment failed");
-            }
-            Some((stats_old, stats_new))
-        } else {
-            None
-        }
-    };
-
-    // Enrich with end-of-life data if enabled
-    #[cfg(feature = "enrichment")]
-    {
-        if config.enrichment.enable_eol {
-            let eol_config = crate::enrichment::EolClientConfig {
-                cache_dir: config
-                    .enrichment
-                    .cache_dir
-                    .clone()
-                    .unwrap_or_else(crate::pipeline::dirs::eol_cache_dir),
-                cache_ttl: std::time::Duration::from_secs(config.enrichment.cache_ttl_hours * 3600),
-                bypass_cache: config.enrichment.bypass_cache,
-                timeout: std::time::Duration::from_secs(config.enrichment.timeout_secs),
-                ..Default::default()
-            };
-            let eol_old = crate::pipeline::enrich_eol(old_parsed.sbom_mut(), &eol_config, quiet);
-            let eol_new = crate::pipeline::enrich_eol(new_parsed.sbom_mut(), &eol_config, quiet);
-            if eol_old.is_none() || eol_new.is_none() {
-                enrichment_warnings.push("EOL enrichment failed");
-            }
-        }
-    }
-
-    // Enrich with CISA KEV catalog (flags actively exploited vulnerabilities)
-    #[cfg(feature = "enrichment")]
-    if config.enrichment.enable_kev {
-        let kev_config = kev_client_config(&config.enrichment);
-        let kev_old = crate::pipeline::enrich_kev(old_parsed.sbom_mut(), &kev_config, quiet);
-        let kev_new = crate::pipeline::enrich_kev(new_parsed.sbom_mut(), &kev_config, quiet);
-        if kev_old.is_none() || kev_new.is_none() {
-            // The --fail-on-kev gate cannot be evaluated without KEV data:
-            // treating the load failure as a warning would silently pass the
-            // gate (fail-open). Abort as an operational error (exit 3)
-            // instead. `enrich_kev` has already printed the underlying cause
-            // ("Warning: KEV enrichment failed: ...") to stderr.
-            if config.behavior.fail_on_kev {
-                bail!(
-                    "--fail-on-kev requires KEV data: KEV catalog could not be loaded \
-                     (see warning above for the cause; if running offline, pre-populate \
-                     the KEV cache first)"
-                );
-            }
-            enrichment_warnings.push("KEV enrichment failed");
-        }
-    } else if config.behavior.fail_on_kev {
-        // Defensive: the CLI layer force-enables KEV enrichment whenever
-        // --fail-on-kev is set, but if a config path ever reaches here
-        // without it, the gate would be vacuously fail-open.
-        bail!("--fail-on-kev requires KEV data: KEV enrichment is not enabled");
-    }
-
-    // Enrich with FIRST EPSS exploit-probability scores
-    #[cfg(feature = "enrichment")]
-    if config.enrichment.enable_epss {
-        let epss_config = epss_client_config(&config.enrichment);
-        let epss_old = crate::pipeline::enrich_epss(old_parsed.sbom_mut(), &epss_config, quiet);
-        let epss_new = crate::pipeline::enrich_epss(new_parsed.sbom_mut(), &epss_config, quiet);
-        if epss_old.is_none() || epss_new.is_none() {
-            enrichment_warnings.push("EPSS enrichment failed");
-        }
-    }
-
-    // Enrich with dependency staleness data
-    #[cfg(feature = "enrichment")]
-    if config.enrichment.enable_staleness {
-        let staleness_config = crate::enrichment::RegistryConfig {
-            cache_dir: config
-                .enrichment
-                .cache_dir
-                .clone()
-                .unwrap_or_else(crate::pipeline::dirs::staleness_cache_dir),
-            cache_ttl: std::time::Duration::from_secs(config.enrichment.cache_ttl_hours * 3600),
-            bypass_cache: config.enrichment.bypass_cache,
-            timeout: std::time::Duration::from_secs(config.enrichment.timeout_secs),
-            ..Default::default()
-        };
-        let stale_old =
-            crate::pipeline::enrich_staleness(old_parsed.sbom_mut(), &staleness_config, quiet);
-        let stale_new =
-            crate::pipeline::enrich_staleness(new_parsed.sbom_mut(), &staleness_config, quiet);
-        if stale_old.is_none() || stale_new.is_none() {
-            enrichment_warnings.push("Staleness enrichment failed");
-        }
-    }
-
-    // Enrich ML-model components with HuggingFace Hub data (weight hashes, task)
-    #[cfg(feature = "enrichment")]
-    if config.enrichment.enable_huggingface {
-        let hf_config = huggingface_client_config(&config.enrichment);
-        let hf_old = crate::pipeline::enrich_huggingface(old_parsed.sbom_mut(), &hf_config, quiet);
-        let hf_new = crate::pipeline::enrich_huggingface(new_parsed.sbom_mut(), &hf_config, quiet);
-        if hf_old.is_none() || hf_new.is_none() {
-            enrichment_warnings.push("HuggingFace enrichment failed");
-        }
-    }
-
-    // Enrich with VEX data if VEX documents provided
-    #[cfg(feature = "enrichment")]
-    if !config.enrichment.vex_paths.is_empty() {
-        let vex_old =
-            crate::pipeline::enrich_vex(old_parsed.sbom_mut(), &config.enrichment.vex_paths, quiet);
-        let vex_new =
-            crate::pipeline::enrich_vex(new_parsed.sbom_mut(), &config.enrichment.vex_paths, quiet);
-        if vex_old.is_none() || vex_new.is_none() {
-            enrichment_warnings.push("VEX enrichment failed");
-        }
-    }
-
-    #[cfg(not(feature = "enrichment"))]
-    {
-        // Without the enrichment feature, KEV data can never be loaded, so
-        // the --fail-on-kev gate would be permanently fail-open.
-        if config.behavior.fail_on_kev {
-            bail!(
-                "--fail-on-kev requires KEV data: this binary was built without the \
-                 'enrichment' feature. Rebuild with: cargo build --features enrichment"
-            );
-        }
-        if config.enrichment.enabled {
-            eprintln!(
-                "Warning: enrichment requested but the 'enrichment' feature is not enabled. \
-                 Rebuild with: cargo build --features enrichment"
-            );
-            super::require_vuln_data(
-                super::VulnGates::of(&config.behavior, &config.filtering),
-                true,
-            )?;
-        }
-    }
+    // A gate is not judged on data that is missing (exit 3).
+    super::require_vuln_data(
+        super::VulnGates::of(&config.behavior, &config.filtering),
+        enrichment_runs
+            .iter()
+            .any(|run| run.osv_missing(&config.enrichment)),
+    )?;
+    super::require_kev_data(
+        config.behavior.fail_on_kev,
+        enrichment_runs
+            .iter()
+            .map(|run| run.outcome(crate::pipeline::EnrichmentSource::Kev, &config.enrichment)),
+    )?;
 
     // Compute the diff
     let mut result = compute_diff(&config, &old_parsed.sbom, &new_parsed.sbom)?;
@@ -267,17 +134,17 @@ pub fn run_diff(config: DiffConfig) -> Result<i32> {
         );
 
         #[cfg(feature = "enrichment")]
-        if let Some((stats_old, stats_new)) = enrichment_stats {
-            app = app.with_enrichment_stats(stats_old, stats_new);
+        if config.enrichment.enabled {
+            app = app.with_enrichment_stats(old_enrichment.osv_stats(), new_enrichment.osv_stats());
         }
 
         // Set export template if configured
         app.export_template = config.output.export_template.clone();
 
-        // Show enrichment warnings in TUI footer
-        #[cfg(feature = "enrichment")]
-        if !enrichment_warnings.is_empty() {
-            app.set_status_message(format!("Warning: {}", enrichment_warnings.join(", ")));
+        // The sources that gave no data, in the footer
+        if let Some(notice) = super::failed_enrichment_notice(&config.enrichment, &enrichment_runs)
+        {
+            app.set_status_message(notice);
             app.status_sticky = true;
         }
 
@@ -386,72 +253,6 @@ fn find_ml_regressions(result: &crate::diff::DiffResult) -> Vec<crate::diff::MlR
             })
         })
         .collect()
-}
-
-/// Build a `KevClientConfig` from the user-facing `EnrichmentConfig`, honoring
-/// the cache directory, TTL, timeout, and optional URL override.
-#[cfg(feature = "enrichment")]
-fn kev_client_config(
-    enrichment: &crate::config::EnrichmentConfig,
-) -> crate::enrichment::KevClientConfig {
-    let mut cfg = crate::enrichment::KevClientConfig {
-        cache_dir: enrichment
-            .cache_dir
-            .clone()
-            .unwrap_or_else(crate::pipeline::dirs::kev_cache_dir),
-        cache_ttl: std::time::Duration::from_secs(enrichment.cache_ttl_hours * 3600),
-        bypass_cache: enrichment.bypass_cache,
-        timeout: std::time::Duration::from_secs(enrichment.timeout_secs),
-        ..Default::default()
-    };
-    if let Some(ref url) = enrichment.kev_url {
-        cfg.kev_url = url.clone();
-    }
-    cfg
-}
-
-/// Build an `EpssClientConfig` from the user-facing `EnrichmentConfig`, honoring
-/// the cache directory, TTL, timeout, and optional URL override.
-#[cfg(feature = "enrichment")]
-fn epss_client_config(
-    enrichment: &crate::config::EnrichmentConfig,
-) -> crate::enrichment::EpssClientConfig {
-    let mut cfg = crate::enrichment::EpssClientConfig {
-        cache_dir: enrichment
-            .cache_dir
-            .clone()
-            .unwrap_or_else(crate::pipeline::dirs::epss_cache_dir),
-        cache_ttl: std::time::Duration::from_secs(enrichment.cache_ttl_hours * 3600),
-        bypass_cache: enrichment.bypass_cache,
-        timeout: std::time::Duration::from_secs(enrichment.timeout_secs),
-        ..Default::default()
-    };
-    if let Some(ref url) = enrichment.epss_url {
-        cfg.epss_url = url.clone();
-    }
-    cfg
-}
-
-/// Build a `HuggingFaceConfig` from the user-facing `EnrichmentConfig`, honoring
-/// the cache directory, TTL, timeout, and optional URL override.
-#[cfg(feature = "enrichment")]
-fn huggingface_client_config(
-    enrichment: &crate::config::EnrichmentConfig,
-) -> crate::enrichment::HuggingFaceConfig {
-    let mut cfg = crate::enrichment::HuggingFaceConfig {
-        cache_dir: enrichment
-            .cache_dir
-            .clone()
-            .unwrap_or_else(crate::pipeline::dirs::huggingface_cache_dir),
-        cache_ttl: std::time::Duration::from_secs(enrichment.cache_ttl_hours * 3600),
-        bypass_cache: enrichment.bypass_cache,
-        timeout: std::time::Duration::from_secs(enrichment.timeout_secs),
-        ..Default::default()
-    };
-    if let Some(ref url) = enrichment.huggingface_url {
-        cfg.api_url = url.clone();
-    }
-    cfg
 }
 
 #[cfg(test)]

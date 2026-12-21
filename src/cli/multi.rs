@@ -423,6 +423,10 @@ fn parse_and_enrich_sboms(
         sboms.push(parsed.into_sbom());
     }
     let stats = enrich_sboms(&mut sboms, enrichment, quiet);
+    // A build without the `enrichment` feature ran no source: say so once.
+    if let Some(first) = stats.first() {
+        super::warn_enrichment_unavailable(first);
+    }
     super::require_vuln_data(gates, stats.iter().any(|s| s.osv_missing(enrichment)))?;
     Ok((sboms, stats))
 }

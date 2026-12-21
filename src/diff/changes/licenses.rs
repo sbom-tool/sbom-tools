@@ -98,8 +98,9 @@ impl ChangeComputer for LicenseChangeComputer {
                 && let (Some(old_comp), Some(new_comp)) =
                     (old.components.get(old_id), new.components.get(new_id))
             {
-                // Content hash covers declared licenses; equal hashes mean no change
-                if old_comp.content_hash == new_comp.content_hash {
+                // Content hash covers declared licenses; equal hashes mean no
+                // change, unless they are the hashes that were never computed
+                if old_comp.has_same_content_hash(new_comp) {
                     continue;
                 }
 

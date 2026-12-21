@@ -367,7 +367,24 @@ impl NormalizedSbom {
         self.edges.iter().filter(|e| &e.to == id).collect()
     }
 
-    /// Calculate and update the content hash
+    /// Compute every content hash again from what the SBOM holds now: each
+    /// component's, then the document's.
+    ///
+    /// A component's hash is computed when a reader converts it. What is put
+    /// on the component afterwards is not in that hash: the licences,
+    /// vulnerabilities and scopes a document states apart from its
+    /// components, and everything enrichment adds. Code that does so calls
+    /// this when it is done, because the diff does not compare a component
+    /// whose hash did not change, nor two documents with one hash.
+    pub fn refresh_content_hashes(&mut self) {
+        for component in self.components.values_mut() {
+            component.calculate_content_hash();
+        }
+        self.calculate_content_hash();
+    }
+
+    /// Calculate and update the content hash of the document, from the
+    /// hashes its components have (see [`Self::refresh_content_hashes`])
     pub fn calculate_content_hash(&mut self) {
         // A parser settles its merges when its last component is in; this
         // is for one that did not, since the hash is over settled content.
@@ -879,7 +896,9 @@ pub struct Component {
     pub vulnerabilities: Vec<VulnerabilityRef>,
     /// VEX status
     pub vex_status: Option<VexStatus>,
-    /// Content hash for quick comparison
+    /// Content hash for quick comparison: `0` until it is computed
+    /// ([`Component::calculate_content_hash`]), which a reader does and
+    /// [`Component::new`] does not
     pub content_hash: u64,
     /// Format-specific extensions
     pub extensions: ComponentExtensions,
@@ -904,13 +923,17 @@ pub struct Component {
     pub staleness: Option<StalenessInfo>,
     /// End-of-life information (populated by enrichment)
     pub eol: Option<EolInfo>,
-    /// ML model metadata (populated for MachineLearningModel components)
-    pub ml_model: Option<crate::model::MlModelInfo>,
+    /// ML model metadata (populated for MachineLearningModel components).
+    /// Behind a pointer: few components have it (see
+    /// [`Component::with_ml_model`]).
+    pub ml_model: Option<Box<crate::model::MlModelInfo>>,
     /// Dataset metadata (populated for Data components)
     pub dataset: Option<crate::model::DatasetInfo>,
-    /// Cryptographic properties (CycloneDX 1.6+ cryptoProperties)
+    /// Cryptographic properties (CycloneDX 1.6+ cryptoProperties). Behind
+    /// a pointer: few components have them (see
+    /// [`Component::with_crypto_properties`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub crypto_properties: Option<CryptoProperties>,
+    pub crypto_properties: Option<Box<CryptoProperties>>,
     /// Whether the product needs the component at runtime: the CycloneDX
     /// component `scope` (`required`, `optional`, `excluded`). SPDX states
     /// it on the relationships instead, so an SPDX component is `Excluded`
@@ -1074,7 +1097,14 @@ impl Component {
     /// Attach ML model metadata (CycloneDX modelCard)
     #[must_use]
     pub fn with_ml_model(mut self, ml_model: crate::model::MlModelInfo) -> Self {
-        self.ml_model = Some(ml_model);
+        self.ml_model = Some(Box::new(ml_model));
+        self
+    }
+
+    /// Set the cryptographic properties
+    #[must_use]
+    pub fn with_crypto_properties(mut self, crypto_properties: CryptoProperties) -> Self {
+        self.crypto_properties = Some(Box::new(crypto_properties));
         self
     }
 
@@ -1134,7 +1164,7 @@ impl Component {
 
     pub(super) fn extend_with_ml_model(
         hasher_input: &mut Vec<u8>,
-        ml_model: &Option<crate::model::MlModelInfo>,
+        ml_model: Option<&crate::model::MlModelInfo>,
     ) {
         if let Some(ml_model) = ml_model {
             Self::extend_with_optional_str(hasher_input, &ml_model.approach);
@@ -1235,7 +1265,7 @@ impl Component {
     /// fields that affect security semantics.
     pub(super) fn extend_with_crypto(
         hasher_input: &mut Vec<u8>,
-        crypto_properties: &Option<CryptoProperties>,
+        crypto_properties: Option<&CryptoProperties>,
     ) {
         if let Some(cp) = crypto_properties {
             let mut crypto_buf = Vec::new();
@@ -1289,6 +1319,17 @@ impl Component {
             );
             hasher_input.extend(crypto_buf);
         }
+    }
+
+    /// Whether the content hashes say that this component and `other` have
+    /// the same content.
+    ///
+    /// A hash of `0` was never computed and says nothing: two components
+    /// built with [`Component::new`] both have it, whatever they hold. The
+    /// answer is then `false`, and the caller compares the fields.
+    #[must_use]
+    pub const fn has_same_content_hash(&self, other: &Self) -> bool {
+        self.content_hash != 0 && self.content_hash == other.content_hash
     }
 
     /// Calculate and update content hash.
@@ -1427,6 +1468,21 @@ impl DependencyEdge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A document's components are held inline in the model's map, so the
+    /// size of this struct times the component count is the floor of what
+    /// an SBOM costs in memory. Few components have crypto properties or
+    /// model metadata: those are behind a pointer, and a component without
+    /// them does not pay for them. (With both inline the struct was 2,720
+    /// bytes, 272 MB for a hundred thousand components.)
+    #[test]
+    fn a_component_does_not_hold_the_rare_blocks_inline() {
+        let size = std::mem::size_of::<Component>();
+        assert!(
+            size <= 1500,
+            "a component is {size} bytes: a large field was added inline"
+        );
+    }
     use crate::model::MlModelInfo;
 
     /// The namespace of a package in the group, in the name, or in the PURL
@@ -1490,31 +1546,31 @@ mod tests {
     #[test]
     fn test_content_hash_normalizes_ml_energy_zero_and_nan() {
         let mut positive_zero = Component::new("model".to_string(), "model@1".to_string());
-        positive_zero.ml_model = Some(MlModelInfo {
+        positive_zero.ml_model = Some(Box::new(MlModelInfo {
             energy_kwh_training: Some(0.0),
             ..MlModelInfo::default()
-        });
+        }));
         positive_zero.calculate_content_hash();
 
         let mut negative_zero = Component::new("model".to_string(), "model@1".to_string());
-        negative_zero.ml_model = Some(MlModelInfo {
+        negative_zero.ml_model = Some(Box::new(MlModelInfo {
             energy_kwh_training: Some(-0.0),
             ..MlModelInfo::default()
-        });
+        }));
         negative_zero.calculate_content_hash();
 
         let mut nan_a = Component::new("model".to_string(), "model@1".to_string());
-        nan_a.ml_model = Some(MlModelInfo {
+        nan_a.ml_model = Some(Box::new(MlModelInfo {
             energy_kwh_training: Some(f64::NAN),
             ..MlModelInfo::default()
-        });
+        }));
         nan_a.calculate_content_hash();
 
         let mut nan_b = Component::new("model".to_string(), "model@1".to_string());
-        nan_b.ml_model = Some(MlModelInfo {
+        nan_b.ml_model = Some(Box::new(MlModelInfo {
             energy_kwh_training: Some(f64::from_bits(CANONICAL_NAN_BITS + 1)),
             ..MlModelInfo::default()
-        });
+        }));
         nan_b.calculate_content_hash();
 
         assert_eq!(positive_zero.content_hash, negative_zero.content_hash);

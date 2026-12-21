@@ -225,18 +225,29 @@ impl CycloneDxParser {
         // bounded by element count (no recursion, so hostile nesting depth
         // cannot overflow the stack). Each entry carries its container's id
         // so the assembly hierarchy is preserved as Contains edges.
-        let mut comp_stack: Vec<(Option<CanonicalId>, CdxComponent)> = Vec::new();
+        //
+        // The worklist holds the lists themselves, each with its container's
+        // id, and takes the next component from the innermost one: the
+        // components of a document are read where they are, never copied to
+        // a second list. The order is the document's, each assembly's
+        // children right after it; the primary component's children first.
+        let mut comp_lists: Vec<(Option<CanonicalId>, std::vec::IntoIter<CdxComponent>)> =
+            Vec::new();
         if let Some(components) = cdx.components.take() {
-            for c in components.into_iter().rev() {
-                comp_stack.push((None, c));
-            }
+            // The map of components grows once, not by doubling as they
+            // arrive: a doubling holds the old and the new table at once.
+            sbom.components.reserve(components.len());
+            comp_lists.push((None, components.into_iter()));
         }
         if let Some(children) = meta_children {
-            for child in children.into_iter().rev() {
-                comp_stack.push((primary_id.clone(), child));
-            }
+            comp_lists.push((primary_id.clone(), children.into_iter()));
         }
-        while let Some((parent, mut cdx_comp)) = comp_stack.pop() {
+        while let Some((parent, list)) = comp_lists.last_mut() {
+            let Some(mut cdx_comp) = list.next() else {
+                comp_lists.pop();
+                continue;
+            };
+            let parent = parent.clone();
             let children = cdx_comp.components.take();
             let mut comp = self.convert_component(&cdx_comp);
             let bom_ref = cdx_comp
@@ -260,8 +271,8 @@ impl CycloneDxParser {
                 ));
             }
             sbom.add_component_deferred(comp);
-            for child in children.into_iter().flatten().rev() {
-                comp_stack.push((Some(canonical_id.clone()), child));
+            if let Some(children) = children {
+                comp_lists.push((Some(canonical_id), children.into_iter()));
             }
         }
 
@@ -383,17 +394,6 @@ impl CycloneDxParser {
             for (index, vuln) in vulns.iter().enumerate() {
                 self.apply_vulnerability(&mut sbom, vuln, index, &id_map);
             }
-            // Vulnerabilities and VEX were attached AFTER component
-            // conversion computed each content hash; recompute the affected
-            // hashes so vulnerability content is reflected in them (and in
-            // the SBOM hash derived from them below). Without this,
-            // vulnerability-only changes were invisible to the diff's
-            // modified-component gate and the incremental cache key.
-            for comp in sbom.components.values_mut() {
-                if !comp.vulnerabilities.is_empty() || comp.vex_status.is_some() {
-                    comp.calculate_content_hash();
-                }
-            }
         }
 
         // Store citations in format extensions for lossless preservation (1.7+)
@@ -418,7 +418,11 @@ impl CycloneDxParser {
             sbom.extensions.cyclonedx = Some(serde_json::json!({ "citations": citations_json }));
         }
 
-        sbom.calculate_content_hash();
+        // Vulnerabilities and VEX were attached after component conversion
+        // computed each content hash. Hash what each component holds now:
+        // without it a change in vulnerabilities alone is invisible to the
+        // diff's modified-component gate and the incremental cache key.
+        sbom.refresh_content_hashes();
         sbom
     }
 
@@ -788,7 +792,7 @@ impl CycloneDxParser {
                 }
             }
 
-            comp.ml_model = Some(ml_info);
+            comp.ml_model = Some(Box::new(ml_info));
         }
 
         // Set dataset metadata (CycloneDX 1.5+). Per spec `component.data` is an array of
@@ -821,10 +825,12 @@ impl CycloneDxParser {
 
         // Set cryptographic properties (1.6+)
         if let Some(cdx_crypto) = &cdx.crypto_properties {
-            comp.crypto_properties = Some(Self::convert_crypto_properties(cdx_crypto));
+            comp.crypto_properties = Some(Box::new(Self::convert_crypto_properties(cdx_crypto)));
         }
 
-        comp.calculate_content_hash();
+        // The content hash is computed when the document is complete
+        // (`refresh_content_hashes`): vulnerabilities, scopes and licences
+        // stated elsewhere in it are part of what is hashed.
         comp
     }
 
@@ -1267,7 +1273,9 @@ impl CycloneDxParser {
             }
         }
 
-        comp.calculate_content_hash();
+        // The content hash is computed when the document is complete
+        // (`refresh_content_hashes`): vulnerabilities, scopes and licences
+        // stated elsewhere in it are part of what is hashed.
         comp
     }
 
@@ -2634,7 +2642,7 @@ struct CdxComponent {
     version_range: Option<String>,
     /// ML Model metadata (CycloneDX 1.5+)
     #[serde(rename = "modelCard")]
-    model_card: Option<CdxMlModelCard>,
+    model_card: Option<Box<CdxMlModelCard>>,
     /// Dataset metadata (CycloneDX 1.5+). Per spec `data` is an array of componentData;
     /// a single object is also accepted for non-spec emitters.
     #[serde(
@@ -2644,7 +2652,7 @@ struct CdxComponent {
     )]
     data_components: Vec<CdxDataComponent>,
     /// Cryptographic properties (1.6+)
-    crypto_properties: Option<CdxCryptoProperties>,
+    crypto_properties: Option<Box<CdxCryptoProperties>>,
     /// Nested component assemblies (recursive since 1.0). Real inventory:
     /// their bom-refs participate in dependencies and vulnerability affects.
     components: Option<Vec<CdxComponent>>,
@@ -3996,9 +4004,9 @@ impl From<CdxComponentXml> for CdxComponent {
             // The model card and the dataset evidence (`<data>`
             // componentData) read like their JSON forms, so the AI
             // compliance gates see an XML AI-BOM as its JSON twin.
-            model_card: xml.model_card.map(Into::into),
+            model_card: xml.model_card.map(|card| Box::new(card.into())),
             data_components: xml.data.into_iter().map(CdxDataComponent::from).collect(),
-            crypto_properties: xml.crypto_properties.map(Into::into),
+            crypto_properties: xml.crypto_properties.map(|crypto| Box::new(crypto.into())),
             components: xml
                 .components
                 .map(|w| w.component.into_iter().map(Into::into).collect()),
@@ -4920,6 +4928,20 @@ impl From<CdxServiceXml> for CdxService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every component of a document is held as one of these before the
+    /// model is built, so its size times the component count is memory the
+    /// reader needs up front. Few components have a crypto block or a model
+    /// card: those are behind a pointer, and a component without them does
+    /// not pay for them. (With both inline the struct was 2,192 bytes.)
+    #[test]
+    fn a_wire_component_does_not_hold_the_rare_blocks_inline() {
+        let size = std::mem::size_of::<CdxComponent>();
+        assert!(
+            size <= 800,
+            "a wire component is {size} bytes: a large field was added inline"
+        );
+    }
 
     fn parse(xml: &str) -> NormalizedSbom {
         CycloneDxParser::new()

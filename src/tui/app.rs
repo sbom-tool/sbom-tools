@@ -943,30 +943,42 @@ impl App {
         self.prepare_license_totals();
 
         // 9. Side-by-side row model + panel totals (was inline in render_sidebyside).
-        // Build the aligned-rows / unified-entries lists and grouped panel counts
-        // into owned locals BEFORE taking a &mut on the side-by-side state, so the
-        // immutable `self.data.diff_result` borrow does not overlap the &mut borrow.
+        // The rows come from the diff, which does not change while the app
+        // runs, and the aligned ones from the change-type filter too. They
+        // are built when they are missing or the filter is another one: a
+        // frame is prepared for every key and every tick, whichever tab is
+        // shown, and building them is in proportion to the diff.
         if self.mode == AppMode::Diff {
             let filter = self.side_by_side_state().filter.clone();
-            let (aligned, unified, grouped_left, grouped_right) =
-                self.data.diff_result.as_ref().map_or_else(
-                    || (Vec::new(), Vec::new(), 0, 0),
-                    |result| {
-                        let grouped_left =
-                            result.components.removed.len() + result.components.modified.len();
-                        let grouped_right =
-                            result.components.added.len() + result.components.modified.len();
-                        (
-                            crate::tui::views::build_aligned_rows(result, &filter),
-                            crate::tui::views::build_unified_entries(result),
-                            grouped_left,
-                            grouped_right,
-                        )
-                    },
-                );
+            let aligned_stale =
+                self.side_by_side_state().aligned_rows_filter.as_ref() != Some(&filter);
+            let unified_missing = !self.side_by_side_state().unified_entries_built;
+            // Built into owned locals BEFORE taking a &mut on the
+            // side-by-side state, so the immutable `self.data.diff_result`
+            // borrow does not overlap the &mut borrow.
+            let result = self.data.diff_result.as_ref();
+            let aligned = aligned_stale.then(|| {
+                result.map_or_else(Vec::new, |result| {
+                    crate::tui::views::build_aligned_rows(result, &filter)
+                })
+            });
+            let unified = unified_missing
+                .then(|| result.map_or_else(Vec::new, crate::tui::views::build_unified_entries));
+            let (grouped_left, grouped_right) = result.map_or((0, 0), |result| {
+                (
+                    result.components.removed.len() + result.components.modified.len(),
+                    result.components.added.len() + result.components.modified.len(),
+                )
+            });
             let st = self.side_by_side_state_mut();
-            st.aligned_rows = aligned;
-            st.unified_entries = unified;
+            if let Some(aligned) = aligned {
+                st.aligned_rows = aligned;
+                st.aligned_rows_filter = Some(filter);
+            }
+            if let Some(unified) = unified {
+                st.unified_entries = unified;
+                st.unified_entries_built = true;
+            }
             st.set_totals(grouped_left, grouped_right);
             st.recompute_row_model();
         }

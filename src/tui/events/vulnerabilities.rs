@@ -103,63 +103,24 @@ enum GroupedSelection {
 fn resolve_grouped_selection(app: &mut App, selected: usize) -> GroupedSelection {
     match app.mode {
         AppMode::Diff => {
+            use crate::tui::app_impl_items::{GroupedVulnRow, grouped_vulnerability_row};
+
             app.ensure_vulnerability_cache();
             let items = app.diff_vulnerability_items_from_cache();
-
-            let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
-            let mut group_map: std::collections::HashMap<String, usize> =
-                std::collections::HashMap::new();
-
-            for (idx, item) in items.iter().enumerate() {
-                let name = &item.vuln.component_name;
-                if let Some(&group_idx) = group_map.get(name) {
-                    groups[group_idx].1.push(idx);
-                } else {
-                    let group_idx = groups.len();
-                    group_map.insert(name.clone(), group_idx);
-                    groups.push((name.clone(), vec![idx]));
+            let state = app.vulnerabilities_state();
+            match grouped_vulnerability_row(&items, |name| state.is_group_expanded(name), selected)
+            {
+                Some(GroupedVulnRow::Header(name)) => GroupedSelection::Header(name),
+                Some(GroupedVulnRow::Item(idx)) => {
+                    items.get(idx).map_or(GroupedSelection::None, |item| {
+                        GroupedSelection::Vuln(
+                            item.vuln.id.clone(),
+                            item.vuln.component_name.clone(),
+                        )
+                    })
                 }
+                None => GroupedSelection::None,
             }
-
-            groups.sort_by(|a, b| {
-                let max_a =
-                    a.1.iter()
-                        .filter_map(|&i| items.get(i))
-                        .map(|it| severity_rank(&it.vuln.severity))
-                        .min()
-                        .unwrap_or(99);
-                let max_b =
-                    b.1.iter()
-                        .filter_map(|&i| items.get(i))
-                        .map(|it| severity_rank(&it.vuln.severity))
-                        .min()
-                        .unwrap_or(99);
-                max_a.cmp(&max_b)
-            });
-
-            let mut pos = 0;
-            for (comp_name, vuln_indices) in &groups {
-                if pos == selected {
-                    return GroupedSelection::Header(comp_name.clone());
-                }
-                pos += 1;
-
-                if app.vulnerabilities_state().is_group_expanded(comp_name) {
-                    for &idx in vuln_indices {
-                        if pos == selected
-                            && let Some(item) = items.get(idx)
-                        {
-                            return GroupedSelection::Vuln(
-                                item.vuln.id.clone(),
-                                item.vuln.component_name.clone(),
-                            );
-                        }
-                        pos += 1;
-                    }
-                }
-            }
-
-            GroupedSelection::None
         }
         _ => GroupedSelection::None,
     }
@@ -183,5 +144,3 @@ fn collect_all_group_names(app: &mut App) -> Vec<String> {
         _ => Vec::new(),
     }
 }
-
-use crate::tui::shared::vulnerabilities::severity_rank;

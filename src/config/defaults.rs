@@ -4,7 +4,7 @@
 
 use super::types::{
     AppConfig, BehaviorConfig, EcosystemRulesConfig, EnrichmentConfig, FilterConfig,
-    GraphAwareDiffConfig, MatchingConfig, MatchingRulesPathConfig, OutputConfig, TuiConfig,
+    GraphAwareDiffConfig, MatchingConfig, MatchingRulesPathConfig, OutputConfig,
 };
 
 // ============================================================================
@@ -133,7 +133,7 @@ impl AppConfig {
                 disabled: false,
                 detect_typosquats: None,
             },
-            tui: TuiConfig::default(),
+            tui: None,
             compliance: super::types::ComplianceConfig::default(),
             enrichment: Some(EnrichmentConfig::default()),
         }
@@ -187,7 +187,7 @@ impl AppConfig {
             graph_diff: GraphAwareDiffConfig::enabled(),
             rules: MatchingRulesPathConfig::default(),
             ecosystem_rules: EcosystemRulesConfig::default(),
-            tui: TuiConfig::default(),
+            tui: None,
             compliance: super::types::ComplianceConfig::default(),
             enrichment: Some(EnrichmentConfig::default()),
         }
@@ -212,7 +212,7 @@ impl AppConfig {
             graph_diff: GraphAwareDiffConfig::default(),
             rules: MatchingRulesPathConfig::default(),
             ecosystem_rules: EcosystemRulesConfig::default(),
-            tui: TuiConfig::default(),
+            tui: None,
             compliance: super::types::ComplianceConfig::default(),
             enrichment: None,
         }
@@ -245,7 +245,7 @@ impl AppConfig {
             graph_diff: GraphAwareDiffConfig::enabled(),
             rules: MatchingRulesPathConfig::default(),
             ecosystem_rules: EcosystemRulesConfig::default(),
-            tui: TuiConfig::default(),
+            tui: None,
             compliance: super::types::ComplianceConfig::default(),
             enrichment: None,
         }

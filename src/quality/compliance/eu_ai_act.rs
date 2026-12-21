@@ -494,7 +494,7 @@ mod tests {
             Component::new(name.to_string(), name.to_string()).with_version("1.0.0".to_string());
         c.component_type = ComponentType::MachineLearningModel;
         c.description = Some("A documented model".to_string());
-        c.ml_model = Some(MlModelInfo {
+        c.ml_model = Some(Box::new(MlModelInfo {
             architecture_family: Some("transformer".to_string()),
             model_card_url: Some("https://example.test/card".to_string()),
             use_cases: vec!["sentiment-analysis".to_string()],
@@ -511,7 +511,7 @@ mod tests {
             limitations: Some("English only".to_string()),
             energy_kwh_training: Some(1500.0),
             ..MlModelInfo::default()
-        });
+        }));
         c
     }
 
@@ -519,7 +519,7 @@ mod tests {
         let mut c =
             Component::new(name.to_string(), name.to_string()).with_version("1.0.0".to_string());
         c.component_type = ComponentType::MachineLearningModel;
-        c.ml_model = Some(MlModelInfo::default());
+        c.ml_model = Some(Box::new(MlModelInfo::default()));
         c
     }
 
@@ -690,10 +690,10 @@ mod tests {
         let mut c = Component::new("sentiment-model".to_string(), "sentiment-model".to_string())
             .with_version("1.0.0".to_string());
         c.component_type = ComponentType::Application;
-        c.ml_model = Some(MlModelInfo {
+        c.ml_model = Some(Box::new(MlModelInfo {
             architecture_family: Some("transformer".to_string()),
             ..MlModelInfo::default()
-        });
+        }));
         add(&mut sbom, c);
 
         let result = checker(ComplianceLevel::EuAiAct).check(&sbom);

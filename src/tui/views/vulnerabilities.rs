@@ -564,52 +564,26 @@ fn build_grouped_render_items(
 
     match vuln_data {
         VulnListData::Diff(diff_items) => {
-            // Group by component name
-            let mut groups: indexmap::IndexMap<String, Vec<(usize, &DiffVulnItem)>> =
-                indexmap::IndexMap::new();
-            for (idx, item) in diff_items.iter().enumerate() {
-                groups
-                    .entry(item.vuln.component_name.clone())
-                    .or_default()
-                    .push((idx, item));
-            }
-
-            // Sort groups by max severity
-            let mut sorted_groups: Vec<_> = groups.into_iter().collect();
-            sorted_groups.sort_by(|a, b| {
-                let max_sev_a =
-                    a.1.iter()
-                        .map(|(_, it)| severity_rank(&it.vuln.severity))
-                        .min()
-                        .unwrap_or(99);
-                let max_sev_b =
-                    b.1.iter()
-                        .map(|(_, it)| severity_rank(&it.vuln.severity))
-                        .min()
-                        .unwrap_or(99);
-                max_sev_a.cmp(&max_sev_b)
-            });
-
-            for (comp_name, vulns) in sorted_groups {
-                let max_sev = vulns
+            // The groups and their order are those the cursor is resolved by
+            for (comp_name, members) in vulnerability_groups(diff_items) {
+                let max_sev = members
                     .iter()
-                    .map(|(_, it)| it.vuln.severity.as_str())
+                    .filter_map(|&idx| diff_items.get(idx))
+                    .map(|item| item.vuln.severity.as_str())
                     .min_by_key(|s| severity_rank(s))
                     .unwrap_or("Unknown")
                     .to_string();
-                let expanded = ctx.vulnerabilities.is_group_expanded(&comp_name);
+                let expanded = ctx.vulnerabilities.is_group_expanded(comp_name);
 
                 items.push(VulnRenderItem::ComponentHeader {
-                    name: comp_name,
-                    vuln_count: vulns.len(),
+                    name: comp_name.to_string(),
+                    vuln_count: members.len(),
                     max_severity: max_sev,
                     expanded,
                 });
 
                 if expanded {
-                    for (idx, _) in &vulns {
-                        items.push(VulnRenderItem::VulnRow(*idx));
-                    }
+                    items.extend(members.into_iter().map(VulnRenderItem::VulnRow));
                 }
             }
         }
@@ -619,6 +593,7 @@ fn build_grouped_render_items(
     items
 }
 
+use crate::tui::app_impl_items::vulnerability_groups;
 use crate::tui::shared::vulnerabilities::severity_rank;
 
 /// Build table rows for grouped mode using pre-computed render items.
@@ -1324,29 +1299,18 @@ pub(crate) fn count_grouped_items(app: &App) -> usize {
     match app.mode {
         AppMode::Diff => {
             let items = app.diff_vulnerability_items_from_cache();
-            let mut groups: Vec<(String, usize)> = Vec::new();
-            let mut group_map: std::collections::HashMap<String, usize> =
-                std::collections::HashMap::new();
-
-            for item in &items {
-                let name = &item.vuln.component_name;
-                if let Some(&group_idx) = group_map.get(name) {
-                    groups[group_idx].1 += 1;
-                } else {
-                    let group_idx = groups.len();
-                    group_map.insert(name.clone(), group_idx);
-                    groups.push((name.clone(), 1));
-                }
-            }
-
-            let mut count = 0;
-            for (comp_name, vuln_count) in &groups {
-                count += 1; // header
-                if app.vulnerabilities_state().is_group_expanded(comp_name) {
-                    count += vuln_count;
-                }
-            }
-            count
+            let state = app.vulnerabilities_state();
+            vulnerability_groups(&items)
+                .iter()
+                .map(|(comp_name, members)| {
+                    // header, and the vulnerabilities of an open group
+                    1 + if state.is_group_expanded(comp_name) {
+                        members.len()
+                    } else {
+                        0
+                    }
+                })
+                .sum()
         }
         _ => 0,
     }

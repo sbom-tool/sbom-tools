@@ -1775,13 +1775,13 @@ mod quality_delta_tests {
         let mut sbom = NormalizedSbom::default();
         let mut comp = Component::new(family.to_string(), format!("crypto/{family}"));
         comp.component_type = ComponentType::Cryptographic;
-        comp.crypto_properties = Some(
+        comp.crypto_properties = Some(Box::new(
             CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(
                 AlgorithmProperties::new(CryptoPrimitive::Hash)
                     .with_algorithm_family(family.to_string())
                     .with_nist_quantum_security_level(quantum_level),
             ),
-        );
+        ));
         comp.calculate_content_hash();
         sbom.add_component(comp);
         sbom

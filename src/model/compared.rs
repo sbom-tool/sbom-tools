@@ -327,9 +327,11 @@ impl Component {
                     .map(|status| format!("{status:?}"))
                     .as_deref(),
             ),
-            ComparedField::MlModel => Self::extend_with_ml_model(out, ml_model),
+            ComparedField::MlModel => Self::extend_with_ml_model(out, ml_model.as_deref()),
             ComparedField::Dataset => Self::extend_with_dataset(out, dataset),
-            ComparedField::CryptoProperties => Self::extend_with_crypto(out, crypto_properties),
+            ComparedField::CryptoProperties => {
+                Self::extend_with_crypto(out, crypto_properties.as_deref());
+            }
         }
     }
 }

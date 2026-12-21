@@ -55,7 +55,6 @@ impl Validatable for AppConfig {
         errors.extend(self.filtering.validate());
         errors.extend(self.output.validate());
         errors.extend(self.behavior.validate());
-        errors.extend(self.tui.validate());
         errors.extend(self.compliance.validate());
 
         if let Some(ref enrichment) = self.enrichment {
@@ -244,32 +243,26 @@ impl Validatable for ComplianceConfig {
     }
 }
 
-/// Parse `value` as a `ValueEnum` flag value (any case), recording an error
-/// for `field` when it names none. Returns the parsed value.
-fn check_value_enum<T: clap::ValueEnum>(
+/// Parse `value` as the flag of the same name reads it (any case),
+/// recording an error for `field` when it names none. Returns the parsed
+/// value.
+fn check_value_enum<T: crate::utils::NamedValue>(
     errors: &mut Vec<ConfigError>,
     field: &str,
     value: Option<&str>,
 ) -> Option<T> {
     let value = value?;
-    match T::from_str(value, true) {
-        Ok(parsed) => Some(parsed),
-        Err(_) => {
-            let valid: Vec<String> = T::value_variants()
-                .iter()
-                .filter_map(|v| v.to_possible_value())
-                .map(|v| v.get_name().to_string())
-                .collect();
-            errors.push(ConfigError {
-                field: field.to_string(),
-                message: format!(
-                    "invalid value '{value}'; valid values: {}",
-                    valid.join(", ")
-                ),
-            });
-            None
-        }
+    let parsed = T::from_name(value);
+    if parsed.is_none() {
+        errors.push(ConfigError {
+            field: field.to_string(),
+            message: format!(
+                "invalid value '{value}'; valid values: {}",
+                T::valid_names()
+            ),
+        });
     }
+    parsed
 }
 
 impl Validatable for TuiConfig {
@@ -296,24 +289,9 @@ impl Validatable for EnrichmentConfig {
     fn validate(&self) -> Vec<ConfigError> {
         let mut errors = Vec::new();
 
-        let valid_providers = ["osv", "nvd"];
-        if !valid_providers.contains(&self.provider.as_str()) {
-            errors.push(ConfigError {
-                field: "enrichment.provider".to_string(),
-                message: format!(
-                    "Invalid provider '{}'. Valid options: {}",
-                    self.provider,
-                    valid_providers.join(", ")
-                ),
-            });
-        }
-
-        if self.max_concurrent == 0 {
-            errors.push(ConfigError {
-                field: "enrichment.max_concurrent".to_string(),
-                message: "Max concurrent requests must be at least 1".to_string(),
-            });
-        }
+        // `provider` and `max_concurrent` are read by nothing, so no value
+        // of theirs is an error: the binary prints a notice for a file that
+        // has them.
 
         // Keep the validator in lockstep with the published JSON Schema
         // (`schemars(range(min = 1))`): a TTL or timeout of 0 must fail
@@ -649,11 +627,14 @@ mod tests {
         let valid = EnrichmentConfig::default();
         assert!(valid.is_valid());
 
-        let invalid = EnrichmentConfig {
-            max_concurrent: 0,
+        // Keys that nothing reads are not validated: any value loads, and
+        // the binary prints a notice.
+        let unread = EnrichmentConfig {
+            max_concurrent: Some(0),
+            provider: Some("nvd".to_string()),
             ..EnrichmentConfig::default()
         };
-        assert!(!invalid.is_valid());
+        assert!(unread.is_valid());
     }
 
     #[test]

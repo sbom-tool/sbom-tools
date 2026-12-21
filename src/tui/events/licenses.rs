@@ -38,15 +38,7 @@ pub(super) fn handle_licenses_keys(app: &mut App, key: KeyEvent) -> bool {
     }
 }
 
-/// Get the license name at the currently selected index.
+/// The licence of the row the cursor is on.
 fn get_selected_license_name(app: &App) -> Option<String> {
-    let selected = app.licenses_state().selected;
-    let result = app.data.diff_result.as_ref()?;
-    let licenses: Vec<_> = result
-        .licenses
-        .new_licenses
-        .iter()
-        .chain(result.licenses.removed_licenses.iter())
-        .collect();
-    licenses.get(selected).map(|lic| lic.license.clone())
+    crate::tui::views::licenses::selected_license(app)
 }

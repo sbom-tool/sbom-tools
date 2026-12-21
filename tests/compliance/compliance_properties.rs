@@ -747,7 +747,7 @@ impl ComponentSpec {
             })
             .collect();
         component.external_refs = self.external_refs.clone();
-        component.crypto_properties = self.crypto.as_ref().map(CryptoSpec::build);
+        component.crypto_properties = self.crypto.as_ref().map(|spec| Box::new(spec.build()));
         if self.ai {
             match self.component_type {
                 ComponentType::MachineLearningModel => {

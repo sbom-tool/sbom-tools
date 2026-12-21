@@ -324,6 +324,11 @@ impl Spdx3Parser {
         // Convert packages to components
         let mut id_map: HashMap<String, CanonicalId> = HashMap::new();
 
+        // The map of components grows once, not by doubling as they arrive:
+        // a doubling holds the old and the new table at once.
+        sbom.components
+            .reserve(packages.len() + files.len() + snippets.len());
+
         for (pkg, kind) in &packages {
             let mut comp = self.convert_package(pkg, *kind, &agent_map);
             let spdx_id = pkg.spdx_id.clone().unwrap_or_else(|| comp.name.clone());
@@ -407,16 +412,6 @@ impl Spdx3Parser {
             );
         }
 
-        // Vulnerabilities/VEX were attached after component conversion
-        // computed each content hash; recompute the affected hashes so
-        // vulnerability content is reflected in them (and in the SBOM hash
-        // below) — same rule as the CycloneDX parser.
-        for comp in sbom.components.values_mut() {
-            if !comp.vulnerabilities.is_empty() || comp.vex_status.is_some() {
-                comp.calculate_content_hash();
-            }
-        }
-
         // Process annotations → attach to components (Phase 2)
         for annotation in &annotations {
             self.process_annotation(annotation, &id_map, &mut sbom);
@@ -485,7 +480,11 @@ impl Spdx3Parser {
         // scope CycloneDX states on the component.
         super::mark_non_runtime_components(&mut sbom);
 
-        sbom.calculate_content_hash();
+        // SPDX 3 states a package's licences, vulnerabilities, annotations
+        // and lifecycle scope in elements of their own, attached above after
+        // the package was converted and hashed. Hash what each component
+        // holds now.
+        sbom.refresh_content_hashes();
         sbom
     }
 
@@ -791,7 +790,7 @@ impl Spdx3Parser {
                     .map(spdx3_metric_to_entry)
                     .collect();
 
-                comp.ml_model = Some(crate::model::MlModelInfo {
+                comp.ml_model = Some(Box::new(crate::model::MlModelInfo {
                     // ai_typeOfModel is a free-string list; treat the first as the
                     // family (cross-format approximation — see metadata.rs docs).
                     architecture_family: pkg
@@ -813,7 +812,7 @@ impl Spdx3Parser {
                     // training_datasets are linked via TRAINED_ON relationships in
                     // SPDX (populated in process_relationship), not an inline field.
                     ..Default::default()
-                });
+                }));
             }
             PackageKind::Dataset => {
                 comp.component_type = ComponentType::Data;
@@ -861,7 +860,9 @@ impl Spdx3Parser {
             PackageKind::Software => {}
         }
 
-        comp.calculate_content_hash();
+        // The content hash is computed when the document is complete
+        // (`refresh_content_hashes`): vulnerabilities, scopes and licences
+        // stated elsewhere in it are part of what is hashed.
         comp
     }
 
@@ -888,7 +889,9 @@ impl Spdx3Parser {
         comp.copyright.clone_from(&file.copyright_text);
         comp.description.clone_from(&file.description);
 
-        comp.calculate_content_hash();
+        // The content hash is computed when the document is complete
+        // (`refresh_content_hashes`): vulnerabilities, scopes and licences
+        // stated elsewhere in it are part of what is hashed.
         comp
     }
 
@@ -926,7 +929,9 @@ impl Spdx3Parser {
 
         comp.copyright.clone_from(&snippet.copyright_text);
 
-        comp.calculate_content_hash();
+        // The content hash is computed when the document is complete
+        // (`refresh_content_hashes`): vulnerabilities, scopes and licences
+        // stated elsewhere in it are part of what is hashed.
         comp
     }
 

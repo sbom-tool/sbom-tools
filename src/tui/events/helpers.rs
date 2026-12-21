@@ -206,63 +206,28 @@ pub(super) fn open_diff_component_deep_dive(app: &mut App) {
 /// each header followed by its vulnerabilities only when expanded. A header
 /// row resolves to the group's component.
 fn selected_vulnerability_component(app: &mut App) -> Option<(String, String)> {
-    use crate::tui::shared::vulnerabilities::severity_rank;
+    use crate::tui::app_impl_items::{GroupedVulnRow, grouped_vulnerability_row};
 
     let selected = app.vulnerabilities_state().selected;
     app.ensure_vulnerability_cache();
     let items = app.diff_vulnerability_items_from_cache();
+    let state = app.vulnerabilities_state();
 
-    if !app.vulnerabilities_state().group_by_component {
-        let item = items.get(selected)?;
-        return Some((
-            item.vuln.component_id.clone(),
-            item.vuln.component_name.clone(),
-        ));
-    }
-
-    let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
-    let mut group_map: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    for (idx, item) in items.iter().enumerate() {
-        let name = &item.vuln.component_name;
-        if let Some(&group_idx) = group_map.get(name) {
-            groups[group_idx].1.push(idx);
-        } else {
-            group_map.insert(name.clone(), groups.len());
-            groups.push((name.clone(), vec![idx]));
-        }
-    }
-    groups.sort_by(|a, b| {
-        let best = |g: &(String, Vec<usize>)| {
-            g.1.iter()
-                .filter_map(|&i| items.get(i))
-                .map(|it| severity_rank(&it.vuln.severity))
-                .min()
-                .unwrap_or(99)
-        };
-        best(a).cmp(&best(b))
-    });
-
-    let mut pos = 0;
-    for (comp_name, vuln_indices) in &groups {
-        let first = vuln_indices.first().and_then(|&i| items.get(i))?;
-        if pos == selected {
-            return Some((first.vuln.component_id.clone(), comp_name.clone()));
-        }
-        pos += 1;
-        if app.vulnerabilities_state().is_group_expanded(comp_name) {
-            for &idx in vuln_indices {
-                if pos == selected {
-                    let item = items.get(idx)?;
-                    return Some((
-                        item.vuln.component_id.clone(),
-                        item.vuln.component_name.clone(),
-                    ));
-                }
-                pos += 1;
+    let item = if state.group_by_component {
+        match grouped_vulnerability_row(&items, |name| state.is_group_expanded(name), selected)? {
+            // A header stands for its component: any member names it.
+            GroupedVulnRow::Header(name) => {
+                items.iter().find(|item| item.vuln.component_name == name)?
             }
+            GroupedVulnRow::Item(idx) => items.get(idx)?,
         }
-    }
-    None
+    } else {
+        items.get(selected)?
+    };
+    Some((
+        item.vuln.component_id.clone(),
+        item.vuln.component_name.clone(),
+    ))
 }
 
 pub(super) fn get_selected_component_name(app: &App) -> Option<String> {

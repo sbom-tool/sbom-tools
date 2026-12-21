@@ -1239,7 +1239,7 @@ fn crypto_header_surfaces_danger_counts_at_80_cols() {
     let mut add = |name: &str, cp: CryptoProperties| {
         let mut c = Component::new(name.to_string(), format!("{name}-ref"));
         c.component_type = crate::model::ComponentType::Cryptographic;
-        c.crypto_properties = Some(cp);
+        c.crypto_properties = Some(Box::new(cp));
         sbom.components
             .insert(CanonicalId::from_name_version(name, None), c);
     };
@@ -1650,9 +1650,9 @@ fn pqc_cnsa_cell_ignores_non_error_violations() {
         let mut sbom = NormalizedSbom::default();
         let mut comp = Component::new("ALGO-X".to_string(), "algo-x-ref".to_string());
         comp.component_type = crate::model::ComponentType::Cryptographic;
-        comp.crypto_properties = Some(crate::model::CryptoProperties::new(
+        comp.crypto_properties = Some(Box::new(crate::model::CryptoProperties::new(
             crate::model::CryptoAssetType::Algorithm,
-        ));
+        )));
         sbom.components
             .insert(CanonicalId::from_name_version("ALGO-X", None), comp);
         let mut app = ViewApp::new(sbom, "", crate::model::BomProfile::Cbom);
@@ -1807,11 +1807,11 @@ fn crypto_header_renders_all_clear_when_no_danger_metrics() {
     // Level 5 => quantum-safe (not QVuln); name is not weak-by-name; Kem is
     // not the hybrid Combiner primitive; no certs/keys exist — so every
     // CryptographyMetrics danger counter stays 0.
-    comp.crypto_properties = Some(
+    comp.crypto_properties = Some(Box::new(
         CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(
             AlgorithmProperties::new(CryptoPrimitive::Kem).with_nist_quantum_security_level(5),
         ),
-    );
+    ));
     sbom.components
         .insert(CanonicalId::from_name_version("ML-KEM-1024", None), comp);
     let mut app = ViewApp::new(sbom, "", crate::model::BomProfile::Cbom);
@@ -2305,4 +2305,197 @@ fn source_search_for_a_non_ascii_character_keeps_the_tui_open() {
             handle_key_event(&mut app, key(KeyCode::Esc));
         }
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The two apps answer the shared keys alike
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// `diff` and `view` are two apps by design. The keys that are not about a
+// tab (help, export, legend, search, Esc, quit) must still do the same in
+// both, or a user learns the tool twice. Each app is driven with the same
+// keys and the two are compared on what a user can see of the result.
+
+/// What a key sequence leaves behind, in terms both apps have.
+#[derive(Debug, PartialEq, Eq)]
+struct SharedState {
+    help: bool,
+    export: bool,
+    legend: bool,
+    search: bool,
+    quit: bool,
+}
+
+fn diff_after(keys: &[KeyCode]) -> SharedState {
+    use crate::tui::test_support::{DEMO_OLD, demo_diff};
+
+    pin_theme();
+    let (diff, old, new) = demo_diff();
+    let mut app = crate::tui::App::new_diff(diff, old, new, DEMO_OLD, DEMO_NEW);
+    app.active_tab = crate::tui::app::TabKind::Summary;
+    for code in keys {
+        crate::tui::events::handle_key_event(&mut app, key(*code));
+    }
+    SharedState {
+        help: app.overlays.shortcuts.visible,
+        export: app.overlays.show_export,
+        legend: app.overlays.show_legend,
+        search: app.overlays.search.active,
+        quit: app.should_quit,
+    }
+}
+
+fn view_after(keys: &[KeyCode]) -> SharedState {
+    let mut app = demo_view_app(ViewTab::Overview);
+    for code in keys {
+        handle_key_event(&mut app, key(*code));
+    }
+    SharedState {
+        help: app.show_help,
+        export: app.show_export,
+        legend: app.show_legend,
+        search: app.search_state.active,
+        quit: app.should_quit,
+    }
+}
+
+#[test]
+fn the_two_apps_answer_the_shared_keys_alike() {
+    use KeyCode::{Char, Esc};
+
+    let sequences: &[&[KeyCode]] = &[
+        // One key from a fresh app.
+        &[Char('?')],
+        &[Char('e')],
+        &[Char('l')],
+        &[Char('/')],
+        &[Esc],
+        &[Char('q')],
+        // An overlay, then the key that closes it.
+        &[Char('?'), Esc],
+        &[Char('e'), Esc],
+        &[Char('l'), Esc],
+        &[Char('/'), Esc],
+        &[Char('?'), Char('?')],
+        &[Char('e'), Char('e')],
+        &[Char('l'), Char('l')],
+        // `q` under an overlay closes the overlay, not the app.
+        &[Char('?'), Char('q')],
+        &[Char('e'), Char('q')],
+        &[Char('l'), Char('q')],
+        // In the search box a letter is text.
+        &[Char('/'), Char('q')],
+        &[Char('/'), Char('e')],
+        // One overlay at a time.
+        &[Char('e'), Char('l')],
+        &[Char('l'), Char('e')],
+        &[Char('?'), Char('e')],
+        // Esc twice never quits.
+        &[Esc, Esc],
+    ];
+
+    let mut differences = Vec::new();
+    for keys in sequences {
+        let (diff, view) = (diff_after(keys), view_after(keys));
+        if diff != view {
+            differences.push(format!("{keys:?}\n  diff: {diff:?}\n  view: {view:?}"));
+        }
+    }
+    assert!(
+        differences.is_empty(),
+        "{} of {} key sequences leave the two apps in different states:\n{}",
+        differences.len(),
+        sequences.len(),
+        differences.join("\n")
+    );
+
+    // The comparison sees the keys: each overlay opens in both.
+    assert!(diff_after(&[Char('?')]).help && diff_after(&[Char('e')]).export);
+    assert!(diff_after(&[Char('l')]).legend && diff_after(&[Char('/')]).search);
+    assert!(diff_after(&[Char('q')]).quit && !diff_after(&[Esc]).quit);
+}
+
+/// `view` opens on the Tree tab with the first group selected, and the
+/// panel beside the tree shows that group's statistics. It found each of
+/// the group's components by scanning every component of the SBOM, on
+/// every frame: 0.3 s a frame for a group of 6,000, the square of that for
+/// more (measured in a debug build).
+#[test]
+fn a_frame_with_a_large_group_selected_takes_time_in_proportion_to_it() {
+    let components: Vec<String> = (0..20_000)
+        .map(|i| {
+            format!(
+                r#"{{"type":"library","bom-ref":"ref-{i}","name":"package-{i}","version":"1.{i}.0","purl":"pkg:npm/package-{i}@1.{i}.0"}}"#
+            )
+        })
+        .collect();
+    let raw = format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":[{}]}}"#,
+        components.join(",")
+    );
+    let sbom = crate::parsers::parse_sbom_str(&raw).expect("the document parses");
+    let profile = crate::model::BomProfile::detect(&sbom);
+    pin_theme();
+    let mut app = ViewApp::new(sbom, &raw, profile);
+    app.active_tab = ViewTab::Tree;
+
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50))
+        .expect("TestBackend terminal");
+    terminal
+        .draw(|frame| render(frame, &mut app))
+        .expect("the first frame draws");
+    let selected = app
+        .get_selected_group_info()
+        .map(|(label, children)| (label, children.len()));
+    assert_eq!(
+        selected.as_ref().map(|(_, children)| *children),
+        Some(20_000),
+        "the test needs the group of all components selected, not {selected:?}"
+    );
+    let started = std::time::Instant::now();
+    terminal
+        .draw(|frame| render(frame, &mut app))
+        .expect("the second frame draws");
+    let took = started.elapsed();
+
+    assert!(
+        took < std::time::Duration::from_secs(2),
+        "one frame with a group of 20,000 components selected took {took:?}"
+    );
+}
+
+/// The scroll step of the Source tree kept the cursor inside a window one
+/// row taller than the one drawn (it did not count the path line), so at
+/// the bottom of a scrolled list the cursor row was shown nowhere.
+#[test]
+fn the_source_tree_keeps_its_cursor_row_on_screen() {
+    let mut app = demo_view_app(ViewTab::Source);
+    app.source_state.expand_all();
+    let selection = crate::tui::theme::colors().selection;
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 24))
+        .expect("TestBackend terminal");
+    let mut scrolled = false;
+    for step in 0..40 {
+        if step > 0 {
+            handle_key_event(&mut app, key(KeyCode::Down));
+        }
+        let frame = terminal
+            .draw(|frame| render(frame, &mut app))
+            .expect("the frame draws");
+        // The source panel is the left 70 % of the tab.
+        let rows: Vec<u16> = (0..24u16)
+            .filter(|&y| (0..80u16).any(|x| frame.buffer[(x, y)].bg == selection))
+            .collect();
+        scrolled |= app.source_state.scroll_offset > 0;
+        assert_eq!(
+            rows.len(),
+            1,
+            "after {step} presses of Down the cursor (row {} of {}, list scrolled by {}) \
+             is on screen rows {rows:?}",
+            app.source_state.selected,
+            app.source_state.cached_flat_items.len(),
+            app.source_state.scroll_offset
+        );
+    }
+    assert!(scrolled, "the test needs a list longer than the panel");
 }

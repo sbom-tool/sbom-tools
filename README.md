@@ -121,7 +121,7 @@ Requires Rust 1.95+ (rolling ~6-month MSRV policy; see [CONTRIBUTING.md](CONTRIB
 # Release build (includes vulnerability enrichment by default)
 cargo build --release
 
-# Without enrichment (lightweight CLI binary; `--no-default-features` alone builds the library only)
+# Without enrichment (lightweight CLI binary, no network code; `--no-default-features` alone builds the library only)
 cargo build --release --no-default-features --features cli
 ```
 
@@ -756,7 +756,7 @@ sbom-tools completions fish > ~/.config/fish/completions/sbom-tools.fish
 | `-v, --verbose` | Enable debug output |
 | `-q, --quiet` | Suppress non-essential output |
 | `--no-color` | Disable colored output, including the TUI and side-by-side reports (also respects a non-empty `NO_COLOR`; an empty `NO_COLOR=` counts as unset) |
-| `--offline` | Never make network calls; serve enrichment purely from cache (also settable via `SBOM_TOOLS_OFFLINE`) |
+| `--offline` | Never make network calls; serve enrichment purely from cache, and refuse the options that exist to use the network (`watch --webhook`, `watch --cra-standards`, `cra-standards-watch --check-online`, `cache warm`). Also settable via `SBOM_TOOLS_OFFLINE` |
 
 ## Interactive TUI
 
@@ -1263,6 +1263,8 @@ A PURL without a version, as above, names the package in every version; with a v
 
 ```
 src/
+├── main.rs      Binary entry point: runs the command line and exits with its code
+├── command_line.rs  The binary's arguments: subcommands and the argument groups they share (dispatch.rs runs the command)
 ├── cli/          Command handlers (diff, view, validate, quality, query, fleet, vex, watch, ...)
 ├── config/       YAML/JSON config with presets, validation, schema generation
 ├── model/        Canonical SBOM representation (NormalizedSbom, Component, CanonicalId, CDXA attestations)

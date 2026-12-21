@@ -4,9 +4,9 @@
 //! license, ecosystem, supplier, or vulnerability ID.
 
 use crate::config::QueryConfig;
-#[cfg(feature = "enrichment")]
-use crate::model::NormalizedSbom;
-use crate::model::{Component, ComponentType, CryptoAssetType, NormalizedSbomIndex};
+use crate::model::{
+    Component, ComponentType, CryptoAssetType, NormalizedSbom, NormalizedSbomIndex,
+};
 use crate::pipeline::{OutputTarget, auto_detect_format, exit_codes, write_output};
 use crate::reports::ReportFormat;
 use crate::reports::escape::{sanitize_csv_field, sanitize_line};
@@ -457,7 +457,6 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
     let sboms = super::multi::parse_multiple_sboms(&config.sbom_paths)?;
 
     // Optionally enrich with vulnerability data
-    #[cfg(feature = "enrichment")]
     let sboms = enrich_if_needed(sboms, &config.enrichment, &filter)?;
 
     let mut total_components = 0;
@@ -636,19 +635,23 @@ fn build_query_match(component: &Component, source: SbomSource) -> QueryMatch {
 }
 
 // ============================================================================
-// Enrichment (feature-gated)
+// Enrichment
 // ============================================================================
 
-#[cfg(feature = "enrichment")]
 fn enrich_if_needed(
     mut sboms: Vec<NormalizedSbom>,
     config: &crate::config::EnrichmentConfig,
     filter: &QueryFilter,
 ) -> Result<Vec<NormalizedSbom>> {
     // Delegate to the central pipeline so OSV / KEV / EOL / staleness / VEX are
-    // all sequenced consistently with the other commands.
-    for sbom in &mut sboms {
+    // all sequenced consistently with the other commands. A build without
+    // the `enrichment` feature runs no source: it says so once, and the
+    // check below then holds for it as for a lookup that failed.
+    for (position, sbom) in sboms.iter_mut().enumerate() {
         let stats = crate::pipeline::enrich_sbom_full(sbom, config, false);
+        if position == 0 {
+            super::warn_enrichment_unavailable(&stats);
+        }
         // `--affected-by` answers from the vulnerabilities OSV adds. When
         // OSV could not be queried, or a lookup failed, "no component is
         // affected" would be reported for an SBOM nobody looked up: an
@@ -1244,7 +1247,7 @@ mod tests {
                     .with_nist_quantum_security_level(level),
             );
         }
-        c.crypto_properties = Some(props);
+        c.crypto_properties = Some(Box::new(props));
         c
     }
 

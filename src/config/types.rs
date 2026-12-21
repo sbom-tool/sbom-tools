@@ -45,8 +45,10 @@ pub struct AppConfig {
     pub rules: MatchingRulesPathConfig,
     /// Ecosystem-specific rules configuration
     pub ecosystem_rules: EcosystemRulesConfig,
-    /// TUI-specific configuration
-    pub tui: TuiConfig,
+    /// Deprecated and without effect: no command read the block. See
+    /// [`TuiConfig`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tui: Option<TuiConfig>,
     /// Compliance defaults for the `validate`/`quality` commands
     pub compliance: ComplianceConfig,
     /// Enrichment configuration (OSV, etc.)
@@ -222,8 +224,9 @@ impl std::str::FromStr for ThemeName {
 }
 
 /// Fuzzy matching preset
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
 #[serde(rename_all = "kebab-case")]
 pub enum FuzzyPreset {
     /// Strict matching (default; fewer false pairings)
@@ -234,13 +237,13 @@ pub enum FuzzyPreset {
     /// Permissive matching (fewer false negatives)
     Permissive,
     /// Strict matching optimized for multi-SBOM comparison
-    #[value(alias = "strict_multi")]
+    #[cfg_attr(feature = "cli", value(alias = "strict_multi"))]
     StrictMulti,
     /// Balanced matching optimized for multi-SBOM comparison
-    #[value(alias = "balanced_multi")]
+    #[cfg_attr(feature = "cli", value(alias = "balanced_multi"))]
     BalancedMulti,
     /// Security-focused matching
-    #[value(alias = "security_focused")]
+    #[cfg_attr(feature = "cli", value(alias = "security_focused"))]
     SecurityFocused,
 }
 
@@ -343,7 +346,14 @@ impl TuiPreferences {
 // TUI Configuration
 // ============================================================================
 
-/// TUI-specific configuration.
+/// The removed `tui:` block of a config file.
+///
+/// Deprecated and without effect. No command read any of its keys: the TUI
+/// takes its theme from the preference it saves itself (the `T` key), the
+/// Source tab's line numbers from its own toggle, and has no setting for
+/// mouse capture or for a starting threshold. The block is still read, so
+/// that the config files that have it (every file `config init` wrote) keep
+/// loading, and will be removed in the next release.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(default, deny_unknown_fields)]
@@ -923,14 +933,19 @@ pub struct ComplianceConfig {
 pub struct EnrichmentConfig {
     /// Enable enrichment (if false, no enrichment is performed)
     pub enabled: bool,
-    /// Enrichment provider ("osv", "nvd", etc.)
-    pub provider: String,
+    /// Deprecated and without effect: vulnerability data comes from OSV,
+    /// whatever this says. The key is still read, so that the config files
+    /// that have it keep loading, and will be removed in the next release.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
     /// Cache time-to-live in hours
     #[cfg_attr(feature = "schema", schemars(range(min = 1)))]
     pub cache_ttl_hours: u64,
-    /// Maximum concurrent requests
-    #[cfg_attr(feature = "schema", schemars(range(min = 1)))]
-    pub max_concurrent: usize,
+    /// Deprecated and without effect: no source reads it. The key is still
+    /// read, so that the config files that have it keep loading, and will be
+    /// removed in the next release.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_concurrent: Option<usize>,
     /// Cache directory for vulnerability data
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache_dir: Option<std::path::PathBuf>,
@@ -982,9 +997,9 @@ impl Default for EnrichmentConfig {
     fn default() -> Self {
         Self {
             enabled: false,
-            provider: "osv".to_string(),
+            provider: None,
             cache_ttl_hours: 24,
-            max_concurrent: 10,
+            max_concurrent: None,
             cache_dir: None,
             bypass_cache: false,
             timeout_secs: 30,
@@ -1004,12 +1019,24 @@ impl Default for EnrichmentConfig {
 }
 
 impl EnrichmentConfig {
-    /// Create an enabled enrichment config with OSV provider.
+    /// Whether any source is switched on: OSV, KEV, EPSS, end-of-life,
+    /// staleness, the HuggingFace Hub, or a VEX document.
+    #[must_use]
+    pub fn any_source(&self) -> bool {
+        self.enabled
+            || self.enable_kev
+            || self.enable_epss
+            || self.enable_eol
+            || self.enable_staleness
+            || self.enable_huggingface
+            || !self.vex_paths.is_empty()
+    }
+
+    /// Create an enabled enrichment config (vulnerabilities from OSV).
     #[must_use]
     pub fn osv() -> Self {
         Self {
             enabled: true,
-            provider: "osv".to_string(),
             ..Default::default()
         }
     }

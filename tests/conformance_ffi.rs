@@ -39,58 +39,52 @@ fn conformance_all_ten_abi_functions_callable() {
     let fixture = fixture_path("cyclonedx/minimal.cdx.json");
     let content = std::fs::read_to_string(&fixture).expect("fixture should exist");
     let content_c = into_c_string(&content);
-    let detected = consume_result(sbom_tools_detect_format_json(content_c.as_ptr()))
+    let detected = consume_result(unsafe { sbom_tools_detect_format_json(content_c.as_ptr()) })
         .expect("detect_format should be callable");
     assert!(!detected.is_empty());
 
     // 3. sbom_tools_parse_sbom_path_json(path)
     let path_c = into_c_string(fixture.to_string_lossy().as_ref());
-    let parsed = consume_result(sbom_tools_parse_sbom_path_json(path_c.as_ptr()))
+    let parsed = consume_result(unsafe { sbom_tools_parse_sbom_path_json(path_c.as_ptr()) })
         .expect("parse_sbom_path should be callable");
     assert!(!parsed.is_empty());
 
     // 4. sbom_tools_parse_sbom_str_json(content)
-    let parsed = consume_result(sbom_tools_parse_sbom_str_json(content_c.as_ptr()))
+    let parsed = consume_result(unsafe { sbom_tools_parse_sbom_str_json(content_c.as_ptr()) })
         .expect("parse_sbom_str should be callable");
     assert!(!parsed.is_empty());
 
     // 5. sbom_tools_diff_sboms_json(old, new)
     let parsed_c = into_c_string(&parsed);
-    let diff = consume_result(sbom_tools_diff_sboms_json(
-        parsed_c.as_ptr(),
-        parsed_c.as_ptr(),
-    ))
-    .expect("diff_sboms should be callable");
+    let diff =
+        consume_result(unsafe { sbom_tools_diff_sboms_json(parsed_c.as_ptr(), parsed_c.as_ptr()) })
+            .expect("diff_sboms should be callable");
     assert!(!diff.is_empty());
 
     // 6. sbom_tools_score_sbom_json(sbom, profile)
-    let score = consume_result(sbom_tools_score_sbom_json(
-        parsed_c.as_ptr(),
-        SbomToolsScoringProfile::Standard,
-    ))
+    let score = consume_result(unsafe {
+        sbom_tools_score_sbom_json(parsed_c.as_ptr(), SbomToolsScoringProfile::Standard as u32)
+    })
     .expect("score_sbom should be callable");
     assert!(!score.is_empty());
 
     // 7. sbom_tools_validate_json(sbom, options)
     let options_c = into_c_string(r#"{"as_of": "2027-01-01"}"#);
-    let envelope = consume_result(sbom_tools_validate_json(
-        content_c.as_ptr(),
-        options_c.as_ptr(),
-    ))
-    .expect("validate should be callable");
+    let envelope =
+        consume_result(unsafe { sbom_tools_validate_json(content_c.as_ptr(), options_c.as_ptr()) })
+            .expect("validate should be callable");
     assert!(!envelope.is_empty());
 
     // 8. sbom_tools_rule_catalog_json(filter)
     let filter_c = into_c_string("{}");
-    let catalog = consume_result(sbom_tools_rule_catalog_json(filter_c.as_ptr()))
+    let catalog = consume_result(unsafe { sbom_tools_rule_catalog_json(filter_c.as_ptr()) })
         .expect("rule_catalog should be callable");
     assert!(!catalog.is_empty());
 
     // 9. sbom_tools_score_sbom_with_options_json(sbom, options)
-    let score = consume_result(sbom_tools_score_sbom_with_options_json(
-        content_c.as_ptr(),
-        options_c.as_ptr(),
-    ))
+    let score = consume_result(unsafe {
+        sbom_tools_score_sbom_with_options_json(content_c.as_ptr(), options_c.as_ptr())
+    })
     .expect("score_sbom_with_options should be callable");
     assert!(!score.is_empty());
 
@@ -105,7 +99,7 @@ fn conformance_all_scoring_profiles_return_valid_json() {
         let fixture = fixture_path(name);
         let content = std::fs::read_to_string(&fixture).expect("fixture should exist");
         let content_c = into_c_string(&content);
-        let parsed = consume_result(sbom_tools_parse_sbom_str_json(content_c.as_ptr()))
+        let parsed = consume_result(unsafe { sbom_tools_parse_sbom_str_json(content_c.as_ptr()) })
             .expect("parse should succeed");
         into_c_string(&parsed)
     };
@@ -135,8 +129,9 @@ fn conformance_all_scoring_profiles_return_valid_json() {
             SbomToolsScoringProfile::AiReadiness => &aibom_c,
         };
 
-        let score_json = consume_result(sbom_tools_score_sbom_json(target.as_ptr(), profile))
-            .expect("each profile should score successfully");
+        let score_json =
+            consume_result(unsafe { sbom_tools_score_sbom_json(target.as_ptr(), profile as u32) })
+                .expect("each profile should score successfully");
 
         let value: serde_json::Value =
             serde_json::from_str(&score_json).expect("score response must be valid JSON");
@@ -154,8 +149,9 @@ fn conformance_all_error_codes_are_reachable() {
     // Parse (1): Unsupported error when format cannot be detected
     // UnknownFormat maps to Unsupported, which is one of the reachable error codes
     let unknown_format = into_c_string("this is not any known SBOM format");
-    let (code, msg) = consume_result(sbom_tools_parse_sbom_str_json(unknown_format.as_ptr()))
-        .expect_err("unknown format should fail");
+    let (code, msg) =
+        consume_result(unsafe { sbom_tools_parse_sbom_str_json(unknown_format.as_ptr()) })
+            .expect_err("unknown format should fail");
     assert_eq!(
         code,
         SbomToolsErrorCode::Unsupported,
@@ -165,11 +161,9 @@ fn conformance_all_error_codes_are_reachable() {
 
     // Validation (3): invalid normalized SBOM JSON to diff
     let invalid = into_c_string("{}");
-    let (code, msg) = consume_result(sbom_tools_diff_sboms_json(
-        invalid.as_ptr(),
-        invalid.as_ptr(),
-    ))
-    .expect_err("empty JSON should fail validation");
+    let (code, msg) =
+        consume_result(unsafe { sbom_tools_diff_sboms_json(invalid.as_ptr(), invalid.as_ptr()) })
+            .expect_err("empty JSON should fail validation");
     assert_eq!(
         code,
         SbomToolsErrorCode::Validation,
@@ -179,8 +173,9 @@ fn conformance_all_error_codes_are_reachable() {
 
     // Io (4): nonexistent file
     let nonexistent = into_c_string("/nonexistent/path-that-must-not-exist-abc123.json");
-    let (code, msg) = consume_result(sbom_tools_parse_sbom_path_json(nonexistent.as_ptr()))
-        .expect_err("nonexistent path should fail with IO error");
+    let (code, msg) =
+        consume_result(unsafe { sbom_tools_parse_sbom_path_json(nonexistent.as_ptr()) })
+            .expect_err("nonexistent path should fail with IO error");
     assert_eq!(
         code,
         SbomToolsErrorCode::Io,
@@ -212,7 +207,7 @@ fn conformance_abi_version_is_2() {
 #[test]
 fn conformance_detect_format_returns_null_json_for_unknown_content() {
     let unknown = into_c_string("hello world");
-    let result = consume_result(sbom_tools_detect_format_json(unknown.as_ptr()))
+    let result = consume_result(unsafe { sbom_tools_detect_format_json(unknown.as_ptr()) })
         .expect("detect_format should succeed even for unknown input");
 
     // The response should parse as valid JSON (could be "null" or an object with confidence info).
@@ -251,34 +246,35 @@ fn conformance_required_keys_present_for_all_operations() {
     let new_c = into_c_string(&new_content);
 
     let abi_version = consume_result(sbom_tools_abi_version_json()).expect("abi_version ok");
-    let detected =
-        consume_result(sbom_tools_detect_format_json(new_c.as_ptr())).expect("detect_format ok");
-    let old_parsed =
-        consume_result(sbom_tools_parse_sbom_str_json(old_c.as_ptr())).expect("parse old ok");
-    let new_parsed =
-        consume_result(sbom_tools_parse_sbom_str_json(new_c.as_ptr())).expect("parse new ok");
+    let detected = consume_result(unsafe { sbom_tools_detect_format_json(new_c.as_ptr()) })
+        .expect("detect_format ok");
+    let old_parsed = consume_result(unsafe { sbom_tools_parse_sbom_str_json(old_c.as_ptr()) })
+        .expect("parse old ok");
+    let new_parsed = consume_result(unsafe { sbom_tools_parse_sbom_str_json(new_c.as_ptr()) })
+        .expect("parse new ok");
     let old_parsed_c = into_c_string(&old_parsed);
     let new_parsed_c = into_c_string(&new_parsed);
-    let diff = consume_result(sbom_tools_diff_sboms_json(
-        old_parsed_c.as_ptr(),
-        new_parsed_c.as_ptr(),
-    ))
+    let diff = consume_result(unsafe {
+        sbom_tools_diff_sboms_json(old_parsed_c.as_ptr(), new_parsed_c.as_ptr())
+    })
     .expect("diff ok");
-    let quality = consume_result(sbom_tools_score_sbom_json(
-        new_parsed_c.as_ptr(),
-        SbomToolsScoringProfile::Standard,
-    ))
+    let quality = consume_result(unsafe {
+        sbom_tools_score_sbom_json(
+            new_parsed_c.as_ptr(),
+            SbomToolsScoringProfile::Standard as u32,
+        )
+    })
     .expect("score ok");
     let options_c = into_c_string(r#"{"as_of": "2027-01-01"}"#);
-    let envelope = consume_result(sbom_tools_validate_json(new_c.as_ptr(), options_c.as_ptr()))
-        .expect("validate ok");
+    let envelope =
+        consume_result(unsafe { sbom_tools_validate_json(new_c.as_ptr(), options_c.as_ptr()) })
+            .expect("validate ok");
     let filter_c = into_c_string("{}");
-    let catalog =
-        consume_result(sbom_tools_rule_catalog_json(filter_c.as_ptr())).expect("rule_catalog ok");
-    let score_report = consume_result(sbom_tools_score_sbom_with_options_json(
-        new_c.as_ptr(),
-        options_c.as_ptr(),
-    ))
+    let catalog = consume_result(unsafe { sbom_tools_rule_catalog_json(filter_c.as_ptr()) })
+        .expect("rule_catalog ok");
+    let score_report = consume_result(unsafe {
+        sbom_tools_score_sbom_with_options_json(new_c.as_ptr(), options_c.as_ptr())
+    })
     .expect("score_with_options ok");
 
     let payloads: [(&str, &str); 8] = [
@@ -447,14 +443,14 @@ fn conformance_result_struct_has_null_error_on_success() {
         "successful result must have non-null data"
     );
 
-    sbom_tools_string_result_free(result);
+    unsafe { sbom_tools_string_result_free(result) };
 }
 
 /// Conformance: error result has null data pointer.
 #[test]
 fn conformance_result_struct_has_null_data_on_error() {
     let garbage = into_c_string("zzz not sbom zzz");
-    let result = sbom_tools_parse_sbom_str_json(garbage.as_ptr());
+    let result = unsafe { sbom_tools_parse_sbom_str_json(garbage.as_ptr()) };
     assert_ne!(
         result.error_code,
         SbomToolsErrorCode::Ok,
@@ -471,7 +467,7 @@ fn conformance_result_struct_has_null_data_on_error() {
         "error result must have non-null error_message"
     );
 
-    sbom_tools_string_result_free(result);
+    unsafe { sbom_tools_string_result_free(result) };
 }
 
 /// Conformance: error messages are valid UTF-8, not lossy.
@@ -479,7 +475,7 @@ fn conformance_result_struct_has_null_data_on_error() {
 fn conformance_error_messages_are_valid_utf8() {
     // Trigger Parse error
     let garbage = into_c_string("zzz not sbom zzz");
-    let result = sbom_tools_parse_sbom_str_json(garbage.as_ptr());
+    let result = unsafe { sbom_tools_parse_sbom_str_json(garbage.as_ptr()) };
     assert_ne!(result.error_code, SbomToolsErrorCode::Ok);
 
     // SAFETY: error_message is non-null (checked above) and valid C string
@@ -490,11 +486,11 @@ fn conformance_error_messages_are_valid_utf8() {
         "error message must be valid UTF-8, not lossy substitution"
     );
 
-    sbom_tools_string_result_free(result);
+    unsafe { sbom_tools_string_result_free(result) };
 
     // Trigger Validation error
     let invalid = into_c_string("{}");
-    let result = sbom_tools_diff_sboms_json(invalid.as_ptr(), invalid.as_ptr());
+    let result = unsafe { sbom_tools_diff_sboms_json(invalid.as_ptr(), invalid.as_ptr()) };
     assert_ne!(result.error_code, SbomToolsErrorCode::Ok);
 
     let error_str = unsafe { CStr::from_ptr(result.error_message) };
@@ -504,16 +500,16 @@ fn conformance_error_messages_are_valid_utf8() {
         "validation error message must be valid UTF-8"
     );
 
-    sbom_tools_string_result_free(result);
+    unsafe { sbom_tools_string_result_free(result) };
 
     // Trigger IO error
     let nonexistent = into_c_string("/nonexistent/path-abc123.json");
-    let result = sbom_tools_parse_sbom_path_json(nonexistent.as_ptr());
+    let result = unsafe { sbom_tools_parse_sbom_path_json(nonexistent.as_ptr()) };
     assert_ne!(result.error_code, SbomToolsErrorCode::Ok);
 
     let error_str = unsafe { CStr::from_ptr(result.error_message) };
     let utf8_result = error_str.to_str();
     assert!(utf8_result.is_ok(), "IO error message must be valid UTF-8");
 
-    sbom_tools_string_result_free(result);
+    unsafe { sbom_tools_string_result_free(result) };
 }

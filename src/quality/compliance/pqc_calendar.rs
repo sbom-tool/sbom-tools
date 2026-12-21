@@ -47,9 +47,8 @@ use super::ViolationSeverity;
 
 /// How the crypto standards (`cnsa2`, `pqc`) judge quantum-vulnerable
 /// cryptography: CLI `--pqc-mode`, [`super::ComplianceChecker::with_pqc_mode`].
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, clap::ValueEnum,
-)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum PqcMode {
@@ -61,11 +60,15 @@ pub enum PqcMode {
     Deadline,
 }
 
+crate::utils::named_values!(PqcMode {
+    Readiness => ["readiness"],
+    Deadline => ["deadline"],
+});
+
 /// Whose deadlines [`PqcMode::Deadline`] applies under NIST PQC (`pqc`):
 /// CLI `--pqc-profile`, [`super::ComplianceChecker::with_pqc_profile`].
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, clap::ValueEnum,
-)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum PqcProfile {
@@ -77,12 +80,18 @@ pub enum PqcProfile {
     Federal,
 }
 
+crate::utils::named_values!(PqcProfile {
+    Nist => ["nist"],
+    Federal => ["federal"],
+});
+
 /// A CNSA 2.0 equipment category of NSA's timeline (CSA "Announcing the
 /// Commercial National Security Algorithm Suite 2.0", PP-22-1338, Sept
 /// 2022): the year by which CNSA 2.0 is to be supported and preferred, and
 /// the year by which it is to be used exclusively. CLI `--cnsa-category`,
 /// [`super::ComplianceChecker::with_cnsa_category`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, clap::ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum CnsaCategory {
@@ -102,6 +111,15 @@ pub enum CnsaCategory {
     /// Custom applications and legacy equipment: updated or replaced by 2033
     CustomLegacy,
 }
+
+crate::utils::named_values!(CnsaCategory {
+    SoftwareSigning => ["software-signing"],
+    WebCloud => ["web-cloud"],
+    Networking => ["networking"],
+    OperatingSystems => ["operating-systems"],
+    Niche => ["niche"],
+    CustomLegacy => ["custom-legacy"],
+});
 
 impl CnsaCategory {
     /// Every category, in the order of NSA's timeline.

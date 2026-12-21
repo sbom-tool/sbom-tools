@@ -86,6 +86,29 @@ pub enum SbomToolsScoringProfile {
 }
 
 impl SbomToolsScoringProfile {
+    /// Every profile, in the order of its number.
+    pub const ALL: [Self; 7] = [
+        Self::Minimal,
+        Self::Standard,
+        Self::Security,
+        Self::LicenseCompliance,
+        Self::Cra,
+        Self::Comprehensive,
+        Self::AiReadiness,
+    ];
+
+    /// The profile a C caller's number names, if there is one.
+    ///
+    /// A C `enum` argument is an integer and can hold any value. Reading it
+    /// as this enum directly is undefined behaviour for a value the enum
+    /// does not have, so the exports take a `u32` and ask here.
+    #[must_use]
+    pub fn from_abi(value: u32) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|profile| *profile as u32 == value)
+    }
+
     const fn into_rust(self) -> ScoringProfile {
         match self {
             Self::Minimal => ScoringProfile::Minimal,
@@ -148,7 +171,13 @@ fn into_c_string(value: String) -> *mut c_char {
     }
 }
 
-fn read_input(value: *const c_char, field: &str) -> Result<String, FfiError> {
+/// Copy a caller's string.
+///
+/// # Safety
+///
+/// `value` is null, or points to a NUL-terminated string that stays valid
+/// and unchanged for the duration of the call.
+unsafe fn read_input(value: *const c_char, field: &str) -> Result<String, FfiError> {
     if value.is_null() {
         return Err(FfiError {
             code: SbomToolsErrorCode::Validation,
@@ -156,7 +185,8 @@ fn read_input(value: *const c_char, field: &str) -> Result<String, FfiError> {
         });
     }
 
-    // SAFETY: The caller guarantees a valid NUL-terminated string pointer.
+    // SAFETY: not null (checked above), so by this function's contract a
+    // valid NUL-terminated string.
     let c_string = unsafe { CStr::from_ptr(value) };
     c_string
         .to_str()
@@ -421,17 +451,13 @@ impl Options {
 
     /// Option `key` parsed as the CLI flag of the same name parses its
     /// value, in any case (as the config file reads it).
-    fn value_enum<T: clap::ValueEnum>(&self, key: &str) -> Result<Option<T>, FfiError> {
+    fn value_enum<T: crate::utils::NamedValue>(&self, key: &str) -> Result<Option<T>, FfiError> {
         self.string(key)?
             .map(|value| {
-                T::from_str(value, true).map_err(|_| {
-                    let valid: Vec<String> = T::value_variants()
-                        .iter()
-                        .filter_map(|v| v.to_possible_value().map(|pv| pv.get_name().to_string()))
-                        .collect();
+                T::from_name(value).ok_or_else(|| {
                     invalid(format!(
                         "invalid {key} {value:?}; valid values: {}",
-                        valid.join(", ")
+                        T::valid_names()
                     ))
                 })
             })
@@ -608,22 +634,44 @@ pub extern "C" fn sbom_tools_abi_version_json() -> SbomToolsStringResult {
 }
 
 /// Detect the SBOM format from raw content and return JSON.
+///
+/// # Safety
+///
+/// Each pointer argument is null, or points to a NUL-terminated string that
+/// stays valid and unchanged for the duration of the call. A null pointer
+/// is reported as a validation error.
 #[unsafe(no_mangle)]
-pub extern "C" fn sbom_tools_detect_format_json(content: *const c_char) -> SbomToolsStringResult {
+pub unsafe extern "C" fn sbom_tools_detect_format_json(
+    content: *const c_char,
+) -> SbomToolsStringResult {
     catch_ffi_panic(|| {
         run_json(|| {
-            let content = read_input(content, "content")?;
+            let content = {
+                // SAFETY: the export's contract is `read_input`'s.
+                unsafe { read_input(content, "content") }?
+            };
             Ok(detect_format(&content))
         })
     })
 }
 
 /// Parse an SBOM file from disk and return normalized JSON.
+///
+/// # Safety
+///
+/// Each pointer argument is null, or points to a NUL-terminated string that
+/// stays valid and unchanged for the duration of the call. A null pointer
+/// is reported as a validation error.
 #[unsafe(no_mangle)]
-pub extern "C" fn sbom_tools_parse_sbom_path_json(path: *const c_char) -> SbomToolsStringResult {
+pub unsafe extern "C" fn sbom_tools_parse_sbom_path_json(
+    path: *const c_char,
+) -> SbomToolsStringResult {
     catch_ffi_panic(|| {
         run_json(|| {
-            let path = read_input(path, "path")?;
+            let path = {
+                // SAFETY: the export's contract is `read_input`'s.
+                unsafe { read_input(path, "path") }?
+            };
             parse_sbom(Path::new(&path))
                 .map(NormalizedSbomPayload::from_sbom)
                 .map_err(map_parse_error)
@@ -632,11 +680,22 @@ pub extern "C" fn sbom_tools_parse_sbom_path_json(path: *const c_char) -> SbomTo
 }
 
 /// Parse raw SBOM content and return normalized JSON.
+///
+/// # Safety
+///
+/// Each pointer argument is null, or points to a NUL-terminated string that
+/// stays valid and unchanged for the duration of the call. A null pointer
+/// is reported as a validation error.
 #[unsafe(no_mangle)]
-pub extern "C" fn sbom_tools_parse_sbom_str_json(content: *const c_char) -> SbomToolsStringResult {
+pub unsafe extern "C" fn sbom_tools_parse_sbom_str_json(
+    content: *const c_char,
+) -> SbomToolsStringResult {
     catch_ffi_panic(|| {
         run_json(|| {
-            let content = read_input(content, "content")?;
+            let content = {
+                // SAFETY: the export's contract is `read_input`'s.
+                unsafe { read_input(content, "content") }?
+            };
             parse_sbom_str(&content)
                 .map(NormalizedSbomPayload::from_sbom)
                 .map_err(map_parse_error)
@@ -645,15 +704,27 @@ pub extern "C" fn sbom_tools_parse_sbom_str_json(content: *const c_char) -> Sbom
 }
 
 /// Diff two normalized SBOM JSON documents and return a diff result as JSON.
+///
+/// # Safety
+///
+/// Each pointer argument is null, or points to a NUL-terminated string that
+/// stays valid and unchanged for the duration of the call. A null pointer
+/// is reported as a validation error.
 #[unsafe(no_mangle)]
-pub extern "C" fn sbom_tools_diff_sboms_json(
+pub unsafe extern "C" fn sbom_tools_diff_sboms_json(
     old_sbom_json: *const c_char,
     new_sbom_json: *const c_char,
 ) -> SbomToolsStringResult {
     catch_ffi_panic(|| {
         run_json(|| {
-            let old_json = read_input(old_sbom_json, "old_sbom_json")?;
-            let new_json = read_input(new_sbom_json, "new_sbom_json")?;
+            let old_json = {
+                // SAFETY: the export's contract is `read_input`'s.
+                unsafe { read_input(old_sbom_json, "old_sbom_json") }?
+            };
+            let new_json = {
+                // SAFETY: the export's contract is `read_input`'s.
+                unsafe { read_input(new_sbom_json, "new_sbom_json") }?
+            };
             let old = parse_normalized_sbom(&old_json, "old_sbom_json")?;
             let new = parse_normalized_sbom(&new_json, "new_sbom_json")?;
 
@@ -672,14 +743,34 @@ pub extern "C" fn sbom_tools_diff_sboms_json(
 /// [`sbom_tools_score_sbom_with_options_json`] returns what
 /// `sbom-tools quality -o json` prints, with a pinned clock and the run's
 /// inputs.
+///
+/// `profile` is the number of a [`SbomToolsScoringProfile`]. It is taken as
+/// an integer because that is what a C caller passes: a number that names
+/// no profile is a validation error, not a value of the enum.
+///
+/// # Safety
+///
+/// Each pointer argument is null, or points to a NUL-terminated string that
+/// stays valid and unchanged for the duration of the call. A null pointer
+/// is reported as a validation error.
 #[unsafe(no_mangle)]
-pub extern "C" fn sbom_tools_score_sbom_json(
+pub unsafe extern "C" fn sbom_tools_score_sbom_json(
     sbom_json: *const c_char,
-    profile: SbomToolsScoringProfile,
+    profile: u32,
 ) -> SbomToolsStringResult {
     catch_ffi_panic(|| {
         run_json(|| {
-            let sbom_json = read_input(sbom_json, "sbom_json")?;
+            let profile = SbomToolsScoringProfile::from_abi(profile).ok_or_else(|| FfiError {
+                code: SbomToolsErrorCode::Validation,
+                message: format!(
+                    "profile {profile} is not a scoring profile: expected 0 to {}",
+                    SbomToolsScoringProfile::ALL.len() - 1
+                ),
+            })?;
+            let sbom_json = {
+                // SAFETY: the export's contract is `read_input`'s.
+                unsafe { read_input(sbom_json, "sbom_json") }?
+            };
             let sbom = parse_normalized_sbom(&sbom_json, "sbom_json")?;
             Ok(QualityScorer::new(profile.into_rust()).score(&sbom))
         })
@@ -714,15 +805,27 @@ pub extern "C" fn sbom_tools_score_sbom_json(
 /// An unknown key, a value of the wrong type and every value the CLI would
 /// reject are [`SbomToolsErrorCode::Validation`] errors; an SBOM that does
 /// not parse fails as [`sbom_tools_parse_sbom_str_json`] does.
+///
+/// # Safety
+///
+/// Each pointer argument is null, or points to a NUL-terminated string that
+/// stays valid and unchanged for the duration of the call. A null pointer
+/// is reported as a validation error.
 #[unsafe(no_mangle)]
-pub extern "C" fn sbom_tools_validate_json(
+pub unsafe extern "C" fn sbom_tools_validate_json(
     sbom: *const c_char,
     options_json: *const c_char,
 ) -> SbomToolsStringResult {
     catch_ffi_panic(|| {
         run_text(|| {
-            let sbom = read_input(sbom, "sbom")?;
-            let options_json = read_input(options_json, "options_json")?;
+            let sbom = {
+                // SAFETY: the export's contract is `read_input`'s.
+                unsafe { read_input(sbom, "sbom") }?
+            };
+            let options_json = {
+                // SAFETY: the export's contract is `read_input`'s.
+                unsafe { read_input(options_json, "options_json") }?
+            };
             validate(&sbom, &options_json)
         })
     })
@@ -735,13 +838,22 @@ pub extern "C" fn sbom_tools_validate_json(
 /// `filter_json` is a JSON object: `{}` for every rule, or
 /// `{"standards": [...]}` (`--standard` names) for the rules of those
 /// standards.
+///
+/// # Safety
+///
+/// Each pointer argument is null, or points to a NUL-terminated string that
+/// stays valid and unchanged for the duration of the call. A null pointer
+/// is reported as a validation error.
 #[unsafe(no_mangle)]
-pub extern "C" fn sbom_tools_rule_catalog_json(
+pub unsafe extern "C" fn sbom_tools_rule_catalog_json(
     filter_json: *const c_char,
 ) -> SbomToolsStringResult {
     catch_ffi_panic(|| {
         run_text(|| {
-            let filter_json = read_input(filter_json, "filter_json")?;
+            let filter_json = {
+                // SAFETY: the export's contract is `read_input`'s.
+                unsafe { read_input(filter_json, "filter_json") }?
+            };
             rule_catalog_document(&filter_json)
         })
     })
@@ -761,15 +873,27 @@ pub extern "C" fn sbom_tools_rule_catalog_json(
 /// and date the time-sensitive metrics. An AI-readiness profile that does
 /// not apply (no ML components) reports `applicable: false`, a `null`
 /// score and the grade `N/A`.
+///
+/// # Safety
+///
+/// Each pointer argument is null, or points to a NUL-terminated string that
+/// stays valid and unchanged for the duration of the call. A null pointer
+/// is reported as a validation error.
 #[unsafe(no_mangle)]
-pub extern "C" fn sbom_tools_score_sbom_with_options_json(
+pub unsafe extern "C" fn sbom_tools_score_sbom_with_options_json(
     sbom: *const c_char,
     options_json: *const c_char,
 ) -> SbomToolsStringResult {
     catch_ffi_panic(|| {
         run_text(|| {
-            let sbom = read_input(sbom, "sbom")?;
-            let options_json = read_input(options_json, "options_json")?;
+            let sbom = {
+                // SAFETY: the export's contract is `read_input`'s.
+                unsafe { read_input(sbom, "sbom") }?
+            };
+            let options_json = {
+                // SAFETY: the export's contract is `read_input`'s.
+                unsafe { read_input(options_json, "options_json") }?
+            };
             score_with_options(&sbom, &options_json)
         })
     })
@@ -793,7 +917,7 @@ pub extern "C" fn sbom_tools_score_sbom_with_options_json(
 /// // Do NOT call sbom_tools_string_result_free(result) again — undefined behavior.
 /// ```
 #[unsafe(no_mangle)]
-pub extern "C" fn sbom_tools_string_result_free(mut result: SbomToolsStringResult) {
+pub unsafe extern "C" fn sbom_tools_string_result_free(mut result: SbomToolsStringResult) {
     if !result.data.is_null() {
         // SAFETY: The pointer was allocated by CString::into_raw in this module.
         // Caller must guarantee this is the first and only free of this pointer.

@@ -95,11 +95,11 @@ quick-xml = { version = "0.42", features = ["serialize"] }
 ratatui = { version = "0.30", features = ["crossterm"], optional = true }
 crossterm = { version = "0.29", optional = true }
 
-# CLI argument parsing. `clap` stays non-optional because `config`, `reports`,
-# and `serialization` derive `ValueEnum`/`Subcommand` on public types that are
-# part of the library API even without the `cli` feature. The shell-completion
-# and man-page generators are binary-only, so they are gated behind `cli`.
-clap = { version = "4.6", features = ["derive", "env"] }
+# CLI argument parsing. `clap` is part of the `cli` feature: the library reads
+# enum names through its own table, and a build without `cli` does not compile
+# the argument parser. The shell-completion and man-page generators are
+# binary-only, so they are gated behind `cli` as well.
+clap = { version = "4.6", features = ["derive", "env"], optional = true }
 clap_complete = { version = "4.6", optional = true }
 clap_mangen = { version = "0.3", optional = true }
 
@@ -131,11 +131,12 @@ schema = ["dep:schemars"]
 # Interactive terminal UI (ratatui + crossterm). ~60K LOC of render/event code.
 tui = ["dep:ratatui", "dep:crossterm", "dep:unicode-width"]
 # Command handlers + binary support. The `cli` module calls into `crate::tui`,
-# and `watch` calls into `crate::cli`, so `cli` pulls in `tui`. `clap_complete`/
-# `clap_mangen` (shell completions, man page), `schema` (`config-schema`),
-# `ctrlc` (watch signal handling), and `tracing-subscriber` (binary logging
-# init) are only ever reached through `cli` / the binary target.
-cli = ["tui", "schema", "dep:clap_complete", "dep:clap_mangen", "dep:ctrlc", "dep:tracing-subscriber"]
+# and `watch` calls into `crate::cli`, so `cli` pulls in `tui`. `clap` (the
+# argument parser), `clap_complete`/`clap_mangen` (shell completions, man page),
+# `schema` (`config-schema`), `ctrlc` (watch signal handling), and
+# `tracing-subscriber` (binary logging init) are only ever reached through
+# `cli` / the binary target. A library built without `cli` has none of them.
+cli = ["tui", "schema", "dep:clap", "dep:clap_complete", "dep:clap_mangen", "dep:ctrlc", "dep:tracing-subscriber"]
 ffi = []
 
 [dev-dependencies]

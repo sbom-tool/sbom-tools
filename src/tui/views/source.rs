@@ -2,39 +2,101 @@
 
 use crate::tui::app_states::SourceSide;
 use crate::tui::app_states::source::SourceDiffState;
-use crate::tui::shared::source::{render_source_panel, render_str};
+use crate::tui::shared::source::{prepare_source_panel, render_source_panel, render_str};
 use crate::tui::theme::colors;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Scrollbar, ScrollbarOrientation, ScrollbarState};
 use std::fmt::Write;
 
-/// Render the source tab with side-by-side old/new SBOM panels.
-pub fn render_source(frame: &mut Frame, area: Rect, source: &mut SourceDiffState) {
-    let show_detail = source.show_detail;
+/// Where the Source tab drawn at some area puts its parts.
+struct SourceAreas {
+    old: Rect,
+    new: Rect,
+    /// The detail strip, when it is shown.
+    detail: Option<Rect>,
+}
 
+/// Lay out the Source tab. The step that prepares a frame and the one that
+/// draws it both go through this.
+fn source_areas(area: Rect, show_detail: bool) -> SourceAreas {
     // Detail is a bottom strip: the old side-column squeezed both source
     // panels to ~30 cols for six one-line facts; a horizontal strip keeps the
     // panels full-width and fits the detail lines comfortably.
-    let panels_area = if show_detail {
+    let (panels_area, detail) = if show_detail {
         let vchunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([Constraint::Min(10), Constraint::Length(8)])
             .split(area);
-        render_detail_panel(frame, vchunks[1], source);
-        source.detail_strip_top = Some(vchunks[1].y);
-        vchunks[0]
+        (vchunks[0], Some(vchunks[1]))
     } else {
-        source.detail_strip_top = None;
-        area
+        (area, None)
     };
 
-    let main_area = {
-        let chunks = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-            .split(panels_area);
-        (chunks[0], chunks[1])
-    };
+    let chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .split(panels_area);
+
+    SourceAreas {
+        old: chunks[0],
+        new: chunks[1],
+        detail,
+    }
+}
+
+/// The block around the detail strip.
+fn detail_block() -> Block<'static> {
+    let scheme = colors();
+    Block::default()
+        .title(" Detail ")
+        .title_style(Style::default().fg(scheme.accent).bold())
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(scheme.accent))
+}
+
+/// Bring the Source tab's state up to date for a frame drawn at `area`.
+///
+/// Everything a frame changes is changed here, so that [`render_source`]
+/// only reads: where the detail strip is (for the mouse), each panel's row
+/// list, selection and scroll position, the alignment of the two panels,
+/// and the scroll position of the detail strip.
+pub fn prepare_source(area: Rect, source: &mut SourceDiffState) {
+    let areas = source_areas(area, source.show_detail);
+    source.detail_strip_top = areas.detail.map(|detail| detail.y);
+
+    // Align component panels by inserting gap placeholders. It brings both
+    // row lists up to date first, and aligns them again when either was
+    // built since; the selection, the change positions and the scroll
+    // position are then worked out from the rows as drawn.
+    source.align_component_panels();
+
+    prepare_source_panel(&mut source.old_panel, areas.old);
+    prepare_source_panel(&mut source.new_panel, areas.new);
+
+    // Clamp the detail strip's scroll to the text of the selected row
+    if let Some(detail_area) = areas.detail {
+        let inner = detail_block().inner(detail_area);
+        if inner.width >= 2 && inner.height >= 1 {
+            let total_lines = source
+                .selected_detail()
+                .map_or(0, |detail| detail.lines().count());
+            let last_start = total_lines.saturating_sub(inner.height as usize);
+            if source.detail_scroll > last_start {
+                source.detail_scroll = last_start;
+            }
+        }
+    }
+}
+
+/// Render the source tab with side-by-side old/new SBOM panels.
+///
+/// It reads the state and changes none of it: [`prepare_source`] must have
+/// run for the same `area` since the state last changed.
+pub fn render_source(frame: &mut Frame, area: Rect, source: &SourceDiffState) {
+    let areas = source_areas(area, source.show_detail);
+    if let Some(detail_area) = areas.detail {
+        render_detail_panel(frame, detail_area, source);
+    }
 
     let active = source.active_side;
     let sync_label = if source.is_synced() { " [sync]" } else { "" };
@@ -50,52 +112,31 @@ pub fn render_source(frame: &mut Frame, area: Rect, source: &mut SourceDiffState
     let old_title = format!("Old SBOM{sync_label}{old_badge}");
     let new_title = format!("New SBOM{sync_label}{new_badge}");
 
-    // Reset alignment if either panel's flat cache was invalidated (will be rebuilt below)
-    if !source.old_panel.flat_cache_valid || !source.new_panel.flat_cache_valid {
-        source.alignment_applied = false;
-    }
-
-    // Pre-compute render state to avoid mutations inside the render path
-    source
-        .old_panel
-        .prepare_source_render(main_area.0.height.saturating_sub(2) as usize);
-    source
-        .new_panel
-        .prepare_source_render(main_area.1.height.saturating_sub(2) as usize);
-
-    // Align component panels by inserting gap placeholders (after flat caches are built)
-    source.align_component_panels();
-
     render_source_panel(
         frame,
-        main_area.0,
-        &mut source.old_panel,
+        areas.old,
+        &source.old_panel,
         &old_title,
         active == SourceSide::Old,
     );
     render_source_panel(
         frame,
-        main_area.1,
-        &mut source.new_panel,
+        areas.new,
+        &source.new_panel,
         &new_title,
         active == SourceSide::New,
     );
 }
 
 /// Render the detail panel showing info about the selected item.
-fn render_detail_panel(frame: &mut Frame, area: Rect, source: &mut SourceDiffState) {
+fn render_detail_panel(frame: &mut Frame, area: Rect, source: &SourceDiffState) {
     let scheme = colors();
 
-    let detail_text = source.get_selected_detail().unwrap_or_default();
+    let detail_text = source.selected_detail().unwrap_or_default();
     let lines: Vec<&str> = detail_text.lines().collect();
     let total_lines = lines.len();
 
-    let block = Block::default()
-        .title(" Detail ")
-        .title_style(Style::default().fg(scheme.accent).bold())
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(scheme.accent));
-
+    let block = detail_block();
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -104,10 +145,6 @@ fn render_detail_panel(frame: &mut Frame, area: Rect, source: &mut SourceDiffSta
     }
 
     let visible_height = inner.height as usize;
-    // Clamp scroll
-    if source.detail_scroll > total_lines.saturating_sub(visible_height) {
-        source.detail_scroll = total_lines.saturating_sub(visible_height);
-    }
 
     for (i, line) in lines
         .iter()

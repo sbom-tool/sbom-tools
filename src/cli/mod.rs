@@ -1,6 +1,7 @@
 //! CLI command handlers.
 //!
-//! This module provides testable command handlers that are invoked by main.rs.
+//! This module provides testable command handlers that are invoked by the
+//! binary (`src/command_line/dispatch.rs`).
 //! Each handler implements the business logic for a specific CLI subcommand.
 
 #[cfg(feature = "enrichment")]
@@ -452,6 +453,73 @@ pub(crate) fn require_vuln_data(gates: VulnGates, osv_missing: bool) -> anyhow::
     Ok(())
 }
 
+/// Stop a run whose `--fail-on-kev` gate cannot be judged.
+///
+/// The gate reads the flags the KEV catalog sets on the vulnerabilities. A
+/// run that has no catalog (it was not asked for, it could not be loaded, or
+/// this build cannot load one) flags nothing, and the gate would pass on
+/// missing data (fail open). That is an operational error (exit 3). The
+/// source has already printed why it failed.
+pub(crate) fn require_kev_data(
+    fail_on_kev: bool,
+    outcomes: impl IntoIterator<Item = crate::pipeline::SourceOutcome>,
+) -> anyhow::Result<()> {
+    use crate::pipeline::SourceOutcome;
+
+    if !fail_on_kev {
+        return Ok(());
+    }
+    if cfg!(not(feature = "enrichment")) {
+        anyhow::bail!(
+            "--fail-on-kev requires KEV data: this binary was built without the \
+             'enrichment' feature. Rebuild with: cargo build --features enrichment"
+        );
+    }
+    for outcome in outcomes {
+        match outcome {
+            SourceOutcome::Done => {}
+            // The CLI switches KEV on with the flag; a configuration built
+            // by hand may not have.
+            SourceOutcome::NotRequested => {
+                anyhow::bail!("--fail-on-kev requires KEV data: KEV enrichment is not enabled")
+            }
+            SourceOutcome::Failed => anyhow::bail!(
+                "--fail-on-kev requires KEV data: KEV catalog could not be loaded \
+                 (see warning above for the cause; if running offline, pre-populate \
+                 the KEV cache first)"
+            ),
+        }
+    }
+    Ok(())
+}
+
+/// What a TUI's footer says of the sources that gave no data in `runs`: each
+/// source once, in running order.
+pub(crate) fn failed_enrichment_notice(
+    config: &crate::config::EnrichmentConfig,
+    runs: &[&crate::pipeline::AggregatedEnrichmentStats],
+) -> Option<String> {
+    let failed: Vec<&str> = crate::pipeline::EnrichmentSource::ALL
+        .into_iter()
+        .filter(|source| {
+            runs.iter()
+                .any(|run| run.failed_sources(config).contains(source))
+        })
+        .map(crate::pipeline::EnrichmentSource::failure)
+        .collect();
+    (!failed.is_empty()).then(|| format!("Warning: {}", failed.join(", ")))
+}
+
+/// Say that a build without the `enrichment` feature ran no source. With the
+/// feature, each source says why it failed as it runs.
+pub(crate) fn warn_enrichment_unavailable(run: &crate::pipeline::AggregatedEnrichmentStats) {
+    if cfg!(not(feature = "enrichment")) {
+        for warning in &run.warnings {
+            eprintln!("Warning: {warning}");
+        }
+    }
+}
+
 /// Parse an `--as-of` evaluation-clock value (shared by every command that
 /// takes the flag, through [`compliance_run_config`]). The spellings are the
 /// library's [`crate::quality::parse_as_of`], which the C ABI's `as_of`
@@ -479,6 +547,49 @@ pub fn error_report(err: &anyhow::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    /// `--fail-on-kev` is judged only when every SBOM has the catalog's
+    /// answer; otherwise the run is an error, whichever SBOM lacks it.
+    #[cfg(feature = "enrichment")]
+    #[test]
+    fn the_kev_gate_needs_the_catalog_for_every_sbom() {
+        use crate::pipeline::SourceOutcome::{Done, Failed, NotRequested};
+
+        assert!(super::require_kev_data(true, [Done, Done]).is_ok());
+        // Without the gate, a failed source is a warning.
+        assert!(super::require_kev_data(false, [Failed, NotRequested]).is_ok());
+
+        let failed = super::require_kev_data(true, [Done, Failed])
+            .unwrap_err()
+            .to_string();
+        assert!(failed.contains("could not be loaded"), "{failed}");
+        let not_asked = super::require_kev_data(true, [NotRequested, NotRequested])
+            .unwrap_err()
+            .to_string();
+        assert!(not_asked.contains("is not enabled"), "{not_asked}");
+    }
+
+    /// The footer names a source once, however many SBOMs it failed for,
+    /// and in the order the sources run.
+    #[test]
+    fn the_footer_names_each_failed_source_once() {
+        use crate::pipeline::AggregatedEnrichmentStats;
+
+        let config = crate::config::EnrichmentConfig::osv().with_kev();
+        let nothing_ran = AggregatedEnrichmentStats::default();
+
+        assert_eq!(
+            super::failed_enrichment_notice(&config, &[&nothing_ran, &nothing_ran]).as_deref(),
+            Some("Warning: OSV vulnerability enrichment failed, KEV enrichment failed")
+        );
+        assert_eq!(
+            super::failed_enrichment_notice(
+                &crate::config::EnrichmentConfig::default(),
+                &[&nothing_ran]
+            ),
+            None
+        );
+    }
 
     #[test]
     fn parse_as_of_accepts_rfc3339_with_offset() {

@@ -847,7 +847,7 @@ fn render_diff_detail(
         });
         if let Some(fc) = ml_comp {
             lines.extend(crate::tui::shared::components::render_ml_dataset_lines(
-                fc.ml_model.as_ref(),
+                fc.ml_model.as_deref(),
                 fc.dataset.as_ref(),
                 area.width,
             ));

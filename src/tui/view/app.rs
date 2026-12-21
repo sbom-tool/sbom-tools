@@ -3617,17 +3617,17 @@ mod tests {
         for i in 0..5 {
             let mut c = crate::model::Component::new(format!("algo-{i}"), format!("algo-{i}@1.0"));
             c.component_type = crate::model::ComponentType::Cryptographic;
-            c.crypto_properties = Some(crate::model::CryptoProperties::new(
+            c.crypto_properties = Some(Box::new(crate::model::CryptoProperties::new(
                 crate::model::CryptoAssetType::Algorithm,
-            ));
+            )));
             sbom.add_component(c);
         }
         for i in 0..2 {
             let mut c = crate::model::Component::new(format!("cert-{i}"), format!("cert-{i}@1.0"));
             c.component_type = crate::model::ComponentType::Cryptographic;
-            c.crypto_properties = Some(crate::model::CryptoProperties::new(
+            c.crypto_properties = Some(Box::new(crate::model::CryptoProperties::new(
                 crate::model::CryptoAssetType::Certificate,
-            ));
+            )));
             sbom.add_component(c);
         }
 
@@ -3658,16 +3658,16 @@ mod tests {
         for i in 0..3 {
             let mut c = crate::model::Component::new(format!("algo-{i}"), format!("algo-{i}@1.0"));
             c.component_type = crate::model::ComponentType::Cryptographic;
-            c.crypto_properties = Some(crate::model::CryptoProperties::new(
+            c.crypto_properties = Some(Box::new(crate::model::CryptoProperties::new(
                 crate::model::CryptoAssetType::Algorithm,
-            ));
+            )));
             sbom.add_component(c);
         }
         let mut c = crate::model::Component::new("cert-0".to_string(), "cert-0@1.0".to_string());
         c.component_type = crate::model::ComponentType::Cryptographic;
-        c.crypto_properties = Some(crate::model::CryptoProperties::new(
+        c.crypto_properties = Some(Box::new(crate::model::CryptoProperties::new(
             crate::model::CryptoAssetType::Certificate,
-        ));
+        )));
         sbom.add_component(c);
 
         let mut app = ViewApp::new(sbom, "", crate::model::BomProfile::Cbom);
@@ -3694,9 +3694,9 @@ mod tests {
         for i in 0..5 {
             let mut c = crate::model::Component::new(format!("algo-{i}"), format!("algo-{i}@1.0"));
             c.component_type = crate::model::ComponentType::Cryptographic;
-            c.crypto_properties = Some(crate::model::CryptoProperties::new(
+            c.crypto_properties = Some(Box::new(crate::model::CryptoProperties::new(
                 crate::model::CryptoAssetType::Algorithm,
-            ));
+            )));
             sbom.add_component(c);
         }
         let mut app = ViewApp::new(sbom, "", crate::model::BomProfile::Cbom);

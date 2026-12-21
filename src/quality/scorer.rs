@@ -4,6 +4,7 @@
 //! into an overall quality assessment.
 
 use crate::model::{CompletenessDeclaration, NormalizedSbom, SbomFormat};
+use crate::utils::NamedValue;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -56,48 +57,65 @@ fn ml_has_exploitability_reference(component: &crate::model::Component) -> bool 
 
 /// Scoring profile determines weights and thresholds.
 ///
-/// The `#[value(...)]` attributes are the single source of truth for the
-/// CLI spellings of `quality --profile` (help text, parse errors, shell
-/// completions) and for the config file's `compliance.profile` key, which
-/// parses through [`std::str::FromStr`] over the same table.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+/// The spellings are in one table, the [`NamedValue`] one below: the config
+/// file's `compliance.profile` key and [`std::str::FromStr`] read it. The
+/// `value(...)` attributes give `quality --profile` the same spellings
+/// (help text, parse errors, shell completions) in a build with the `cli`
+/// feature, and a test holds the two together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
 #[non_exhaustive]
 pub enum ScoringProfile {
     /// Minimal requirements - basic identification
-    #[value(name = "minimal")]
+    #[cfg_attr(feature = "cli", value(name = "minimal"))]
     Minimal,
     /// Standard requirements - recommended for most use cases
-    #[value(name = "standard")]
+    #[cfg_attr(feature = "cli", value(name = "standard"))]
     Standard,
     /// Security-focused - emphasizes vulnerability info and supply chain
-    #[value(name = "security")]
+    #[cfg_attr(feature = "cli", value(name = "security"))]
     Security,
     /// License-focused - emphasizes license compliance
-    #[value(name = "license-compliance", alias = "license")]
+    #[cfg_attr(feature = "cli", value(name = "license-compliance", alias = "license"))]
     LicenseCompliance,
     /// EU Cyber Resilience Act - emphasizes supply chain transparency and security disclosure
-    #[value(name = "cra", alias = "cyber-resilience")]
+    #[cfg_attr(feature = "cli", value(name = "cra", alias = "cyber-resilience"))]
     Cra,
     /// BSI TR-03183-2 v2.1.0 (German national CRA-aligned SBOM technical
     /// guideline). Stricter than CRA on formats and hashes (SHA-512);
     /// uses CRA-style weights.
-    #[value(
-        name = "bsi",
-        alias = "tr-03183",
-        alias = "tr03183",
-        alias = "bsi-tr-03183-2"
+    #[cfg_attr(
+        feature = "cli",
+        value(
+            name = "bsi",
+            alias = "tr-03183",
+            alias = "tr03183",
+            alias = "bsi-tr-03183-2"
+        )
     )]
     BsiTr03183_2,
     /// Comprehensive - all aspects equally weighted
-    #[value(name = "comprehensive", alias = "full")]
+    #[cfg_attr(feature = "cli", value(name = "comprehensive", alias = "full"))]
     Comprehensive,
     /// CBOM - cryptographic BOM focus (algorithm strength, PQC readiness, key/cert lifecycle)
-    #[value(name = "cbom", alias = "cryptographic")]
+    #[cfg_attr(feature = "cli", value(name = "cbom", alias = "cryptographic"))]
     Cbom,
     /// AI/ML readiness - evaluates model-card completeness for machine-learning components
-    #[value(name = "ai-readiness", alias = "ai_readiness")]
+    #[cfg_attr(feature = "cli", value(name = "ai-readiness", alias = "ai_readiness"))]
     AiReadiness,
 }
+
+crate::utils::named_values!(ScoringProfile {
+    Minimal => ["minimal"],
+    Standard => ["standard"],
+    Security => ["security"],
+    LicenseCompliance => ["license-compliance", "license"],
+    Cra => ["cra", "cyber-resilience"],
+    BsiTr03183_2 => ["bsi", "tr-03183", "tr03183", "bsi-tr-03183-2"],
+    Comprehensive => ["comprehensive", "full"],
+    Cbom => ["cbom", "cryptographic"],
+    AiReadiness => ["ai-readiness", "ai_readiness"],
+});
 
 impl std::fmt::Display for ScoringProfile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -108,23 +126,20 @@ impl std::fmt::Display for ScoringProfile {
 impl std::str::FromStr for ScoringProfile {
     type Err = String;
 
-    /// Case-insensitive parse through the same name/alias table clap uses.
+    /// Case-insensitive parse through the name and alias table.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let s = s.trim();
-        for variant in <Self as clap::ValueEnum>::value_variants() {
-            if clap::ValueEnum::to_possible_value(variant).is_some_and(|pv| pv.matches(s, true)) {
-                return Ok(*variant);
-            }
-        }
-        Err(format!(
-            "unknown scoring profile '{s}'. Valid values: {}",
-            Self::valid_values()
-        ))
+        Self::from_name(s).ok_or_else(|| {
+            format!(
+                "unknown scoring profile '{s}'. Valid values: {}",
+                Self::valid_values()
+            )
+        })
     }
 }
 
 impl ScoringProfile {
-    /// The canonical CLI spelling (the `#[value(name = ...)]`).
+    /// The canonical CLI spelling: the name of the value.
     #[must_use]
     pub const fn canonical_name(self) -> &'static str {
         match self {
@@ -143,11 +158,7 @@ impl ScoringProfile {
     /// Comma-separated list of every canonical value, for error messages.
     #[must_use]
     pub fn valid_values() -> String {
-        <Self as clap::ValueEnum>::value_variants()
-            .iter()
-            .map(|v| v.canonical_name())
-            .collect::<Vec<_>>()
-            .join(", ")
+        Self::valid_names()
     }
 
     /// Get the compliance level associated with this profile
@@ -1582,13 +1593,13 @@ mod tests {
         // Add a weak crypto component (MD5 algorithm)
         let mut comp = Component::new("MD5".to_string(), "md5-ref".to_string());
         comp.component_type = ComponentType::Cryptographic;
-        comp.crypto_properties = Some(
+        comp.crypto_properties = Some(Box::new(
             CryptoProperties::new(CryptoAssetType::Algorithm).with_algorithm_properties(
                 AlgorithmProperties::new(CryptoPrimitive::Hash)
                     .with_algorithm_family("MD5".to_string())
                     .with_nist_quantum_security_level(0),
             ),
-        );
+        ));
         sbom.components
             .insert(CanonicalId::from_name_version("md5", None), comp);
 
@@ -1616,7 +1627,9 @@ mod tests {
         let mut sbom = NormalizedSbom::default();
         let mut comp = Component::new("tls-cert".to_string(), "cert-ref".to_string());
         comp.component_type = ComponentType::Cryptographic;
-        comp.crypto_properties = Some(CryptoProperties::new(CryptoAssetType::Certificate));
+        comp.crypto_properties = Some(Box::new(CryptoProperties::new(
+            CryptoAssetType::Certificate,
+        )));
         sbom.components
             .insert(CanonicalId::from_name_version("tls-cert", None), comp);
 
@@ -1685,7 +1698,7 @@ mod tests {
         let mut component =
             Component::new(name.to_string(), bom_ref.to_string()).with_version("1.0.0".to_string());
         component.component_type = ComponentType::MachineLearningModel;
-        component.ml_model = Some(ml);
+        component.ml_model = Some(Box::new(ml));
         component.extensions.raw = Some(raw);
         component
     }
@@ -1713,7 +1726,7 @@ mod tests {
         let mut component = Component::new("sentiment-model".to_string(), "ml-1".to_string())
             .with_version("1.0.0".to_string());
         component.component_type = ComponentType::Application;
-        component.ml_model = Some(MlModelInfo::default());
+        component.ml_model = Some(Box::new(MlModelInfo::default()));
         sbom.add_component(component);
 
         let report = QualityScorer::new(ScoringProfile::AiReadiness).score(&sbom);

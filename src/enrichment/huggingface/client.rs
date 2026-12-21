@@ -396,9 +396,7 @@ fn apply_model_info(
     if let Some(tag) = &info.pipeline_tag
         && !tag.is_empty()
     {
-        let ml = component
-            .ml_model
-            .get_or_insert_with(crate::model::MlModelInfo::default);
+        let ml = component.ml_model.get_or_insert_with(Box::default);
         if ml.task.is_none() {
             ml.task = Some(tag.clone());
             stats.tasks_added += 1;
@@ -531,12 +529,12 @@ mod tests {
     #[test]
     fn resolve_id_from_model_card_url() {
         let mut c = ml_component(None);
-        c.ml_model = Some(MlModelInfo {
+        c.ml_model = Some(Box::new(MlModelInfo {
             model_card_url: Some(
                 "https://huggingface.co/google-bert/bert-base-uncased".to_string(),
             ),
             ..MlModelInfo::default()
-        });
+        }));
         assert_eq!(
             resolve_model_id(&c).as_deref(),
             Some("google-bert/bert-base-uncased")
@@ -616,10 +614,10 @@ mod tests {
         c.licenses
             .declared
             .push(LicenseExpression::new("Apache-2.0".to_string()));
-        c.ml_model = Some(MlModelInfo {
+        c.ml_model = Some(Box::new(MlModelInfo {
             task: Some("nlp".to_string()),
             ..MlModelInfo::default()
-        });
+        }));
 
         let info: HfModelInfo =
             serde_json::from_str(r#"{ "pipeline_tag": "image-classification", "license": "mit" }"#)
@@ -642,12 +640,12 @@ mod tests {
         use crate::model::Ecosystem;
         // Model resolved via a model-card URL, no PURL.
         let mut c = ml_component(None);
-        c.ml_model = Some(MlModelInfo {
+        c.ml_model = Some(Box::new(MlModelInfo {
             model_card_url: Some(
                 "https://huggingface.co/google-bert/bert-base-uncased".to_string(),
             ),
             ..MlModelInfo::default()
-        });
+        }));
         let model_id = resolve_model_id(&c).expect("resolvable via URL");
 
         assert!(ensure_huggingface_purl(&mut c, &model_id));

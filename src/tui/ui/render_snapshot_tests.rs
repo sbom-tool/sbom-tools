@@ -425,6 +425,56 @@ fn shortcuts_overlay_scrolls_when_clipped() {
     assert_eq!(app.overlays.shortcuts.scroll, 0);
 }
 
+/// The side-by-side rows come from the diff, which never changes while the
+/// app runs, and from the change-type filter. A frame is prepared for every
+/// key press and every tick, whichever tab is shown: it builds the rows when
+/// the filter changes, not each time.
+#[test]
+fn a_frame_does_not_rebuild_the_side_by_side_rows() {
+    use crate::diff::ChangeType;
+
+    let mut app = demo_app(TabKind::Summary);
+    app.prepare_render();
+    let aligned = app.side_by_side_state().aligned_rows.as_ptr();
+    let unified = app.side_by_side_state().unified_entries.as_ptr();
+    let rows = app.side_by_side_state().aligned_rows.len();
+    assert!(rows > 0 && !app.side_by_side_state().unified_entries.is_empty());
+
+    for _ in 0..3 {
+        app.prepare_render();
+    }
+    // A list that was built again is another allocation: the one it
+    // replaces is still alive while it is built.
+    let state = app.side_by_side_state();
+    assert_eq!(
+        state.aligned_rows.as_ptr(),
+        aligned,
+        "the aligned rows were rebuilt"
+    );
+    assert_eq!(
+        state.unified_entries.as_ptr(),
+        unified,
+        "the unified rows were rebuilt"
+    );
+
+    // The filter is the one thing the aligned rows depend on.
+    app.side_by_side_state_mut().filter.toggle_added();
+    app.prepare_render();
+    let state = app.side_by_side_state();
+    assert!(state.aligned_rows.len() < rows, "the filter left every row");
+    assert!(
+        state
+            .aligned_rows
+            .iter()
+            .all(|row| row.change_type != ChangeType::Added)
+    );
+    assert_eq!(state.total_rows, state.aligned_rows.len());
+
+    app.side_by_side_state_mut().filter.toggle_added();
+    app.prepare_render();
+    assert_eq!(app.side_by_side_state().aligned_rows.len(), rows);
+}
+
 #[test]
 fn sidebyside_aligned_navigation_wired_via_prepare_render() {
     use crate::tui::app_states::AlignmentMode;
@@ -571,7 +621,7 @@ mod diff_alignment {
             .with_version("1.0.0".to_string());
         model.component_type = ComponentType::MachineLearningModel;
         // Bare ML metadata: Annex IV documentation gaps are present.
-        model.ml_model = Some(MlModelInfo::default());
+        model.ml_model = Some(Box::new(MlModelInfo::default()));
         sbom.components.insert(model.canonical_id.clone(), model);
         sbom
     }
@@ -676,17 +726,17 @@ mod diff_alignment {
         let mut old = Component::new("model-a".to_string(), "model-a".to_string())
             .with_version("1.0.0".to_string());
         old.component_type = ComponentType::MachineLearningModel;
-        old.ml_model = Some(MlModelInfo {
+        old.ml_model = Some(Box::new(MlModelInfo {
             training_datasets: vec![DatasetRef {
                 reference: Some("dataset-1".to_string()),
                 name: Some("reviews".to_string()),
                 purl: None,
             }],
             ..MlModelInfo::default()
-        });
+        }));
 
         let mut new = old.clone();
-        new.ml_model = Some(MlModelInfo::default());
+        new.ml_model = Some(Box::new(MlModelInfo::default()));
 
         let mut change = crate::diff::ComponentChange::modified(&old, &new, Vec::new(), 0);
         change.field_changes = vec![FieldChange {
@@ -3383,18 +3433,18 @@ fn footer_drops_yank_preview_before_global_tail_overflows() {
 
     let mut app = App::new_diff(diff, old, new, DEMO_OLD, DEMO_NEW);
     app.active_tab = TabKind::Vulnerabilities;
-    // Point the selection at the injected long-id vuln (the demo fixture now
-    // carries its own shorter introduced CVEs at the front of the list).
-    let long_idx = app
-        .data
-        .diff_result
-        .as_ref()
-        .unwrap()
-        .vulnerabilities
-        .introduced
-        .len()
-        - 1;
+    // Point the selection at the injected long-id vuln: at its row in the
+    // table, which is sorted, not at its place in the diff's own list.
+    let long_idx = shown_vulnerability_ids(&mut app)
+        .iter()
+        .position(|id| id == "CVE-2024-99999-EXTREMELY-LONG-IDENT")
+        .expect("the injected vulnerability is in the table");
     app.vulnerabilities_state_mut().selected = long_idx;
+    assert_eq!(
+        crate::tui::events::get_yank_text(&app).as_deref(),
+        Some("CVE-2024-99999-EXTREMELY-LONG-IDENT"),
+        "the long id is what the footer would offer to copy"
+    );
 
     let narrow = render_to_text(80, 24, |frame| {
         app.prepare_render();
@@ -5550,5 +5600,641 @@ mod polish_residuals {
         handle_key_event(&mut app, key(KeyCode::Esc));
         assert!(!app.tabs.matrix.show_pair_diff);
         assert_eq!(crate::tui::events::pair_diff_scroll(), 0);
+    }
+}
+
+/// The ids of the Vulnerabilities tab's rows, in the order the table shows
+/// them.
+fn shown_vulnerability_ids(app: &mut App) -> Vec<String> {
+    app.ensure_vulnerability_cache();
+    app.diff_vulnerability_items_from_cache()
+        .iter()
+        .map(|item| item.vuln.id.clone())
+        .collect()
+}
+
+/// `y` on the Vulnerabilities tab copies the id of the row the cursor is
+/// on. The copy text was looked up in the diff's own lists (introduced,
+/// then resolved), by the cursor's position in the table: the table is
+/// sorted by severity, filtered and also lists the vulnerabilities that
+/// stay, so the footer offered, and `y` copied, the id of another row.
+#[test]
+fn vulnerabilities_yank_copies_the_row_under_the_cursor() {
+    let mut app = demo_app(TabKind::Vulnerabilities);
+    let _ = render_to_text(140, 40, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    let shown = shown_vulnerability_ids(&mut app);
+    assert!(
+        shown.len() >= 2,
+        "the demo diff has vulnerabilities: {shown:?}"
+    );
+
+    let mut wrong = Vec::new();
+    for (row, id) in shown.iter().enumerate() {
+        app.vulnerabilities_state_mut().selected = row;
+        let copied = crate::tui::events::get_yank_text(&app);
+        if copied.as_deref() != Some(id.as_str()) {
+            wrong.push(format!("row {row} shows {id}, copies {copied:?}"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} rows copy another id:\n{}",
+        wrong.len(),
+        shown.len(),
+        wrong.join("\n")
+    );
+}
+
+/// The same after the list is narrowed and re-sorted.
+#[test]
+fn vulnerabilities_yank_follows_the_filter_and_the_sort() {
+    let mut app = demo_app(TabKind::Vulnerabilities);
+    for _ in 0..6 {
+        // Each press of `f` moves to the next filter, each `s` to the next
+        // sort; whatever the two are, the row under the cursor is copied.
+        handle_key_event(&mut app, key(KeyCode::Char('f')));
+        handle_key_event(&mut app, key(KeyCode::Char('s')));
+        let _ = render_to_text(140, 40, |frame| {
+            app.prepare_render();
+            render(frame, &mut app);
+        });
+        let shown = shown_vulnerability_ids(&mut app);
+        for (row, id) in shown.iter().enumerate() {
+            app.vulnerabilities_state_mut().selected = row;
+            assert_eq!(
+                crate::tui::events::get_yank_text(&app).as_deref(),
+                Some(id.as_str()),
+                "filter {:?}, sort {:?}, row {row} of {shown:?}",
+                app.vulnerabilities_state().filter,
+                app.vulnerabilities_state().sort_by
+            );
+        }
+    }
+}
+
+/// Grouped by component, the table interleaves header rows with the
+/// vulnerabilities of the open groups. `y` copies what the cursor is on: a
+/// component's name on its header, a vulnerability's id below it. Enter and
+/// copy resolve the row by the same walk.
+#[test]
+fn vulnerabilities_yank_copies_the_row_under_the_cursor_when_grouped() {
+    use crate::tui::app_impl_items::{GroupedVulnRow, grouped_vulnerability_row};
+
+    let mut app = demo_app(TabKind::Vulnerabilities);
+    app.vulnerabilities_state_mut().toggle_grouped_mode();
+    app.ensure_vulnerability_cache();
+    let names: Vec<String> = {
+        let mut seen = Vec::new();
+        for item in app.diff_vulnerability_items_from_cache() {
+            if !seen.contains(&item.vuln.component_name) {
+                seen.push(item.vuln.component_name.clone());
+            }
+        }
+        seen
+    };
+    assert!(
+        names.len() >= 2,
+        "the demo diff has several components: {names:?}"
+    );
+    // Open every group but the last, so that both kinds of row and a closed
+    // group are in the table.
+    for name in &names[..names.len() - 1] {
+        app.vulnerabilities_state_mut().toggle_group(name);
+    }
+    let text = render_to_text(140, 40, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+
+    let (mut headers, mut ids) = (0, 0);
+    for row in 0.. {
+        app.vulnerabilities_state_mut().selected = row;
+        let expected = {
+            let items = app.vulnerability_rows();
+            let state = app.vulnerabilities_state();
+            match grouped_vulnerability_row(&items, |n| state.is_group_expanded(n), row) {
+                Some(GroupedVulnRow::Header(name)) => {
+                    headers += 1;
+                    name
+                }
+                Some(GroupedVulnRow::Item(idx)) => {
+                    ids += 1;
+                    items[idx].vuln.id.clone()
+                }
+                None => break,
+            }
+        };
+        // The table cuts an id short; what it shows of it is on screen.
+        let visible: String = expected.chars().take(12).collect();
+        assert!(
+            text.contains(&visible),
+            "row {row} ({expected}) is on screen:\n{text}"
+        );
+        assert_eq!(
+            crate::tui::events::get_yank_text(&app).as_deref(),
+            Some(expected.as_str()),
+            "row {row}"
+        );
+    }
+    assert_eq!(headers, names.len(), "one header a component");
+    assert!(ids >= 1, "an open group shows its vulnerabilities");
+    // The table's row count, which bounds the cursor, is read from the same
+    // groups as its rows: it is the number of rows the cursor resolved.
+    assert_eq!(
+        crate::tui::views::count_grouped_items(&app),
+        headers + ids,
+        "the row count is the number of rows"
+    );
+}
+
+/// `y` on the Licenses tab copies the licence of the row the cursor is on,
+/// in the pane that has the focus. The copy text was looked up in the
+/// diff's own lists (new, then removed) by the cursor's position: the panes
+/// are sorted, and the cursor counts within its pane, so on the removed
+/// pane `y` copied a new licence.
+#[test]
+fn licenses_yank_copies_the_row_under_the_cursor_in_the_focused_pane() {
+    pin_theme();
+    let (mut diff, old_sbom, new_sbom) = demo_diff();
+    // The demo pair changes no licence: give the diff two new and two
+    // removed ones, in an order the table's sort by name changes.
+    let change = |license: &str, component: &str| crate::diff::LicenseChange {
+        license: license.to_string(),
+        components: vec![component.to_string()],
+        family: "Permissive".to_string(),
+    };
+    diff.licenses.new_licenses = vec![change("MIT", "liba"), change("Apache-2.0", "libb")];
+    diff.licenses.removed_licenses = vec![change("ISC", "libc"), change("BSD-3-Clause", "libd")];
+    let mut app = App::new_diff(diff, old_sbom, new_sbom, DEMO_OLD, DEMO_NEW);
+    app.active_tab = TabKind::Licenses;
+    let (new, removed) = {
+        let diff = app.data.diff_result.as_ref().expect("diff");
+        let sorted = |changes: &[crate::diff::LicenseChange]| {
+            let mut names: Vec<String> = changes.iter().map(|c| c.license.clone()).collect();
+            names.sort();
+            names
+        };
+        (
+            sorted(&diff.licenses.new_licenses),
+            sorted(&diff.licenses.removed_licenses),
+        )
+    };
+    assert!(
+        !new.is_empty() && !removed.is_empty() && new != removed,
+        "the demo diff adds and removes licences: {new:?} {removed:?}"
+    );
+    let text = render_to_text(140, 40, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+
+    // The tab opens on the new licences, sorted by name.
+    assert!(app.licenses_state().focus_left);
+    for (pane, names) in [("new", &new), ("removed", &removed)] {
+        for (row, name) in names.iter().enumerate() {
+            assert!(text.contains(name.as_str()), "{name} is on screen:\n{text}");
+            app.licenses_state_mut().selected = row;
+            assert_eq!(
+                crate::tui::events::get_yank_text(&app).as_deref(),
+                Some(name.as_str()),
+                "{pane} pane, row {row}"
+            );
+        }
+        app.licenses_state_mut().toggle_focus();
+    }
+}
+
+/// `y` on the Dependencies tab copies the row the cursor is on: a
+/// component's id on its own row, `from → to` on a changed dependency
+/// below it. The copy text was looked up in the diff's own lists (added,
+/// then removed) by the cursor's position in the tree, which also counts
+/// the header rows and the components: it copied some other dependency.
+#[test]
+fn dependencies_yank_copies_the_row_under_the_cursor() {
+    pin_theme();
+    let (mut diff, old_sbom, new_sbom) = demo_diff();
+    // The demo pair changes no dependency: give the diff three, under two
+    // components, in an order the tree does not keep.
+    let change = |from: &str, to: &str, change_type| crate::diff::DependencyChange {
+        from: from.to_string(),
+        to: to.to_string(),
+        relationship: "depends-on".to_string(),
+        scope: None,
+        change_type,
+    };
+    diff.dependencies.added = vec![
+        change("pkg-b", "lib-x", crate::diff::ChangeType::Added),
+        change("pkg-a", "lib-y", crate::diff::ChangeType::Added),
+    ];
+    diff.dependencies.removed = vec![change("pkg-a", "lib-z", crate::diff::ChangeType::Removed)];
+    let mut app = App::new_diff(diff, old_sbom, new_sbom, DEMO_OLD, DEMO_NEW);
+    app.active_tab = TabKind::Dependencies;
+    let draw = |app: &mut App| {
+        render_to_text(140, 60, |frame| {
+            app.prepare_render();
+            render(frame, app);
+        })
+    };
+    let _ = draw(&mut app);
+    // Open every component, so that its changed dependencies are rows too.
+    let roots: Vec<String> = app
+        .dependencies_state()
+        .visible_nodes
+        .iter()
+        .filter(|id| !id.starts_with("__") && !id.contains(":+:") && !id.contains(":-:"))
+        .cloned()
+        .collect();
+    assert!(!roots.is_empty(), "the demo diff changes dependencies");
+    for root in &roots {
+        app.dependencies_state_mut()
+            .expanded_nodes
+            .insert(root.clone());
+    }
+    let _ = draw(&mut app);
+
+    let nodes = app.dependencies_state().visible_nodes.clone();
+    let (mut components, mut edges, mut wrong) = (0, 0, Vec::new());
+    for (row, node) in nodes.iter().enumerate() {
+        let expected = if node.starts_with("__") {
+            None
+        } else if let Some((from, to)) = node.split_once(":+:").or_else(|| node.split_once(":-:")) {
+            edges += 1;
+            Some(format!("{from} → {to}"))
+        } else {
+            components += 1;
+            Some(node.clone())
+        };
+        app.dependencies_state_mut().selected = row;
+        let copied = crate::tui::events::get_yank_text(&app);
+        if copied != expected {
+            wrong.push(format!(
+                "row {row} is {node:?}: copies {copied:?}, not {expected:?}"
+            ));
+        }
+    }
+    assert!(components >= 1 && edges >= 2, "{nodes:?}");
+    assert!(
+        wrong.is_empty(),
+        "{} of {} rows copy something else:\n{}",
+        wrong.len(),
+        nodes.len(),
+        wrong.join("\n")
+    );
+}
+
+/// The Dependencies tree has its rows from the first frame. The row list
+/// was rebuilt before the graph it reads, so on the first frame it held
+/// the two header rows only: the cursor had no component to stand on and
+/// the detail panel nothing to show until something redrew the screen.
+#[test]
+fn the_dependency_tree_has_its_rows_on_the_first_frame() {
+    pin_theme();
+    let (mut diff, old_sbom, new_sbom) = demo_diff();
+    diff.dependencies.added = vec![crate::diff::DependencyChange {
+        from: "pkg-a".to_string(),
+        to: "lib-y".to_string(),
+        relationship: "depends-on".to_string(),
+        scope: None,
+        change_type: crate::diff::ChangeType::Added,
+    }];
+    let mut app = App::new_diff(diff, old_sbom, new_sbom, DEMO_OLD, DEMO_NEW);
+    app.active_tab = TabKind::Dependencies;
+
+    let _ = render_to_text(140, 40, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    let nodes = &app.dependencies_state().visible_nodes;
+    assert!(
+        nodes.iter().any(|node| node == "pkg-a"),
+        "after one frame the rows are {nodes:?}"
+    );
+    assert_eq!(app.dependencies_state().total, nodes.len());
+}
+
+/// The screen rows of the left half of the buffer that show the Source
+/// cursor: the selection background, or reversed video on a placeholder row.
+fn source_cursor_rows(buffer: &ratatui::buffer::Buffer) -> Vec<u16> {
+    let selection = crate::tui::theme::colors().selection;
+    let area = buffer.area;
+    (area.y..area.y + area.height)
+        .filter(|&y| {
+            (area.x..area.x + area.width / 2).any(|x| {
+                let cell = &buffer[(x, y)];
+                cell.bg == selection || cell.modifier.contains(ratatui::style::Modifier::REVERSED)
+            })
+        })
+        .collect()
+}
+
+/// Draw one frame of the Source tab and return the rows that show the
+/// cursor, with whether the selected row is an alignment gap.
+fn source_frame(
+    app: &mut App,
+    terminal: &mut ratatui::Terminal<ratatui::backend::TestBackend>,
+) -> (Vec<u16>, bool) {
+    let frame = terminal
+        .draw(|frame| {
+            app.prepare_render();
+            render(frame, app);
+        })
+        .expect("the frame draws");
+    let rows = source_cursor_rows(frame.buffer);
+    let panel = &app.source_state().old_panel;
+    let on_gap = panel
+        .cached_flat_items
+        .get(panel.selected)
+        .is_some_and(|item| item.node_id.starts_with("__gap_"));
+    (rows, on_gap)
+}
+
+/// The scroll step kept the cursor inside a window two rows taller than the
+/// one the tree draws (it did not count the change summary line and the
+/// path line), so once the list scrolled the cursor row was below the last
+/// drawn row and was shown nowhere.
+#[test]
+fn the_source_tree_keeps_its_cursor_row_on_screen() {
+    pin_theme();
+    let mut app = demo_app(TabKind::Source);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 26))
+        .expect("TestBackend terminal");
+    let mut scrolled = false;
+    for step in 0..30 {
+        if step > 0 {
+            handle_key_event(&mut app, key(KeyCode::Down));
+        }
+        let (rows, on_gap) = source_frame(&mut app, &mut terminal);
+        let panel = &app.source_state().old_panel;
+        scrolled |= panel.scroll_offset > 0;
+        if !on_gap {
+            assert_eq!(
+                rows.len(),
+                1,
+                "after {step} presses of Down the cursor (row {} of {}, list scrolled by {}) \
+                 is on screen rows {rows:?}",
+                panel.selected,
+                panel.cached_flat_items.len(),
+                panel.scroll_offset
+            );
+        }
+    }
+    assert!(scrolled, "the test needs a list longer than the panel");
+}
+
+/// A gap row (drawn where the other SBOM has a component this one lacks)
+/// can be selected, and drew no cursor when it was.
+#[test]
+fn the_source_tree_shows_its_cursor_on_a_gap_row() {
+    pin_theme();
+    let mut app = demo_app(TabKind::Source);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 50))
+        .expect("TestBackend terminal");
+    let mut gaps = 0;
+    for step in 0..30 {
+        if step > 0 {
+            handle_key_event(&mut app, key(KeyCode::Down));
+        }
+        let (rows, on_gap) = source_frame(&mut app, &mut terminal);
+        if on_gap {
+            gaps += 1;
+            assert_eq!(rows.len(), 1, "the cursor on a gap row is on rows {rows:?}");
+        }
+    }
+    assert!(gaps > 0, "the test needs a gap row to select");
+}
+
+/// The gap rows of the old and the new Source panel.
+fn source_gap_rows(app: &App) -> [usize; 2] {
+    let source = app.source_state();
+    [&source.old_panel, &source.new_panel].map(|panel| {
+        panel
+            .cached_flat_items
+            .iter()
+            .filter(|item| item.node_id.starts_with("__gap_"))
+            .count()
+    })
+}
+
+/// Close and reopen a top-level node other than the components, in the
+/// active Source panel alone, and return the gap rows of both panels before
+/// and after each of the two steps. The components and the gaps between
+/// them are not touched, so the three counts should be equal.
+fn toggle_a_node_in_one_source_panel(detail_strip_open: bool) -> [[usize; 2]; 3] {
+    pin_theme();
+    let mut app = demo_app(TabKind::Source);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 50))
+        .expect("TestBackend terminal");
+    if detail_strip_open {
+        handle_key_event(&mut app, key(KeyCode::Char('d')));
+    }
+    source_frame(&mut app, &mut terminal);
+    assert_eq!(app.source_state().show_detail, detail_strip_open);
+    let before = source_gap_rows(&app);
+    assert!(
+        before.iter().all(|&gaps| gaps > 0),
+        "the test needs gap rows in both panels, not {before:?}"
+    );
+
+    let node_id = app
+        .source_state()
+        .active_panel()
+        .cached_flat_items
+        .iter()
+        .rfind(|item| item.is_expandable && item.depth == 1)
+        .expect("an expandable top-level node")
+        .node_id
+        .clone();
+    assert_ne!(node_id, "root.components", "the node is not the components");
+
+    let mut counts = [before; 3];
+    for count in &mut counts[1..] {
+        app.source_state_mut()
+            .active_panel_mut()
+            .toggle_expand(&node_id);
+        source_frame(&mut app, &mut terminal);
+        *count = source_gap_rows(&app);
+    }
+    counts
+}
+
+/// When the row list of one panel alone was rebuilt, the panels were
+/// aligned again on top of the gap rows the other panel still had: that
+/// panel got its gap rows a second time, and the rebuilt one got gaps as
+/// tall as the other's components and gaps together.
+#[test]
+fn the_source_panels_stay_aligned_when_one_of_them_changes() {
+    let [before, closed, reopened] = toggle_a_node_in_one_source_panel(false);
+    assert_eq!(closed, before, "gap rows [old, new] after a node is closed");
+    assert_eq!(reopened, before, "gap rows [old, new] after it is reopened");
+}
+
+/// With the detail strip open, drawing it brought the active panel's row
+/// list up to date before the frame looked at whether a list had changed,
+/// so a node opened or closed in that panel alone dropped the panel's gap
+/// rows and nothing put them back: the two panels no longer lined up.
+#[test]
+fn the_source_panels_stay_aligned_with_the_detail_strip_open() {
+    let [before, closed, reopened] = toggle_a_node_in_one_source_panel(true);
+    assert_eq!(closed, before, "gap rows [old, new] after a node is closed");
+    assert_eq!(reopened, before, "gap rows [old, new] after it is reopened");
+}
+
+/// The rows of the old and the new Source panel, a gap row as `GAP`.
+fn source_rows(app: &App) -> [Vec<String>; 2] {
+    let source = app.source_state();
+    [&source.old_panel, &source.new_panel].map(|panel| {
+        panel
+            .cached_flat_items
+            .iter()
+            .map(|item| {
+                if item.node_id.starts_with("__gap_") {
+                    "GAP".to_string()
+                } else {
+                    item.node_id.clone()
+                }
+            })
+            .collect()
+    })
+}
+
+/// After any key, the rows of the two Source panels are those that
+/// rebuilding both lists gives. `f` (filter), `S` (sort), and a node opened
+/// with the sync off rebuild one panel only, and each left the other panel
+/// with every gap row twice.
+#[test]
+fn the_source_rows_after_a_key_are_those_of_a_full_rebuild() {
+    use KeyCode::{Char, Down, Enter, Right};
+    pin_theme();
+    let sequences: [&[KeyCode]; 21] = [
+        // A node opened in one panel with the sync off, then, with it on
+        // again, the other side: the switch opens the node there, and built
+        // that panel's rows without its gap rows.
+        &[
+            Char('s'),
+            Down,
+            Down,
+            Down,
+            Down,
+            Right,
+            Down,
+            Char('s'),
+            Char('w'),
+        ],
+        &[Enter],
+        &[Down, Down, Down, Enter],
+        &[Down, Down, Down, Down, Right],
+        &[Char('s'), Down, Down, Down, Down, Right],
+        &[Char('w'), Down, Down, Down, Down, Right],
+        &[Char('d'), Down, Down, Down, Down, Right],
+        &[Char('n'), Char('n'), Char('N')],
+        &[Char('u'), Char('n')],
+        &[Char('a')],
+        &[Char('f'), Char('f')],
+        &[Char('S')],
+        &[Char('v'), Char('v')],
+        &[Char('H')],
+        &[Char('L')],
+        &[Char('z')],
+        &[Char('Z')],
+        &[Char('!')],
+        &[Char('@')],
+        &[Char('#')],
+        &[Char('/'), Char('l'), Char('o'), Enter],
+    ];
+    for sequence in sequences {
+        let mut app = demo_app(TabKind::Source);
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40))
+            .expect("TestBackend terminal");
+        source_frame(&mut app, &mut terminal);
+        for (step, code) in sequence.iter().enumerate() {
+            handle_key_event(&mut app, key(*code));
+            source_frame(&mut app, &mut terminal);
+            let shown = source_rows(&app);
+
+            let source = app.source_state_mut();
+            source.old_panel.invalidate_flat_cache();
+            source.new_panel.invalidate_flat_cache();
+            source_frame(&mut app, &mut terminal);
+            assert_eq!(
+                shown,
+                source_rows(&app),
+                "rows [old, new] after key {step} of {sequence:?}"
+            );
+        }
+    }
+}
+
+/// A click on a row of the Source tree selects that row, in both panels
+/// while they are locked. The click was mapped to a row as if the list began
+/// right under the panel's border; the change summary line and the path
+/// line come first, so the click selected the row two below the one under
+/// the pointer.
+#[test]
+fn a_click_on_a_source_row_selects_that_row() {
+    use crate::tui::events::mouse::handle_mouse_event;
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    pin_theme();
+    let selection = crate::tui::theme::colors().selection;
+    let mut app = demo_app(TabKind::Source);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40))
+        .expect("TestBackend terminal");
+    // The screen row that shows the cursor of the active panel (the new
+    // SBOM's, the right half).
+    let mut cursor_row = |app: &mut App| -> u16 {
+        let frame = terminal
+            .draw(|frame| {
+                app.prepare_render();
+                render(frame, app);
+            })
+            .expect("the frame draws");
+        let rows: Vec<u16> = (0..40u16)
+            .filter(|&y| {
+                (60..120u16).any(|x| {
+                    let cell = &frame.buffer[(x, y)];
+                    // a gap row shows its cursor in reversed video
+                    cell.bg == selection
+                        || cell.modifier.contains(ratatui::style::Modifier::REVERSED)
+                })
+            })
+            .collect();
+        assert_eq!(rows.len(), 1, "one cursor row in the active panel");
+        rows[0]
+    };
+
+    assert_eq!(app.source_state().active_panel().selected, 0);
+    let first = cursor_row(&mut app);
+    for wanted in [3usize, 1, 5] {
+        handle_mouse_event(
+            &mut app,
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: 90,
+                row: first + wanted as u16,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
+        assert_eq!(
+            app.source_state().active_panel().selected,
+            wanted,
+            "a click {wanted} rows below the first row"
+        );
+        assert_eq!(
+            cursor_row(&mut app),
+            first + wanted as u16,
+            "the cursor is drawn where the click was"
+        );
+        // The panels are locked: the other one follows, as it does for the
+        // keys. It stayed where it was, and the next key moved two cursors
+        // that were rows apart.
+        assert!(app.source_state().is_synced());
+        assert_eq!(
+            app.source_state().old_panel.selected,
+            wanted,
+            "the other panel follows the click"
+        );
     }
 }

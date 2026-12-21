@@ -1,0 +1,1041 @@
+//! From parsed arguments to a running command.
+//!
+//! [`run`] parses the command line, loads the config file, builds the
+//! configuration of the command that was asked for (each flag over the
+//! file's setting) and calls the command's handler in `sbom_tools::cli`. It
+//! gives back the exit code; only `main` ends the process.
+
+use super::*;
+
+/// Print a clap error and give the documented exit code for it.
+///
+/// `--help`, `--version` and the `help` subcommand are requests, not errors:
+/// their text goes to stdout and the exit code is 0. Every other clap error
+/// is a usage error and exits 3, including help printed because a required
+/// argument or subcommand is missing. Clap's own `Error::exit` uses 2, which
+/// is also the `validate --fail-on-warning` and `--fail-on-vuln` gate code,
+/// so a mistyped standard used to pass a pipeline that tolerates warnings.
+/// The message keeps clap's formatting; only the exit code differs.
+fn report_clap_error(err: &clap::Error) -> i32 {
+    use clap::error::ErrorKind;
+    // A closed stream is no reason to panic (clap's `Error::exit` also
+    // ignores this result).
+    let _ = err.print();
+    let _ = io::stdout().flush();
+    let _ = io::stderr().flush();
+    match err.kind() {
+        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => exit_codes::SUCCESS,
+        _ => exit_codes::ERROR,
+    }
+}
+
+/// A command that has no verdict to give: it succeeded, or it is an error.
+fn done(result: Result<()>) -> Result<i32> {
+    result.map(|()| exit_codes::SUCCESS)
+}
+
+/// Run the command the arguments ask for, and give back its exit code.
+///
+/// A handler's verdict (a gate that tripped) comes back as its code, and so
+/// does a usage error or a request for help; an operational error comes back
+/// as `Err`. Nothing in here ends the process: `main` does, once.
+pub(crate) fn run() -> Result<i32> {
+    let matches = match Cli::command().try_get_matches() {
+        Ok(matches) => matches,
+        Err(err) => return Ok(report_clap_error(&err)),
+    };
+    let cli = match Cli::from_arg_matches(&matches) {
+        Ok(cli) => cli,
+        Err(err) => return Ok(report_clap_error(&err)),
+    };
+
+    // Initialize logging. ANSI escapes only when stderr is a live terminal
+    // and neither --no-color nor the NO_COLOR convention (set to a non-empty
+    // value) asked for monochrome — piped/redirected stderr stays clean.
+    let ansi = std::io::stderr().is_terminal()
+        && !cli.no_color
+        && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+    let log_level = if cli.verbose { "debug" } else { "info" };
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::EnvFilter::new(
+            std::env::var("RUST_LOG").unwrap_or_else(|_| log_level.to_string()),
+        ))
+        // Logs go to stderr so machine-readable report output on stdout
+        // (`-o json`/`sarif`/`ndjson`) stays parseable when piped or redirected.
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_target(false)
+                .with_ansi(ansi)
+                .with_writer(std::io::stderr),
+        )
+        .init();
+
+    // Load the file-based config once, up front, so every command can use it
+    // as the base layer that explicit CLI flags override. Consuming commands
+    // get a strict (validated) load so a broken file fails loudly; meta
+    // commands (config management, completions, man, schema) get a lenient load
+    // so they are never blocked by an unrelated invalid config.
+    let effective = if cli.command.consumes_config() {
+        EffectiveConfig::load(cli.config.as_deref(), cli.no_config)?
+    } else {
+        EffectiveConfig::load_lenient(cli.config.as_deref(), cli.no_config)
+    };
+    let app = effective.into_app_config();
+
+    // Resolve offline mode once: the global --offline flag (or
+    // SBOM_TOOLS_OFFLINE), OR the config file's enrichment.offline. Setting the
+    // process-wide switch here makes every code path — including the cache
+    // subcommand and watch loop — refuse network calls and serve stale cache.
+    let offline = cli.offline || app.enrichment.as_ref().is_some_and(|e| e.offline);
+    #[cfg(feature = "enrichment")]
+    sbom_tools::enrichment::source::set_offline(offline);
+
+    // The key never had an effect. A file that has it (every file `config
+    // init` wrote) keeps loading for one more release, with this notice.
+    if app.ecosystem_rules.detect_typosquats.is_some() {
+        tracing::warn!(
+            "ecosystem_rules.detect_typosquats in the config file is deprecated and has no \
+             effect; remove the key (it will be an error in the next release) and use \
+             `diff --warn-lookalikes` for look-alike package names"
+        );
+    }
+
+    // No command read these either: the `tui:` block (in every file `config
+    // init` wrote), and two keys of `enrichment:`. Same notice, same grace.
+    if app.tui.is_some() {
+        tracing::warn!(
+            "tui in the config file is deprecated and has no effect: the TUI keeps its own \
+             theme (press T in it) and has no other setting. Remove the block (it will be an \
+             error in the next release)"
+        );
+    }
+    if let Some(enrichment) = &app.enrichment {
+        if enrichment.provider.is_some() {
+            tracing::warn!(
+                "enrichment.provider in the config file is deprecated and has no effect: \
+                 vulnerability data comes from OSV. Remove the key (it will be an error in \
+                 the next release)"
+            );
+        }
+        if enrichment.max_concurrent.is_some() {
+            tracing::warn!(
+                "enrichment.max_concurrent in the config file is deprecated and has no \
+                 effect. Remove the key (it will be an error in the next release)"
+            );
+        }
+    }
+
+    // No command read the block. A file that has it keeps loading for one
+    // more release, with this notice.
+    if app.output.streaming.is_some() {
+        tracing::warn!(
+            "output.streaming in the config file is deprecated and has no effect: `diff -o \
+             json` has one layout for every input. Remove the block (it will be an error in \
+             the next release); for one record per line, use `-o ndjson`"
+        );
+    }
+
+    // Per-subcommand argument matches, used to detect which CLI flags were set
+    // explicitly (vs. left at their clap default).
+    let sub_matches = matches.subcommand().map(|(_, m)| m);
+
+    // Dispatch to command handlers
+    match cli.command {
+        Commands::Diff(args) => {
+            let sm = sub_matches;
+            if args.detect_typosquats {
+                tracing::warn!(
+                    "--detect-typosquats is deprecated and will be removed in the next \
+                     release; use --warn-lookalikes"
+                );
+            }
+            // The flags asked for the second layout of `-o json`. A script
+            // that passes one reads that layout, so it is told, and not
+            // handed the other one.
+            let removed = if args.streaming {
+                Some("--streaming")
+            } else if args.streaming_threshold.is_some() {
+                Some("--streaming-threshold")
+            } else {
+                None
+            };
+            if let Some(flag) = removed {
+                anyhow::bail!(
+                    "{flag} was removed: `diff -o json` has one layout for every input and \
+                     is written to the output as it is produced, so there is no streaming \
+                     mode to choose. Drop the flag; for one record per line, use `-o ndjson`"
+                );
+            }
+            let fail_on_kev = resolve_bool(args.fail_on_kev, app.behavior.fail_on_kev);
+            let mut enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
+            // --fail-on-kev is meaningless without KEV data, so it implies --kev.
+            if fail_on_kev {
+                enrichment.enable_kev = true;
+            }
+            // The compliance inputs both SBOMs share, parsed like every other
+            // compliance command's (config-file fallback for the class, the
+            // PQC flags and the rule settings).
+            let compliance = args.compliance.shared_run(&app)?;
+
+            let config = DiffConfig {
+                paths: DiffPaths {
+                    old: args.old,
+                    new: args.new,
+                },
+                output: OutputConfig {
+                    format: resolve(
+                        args.output,
+                        arg_was_set_sub(sm, "output"),
+                        Some(app.output.format),
+                    ),
+                    file: args.output_file,
+                    report_types: args.reports,
+                    no_color: resolve_bool(cli.no_color, app.output.no_color),
+                    streaming: None,
+                    export_template: cli.export_template.clone(),
+                    sarif_base: args.sarif.base(&app),
+                    sarif_category: args.sarif.category(&app),
+                    sarif_max_results: args.sarif.max_results(&app),
+                    cra_violations: resolve_bool(args.cra_violations, app.output.cra_violations),
+                },
+                matching: MatchingConfig {
+                    fuzzy_preset: args.comparison.fuzzy_preset(sm, &app),
+                    threshold: app.matching.threshold,
+                    include_unchanged: resolve_bool(
+                        args.include_unchanged,
+                        app.matching.include_unchanged,
+                    ),
+                },
+                filtering: FilterConfig {
+                    only_changes: resolve_bool(args.only_changes, app.filtering.only_changes),
+                    fail_on_ml_regression: resolve_bool(
+                        args.fail_on_ml_regression,
+                        app.filtering.fail_on_ml_regression,
+                    ),
+                    ..args.comparison.filtering(&app)
+                },
+                behavior: BehaviorConfig {
+                    fail_on_kev,
+                    explain_matches: resolve_bool(
+                        args.explain_matches,
+                        app.behavior.explain_matches,
+                    ),
+                    recommend_threshold: resolve_bool(
+                        args.recommend_threshold,
+                        app.behavior.recommend_threshold,
+                    ),
+                    warn_lookalikes: args.warn_lookalikes || args.detect_typosquats,
+                    ..args.comparison.behavior(cli.quiet, &app)
+                },
+                graph_diff: args.graph.config(sm, &app.graph_diff),
+                rules: MatchingRulesPathConfig {
+                    rules_file: args
+                        .enrichment
+                        .matching_rules
+                        .or_else(|| app.rules.rules_file.clone()),
+                    dry_run: resolve_bool(args.dry_run_rules, app.rules.dry_run),
+                },
+                ecosystem_rules: EcosystemRulesConfig {
+                    config_file: args
+                        .ecosystem_rules
+                        .or_else(|| app.ecosystem_rules.config_file.clone()),
+                    disabled: resolve_bool(args.no_ecosystem_rules, app.ecosystem_rules.disabled),
+                    detect_typosquats: None,
+                },
+                enrichment,
+                compliance,
+            };
+
+            cli::run_diff(config)
+        }
+
+        Commands::View(args) => {
+            let sm = sub_matches;
+            let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
+            let pqc = args.compliance.pqc(&app)?;
+            let rules = args.compliance.rules(&app)?;
+
+            let config = ViewConfig {
+                sbom_path: args.sbom,
+                output: OutputConfig {
+                    format: resolve(
+                        args.output,
+                        arg_was_set_sub(sm, "output"),
+                        Some(app.output.format),
+                    ),
+                    file: args.output_file,
+                    report_types: ReportType::All,
+                    no_color: resolve_bool(cli.no_color, app.output.no_color),
+                    streaming: None,
+                    export_template: cli.export_template.clone(),
+                    sarif_base: args.sarif.base(&app),
+                    sarif_category: args.sarif.category(&app),
+                    sarif_max_results: args.sarif.max_results(&app),
+                    cra_violations: false,
+                },
+                validate_ntia: args.validate_ntia,
+                min_severity: args.severity.or_else(|| app.filtering.min_severity.clone()),
+                vulnerable_only: args.vulnerable_only,
+                ecosystem_filter: args.ecosystem,
+                fail_on_vuln: resolve_bool(args.fail_on_vuln, app.behavior.fail_on_vuln),
+                bom_profile: args.bom_type,
+                enrichment,
+                cra_sidecar_path: args
+                    .cra_sidecar
+                    .cra_sidecar
+                    .or_else(|| app.compliance.cra_sidecar.clone()),
+                cra_product_class: args
+                    .compliance
+                    .cra_product_class
+                    .or_else(|| app.compliance.cra_product_class.clone()),
+                as_of: args.compliance.as_of,
+                pqc_mode: Some(pqc.mode),
+                pqc_profile: pqc.profile,
+                cnsa_category: pqc.cnsa_category,
+                rule_settings: rules.settings,
+                include_excluded_scope: rules.include_excluded_scope,
+            };
+            cli::run_view(config)
+        }
+
+        Commands::Validate(args) => {
+            let sm = sub_matches;
+            // Standards: explicit --standard > config `compliance.standards`
+            // > built-in default (ntia). Config values go through the same
+            // alias-aware parser as the CLI flag.
+            let standards: Vec<StandardSelector> =
+                if arg_was_set_sub(sm, "standard") || app.compliance.standards.is_empty() {
+                    args.standard
+                } else {
+                    app.compliance
+                        .standards
+                        .iter()
+                        .map(|s| {
+                            s.parse().map_err(|e| {
+                                anyhow::anyhow!("invalid `compliance.standards` in config: {e}")
+                            })
+                        })
+                        .collect::<Result<_>>()?
+                };
+            let output_was_set = arg_was_set_sub(sm, "output");
+            let output = resolve(
+                args.output,
+                output_was_set,
+                supported_config_format(
+                    "validate",
+                    output_was_set,
+                    app.output.format,
+                    cli::VALIDATE_OUTPUT_FORMATS,
+                ),
+            );
+            let pqc = args.compliance.pqc(&app)?;
+            let rules = args.compliance.rules(&app)?;
+            // `--fail-on` adds to the config file's `compliance.fail_on`
+            // (validated at load, so a typo never gets here).
+            let mut fail_on = app
+                .compliance
+                .fail_on
+                .iter()
+                .map(|id| {
+                    cli::parse_fail_on_arg(id)
+                        .map_err(|e| anyhow::anyhow!("invalid `compliance.fail_on` {id}: {e}"))
+                })
+                .collect::<Result<Vec<&'static str>>>()?;
+            for id in &args.fail_on {
+                if !fail_on.contains(id) {
+                    fail_on.push(id);
+                }
+            }
+            cli::run_validate(
+                args.sbom,
+                standards,
+                output,
+                args.output_file,
+                resolve_bool(args.fail_on_warning, app.compliance.fail_on_warning),
+                args.summary,
+                args.cra_sidecar
+                    .cra_sidecar
+                    .or_else(|| app.compliance.cra_sidecar.clone()),
+                args.compliance
+                    .cra_product_class
+                    .or_else(|| app.compliance.cra_product_class.clone()),
+                args.compliance.as_of.as_deref(),
+                args.require_applicable,
+                args.json_schema,
+                args.sarif.base(&app),
+                args.sarif.category(&app),
+                args.sarif_include_passes,
+                args.sarif
+                    .max_results(&app)
+                    .unwrap_or(sbom_tools::reports::DEFAULT_SARIF_MAX_RESULTS),
+                pqc,
+                &rules,
+                &fail_on,
+            )
+        }
+
+        Commands::DiffMulti(args) => {
+            let sm = sub_matches;
+            let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
+            let config = MultiDiffConfig {
+                baseline: args.baseline,
+                targets: args.targets,
+                output: OutputConfig {
+                    format: resolve(
+                        args.output.into(),
+                        arg_was_set_sub(sm, "output"),
+                        Some(app.output.format),
+                    ),
+                    file: args.output_file,
+                    no_color: resolve_bool(cli.no_color, app.output.no_color),
+                    export_template: cli.export_template.clone(),
+                    sarif_base: None,
+                    sarif_category: None,
+                    sarif_max_results: None,
+                    ..Default::default()
+                },
+                matching: MatchingConfig {
+                    fuzzy_preset: args.comparison.fuzzy_preset(sm, &app),
+                    include_unchanged: resolve_bool(
+                        args.include_unchanged,
+                        app.matching.include_unchanged,
+                    ),
+                    threshold: app.matching.threshold,
+                },
+                filtering: args.comparison.filtering(&app),
+                behavior: args.comparison.behavior(cli.quiet, &app),
+                graph_diff: args.graph.config(sm, &app.graph_diff),
+                rules: MatchingRulesPathConfig {
+                    rules_file: args
+                        .enrichment
+                        .matching_rules
+                        .or_else(|| app.rules.rules_file.clone()),
+                    ..Default::default()
+                },
+                ecosystem_rules: app.ecosystem_rules.clone(),
+                enrichment,
+            };
+            cli::run_diff_multi(config)
+        }
+
+        Commands::Timeline(args) => {
+            let sm = sub_matches;
+            let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
+            // The compliance run the trend checks every SBOM with, parsed
+            // like `diff`'s.
+            let compliance = args.compliance.shared_run(&app)?;
+            let config = TimelineConfig {
+                sbom_paths: args.sboms,
+                output: OutputConfig {
+                    format: resolve(
+                        args.output.into(),
+                        arg_was_set_sub(sm, "output"),
+                        Some(app.output.format),
+                    ),
+                    file: args.output_file,
+                    no_color: resolve_bool(cli.no_color, app.output.no_color),
+                    export_template: cli.export_template.clone(),
+                    sarif_base: None,
+                    sarif_category: None,
+                    sarif_max_results: None,
+                    ..Default::default()
+                },
+                matching: MatchingConfig {
+                    fuzzy_preset: args.comparison.fuzzy_preset(sm, &app),
+                    threshold: app.matching.threshold,
+                    ..Default::default()
+                },
+                filtering: args.comparison.filtering(&app),
+                behavior: args.comparison.behavior(cli.quiet, &app),
+                graph_diff: args.graph.config(sm, &app.graph_diff),
+                rules: MatchingRulesPathConfig {
+                    rules_file: args
+                        .enrichment
+                        .matching_rules
+                        .or_else(|| app.rules.rules_file.clone()),
+                    ..Default::default()
+                },
+                ecosystem_rules: app.ecosystem_rules.clone(),
+                enrichment,
+                compliance,
+            };
+            cli::run_timeline(config)
+        }
+
+        Commands::Matrix(args) => {
+            let sm = sub_matches;
+            let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
+            let config = MatrixConfig {
+                sbom_paths: args.sboms,
+                output: OutputConfig {
+                    format: resolve(
+                        args.output.into(),
+                        arg_was_set_sub(sm, "output"),
+                        Some(app.output.format),
+                    ),
+                    file: args.output_file,
+                    no_color: resolve_bool(cli.no_color, app.output.no_color),
+                    export_template: cli.export_template.clone(),
+                    sarif_base: None,
+                    sarif_category: None,
+                    sarif_max_results: None,
+                    ..Default::default()
+                },
+                matching: MatchingConfig {
+                    fuzzy_preset: args.comparison.fuzzy_preset(sm, &app),
+                    threshold: app.matching.threshold,
+                    ..Default::default()
+                },
+                cluster_threshold: args.cluster_threshold,
+                filtering: args.comparison.filtering(&app),
+                behavior: args.comparison.behavior(cli.quiet, &app),
+                graph_diff: args.graph.config(sm, &app.graph_diff),
+                rules: MatchingRulesPathConfig {
+                    rules_file: args
+                        .enrichment
+                        .matching_rules
+                        .or_else(|| app.rules.rules_file.clone()),
+                    ..Default::default()
+                },
+                ecosystem_rules: app.ecosystem_rules.clone(),
+                enrichment,
+            };
+            cli::run_matrix(config)
+        }
+
+        Commands::Quality(args) => {
+            let sm = sub_matches;
+            let output_was_set = arg_was_set_sub(sm, "output");
+            let output = resolve(
+                args.output,
+                output_was_set,
+                supported_config_format(
+                    "quality",
+                    output_was_set,
+                    app.output.format,
+                    cli::QUALITY_OUTPUT_FORMATS,
+                ),
+            );
+            // Profile: explicit --profile > config `compliance.profile` >
+            // built-in default (standard). Config values go through the same
+            // alias-aware parser as the CLI flag.
+            let profile = if arg_was_set_sub(sm, "profile") {
+                args.profile
+            } else if let Some(ref p) = app.compliance.profile {
+                p.parse()
+                    .map_err(|e| anyhow::anyhow!("invalid `compliance.profile` in config: {e}"))?
+            } else {
+                args.profile
+            };
+            let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
+            let pqc = args.compliance.pqc(&app)?;
+            let rules = args.compliance.rules(&app)?;
+            cli::run_quality(
+                args.sbom,
+                profile,
+                output,
+                args.output_file,
+                args.recommendations,
+                args.metrics,
+                args.min_score.or(app.compliance.min_score),
+                resolve_bool(
+                    args.fail_on_noncompliant,
+                    app.compliance.fail_on_noncompliant,
+                ),
+                resolve_bool(cli.no_color, app.output.no_color),
+                args.cra_sidecar
+                    .cra_sidecar
+                    .or_else(|| app.compliance.cra_sidecar.clone()),
+                args.compliance
+                    .cra_product_class
+                    .or_else(|| app.compliance.cra_product_class.clone()),
+                args.compliance.as_of,
+                enrichment,
+                args.sarif.base(&app),
+                args.sarif.category(&app),
+                args.sarif
+                    .max_results(&app)
+                    .unwrap_or(sbom_tools::reports::DEFAULT_SARIF_MAX_RESULTS),
+                pqc,
+                rules,
+            )
+        }
+
+        Commands::Query(args) => {
+            let sm = sub_matches;
+            // Split positional args: first arg is pattern if it doesn't look like a file,
+            // otherwise all args are file paths
+            let (pattern, sbom_paths) = split_query_args(&args.args);
+
+            if sbom_paths.is_empty() {
+                anyhow::bail!("No SBOM files specified. Usage: sbom-tools query [PATTERN] FILE...");
+            }
+
+            // Route through the shared seeder so the config file's `enrichment:`
+            // block applies (ValueSource precedence) and the global --offline
+            // flag is carried into the config. seed_enrichment already folds
+            // `offline` in, so no double-setting is needed below.
+            let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
+
+            let quantum_safe_filter = if args.quantum_safe {
+                Some(true)
+            } else if args.quantum_vulnerable {
+                Some(false)
+            } else {
+                None
+            };
+
+            let filter = cli::QueryFilter {
+                pattern,
+                name: args.name,
+                purl: args.purl,
+                version: args.version,
+                license: args.license,
+                ecosystem: args.ecosystem,
+                supplier: args.supplier,
+                affected_by: args.affected_by,
+                crypto_type: args.crypto_type,
+                algorithm_family: args.algorithm_family,
+                quantum_safe: quantum_safe_filter,
+            };
+
+            let config = QueryConfig {
+                sbom_paths,
+                output: OutputConfig {
+                    format: resolve(
+                        args.output,
+                        arg_was_set_sub(sm, "output"),
+                        Some(app.output.format),
+                    ),
+                    file: args.output_file,
+                    report_types: ReportType::All,
+                    no_color: resolve_bool(cli.no_color, app.output.no_color),
+                    streaming: None,
+                    export_template: None,
+                    sarif_base: None,
+                    sarif_category: None,
+                    sarif_max_results: None,
+                    cra_violations: false,
+                },
+                enrichment,
+                limit: args.limit,
+                group_by_sbom: args.group_by_sbom,
+            };
+
+            cli::run_query(config, filter)
+        }
+
+        Commands::Vex { action } => {
+            // Argument matches of the nested vex sub-subcommand
+            // (apply/status/filter/export), for CLI-explicitness detection.
+            let vex_sub = sub_matches.and_then(|m| m.subcommand()).map(|(_, m)| m);
+            let (args, cli_action) = match action {
+                VexAction::Apply(args) => (args, cli::VexAction::Apply),
+                VexAction::Status(args) => (args, cli::VexAction::Status),
+                VexAction::Filter(args) => (args, cli::VexAction::Filter),
+                VexAction::Export(export_args) => {
+                    let fmt = match export_args.format {
+                        VexExportFormatArg::Csaf => cli::VexExportFormat::Csaf,
+                    };
+                    let synth_args = VexArgs {
+                        sbom: export_args.sbom,
+                        vex: export_args.vex,
+                        output: ReportFormat::Json,
+                        output_file: export_args.output_file,
+                        actionable_only: false,
+                        state: None,
+                        enrich_vulns: false,
+                        enrich_eol: false,
+                        vuln_cache_ttl: 24,
+                        vuln_cache_dir: None,
+                        refresh_vulns: false,
+                        api_timeout: 10,
+                    };
+                    (synth_args, cli::VexAction::Export(fmt))
+                }
+            };
+
+            // `vex export` exposes no enrichment flags (it exports existing
+            // state), so it always runs with enrichment disabled. The other
+            // vex actions honor the config file's `enrichment:` block exactly
+            // like diff/view/query, with explicit CLI flags winning.
+            let enrichment = if matches!(cli_action, cli::VexAction::Export(_)) {
+                EnrichmentConfig {
+                    enabled: false,
+                    provider: None,
+                    cache_ttl_hours: args.vuln_cache_ttl,
+                    max_concurrent: None,
+                    cache_dir: args
+                        .vuln_cache_dir
+                        .clone()
+                        .or_else(|| Some(dirs::osv_cache_dir())),
+                    bypass_cache: args.refresh_vulns,
+                    timeout_secs: args.api_timeout,
+                    enable_eol: false,
+                    vex_paths: Vec::new(), // VEX paths handled separately
+                    offline,
+                    ..Default::default()
+                }
+            } else {
+                seed_vex_enrichment(&args, vex_sub, &app, offline)
+            };
+
+            let config = sbom_tools::config::VexConfig {
+                sbom_path: args.sbom,
+                vex_paths: args.vex,
+                output_format: args.output,
+                output_file: args.output_file,
+                quiet: cli.quiet,
+                actionable_only: args.actionable_only,
+                filter_state: args.state,
+                enrichment,
+            };
+
+            cli::run_vex(config, cli_action)
+        }
+
+        Commands::Watch(args) => {
+            let sm = sub_matches;
+            let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
+
+            let config = WatchConfig {
+                watch_dirs: args.dirs,
+                poll_interval: parse_duration(&args.interval)?,
+                enrich_interval: parse_duration(&args.enrich_interval)?,
+                debounce: parse_duration(&args.debounce)?,
+                output: OutputConfig {
+                    format: resolve(
+                        args.output,
+                        arg_was_set_sub(sm, "output"),
+                        Some(app.output.format),
+                    ),
+                    file: args.output_file,
+                    report_types: ReportType::All,
+                    no_color: resolve_bool(cli.no_color, app.output.no_color),
+                    streaming: None,
+                    export_template: None,
+                    sarif_base: None,
+                    sarif_category: None,
+                    sarif_max_results: None,
+                    cra_violations: false,
+                },
+                enrichment,
+                webhook_url: args.webhook,
+                exit_on_change: args.exit_on_change,
+                max_snapshots: args.max_snapshots,
+                quiet: resolve_bool(cli.quiet, app.behavior.quiet),
+                dry_run: args.dry_run,
+                cra_standards_enabled: args.cra_standards,
+                cra_standards_interval: parse_duration(&args.cra_standards_interval)?,
+                cra_standards_timeout: parse_duration(&args.cra_standards_timeout)?,
+            };
+
+            cli::run_watch(config)
+        }
+
+        Commands::Completions { shell } => {
+            generate(shell, &mut Cli::command(), "sbom-tools", &mut io::stdout());
+            Ok(exit_codes::SUCCESS)
+        }
+
+        Commands::ConfigSchema { output } => {
+            let schema = sbom_tools::config::generate_json_schema();
+            match output {
+                Some(path) => {
+                    std::fs::write(&path, &schema)?;
+                    eprintln!("Schema written to {}", path.display());
+                }
+                None => {
+                    println!("{schema}");
+                }
+            }
+            Ok(exit_codes::SUCCESS)
+        }
+
+        Commands::Config { action } => match action {
+            ConfigAction::Show => {
+                // Strict like every consuming command: an explicit --config
+                // that is missing or unparseable is an error, never a silent
+                // fallback to a different discovered file or defaults.
+                let (config, loaded_from) = if cli.no_config {
+                    (AppConfig::default(), None)
+                } else {
+                    sbom_tools::config::load_strict(cli.config.as_deref())
+                        .context("failed to load config")?
+                };
+                if let Some(path) = &loaded_from {
+                    eprintln!("# Loaded from: {}", path.display());
+                } else if cli.no_config {
+                    eprintln!("# Config discovery disabled (--no-config); showing defaults");
+                } else {
+                    eprintln!("# No config file found; showing defaults");
+                }
+                let yaml =
+                    serde_yaml_ng::to_string(&config).context("failed to serialize config")?;
+                print!("{yaml}");
+                Ok(exit_codes::SUCCESS)
+            }
+            ConfigAction::Path => {
+                let search_paths: [Option<String>; 3] = [
+                    std::env::current_dir()
+                        .ok()
+                        .map(|p| p.display().to_string()),
+                    ::dirs::config_dir().map(|p| p.join("sbom-tools").display().to_string()),
+                    ::dirs::home_dir().map(|p| p.display().to_string()),
+                ];
+                eprintln!("Config file search paths (in order):");
+                for path in search_paths.into_iter().flatten() {
+                    eprintln!("  {path}");
+                }
+                eprintln!();
+                eprintln!("Recognized file names:");
+                for name in &[
+                    ".sbom-tools.yaml",
+                    ".sbom-tools.yml",
+                    "sbom-tools.yaml",
+                    "sbom-tools.yml",
+                    ".sbom-toolsrc",
+                ] {
+                    eprintln!("  {name}");
+                }
+                eprintln!();
+                match sbom_tools::config::discover_config_file(cli.config.as_deref()) {
+                    Some(path) => {
+                        if cli.config.is_some() && !path.exists() {
+                            anyhow::bail!("config file not found: {}", path.display());
+                        }
+                        eprintln!("Active config file: {}", path.display());
+                    }
+                    None => eprintln!("No config file found."),
+                }
+                Ok(exit_codes::SUCCESS)
+            }
+            ConfigAction::Init => {
+                let target = std::env::current_dir()
+                    .context("cannot determine current directory")?
+                    .join(".sbom-tools.yaml");
+                if target.exists() {
+                    anyhow::bail!(
+                        "{} already exists. Remove it first to re-initialize.",
+                        target.display()
+                    );
+                }
+                let content = sbom_tools::config::generate_full_example_config();
+                std::fs::write(&target, content)
+                    .with_context(|| format!("failed to write {}", target.display()))?;
+                eprintln!("Created {}", target.display());
+                Ok(exit_codes::SUCCESS)
+            }
+            ConfigAction::Check => {
+                // Strict load: surfaces a hard error (with field-level detail)
+                // when the discovered config fails validation.
+                let checked = EffectiveConfig::load(cli.config.as_deref(), cli.no_config)?;
+                match checked.loaded_from() {
+                    Some(path) => eprintln!("# Valid. Loaded from: {}", path.display()),
+                    None if cli.no_config => eprintln!(
+                        "# Valid. Config discovery disabled (--no-config); showing defaults"
+                    ),
+                    None => eprintln!("# Valid. No config file found; showing defaults"),
+                }
+                let config = checked.into_app_config();
+                let yaml =
+                    serde_yaml_ng::to_string(&config).context("failed to serialize config")?;
+                print!("{yaml}");
+                Ok(exit_codes::SUCCESS)
+            }
+        },
+
+        Commands::Verify { action } => {
+            let cli_action = match action {
+                VerifyAction::Hash {
+                    file,
+                    expected,
+                    hash_file,
+                } => cli::VerifyAction::Hash {
+                    file,
+                    expected,
+                    hash_file,
+                },
+                VerifyAction::AuditHashes { file, format } => cli::VerifyAction::AuditHashes {
+                    file,
+                    format: format.as_str().to_string(),
+                },
+                VerifyAction::ModelWeights {
+                    file,
+                    model_dir,
+                    format,
+                } => cli::VerifyAction::ModelWeights {
+                    file,
+                    model_dir,
+                    format: format.as_str().to_string(),
+                },
+                VerifyAction::Receipt { file, format } => cli::VerifyAction::Receipt {
+                    file,
+                    format: format.as_str().to_string(),
+                },
+                VerifyAction::ReceiptAggregate {
+                    receipts,
+                    policy,
+                    format,
+                } => cli::VerifyAction::ReceiptAggregate {
+                    receipts,
+                    policy,
+                    format: format.as_str().to_string(),
+                },
+                VerifyAction::ReceiptGenerate { input, output } => {
+                    cli::VerifyAction::ReceiptGenerate { input, output }
+                }
+            };
+
+            cli::run_verify(cli_action, cli.quiet)
+        }
+
+        #[cfg(feature = "enrichment")]
+        Commands::Cache { action } => cli::run_cache(action, cli.quiet),
+
+        Commands::LicenseCheck(args) => cli::run_license_check(
+            &args.file,
+            args.policy.as_ref(),
+            args.check_propagation,
+            args.strict,
+            args.output_format.as_str(),
+            cli.quiet,
+        ),
+
+        #[cfg(feature = "enrichment")]
+        Commands::Enrich(args) => {
+            // Same layering as diff/view/query: the config file's `enrichment:`
+            // block is the base and explicit CLI flags win.
+            let enrichment = seed_enrichment(&args.enrichment, sub_matches, &app, offline);
+
+            cli::run_enrich(&args.file, args.output_file.as_ref(), enrichment, cli.quiet)
+        }
+
+        Commands::Tailor(args) => {
+            let config = sbom_tools::serialization::TailorConfig {
+                include_name_pattern: args.include_name,
+                include_types: args
+                    .include_types
+                    .map(|s| s.split(',').map(|t| t.trim().to_string()).collect())
+                    .unwrap_or_default(),
+                exclude_ecosystems: args
+                    .exclude_ecosystems
+                    .map(|s| s.split(',').map(|e| e.trim().to_string()).collect())
+                    .unwrap_or_default(),
+                strip_vulns: args.strip_vulns,
+                strip_extensions: args.strip_extensions,
+                ..Default::default()
+            };
+
+            cli::run_tailor(&args.file, args.output_file.as_ref(), config, cli.quiet)
+        }
+
+        Commands::Merge(args) => {
+            let config = sbom_tools::serialization::MergeConfig {
+                dedup_strategy: args.dedup,
+            };
+
+            cli::run_merge(
+                &args.primary,
+                &args.secondary,
+                args.output_file.as_ref(),
+                config,
+                cli.quiet,
+            )
+        }
+
+        Commands::Convert(args) => cli::run_convert(
+            &args.file,
+            &args.to,
+            args.output_file.as_ref(),
+            args.preserve,
+            cli.quiet,
+        ),
+
+        // Same config fallback as validate/quality/view: the `compliance:`
+        // section supplies the sidecar path and product class when the CLI
+        // flags are absent, so the dossier agrees with the validate verdict
+        // produced under the same config.
+        Commands::CraDocs(args) => {
+            let pqc = args.compliance.pqc(&app)?;
+            let rules = args.compliance.rules(&app)?;
+            done(cli::run_cra_docs_with_force(
+                args.sbom,
+                args.output,
+                args.cra_sidecar
+                    .cra_sidecar
+                    .or_else(|| app.compliance.cra_sidecar.clone()),
+                args.compliance
+                    .cra_product_class
+                    .or_else(|| app.compliance.cra_product_class.clone()),
+                args.compliance.as_of.as_deref(),
+                args.force,
+                pqc,
+                &rules,
+            ))
+        }
+
+        Commands::CraStandardsWatch(args) => done(cli::run_cra_standards_watch(
+            cli::WatchOutputFormat::parse(args.format.as_str())?,
+            args.check_online,
+            args.timeout,
+        )),
+
+        Commands::Rules(args) => match args.action {
+            Some(RulesAction::Explain(explain)) => done(cli::run_rules_explain(
+                explain.rule_id,
+                explain.output.into(),
+            )),
+            None => done(cli::run_rules(&args.standard, args.output.into())),
+        },
+
+        Commands::Man => {
+            let cmd = Cli::command();
+            let man = clap_mangen::Man::new(cmd);
+            let mut buf = Vec::new();
+            man.render(&mut buf).context("failed to render man page")?;
+            io::stdout().write_all(&buf)?;
+            Ok(exit_codes::SUCCESS)
+        }
+    }
+}
+
+/// Split positional args into (optional pattern, file paths).
+///
+/// The first argument is treated as a search pattern unless it clearly looks
+/// like a file path: contains a path separator, has a known SBOM file extension,
+/// or is an existing file on disk.
+fn split_query_args(args: &[String]) -> (Option<String>, Vec<PathBuf>) {
+    if args.is_empty() {
+        return (None, Vec::new());
+    }
+
+    let first = &args[0];
+    let looks_like_file = first == sbom_tools::pipeline::STDIN_PATH
+        || first.contains(std::path::MAIN_SEPARATOR)
+        || first.contains('/')
+        || has_sbom_extension(first)
+        || Path::new(first).is_file();
+
+    if looks_like_file {
+        // All args are file paths
+        (None, args.iter().map(PathBuf::from).collect())
+    } else {
+        // First arg is pattern, rest are file paths
+        let pattern = Some(first.clone());
+        let paths = args[1..].iter().map(PathBuf::from).collect();
+        (pattern, paths)
+    }
+}
+
+/// Check if a string has a known SBOM file extension.
+fn has_sbom_extension(s: &str) -> bool {
+    let lower = s.to_lowercase();
+    lower.ends_with(".json")
+        || lower.ends_with(".xml")
+        || lower.ends_with(".spdx")
+        || lower.ends_with(".cdx")
+        || lower.ends_with(".yaml")
+        || lower.ends_with(".yml")
+        || lower.ends_with(".rdf")
+}

@@ -5,7 +5,7 @@
 //! The fuzz target `fuzz_cyclonedx_json_vs_xml` runs the same comparison on
 //! the fuzzer's bytes.
 
-#[path = "common/cdx_twin.rs"]
+#[path = "../common/cdx_twin.rs"]
 mod cdx_twin;
 
 /// A fixed sequence of bytes (xorshift), so the documents are the same on

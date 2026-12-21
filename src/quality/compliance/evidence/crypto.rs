@@ -67,7 +67,7 @@ impl<'e, 'a> ComponentView<'e, 'a> {
     /// The component's crypto properties, as read: what the CNSA 2.0 and
     /// NIST PQC checks judge of a cryptographic asset.
     pub(crate) fn crypto_properties(&self) -> Option<&'a CryptoProperties> {
-        self.component.crypto_properties.as_ref()
+        self.component.crypto_properties.as_deref()
     }
 
     /// The algorithm the component names: its algorithm properties, OID and
