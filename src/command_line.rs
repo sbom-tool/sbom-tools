@@ -1422,7 +1422,9 @@ struct WatchArgs {
     #[arg(long, default_value = "2s")]
     debounce: String,
 
-    /// Exit after the first change is detected (CI mode)
+    /// Exit with code 1 after the first change is detected (CI mode). A
+    /// changed file that cannot be read as an SBOM is an error (exit 3),
+    /// not the change
     #[arg(long)]
     exit_on_change: bool,
 

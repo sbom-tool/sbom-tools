@@ -1194,7 +1194,7 @@ jobs:
 | Code | Meaning |
 |------|---------|
 | `0` | Success (no changes detected, or run without `--fail-on-change`) |
-| `1` | Changes detected (`--fail-on-change`) / compliance errors, a `--fail-on` finding, or a not-applicable standard under `--require-applicable` (`validate`) / quality score below `--min-score` or non-compliant with `--fail-on-noncompliant` (`quality`) / no query matches |
+| `1` | Changes detected (`--fail-on-change`, `watch --exit-on-change`) / compliance errors, a `--fail-on` finding, or a not-applicable standard under `--require-applicable` (`validate`) / quality score below `--min-score` or non-compliant with `--fail-on-noncompliant` (`quality`) / no query matches |
 | `2` | New vulnerabilities introduced (`--fail-on-vuln`) / compliance warnings (`validate --fail-on-warning`) |
 | `3` | Usage error (unknown flag or value, missing argument) or operational error (I/O, parse, config, invalid flag values) |
 | `4` | VEX coverage gaps found (`--fail-on-vex-gap`) |
@@ -1208,7 +1208,8 @@ a missing argument) and every operational error — I/O, parse failures, an
 unsupported `-o` format for the command, an invalid `--as-of`/
 `--cra-product-class` value, `--pqc-profile` or `--cnsa-category` without
 `--pqc-mode deadline`, an unknown `--rule` or `--fail-on` rule id, a broken
-explicit `--cra-sidecar`, or an invalid config file — exits `3`, in every
+explicit `--cra-sidecar`, an invalid config file, or a file that changed under
+`watch --exit-on-change` and cannot be read as an SBOM — exits `3`, in every
 command. `--help` and `--version` exit `0`. The compliance gates read the
 severities `--rule` sets.
 CI pipelines should therefore only interpret a nonzero exit as a gate verdict

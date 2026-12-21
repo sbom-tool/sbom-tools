@@ -12,7 +12,7 @@ use crate::diff::DiffEngine;
 use crate::model::NormalizedSbom;
 use crate::reports::escape::{sanitize_line, sanitize_path};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -144,11 +144,17 @@ pub fn run_watch_loop(config: &WatchConfig) -> anyhow::Result<i32> {
             changes
         };
 
+        // A changed file that could not be read as an SBOM, and why.
+        let mut unreadable: Option<(PathBuf, String)> = None;
         for change in &changes {
             match change {
                 FileChange::Added(p) | FileChange::Modified(p) => {
                     state.total_changes += 1;
-                    process_sbom_change(p, config, &mut state, &mut sinks, &engine);
+                    if let Err(reason) =
+                        process_sbom_change(p, config, &mut state, &mut sinks, &engine)
+                    {
+                        unreadable.get_or_insert((p.clone(), reason));
+                    }
                 }
                 FileChange::Removed(p) => {
                     state.mark_removed(p);
@@ -179,6 +185,21 @@ pub fn run_watch_loop(config: &WatchConfig) -> anyhow::Result<i32> {
         // Periodic status
         if !changes.is_empty() {
             emit_status(&state, &mut sinks);
+        }
+
+        // CI mode: a changed file that is not an SBOM is not the change the
+        // watch waits for. Ending with exit 1 would say a new SBOM was seen,
+        // when nothing was compared and no alert was sent: it is an error
+        // (exit 3), as it is for every command that is given such a file.
+        if config.exit_on_change
+            && let Some((path, reason)) = unreadable
+        {
+            anyhow::bail!(
+                "{} changed and cannot be read as an SBOM, so --exit-on-change has no change \
+                 to report: {}",
+                sanitize_path(&path),
+                sanitize_line(&reason)
+            );
         }
 
         // CI mode: exit after detecting a real change. The change gate maps
@@ -263,6 +284,9 @@ fn process_initial(path: &Path, config: &WatchConfig, state: &mut WatchState) {
 /// When enrichment is enabled, the re-parsed SBOM is enriched before diffing;
 /// otherwise every file touch would report all previously enriched
 /// vulnerabilities as resolved.
+///
+/// `Err` when the file cannot be read as an SBOM, with the reason: nothing
+/// was compared and no alert was sent, and the previous SBOM is kept.
 #[allow(unused_variables)]
 fn process_sbom_change(
     path: &Path,
@@ -270,7 +294,7 @@ fn process_sbom_change(
     state: &mut WatchState,
     sinks: &mut [Box<dyn AlertSink>],
     engine: &DiffEngine,
-) {
+) -> Result<(), String> {
     let entry = state.get_or_insert(path);
     entry.status = MonitorStatus::Updating;
 
@@ -345,6 +369,7 @@ fn process_sbom_change(
             entry.current_sbom = Some(new_sbom);
             // Need to drop the mutable borrow of entry before calling record_snapshot
             state.record_snapshot(&path_buf, snapshot);
+            Ok(())
         }
         Err(e) => {
             tracing::warn!(
@@ -356,6 +381,8 @@ fn process_sbom_change(
             entry.last_error = Some(e.to_string());
             // Restore previous SBOM so we can diff again next time
             entry.current_sbom = previous_sbom;
+            // What is wrong with the file; the caller names the file.
+            Err(e.root_cause().to_string())
         }
     }
 }
