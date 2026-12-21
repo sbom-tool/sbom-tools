@@ -795,6 +795,42 @@ key-establishment algorithm gets `SBOM-CNSA2-PROTO-UNKNOWN` or
 `tls13-key-exchange`. TLS 1.2 is not reported: its suites name the key
 exchange.
 
+## Post-quantum algorithms outside the NIST standards
+
+A CBOM can name a post-quantum algorithm that NIST has not standardized.
+The checks know these, by the names their specifications, liboqs and the
+OQS provider give them, with or without `algorithmFamily`:
+
+| Algorithm | Status at NIST | Names read |
+|---|---|---|
+| HQC | selected in March 2025 (IR 8545); FIPS 207 in development | `HQC-128`, `hqc192`, `HQC-KEM-256` |
+| FN-DSA (Falcon) | selected; FIPS 206 in development | `FN-DSA-512`, `Falcon-1024` |
+| Classic McEliece | not selected; an ISO/IEC standard since 2026 | `Classic-McEliece-348864`, `mceliece6960119f` |
+| FrodoKEM, eFrodoKEM | not selected | `FrodoKEM-640-AES`, `frodo976shake` |
+| BIKE | not selected | `BIKE-L1`, `bikel3` |
+| NTRU | not selected | `NTRU-HPS-2048-509`, `ntruhrss701` |
+| NTRU Prime | not selected | `sntrup761`, `ntrulpr857` |
+
+Each is judged as what it is, a post-quantum algorithm the standard does
+not name:
+
+- `pqc` reports the warning `SBOM-PQC-ALG-DRAFT`, as it does for a round-3
+  name, and passes no approval. It is not quantum-vulnerable, and it is not
+  counted as quantum-safe by `quality`.
+- `cnsa2` reports an error: `SBOM-CNSA2-ALG-003` for a KEM, since the suite
+  names ML-KEM-1024 alone for key establishment, and `SBOM-CNSA2-ALG-008`
+  for FN-DSA.
+
+A hybrid is judged by its post-quantum part, so `sntrup761x25519-sha512`
+(the OpenSSH key exchange), `x25519_frodo640shake` and `p256_hqc128` get the
+same findings as that part, not the quantum-vulnerable error of X25519 or
+P-256. X-Wing (`X-Wing`, `XWing`, OID `1.3.6.1.4.1.62253.25722`) is X25519
+with ML-KEM-768 and is judged as that hybrid: `pqc` accepts it and `cnsa2`
+does not.
+
+The words `Frodo` and `bike` alone are not read as algorithms in a
+component name. An asset that declares `algorithmFamily: BIKE` is.
+
 ## CBOM quality counts
 
 `quality` counts the algorithm assets of a CBOM as weak, quantum-vulnerable

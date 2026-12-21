@@ -606,6 +606,21 @@ fn cnsa2_verdict(cls: &AlgorithmClassification, classical_bits: Option<u32>) -> 
                 detail: "uses FN-DSA/Falcon, which is not a CNSA 2.0 approved algorithm"
                     .to_string(),
             },
+            // A post-quantum KEM is not thereby a CNSA 2.0 one: the suite
+            // names ML-KEM-1024 alone for key establishment.
+            PqcKind::Hqc
+            | PqcKind::ClassicMcEliece
+            | PqcKind::FrodoKem
+            | PqcKind::Bike
+            | PqcKind::Ntru
+            | PqcKind::NtruPrime => CnsaVerdict::NotApproved {
+                rule_id: "SBOM-CNSA2-ALG-003",
+                detail: format!(
+                    "uses {}, a post-quantum KEM that is not part of CNSA 2.0, which requires \
+                     ML-KEM-1024 for key establishment",
+                    cls.label()
+                ),
+            },
         },
         C::Hybrid => cls.hybrid_parts().map_or(CnsaVerdict::Unknown, |parts| {
             cnsa2_hybrid_verdict(cls, parts)
@@ -719,7 +734,7 @@ fn is_ml_kem_hybrid(cls: &AlgorithmClassification) -> bool {
 /// classical one), and the general rule when neither tells.
 fn cnsa2_hybrid_rule(parts: &HybridParts) -> &'static str {
     match parts.post_quantum.class {
-        AlgorithmClass::PostQuantum(PqcKind::MlKem) => "SBOM-CNSA2-ALG-003",
+        AlgorithmClass::PostQuantum(kind) if kind.is_kem() => "SBOM-CNSA2-ALG-003",
         AlgorithmClass::PostQuantum(_) => "SBOM-CNSA2-ALG-004",
         _ => match parts.classical.family.as_deref() {
             Some("ECDH" | "X25519" | "X448" | "DH" | "MQV" | "ECMQV") => "SBOM-CNSA2-ALG-003",
@@ -782,11 +797,48 @@ fn pqc_quantum_vulnerable(
 }
 
 /// Whether a post-quantum algorithm is not a NIST standard in the form it
-/// is named (`SBOM-PQC-ALG-DRAFT`): FN-DSA, which is selected and not yet
-/// standardized, or a round-3 submission name.
+/// is named (`SBOM-PQC-ALG-DRAFT`): one NIST has not standardized — FN-DSA
+/// and HQC, which it has selected, and the KEMs it did not select — or a
+/// round-3 submission name.
 fn pqc_not_standardized(subject: &AlgorithmClassification) -> bool {
-    subject.class == AlgorithmClass::PostQuantum(PqcKind::FnDsa)
-        || subject.pre_standard_name().is_some()
+    pqc_not_standardized_reason(subject).is_some()
+}
+
+/// Why [`pqc_not_standardized`] holds, as a phrase that completes "'name'
+/// …"; `None` for a NIST standard named as one, and for anything that is
+/// no post-quantum algorithm.
+fn pqc_not_standardized_reason(subject: &AlgorithmClassification) -> Option<String> {
+    let AlgorithmClass::PostQuantum(kind) = subject.class else {
+        return None;
+    };
+    if let Some(submission) = subject.pre_standard_name() {
+        return Some(format!(
+            "is named as {submission} (read as {}), the submission the standard replaced: the \
+             two do not interoperate, so declare the standardized algorithm if that is what is \
+             in use",
+            subject.label()
+        ));
+    }
+    if kind.nist_standard().is_some() {
+        return None;
+    }
+    Some(match kind {
+        PqcKind::FnDsa => format!(
+            "uses {} (Falcon), which NIST has selected and not yet standardized (FIPS 206 is \
+             not final)",
+            subject.label()
+        ),
+        PqcKind::Hqc => format!(
+            "uses {}, which NIST has selected and not yet standardized (FIPS 207 is in \
+             development)",
+            subject.label()
+        ),
+        _ => format!(
+            "uses {}, a post-quantum algorithm that is not a NIST standard: NIST did not \
+             select it",
+            subject.label()
+        ),
+    })
 }
 
 /// What the NIST PQC check makes of an algorithm asset, in the terms the
@@ -1697,13 +1749,13 @@ fn establishes_keys(cls: &AlgorithmClassification, primitive: Option<&CryptoPrim
     ) {
         return true;
     }
-    if cls.hybrid.is_some() {
-        return is_ml_kem_hybrid(cls);
-    }
-    matches!(
-        cls.family.as_deref(),
-        Some("ML-KEM" | "ECDH" | "X25519" | "X448" | "DH" | "MQV" | "ECMQV")
-    )
+    // A hybrid by its post-quantum part: a KEM, or a signature scheme.
+    let subject = pqc_subject(cls);
+    matches!(subject.class, AlgorithmClass::PostQuantum(kind) if kind.is_kem())
+        || matches!(
+            subject.family.as_deref(),
+            Some("ECDH" | "X25519" | "X448" | "DH" | "MQV" | "ECMQV")
+        )
 }
 
 /// Whether a protocol asset is TLS 1.3 or DTLS 1.3.
@@ -3317,32 +3369,29 @@ impl ComplianceChecker {
         }
 
         // PQC-ALG-DRAFT: a post-quantum algorithm NIST has not standardized
-        // in the form the asset names. FN-DSA is selected and FIPS 206 is
-        // not final (IR 8547 lists no FN-DSA); a round-3 submission is not
-        // the standard that replaced it, and the two do not interoperate.
-        let not_standardized = if subject.class == AlgorithmClass::PostQuantum(PqcKind::FnDsa) {
-            Some(format!(
-                "uses {} (Falcon), which NIST has selected and not yet standardized (FIPS 206 \
-                 is not final)",
-                subject.label()
-            ))
-        } else {
-            subject.pre_standard_name().map(|submission| {
-                format!(
-                    "is named as {submission} (read as {}), the submission the standard \
-                     replaced: the two do not interoperate, so declare the standardized \
-                     algorithm if that is what is in use",
-                    subject.label()
-                )
-            })
-        };
+        // in the form the asset names. FN-DSA and HQC are selected, and
+        // FIPS 206 and FIPS 207 are not final (IR 8547 lists neither);
+        // Classic McEliece, FrodoKEM, BIKE, NTRU and NTRU Prime were not
+        // selected; a round-3 submission is not the standard that replaced
+        // it, and the two do not interoperate. A hybrid is no better than
+        // its post-quantum part.
+        let not_standardized = pqc_not_standardized_reason(subject);
         if let Some(what) = &not_standardized {
+            let message = if cls.class == AlgorithmClass::Hybrid {
+                format!(
+                    "'{}' is a hybrid ({}) whose post-quantum part {what}",
+                    comp.name(),
+                    cls.label()
+                )
+            } else {
+                format!("'{}' {what}", comp.name())
+            };
             violations.push(asset_finding(
                 comp,
                 ViolationSeverity::Warning,
                 "SBOM-PQC-ALG-DRAFT",
                 "IR 8547: approved post-quantum algorithms",
-                format!("'{}' {what}", comp.name()),
+                message,
                 observed(&subject.label()),
             ));
         }
@@ -3478,13 +3527,13 @@ impl ComplianceChecker {
         if let AlgorithmClass::PostQuantum(kind) = cls.class
             && approvable
         {
-            let approval = match kind {
-                PqcKind::MlKem | PqcKind::MlDsa | PqcKind::SlhDsa => Some("FIPS 203/204/205"),
-                PqcKind::Lms | PqcKind::Xmss | PqcKind::Hss | PqcKind::XmssMt => {
-                    Some("SP 800-208 stateful hash-based signature")
+            let approval = kind.nist_standard().map(|standard| {
+                if standard == "SP 800-208" {
+                    "SP 800-208 stateful hash-based signature"
+                } else {
+                    "FIPS 203/204/205"
                 }
-                PqcKind::FnDsa => None,
-            };
+            });
             if let Some(approval) = approval {
                 passed.push(PassedCheck {
                     rule_id: "SBOM-PQC-009",
@@ -3508,12 +3557,7 @@ impl ComplianceChecker {
         // algorithm. A hybrid whose post-quantum part is not approved passes
         // no approval, like that part alone.
         let approval = match subject.class {
-            AlgorithmClass::PostQuantum(PqcKind::MlKem) => Some("FIPS 203"),
-            AlgorithmClass::PostQuantum(PqcKind::MlDsa) => Some("FIPS 204"),
-            AlgorithmClass::PostQuantum(PqcKind::SlhDsa) => Some("FIPS 205"),
-            AlgorithmClass::PostQuantum(
-                PqcKind::Lms | PqcKind::Xmss | PqcKind::Hss | PqcKind::XmssMt,
-            ) => Some("SP 800-208"),
+            AlgorithmClass::PostQuantum(kind) => kind.nist_standard(),
             _ => None,
         };
         if let Some(approval) = approval

@@ -1707,8 +1707,12 @@ impl std::fmt::Display for ProtocolType {
 // the narrower `is_weak`/`is_classical_quantum_vulnerable` helpers below;
 // prefer [`classify_algorithm`] for new code.)
 
-/// NIST-standardized (or SP 800-208) post-quantum algorithm kind.
+/// Post-quantum algorithm kind: the NIST standards (FIPS 203 to 205, SP
+/// 800-208), the algorithms NIST has selected and not yet standardized, and
+/// the KEMs in use that are no NIST standard
+/// ([`PqcKind::nist_standard`] tells them apart).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum PqcKind {
     /// FIPS 203 module-lattice KEM (formerly CRYSTALS-Kyber).
     MlKem,
@@ -1727,6 +1731,65 @@ pub enum PqcKind {
     Hss,
     /// SP 800-208 multi-tree XMSS (XMSS^MT).
     XmssMt,
+    /// HQC, the code-based KEM NIST selected in March 2025 (NIST IR 8545);
+    /// its standard, FIPS 207, is in development.
+    Hqc,
+    /// Classic McEliece, a code-based KEM: a fourth-round candidate NIST
+    /// did not select, standardized by ISO/IEC in 2026 (ISO/IEC
+    /// 18033-2:2006/Amd 2, as draft-josefsson-mceliece-05 cites it).
+    ClassicMcEliece,
+    /// FrodoKEM, an unstructured-lattice KEM: a third-round alternate NIST
+    /// did not select. Its ephemeral form, eFrodoKEM, is the same family.
+    FrodoKem,
+    /// BIKE, a code-based KEM: a fourth-round candidate NIST did not
+    /// select.
+    Bike,
+    /// NTRU (NTRU-HPS, NTRU-HRSS), a lattice KEM: a third-round finalist
+    /// NIST did not select.
+    Ntru,
+    /// NTRU Prime — Streamlined NTRU Prime (sntrup761, the post-quantum
+    /// half of the OpenSSH key exchange sntrup761x25519-sha512) and NTRU
+    /// LPRime: a third-round alternate NIST did not select.
+    NtruPrime,
+}
+
+impl PqcKind {
+    /// Whether the algorithm is a key-encapsulation mechanism; the others
+    /// are signature schemes.
+    #[must_use]
+    pub const fn is_kem(self) -> bool {
+        matches!(
+            self,
+            Self::MlKem
+                | Self::Hqc
+                | Self::ClassicMcEliece
+                | Self::FrodoKem
+                | Self::Bike
+                | Self::Ntru
+                | Self::NtruPrime
+        )
+    }
+
+    /// The NIST publication that standardizes the algorithm, or `None` for
+    /// one NIST has not standardized: FN-DSA and HQC, which it has selected
+    /// (FIPS 206 and FIPS 207 are in development), and the KEMs it did not
+    /// select.
+    #[must_use]
+    pub const fn nist_standard(self) -> Option<&'static str> {
+        match self {
+            Self::MlKem => Some("FIPS 203"),
+            Self::MlDsa => Some("FIPS 204"),
+            Self::SlhDsa => Some("FIPS 205"),
+            Self::Lms | Self::Xmss | Self::Hss | Self::XmssMt => Some("SP 800-208"),
+            Self::FnDsa
+            | Self::Hqc
+            | Self::ClassicMcEliece
+            | Self::FrodoKem
+            | Self::Bike
+            | Self::Ntru
+            | Self::NtruPrime => None,
+        }
+    }
 }
 
 /// How an algorithm departs from the standardized form its family names.
@@ -1836,9 +1899,9 @@ pub struct HybridParts {
     /// over P-384, ECDSA P-384, RSA-3072, …. A curve is recorded under its
     /// canonical name ("P-384" for secp384r1).
     pub classical: AlgorithmClassification,
-    /// The post-quantum part: ML-KEM-768, ML-DSA-87, …. A part that is not
-    /// recognized is [`AlgorithmClass::Unknown`] and keeps the name it was
-    /// given in `family` ("SNTRUP761"), so reports can name it.
+    /// The post-quantum part: ML-KEM-768, ML-DSA-87, sntrup761, …. A part
+    /// that is not recognized is [`AlgorithmClass::Unknown`] and keeps the
+    /// name it was given in `family`, so reports can name it.
     pub post_quantum: AlgorithmClassification,
 }
 
@@ -1953,6 +2016,11 @@ impl AlgorithmClassification {
             // "SHA-2" + 384 reads better as "SHA-384".
             ("SHA-2", Some(p)) => format!("SHA-{p}"),
             ("SHA-3", Some(p)) => format!("SHA3-{p}"),
+            // A parameter set of NTRU Prime is the algorithm's whole name
+            // ("sntrup761", "ntrulpr857").
+            ("NTRU-Prime", Some(p)) if p.starts_with(|c: char| c.is_ascii_alphabetic()) => {
+                p.to_string()
+            }
             (f, Some(p)) => format!("{prefix}{f}-{p}"),
             (f, None) => format!("{prefix}{f}"),
         }
@@ -2011,7 +2079,14 @@ impl AlgorithmClassification {
             PqcKind::SlhDsa => slh_dsa_parameter_status(parameter),
             PqcKind::Xmss | PqcKind::XmssMt => xmss_parameter_status(parameter),
             PqcKind::Lms | PqcKind::Hss => lms_parameter_status(parameter),
-            PqcKind::FnDsa => S::Unchecked,
+            // No NIST standard defines their parameter sets.
+            PqcKind::FnDsa
+            | PqcKind::Hqc
+            | PqcKind::ClassicMcEliece
+            | PqcKind::FrodoKem
+            | PqcKind::Bike
+            | PqcKind::Ntru
+            | PqcKind::NtruPrime => S::Unchecked,
         }
     }
 
@@ -2177,6 +2252,12 @@ fn family_class(canonical: &str) -> AlgorithmClass {
         "XMSS" => C::PostQuantum(PqcKind::Xmss),
         "HSS" => C::PostQuantum(PqcKind::Hss),
         "XMSS^MT" => C::PostQuantum(PqcKind::XmssMt),
+        "HQC" => C::PostQuantum(PqcKind::Hqc),
+        "Classic-McEliece" => C::PostQuantum(PqcKind::ClassicMcEliece),
+        "FrodoKEM" => C::PostQuantum(PqcKind::FrodoKem),
+        "BIKE" => C::PostQuantum(PqcKind::Bike),
+        "NTRU" => C::PostQuantum(PqcKind::Ntru),
+        "NTRU-Prime" => C::PostQuantum(PqcKind::NtruPrime),
         _ => C::Unknown,
     }
 }
@@ -2394,6 +2475,15 @@ fn alias_lookup(token: &str) -> Option<(&'static str, Option<&'static str>, Alia
         "XMSS" => ("XMSS", None),
         "HSS" => ("HSS", None),
         "XMSS-MT" | "XMSSMT" | "XMSS^MT" => ("XMSS^MT", None),
+        // Post-quantum KEMs that are no NIST standard; their parameter
+        // sets are read by [`other_kem_parameter_set`]. "Frodo" alone is a
+        // name, not the KEM.
+        "HQC" | "HQC-KEM" => ("HQC", None),
+        "CLASSIC-MCELIECE" | "CLASSICMCELIECE" | "MCELIECE" => ("Classic-McEliece", None),
+        "FRODOKEM" | "EFRODOKEM" => ("FrodoKEM", None),
+        "BIKE" | "BIKE-KEM" => ("BIKE", None),
+        "NTRU" | "NTRU-HPS" | "NTRU-HRSS" | "NTRUENCRYPT" => ("NTRU", None),
+        "NTRU-PRIME" | "NTRUPRIME" | "SNTRUP" | "NTRULPR" => ("NTRU-Prime", None),
         _ => return None,
     };
     Some((hit.0, hit.1, AliasNote::Plain))
@@ -2467,6 +2557,12 @@ fn classify_token_noted(token: &str) -> Option<(&'static str, Option<String>, Al
         return finish(family, param.map(str::to_string), note);
     }
 
+    // A KEM that is no NIST standard, named with its parameter set
+    // ("mceliece6960119f", "FrodoKEM-640-AES", "sntrup761").
+    if let Some((family, set)) = other_kem_parameter_set(&t) {
+        return Some((family, Some(set), AliasNote::Plain));
+    }
+
     // Brainpool named curves ("brainpoolP256r1", "brainpoolP384t1", …):
     // the whole RFC 5639 family is classical elliptic-curve crypto.
     if is_brainpool_curve(&t) {
@@ -2506,6 +2602,70 @@ fn classify_token_noted(token: &str) -> Option<(&'static str, Option<String>, Al
     }
 
     None
+}
+
+/// A post-quantum KEM that is no NIST standard, named with a parameter set
+/// the alias table cannot split off, by normalized token span: its family
+/// and the set as its specification spells it.
+///
+/// - Classic McEliece: the size, then `f`, `pc` or `pcf`
+///   ("mceliece6960119f", "Classic-McEliece-8192128pcf").
+/// - FrodoKEM and eFrodoKEM: 640, 976 or 1344, then AES or SHAKE
+///   ("FrodoKEM-640-AES", the OQS group "frodo976shake"). The cipher or XOF
+///   is part of the set, not an algorithm of its own: read apart,
+///   "FrodoKEM-640-AES" was judged as an AES of unstated key size.
+/// - BIKE: its level ("BIKE-L1", "bikel3").
+/// - NTRU: "NTRU-HPS-2048-509", "ntruhrss701".
+/// - NTRU Prime: "sntrup761", "ntrulpr857", whose set is the whole name.
+fn other_kem_parameter_set(t: &str) -> Option<(&'static str, String)> {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    // What follows the first of `prefixes` the token begins with, past one
+    // separator.
+    let after = |prefixes: &[&str]| {
+        prefixes
+            .iter()
+            .find_map(|prefix| t.strip_prefix(prefix))
+            .map(|rest| rest.strip_prefix('-').unwrap_or(rest))
+    };
+
+    if let Some(set) = after(&["CLASSIC-MCELIECE", "CLASSICMCELIECE", "MCELIECE"]) {
+        let size = set.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        let variant = &set[size.len()..];
+        return (digits(size) && matches!(variant, "" | "F" | "PC" | "PCF"))
+            .then(|| ("Classic-McEliece", set.to_ascii_lowercase()));
+    }
+    if let Some(set) = after(&["EFRODOKEM", "FRODOKEM", "EFRODO", "FRODO"]) {
+        let (size, hash) = set.split_at(set.bytes().take_while(u8::is_ascii_digit).count());
+        let hash = hash.strip_prefix('-').unwrap_or(hash);
+        if !matches!(size, "640" | "976" | "1344") {
+            return None;
+        }
+        return match hash {
+            "" => Some(("FrodoKEM", size.to_string())),
+            "AES" | "SHAKE" => Some(("FrodoKEM", format!("{size}-{hash}"))),
+            _ => None,
+        };
+    }
+    if let Some(level @ ("L1" | "L3" | "L5")) = after(&["BIKE"]) {
+        return Some(("BIKE", level.to_string()));
+    }
+    for (prefix, name) in [("SNTRUP", "sntrup"), ("NTRULPR", "ntrulpr")] {
+        if let Some(size) = after(&[prefix])
+            && digits(size)
+        {
+            return Some(("NTRU-Prime", format!("{name}{size}")));
+        }
+    }
+    let set = after(&["NTRU"])?;
+    if let Some(sizes) = set.strip_prefix("HPS") {
+        let sizes: String = sizes.chars().filter(|c| *c != '-').collect();
+        let (q, n) = sizes.split_at_checked(4)?;
+        return (matches!(q, "2048" | "4096") && digits(n))
+            .then(|| ("NTRU", format!("HPS-{q}-{n}")));
+    }
+    let n = set.strip_prefix("HRSS")?;
+    let n = n.strip_prefix('-').unwrap_or(n);
+    digits(n).then(|| ("NTRU", format!("HRSS-{n}")))
 }
 
 /// Whether a normalized token is a SEC 2 / ANSI X9.62 / X9.63 curve name:
@@ -2715,12 +2875,24 @@ fn composite_oid(oid: &str) -> Option<AlgorithmClassification> {
         .map(named_hybrid)
 }
 
+/// X-Wing by the OID its specification gives it: id-XWing,
+/// 1.3.6.1.4.1.62253.25722 (draft-connolly-cfrg-xwing-kem-11 §5.8), in the
+/// authors' private enterprise arc.
+fn x_wing_oid(oid: &str) -> Option<AlgorithmClassification> {
+    if oid.trim() == "1.3.6.1.4.1.62253.25722" {
+        registered_hybrid("X-WING")
+    } else {
+        None
+    }
+}
+
 /// A registered hybrid, by normalized token span (tokens joined with `-`):
 /// the TLS 1.3 hybrid groups (RFC 10024 §7: IANA TLS Supported Groups
 /// 4587–4589; the provisional 4585, 4586 and 4590 from their drafts), the
 /// SSH hybrid key exchange methods (RFC 10042 §2.3; RFC 9941 §3 for
-/// sntrup761x25519-sha512, also known by its "@openssh.com" name), and the
-/// composites, named with or without the "id-" or "COMPSIG-" prefix. The SSH
+/// sntrup761x25519-sha512, also known by its "@openssh.com" name), X-Wing,
+/// and the composites, named with or without the "id-" or "COMPSIG-" prefix.
+/// The SSH
 /// exchange hash in the method name is not judged: it is SHA-384 or SHA-512
 /// wherever both parts would pass. The obsolete pre-standard groups
 /// X25519Kyber768Draft00 and SecP256r1Kyber768Draft00 used round-3 Kyber,
@@ -2736,9 +2908,12 @@ fn registered_hybrid(span: &str) -> Option<AlgorithmClassification> {
         "SECP256R1MLKEM512" => (("ECDH", Some("P-256")), ml_kem("512")),
         "MLKEM512X25519" => (("X25519", None), ml_kem("512")),
         "CURVESM2MLKEM768" => (("SM2", None), ml_kem("768")),
-        // Streamlined NTRU Prime is no NIST algorithm: the post-quantum
-        // part stays unclassified under its own name.
-        "SNTRUP761X25519-SHA512" => (("X25519", None), ("SNTRUP761", None)),
+        // Streamlined NTRU Prime is post-quantum and no NIST algorithm.
+        "SNTRUP761X25519-SHA512" => (("X25519", None), ("NTRU-Prime", Some("sntrup761"))),
+        // X-Wing: "a general-purpose post-quantum/traditional hybrid key
+        // encapsulation mechanism (PQ/T KEM) built on X25519 and
+        // ML-KEM-768" (draft-connolly-cfrg-xwing-kem-11, abstract).
+        "X-WING" | "XWING" => (("X25519", None), ml_kem("768")),
         _ => {
             let name = span
                 .strip_prefix("ID-")
@@ -2757,7 +2932,7 @@ fn hybrid_roles_match(classical: &AlgorithmClassification, pq: &AlgorithmClassif
     let family = classical.family.as_deref().unwrap_or_default();
     let either = matches!(family, "EC" | "RSA" | "SM2" | "GOST-R-34.10");
     match pq.class {
-        AlgorithmClass::PostQuantum(PqcKind::MlKem) => {
+        AlgorithmClass::PostQuantum(kind) if kind.is_kem() => {
             either
                 || matches!(
                     family,
@@ -2921,11 +3096,12 @@ fn is_overgeneric_span(span: &str) -> bool {
         .trim_end_matches(|c: char| c.is_ascii_digit())
         .trim_end_matches('-');
     // A bare "ECP" (no group size) is too generic to read as the IKE group,
-    // and a bare "HC" as the eSTREAM cipher.
+    // a bare "HC" as the eSTREAM cipher, and a bare "BIKE" (no level) as
+    // the KEM.
     matches!(
         base,
         "SEED" | "EC" | "ECC" | "RABBIT" | "OPAQUE" | "PACE" | "SAE"
-    ) || matches!(span, "ECP" | "HC")
+    ) || matches!(span, "ECP" | "HC" | "BIKE")
 }
 
 fn classify_names_impl(name: &str, guarded: bool) -> Vec<AlgorithmClassification> {
@@ -3016,7 +3192,16 @@ enum NameHit {
 fn longest_hit(tokens: &[&str], guarded: bool) -> Option<(NameHit, usize)> {
     let first = *tokens.first()?;
     for span in (1..=5.min(tokens.len())).rev() {
-        if let Some(cls) = registered_hybrid(&tokens[..span].join("-")) {
+        let joined = tokens[..span].join("-");
+        if let Some(cls) = registered_hybrid(&joined) {
+            return Some((NameHit::Primitive(cls), span));
+        }
+        // A parameter set of more tokens than the spans below hold
+        // ("NTRU-HPS-2048-509").
+        if span > 3
+            && let Some((family, set)) = other_kem_parameter_set(&joined)
+        {
+            let cls = AlgorithmClassification::primitive(family, Some(set));
             return Some((NameHit::Primitive(cls), span));
         }
     }
@@ -3533,6 +3718,7 @@ fn classify_construction_oid(oid: &str) -> Option<AlgorithmClassification> {
 /// construction, else a primitive.
 fn oid_classification(oid: &str) -> Option<AlgorithmClassification> {
     composite_oid(oid)
+        .or_else(|| x_wing_oid(oid))
         .or_else(|| classify_construction_oid(oid))
         .or_else(|| {
             classify_oid(oid).map(|(family, parameter)| AlgorithmClassification {

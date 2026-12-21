@@ -8,7 +8,7 @@ use crate::clock;
 
 use crate::clock::checker;
 use sbom_tools::model::{
-    AlgorithmClass, AlgorithmClassification, NormalizedSbom, classify_algorithm,
+    AlgorithmClass, AlgorithmClassification, NormalizedSbom, PqcKind, classify_algorithm,
     classify_algorithm_names,
 };
 use sbom_tools::parse_sbom_str;
@@ -48,8 +48,8 @@ fn registered_hybrid_names_classify_with_both_parts() {
         ("mlkem768x25519-sha256", "X25519", "ML-KEM-768"),
         ("mlkem768nistp256-sha256", "ECDH-P-256", "ML-KEM-768"),
         ("mlkem1024nistp384-sha384", "ECDH-P-384", "ML-KEM-1024"),
-        ("sntrup761x25519-sha512", "X25519", "SNTRUP761"),
-        ("sntrup761x25519-sha512@openssh.com", "X25519", "SNTRUP761"),
+        ("sntrup761x25519-sha512", "X25519", "sntrup761"),
+        ("sntrup761x25519-sha512@openssh.com", "X25519", "sntrup761"),
         ("id-MLDSA87-ECDSA-P384-SHA512", "ECDSA-P-384", "ML-DSA-87"),
         ("MLDSA87-ECDSA-P384-SHA512", "ECDSA-P-384", "ML-DSA-87"),
         (
@@ -78,11 +78,12 @@ fn registered_hybrid_names_classify_with_both_parts() {
             other => panic!("{name}: expected one mention, got {other:?}"),
         }
     }
-    // Streamlined NTRU Prime is no NIST algorithm: the post-quantum part
-    // stays unclassified under its own name.
+    // Streamlined NTRU Prime is post-quantum and no NIST algorithm: the
+    // post-quantum part is known as what it is.
     let sntrup = named("sntrup761x25519-sha512");
     let pq = &sntrup.hybrid_parts().expect("parts").post_quantum;
-    assert_eq!(pq.class, AlgorithmClass::Unknown);
+    assert_eq!(pq.class, AlgorithmClass::PostQuantum(PqcKind::NtruPrime));
+    assert_eq!(PqcKind::NtruPrime.nist_standard(), None);
 }
 
 /// Every composite OID IANA allocated early under id-alg: composite ML-DSA
@@ -353,10 +354,7 @@ fn hybrid_algorithm_verdicts_under_both_profiles() {
             None,
             Fails(
                 "SBOM-CNSA2-ALG-003",
-                &[
-                    "SNTRUP761 is not a recognized post-quantum algorithm",
-                    "X25519",
-                ],
+                &["sntrup761 is not a CNSA 2.0 algorithm", "X25519"],
             ),
         ),
     ];
@@ -394,27 +392,28 @@ fn hybrid_algorithm_verdicts_under_both_profiles() {
         }
 
         let pqc = checker(ComplianceLevel::NistPqc).check(&sbom);
-        // An unverifiable hybrid is no evaluable inventory, so a CBOM of it
-        // alone also fails the inventory gate; nothing else is an error, and
-        // the classical part never fails on its own.
-        let pq_unrecognized = *name == "sntrup761x25519-sha512";
+        // Nothing is an error: the classical part never fails on its own,
+        // and a hybrid whose post-quantum part NIST did not standardize is
+        // judged, so it is evaluable inventory.
+        let pq_not_nist = *name == "sntrup761x25519-sha512";
         let errors: Vec<&str> = pqc
             .violations
             .iter()
             .filter(|v| v.severity == ViolationSeverity::Error)
             .map(|v| v.rule_id)
             .collect();
-        let inventory_gate: &[&str] = if pq_unrecognized {
-            &["SBOM-PQC-000"]
-        } else {
-            &[]
-        };
-        assert_eq!(errors, inventory_gate, "{name}: {:#?}", findings(&pqc));
-        // An unverifiable hybrid warns; an approved one is a passed check.
-        if pq_unrecognized {
+        assert!(errors.is_empty(), "{name}: {:#?}", findings(&pqc));
+        // Such a hybrid warns and passes no approval; an approved one is a
+        // passed check.
+        if pq_not_nist {
             assert!(
-                rules(&pqc).contains(&("SBOM-PQC-ALG-UNKNOWN", ViolationSeverity::Warning)),
-                "{name}: expected SBOM-PQC-ALG-UNKNOWN in {:#?}",
+                rules(&pqc).contains(&("SBOM-PQC-ALG-DRAFT", ViolationSeverity::Warning)),
+                "{name}: expected SBOM-PQC-ALG-DRAFT in {:#?}",
+                findings(&pqc)
+            );
+            assert!(
+                !passes(&pqc).contains(&"SBOM-PQC-010"),
+                "{name}: no approval expected in {:#?}",
                 findings(&pqc)
             );
         } else {

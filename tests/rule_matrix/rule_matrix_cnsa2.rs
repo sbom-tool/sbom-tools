@@ -239,6 +239,33 @@ fn cnsa2_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
                         .quantum_level(5),
                 );
             }),
+        )
+        // A post-quantum KEM is not thereby a CNSA 2.0 one.
+        .with_firing(
+            "Classic McEliece, a post-quantum KEM outside the suite",
+            Sev::Error,
+            broken(|s| {
+                replace(
+                    s,
+                    "algo-mlkem1024",
+                    CryptoAssetFixture::algorithm("algo-mlkem1024", "Classic McEliece")
+                        .primitive("kem")
+                        .parameter_set("6960119")
+                        .quantum_level(5),
+                );
+            }),
+        )
+        .with_firing(
+            "HQC-256 by name only",
+            Sev::Error,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::unidentified_algorithm("algo-hqc")
+                        .named("HQC-256")
+                        .primitive("kem")
+                        .quantum_level(5),
+                );
+            }),
         ),
         // Signatures: pure ML-DSA-87, or single-tree LMS or XMSS with an
         // SP 800-208 parameter set.

@@ -556,18 +556,18 @@ source: tests/compliance_snapshots.rs
               "id": "SBOM-PQC-ALG-DRAFT",
               "name": "PqcNotStandardized",
               "shortDescription": {
-                "text": "NIST PQC: post-quantum algorithm that is not a NIST standard as named (FN-DSA; round-3 Kyber, Dilithium, SPHINCS+)"
+                "text": "NIST PQC: post-quantum algorithm that is not a NIST standard as named (FN-DSA, HQC; Classic McEliece, FrodoKEM, BIKE, NTRU, NTRU Prime; round-3 Kyber, Dilithium, SPHINCS+)"
               },
               "fullDescription": {
-                "text": "NIST PQC: post-quantum algorithm that is not a NIST standard as named (FN-DSA; round-3 Kyber, Dilithium, SPHINCS+). References: NIST PQC: FIPS 203/204/205; NIST PQC: IR 8547."
+                "text": "NIST PQC: post-quantum algorithm that is not a NIST standard as named (FN-DSA, HQC; Classic McEliece, FrodoKEM, BIKE, NTRU, NTRU Prime; round-3 Kyber, Dilithium, SPHINCS+). References: NIST PQC: FIPS 203/204/205; NIST PQC: IR 8547."
               },
               "defaultConfiguration": {
                 "level": "warning"
               },
               "helpUri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
               "help": {
-                "text": "Move to the standardized algorithm: ML-KEM (FIPS 203) for CRYSTALS-Kyber, ML-DSA (FIPS 204) for CRYSTALS-Dilithium, SLH-DSA (FIPS 205) for SPHINCS+. The standards changed the round-3 submissions, so the two do not interoperate; if the implementation already is the standard, name it so. FN-DSA (Falcon) is selected by NIST, but FIPS 206 is not final: plan for the final standard and do not rely on a draft implementation.\n\nReferences:\n- NIST PQC: FIPS 203/204/205 (https://csrc.nist.gov/projects/post-quantum-cryptography)\n- NIST PQC: IR 8547 (https://csrc.nist.gov/projects/post-quantum-cryptography)",
-                "markdown": "Move to the standardized algorithm: ML-KEM (FIPS 203) for CRYSTALS-Kyber, ML-DSA (FIPS 204) for CRYSTALS-Dilithium, SLH-DSA (FIPS 205) for SPHINCS+. The standards changed the round-3 submissions, so the two do not interoperate; if the implementation already is the standard, name it so. FN-DSA (Falcon) is selected by NIST, but FIPS 206 is not final: plan for the final standard and do not rely on a draft implementation.\n\n**References**\n\n- [NIST PQC: FIPS 203/204/205](<https://csrc.nist.gov/projects/post-quantum-cryptography>)\n- [NIST PQC: IR 8547](<https://csrc.nist.gov/projects/post-quantum-cryptography>)"
+                "text": "Move to the standardized algorithm: ML-KEM (FIPS 203) for CRYSTALS-Kyber, ML-DSA (FIPS 204) for CRYSTALS-Dilithium, SLH-DSA (FIPS 205) for SPHINCS+. The standards changed the round-3 submissions, so the two do not interoperate; if the implementation already is the standard, name it so. FN-DSA (Falcon) and HQC are selected by NIST, but FIPS 206 and FIPS 207 are not final: plan for the final standard and do not rely on a draft implementation. Classic McEliece, FrodoKEM, BIKE, NTRU and NTRU Prime are post-quantum and no NIST standard: where NIST approval is required, use ML-KEM, alone or as the post-quantum part of a hybrid.\n\nReferences:\n- NIST PQC: FIPS 203/204/205 (https://csrc.nist.gov/projects/post-quantum-cryptography)\n- NIST PQC: IR 8547 (https://csrc.nist.gov/projects/post-quantum-cryptography)",
+                "markdown": "Move to the standardized algorithm: ML-KEM (FIPS 203) for CRYSTALS-Kyber, ML-DSA (FIPS 204) for CRYSTALS-Dilithium, SLH-DSA (FIPS 205) for SPHINCS+. The standards changed the round-3 submissions, so the two do not interoperate; if the implementation already is the standard, name it so. FN-DSA (Falcon) and HQC are selected by NIST, but FIPS 206 and FIPS 207 are not final: plan for the final standard and do not rely on a draft implementation. Classic McEliece, FrodoKEM, BIKE, NTRU and NTRU Prime are post-quantum and no NIST standard: where NIST approval is required, use ML-KEM, alone or as the post-quantum part of a hybrid.\n\n**References**\n\n- [NIST PQC: FIPS 203/204/205](<https://csrc.nist.gov/projects/post-quantum-cryptography>)\n- [NIST PQC: IR 8547](<https://csrc.nist.gov/projects/post-quantum-cryptography>)"
               }
             },
             {

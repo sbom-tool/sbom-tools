@@ -454,6 +454,57 @@ fn pqc_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
                         .quantum_level(1),
                 );
             }),
+        )
+        // Post-quantum KEMs NIST has not standardized: HQC, which it has
+        // selected, and one it did not select.
+        .with_firing(
+            "HQC-128, selected and not yet a standard",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-hqc", "HQC")
+                        .primitive("kem")
+                        .parameter_set("128")
+                        .quantum_level(1),
+                );
+            }),
+        )
+        .with_firing(
+            "FrodoKEM-640-AES by name only",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::unidentified_algorithm("algo-frodo")
+                        .named("FrodoKEM-640-AES")
+                        .primitive("kem")
+                        .quantum_level(1),
+                );
+            }),
+        )
+        // A hybrid is no better than its post-quantum part.
+        .with_firing(
+            "the OpenSSH hybrid of X25519 and sntrup761",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::unidentified_algorithm("algo-sntrup")
+                        .named("sntrup761x25519-sha512")
+                        .primitive("kem")
+                        .quantum_level(2),
+                );
+            }),
+        )
+        // X-Wing is X25519 with ML-KEM-768, which is a NIST standard.
+        .with_silent(
+            "X-Wing, a hybrid whose post-quantum part is ML-KEM-768",
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::unidentified_algorithm("algo-xwing")
+                        .named("X-Wing")
+                        .primitive("kem")
+                        .quantum_level(3),
+                );
+            }),
         ),
         // Fields that name different algorithms; the asset is judged by the
         // most severe of them.
