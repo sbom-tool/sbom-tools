@@ -656,7 +656,7 @@ one finding per item on a subject sets `finding_detail` to the item:
 | Rule | One finding per | `finding_detail` |
 |---|---|---|
 | `SBOM-CRA-VULN-METADATA`, `SBOM-CRA-VULN-METADATA-REMEDIATION` | vulnerability of a component | the vulnerability id |
-| `SBOM-CNSA2-PROTO-002`, `SBOM-PQC-PROTO-002` | cipher suite of a protocol, the TLS groups and the signature schemes it offers, plus the protocol's IKEv2 transforms and its crypto references | the suite's name, else its IANA identifiers, else its algorithm refs; that detail plus `/tls-groups` or `/tls-signature-schemes`; `ikev2-transforms`; `crypto-refs` |
+| `SBOM-CNSA2-PROTO-002`, `SBOM-PQC-PROTO-002` | cipher suite of a protocol, the TLS groups and the signature schemes it offers, plus the protocol's IKEv2 transforms, its crypto references and the suite its specification fixes | the suite's name, else its IANA identifiers, else its algorithm refs; that detail plus `/tls-groups` or `/tls-signature-schemes`; `ikev2-transforms`; `crypto-refs`; `fixed-suite` |
 | `SBOM-CNSA2-CERT-001`, `SBOM-CNSA2-CERT-UNKNOWN`, `SBOM-PQC-CERT-001`, `SBOM-PQC-CERT-UNKNOWN` | signature-algorithm candidate of a certificate | the candidate's bom-ref; none on the finding for a certificate that names no signature algorithm |
 | `SBOM-CNSA2-CERT-002`, `SBOM-PQC-CERT-002` | certificate, for the key it certifies | the `subjectPublicKeyRef` |
 | `SBOM-CNSA2-KEY-001`, `SBOM-PQC-KEY-002`, `SBOM-CNSA2-KEY-UNKNOWN`, `SBOM-PQC-KEY-UNKNOWN` | key, for the algorithm it names | the `algorithmRef`; none on the finding about the key's size |
@@ -794,6 +794,19 @@ key-establishment algorithm gets `SBOM-CNSA2-PROTO-UNKNOWN` or
 `SBOM-PQC-PROTO-UNKNOWN` as a warning, with the `finding_detail`
 `tls13-key-exchange`. TLS 1.2 is not reported: its suites name the key
 exchange.
+
+**A protocol with a fixed suite.** WireGuard has no cipher agility: every
+tunnel runs `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`, which is X25519,
+ChaCha20-Poly1305 and BLAKE2s. A protocol asset of type `wireguard` that
+names no algorithm is judged by that suite under `SBOM-CNSA2-PROTO-002` and
+`SBOM-PQC-PROTO-002`, with the `finding_detail` `fixed-suite`: `pqc` reports
+its X25519 key exchange as quantum-vulnerable, and `cnsa2` all three as
+outside the suite. The pre-shared key WireGuard can mix into the handshake
+is optional and a CBOM does not show it; the finding is about the key
+exchange, which is X25519 with or without it. A WireGuard asset that
+references its algorithms is judged by those references. Every other
+protocol negotiates its algorithms, so one that names none still cannot be
+verified (`-PROTO-UNKNOWN`).
 
 ## Post-quantum algorithms outside the NIST standards
 

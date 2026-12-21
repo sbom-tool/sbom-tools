@@ -22,3 +22,4 @@ mod crypto_other_kems_tests;
 mod crypto_tls_groups_tests;
 mod crypto_vocabulary_tests;
 mod pqc_calendar_tests;
+mod protocol_fixed_suite_tests;

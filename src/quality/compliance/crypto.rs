@@ -1794,6 +1794,51 @@ fn tls13_names_key_exchange(proto: &ProtocolProperties, ev: &SbomEvidence<'_>) -
 /// beside one per cipher suite).
 const IKEV2_TRANSFORMS_DETAIL: &str = "ikev2-transforms";
 const CRYPTO_REFS_DETAIL: &str = "crypto-refs";
+/// Finding detail of the PROTO-002 finding on the algorithms a protocol's
+/// specification fixes ([`fixed_suite`]).
+const FIXED_SUITE_DETAIL: &str = "fixed-suite";
+
+/// The suite a protocol's specification fixes ([`fixed_suite`]).
+struct FixedSuite {
+    /// The protocol, as findings name it.
+    protocol: &'static str,
+    /// The name of the suite.
+    name: &'static str,
+    /// Its algorithms, each with what the protocol uses it for.
+    algorithms: Vec<(AlgorithmClassification, Declared)>,
+}
+
+/// The algorithms of a protocol whose specification fixes them. `None` for
+/// a protocol that negotiates its algorithms, which is every other one.
+///
+/// WireGuard has no cipher agility. Every tunnel runs the Noise handshake
+/// `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`: Curve25519 for the key
+/// exchange, ChaCha20-Poly1305 for authenticated encryption and BLAKE2s for
+/// hashing (Donenfeld, "WireGuard: Next Generation Kernel Network Tunnel",
+/// §5.4; wireguard.com/protocol). The pre-shared key the handshake can mix
+/// in is optional and symmetric: it changes none of the three.
+fn fixed_suite(proto: &ProtocolProperties) -> Option<FixedSuite> {
+    let algorithms: &[(&str, CryptoPrimitive)] = match proto.protocol_type {
+        ProtocolType::Wireguard => &[
+            ("X25519", CryptoPrimitive::KeyAgree),
+            ("ChaCha20-Poly1305", CryptoPrimitive::Ae),
+            ("BLAKE2s", CryptoPrimitive::Hash),
+        ],
+        _ => return None,
+    };
+    let algorithms = algorithms
+        .iter()
+        .filter_map(|(name, primitive)| {
+            let cls = worst_classification(classify_algorithm_names(name))?;
+            Some((cls, Declared::used_for(primitive.clone())))
+        })
+        .collect();
+    Some(FixedSuite {
+        protocol: "WireGuard",
+        name: "Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s",
+        algorithms,
+    })
+}
 /// Finding detail of the PROTO-UNKNOWN finding on a TLS 1.3 protocol that
 /// names no key exchange.
 const TLS13_KEY_EXCHANGE_DETAIL: &str = "tls13-key-exchange";
@@ -2657,6 +2702,24 @@ impl ComplianceChecker {
             CRYPTO_REFS_DETAIL.to_string(),
             offenders,
         );
+        // PROTO-002: a protocol with no cipher agility that names no
+        // algorithm is judged by the suite its specification fixes.
+        if judged.get() == 0
+            && let Some(suite) = fixed_suite(proto)
+        {
+            let mut offenders = Vec::new();
+            for (cls, declared) in &suite.algorithms {
+                record(cls, None, declared, &mut offenders);
+            }
+            push_proto_violation(
+                format!(
+                    "is {}, whose fixed suite ({}) uses",
+                    suite.protocol, suite.name
+                ),
+                FIXED_SUITE_DETAIL.to_string(),
+                offenders,
+            );
+        }
         unverifiable.extend(unidentified_hybrids.take());
 
         // Fail closed when the protocol's algorithms cannot be verified:
@@ -3870,6 +3933,24 @@ impl ComplianceChecker {
             CRYPTO_REFS_DETAIL.to_string(),
             offenders,
         );
+        // A protocol with no cipher agility that names no algorithm is
+        // judged by the suite its specification fixes.
+        if judged.get() == 0
+            && let Some(suite) = fixed_suite(proto)
+        {
+            let mut offenders = Vec::new();
+            for (cls, declared) in &suite.algorithms {
+                record(cls, declared, &mut offenders);
+            }
+            push_proto_violation(
+                format!(
+                    "is {}, whose fixed suite ({}) uses",
+                    suite.protocol, suite.name
+                ),
+                FIXED_SUITE_DETAIL.to_string(),
+                offenders,
+            );
+        }
         unverifiable.extend(unidentified_hybrids.take());
 
         // A protocol whose evidence is all opaque, or that documents nothing

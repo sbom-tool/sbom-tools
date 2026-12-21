@@ -1106,6 +1106,16 @@ fn pqc_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
                 );
             }),
         )
+        // A protocol with no cipher agility names its algorithms by its
+        // type: WireGuard always runs X25519, ChaCha20-Poly1305 and BLAKE2s.
+        .with_firing(
+            "a WireGuard protocol that lists no algorithm",
+            Sev::Error,
+            broken(|s| {
+                s.crypto_assets
+                    .push(CryptoAssetFixture::protocol("wg0", "wireguard", None));
+            }),
+        )
         // Each TLS group and signature scheme a suite offers is an
         // alternative a peer may negotiate (CycloneDX 1.7): a classical one
         // fails beside post-quantum ones.
