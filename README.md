@@ -443,7 +443,7 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--fail-on-vex-gap` | Exit with code 4 if introduced vulnerabilities lack VEX statements |
 | `--fail-on-kev` | Exit with code 6 if an introduced vulnerability is in CISA's KEV catalog (implies `--kev` enrichment) |
 | `--fail-on-ml-regression` | Exit with code 7 if a supported numeric ML metric regresses |
-| `--graph-diff` | Enable dependency graph structure diffing |
+| `--graph-diff` | Enable dependency graph structure diffing. The changes are in the Graph tab, in Markdown, and in the machine formats: `reports.graph_changes` with the counts under `summary.graph_changes` in `-o json`, one `graph_change` record each in `-o ndjson` |
 | `--ecosystem-rules <path>` | Change the per-ecosystem name normalization rules (see [Ecosystem rules](#ecosystem-rules)) |
 | `--no-ecosystem-rules` | Compare names as written, without per-ecosystem normalization |
 | `--matching-rules <path>` | Declare equivalent and excluded components (see [Ecosystem rules](#ecosystem-rules)) |
@@ -455,7 +455,7 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--exclude-vex-resolved` | Exclude vulnerabilities with VEX status `not_affected` or `fixed` |
 | `--warn-lookalikes` | Warn on stderr about added packages whose name is one edit away from a package the old SBOM had (`crossenv` beside `cross-env`). A prompt to check a name: it does not change the report or the exit code |
 | `--explain-matches` | Show why each component pair was matched |
-| `--severity <level>` | Filter by minimum severity (`critical`, `high`, `medium`, `low`) |
+| `--severity <level>` | Keep the vulnerabilities at or above a severity (`critical`, `high`, `medium`, `low`), and those with no rating: an unknown severity is not known to be below the threshold, so `--fail-on-vuln` does not pass on it |
 | `--as-of <datetime>`, `--cra-product-class <class>`, `--pqc-mode`, `--pqc-profile`, `--cnsa-category` | Inputs of the compliance checks on both SBOMs (the TUI's compliance tab, the reports' CRA section): the evaluation clock (RFC 3339 or a date; default: the wall clock), the CRA product class and the PQC deadline mode. Each SBOM adds the CRA sidecar found next to it. Taken as `validate` takes them; see [Inputs of a run](docs/compliance-output.md#inputs-of-a-run) |
 | `--sarif-base <dir>`, `--sarif-category <name>`, `--sarif-max-results <n>` | Where `-o sarif` results point, the code-scanning category they report under, and the most results a run keeps (25,000 by default); see [SARIF and code scanning](#sarif-and-code-scanning) |
 
@@ -504,7 +504,7 @@ Launches an interactive TUI with component tree, vulnerability details, license 
 
 | Flag | Description |
 |------|-------------|
-| `--severity <level>` | Filter by minimum vulnerability severity (`critical`, `high`, `medium`, `low`) |
+| `--severity <level>` | Filter by minimum vulnerability severity (`critical`, `high`, `medium`, `low`); a vulnerability with no rating counts as meeting it |
 | `--vulnerable-only` | Only show components with known vulnerabilities |
 | `--ecosystem <name>` | Filter components by ecosystem (e.g., `npm`, `cargo`, `pypi`) |
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |
@@ -1194,7 +1194,7 @@ jobs:
 | Code | Meaning |
 |------|---------|
 | `0` | Success (no changes detected, or run without `--fail-on-change`) |
-| `1` | Changes detected (`--fail-on-change`) / compliance errors, a `--fail-on` finding, or a not-applicable standard under `--require-applicable` (`validate`) / quality score below `--min-score` or non-compliant with `--fail-on-noncompliant` (`quality`) / no query matches |
+| `1` | Changes detected (`--fail-on-change`, `watch --exit-on-change`) / compliance errors, a `--fail-on` finding, or a not-applicable standard under `--require-applicable` (`validate`) / quality score below `--min-score` or non-compliant with `--fail-on-noncompliant` (`quality`) / no query matches |
 | `2` | New vulnerabilities introduced (`--fail-on-vuln`) / compliance warnings (`validate --fail-on-warning`) |
 | `3` | Usage error (unknown flag or value, missing argument) or operational error (I/O, parse, config, invalid flag values) |
 | `4` | VEX coverage gaps found (`--fail-on-vex-gap`) |
@@ -1208,7 +1208,8 @@ a missing argument) and every operational error — I/O, parse failures, an
 unsupported `-o` format for the command, an invalid `--as-of`/
 `--cra-product-class` value, `--pqc-profile` or `--cnsa-category` without
 `--pqc-mode deadline`, an unknown `--rule` or `--fail-on` rule id, a broken
-explicit `--cra-sidecar`, or an invalid config file — exits `3`, in every
+explicit `--cra-sidecar`, an invalid config file, or a file that changed under
+`watch --exit-on-change` and cannot be read as an SBOM — exits `3`, in every
 command. `--help` and `--version` exit `0`. The compliance gates read the
 severities `--rule` sets.
 CI pipelines should therefore only interpret a nonzero exit as a gate verdict
@@ -1258,6 +1259,25 @@ A PURL without a version, as above, names the package in every version; with a v
 | `strict` | Default. Pairs names that differ only in spelling details (separators, case, one character of a long name) and keeps similar names of different packages apart |
 | `balanced` | Pairs looser renames, and with them some different packages with similar names, such as `request` and `requests` |
 | `permissive` | Aggressive fuzzy matching for noisy SBOMs; expect false pairings |
+
+### Remediation deadlines (SLA)
+
+Every report that lists vulnerabilities dates a remediation deadline for each one (`sla_status` and `sla_category` in `diff -o json`, the SLA column of the Markdown, HTML and CSV reports and of the TUI, the `[SLA: …]` note in SARIF, and the SLA column of `view -o html`):
+
+1. A vulnerability in CISA's Known Exploited Vulnerabilities catalog is due on the date the catalog sets.
+2. Any other is due a number of days after it was published, by severity: critical 1, high 7, medium 30, low 90.
+3. A vulnerability with another severity (`info`, `none`, unknown) or without a publication date has no deadline; the report shows its age.
+
+Three days or fewer left is "due soon". The days are a config key, and every report follows it; a severity the block leaves out keeps its default:
+
+```yaml
+output:
+  sla_days:
+    critical: 15
+    high: 30
+    medium: 90
+    low: 180
+```
 
 ## Project Structure
 

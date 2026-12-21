@@ -440,7 +440,9 @@ struct ComparisonArgs {
     #[arg(long)]
     fail_on_change: bool,
 
-    /// Filter by minimum severity (critical, high, medium, low)
+    /// Keep the vulnerabilities at or above a severity (critical, high,
+    /// medium, low), and those with no rating: --fail-on-vuln does not pass
+    /// on a vulnerability nobody rated
     #[arg(long)]
     severity: Option<String>,
 
@@ -825,8 +827,9 @@ struct ViewArgs {
     validate_ntia: bool,
 
     /// Filter by minimum vulnerability severity (critical, high, medium,
-    /// low). Like --vulnerable-only and --ecosystem, it filters the component
-    /// list only: compliance, the quality score and --validate-ntia judge the
+    /// low); a vulnerability with no rating counts as meeting it. Like
+    /// --vulnerable-only and --ecosystem, it filters the component list
+    /// only: compliance, the quality score and --validate-ntia judge the
     /// whole SBOM, as validate does
     #[arg(long)]
     severity: Option<String>,
@@ -1419,7 +1422,9 @@ struct WatchArgs {
     #[arg(long, default_value = "2s")]
     debounce: String,
 
-    /// Exit after the first change is detected (CI mode)
+    /// Exit with code 1 after the first change is detected (CI mode). A
+    /// changed file that cannot be read as an SBOM is an error (exit 3),
+    /// not the change
     #[arg(long)]
     exit_on_change: bool,
 

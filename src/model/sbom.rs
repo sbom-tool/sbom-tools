@@ -1162,35 +1162,46 @@ impl Component {
         }
     }
 
+    /// A nested record as the content hash covers it: all of it.
+    ///
+    /// The record is serialized, so the hash has no list of fields to keep
+    /// in step with the record: a field added to it later is covered. The
+    /// hash used to take a chosen few fields of each record, and a change to
+    /// any other (the use cases of a model, the mode of an algorithm, the
+    /// issuer of a certificate) left the component "unchanged".
+    fn extend_with_record<T: serde::Serialize + std::fmt::Debug>(
+        hasher_input: &mut Vec<u8>,
+        record: &T,
+    ) {
+        hasher_input.push(1);
+        let start = hasher_input.len();
+        if serde_json::to_writer(&mut *hasher_input, record).is_err() {
+            // No record of the model fails to serialize; if one ever does,
+            // its `Debug` form names every field too.
+            hasher_input.truncate(start);
+            hasher_input.extend(format!("{record:?}").into_bytes());
+        }
+    }
+
     pub(super) fn extend_with_ml_model(
         hasher_input: &mut Vec<u8>,
         ml_model: Option<&crate::model::MlModelInfo>,
     ) {
-        if let Some(ml_model) = ml_model {
-            Self::extend_with_optional_str(hasher_input, &ml_model.approach);
-            Self::extend_with_optional_str(hasher_input, &ml_model.architecture_family);
-            Self::extend_with_optional_str(hasher_input, &ml_model.architecture_name);
-            Self::extend_with_optional_str(hasher_input, &ml_model.task);
-            Self::extend_with_optional_str(hasher_input, &ml_model.quantization);
-            Self::extend_with_optional_str(hasher_input, &ml_model.limitations);
-            Self::extend_with_optional_str(hasher_input, &ml_model.model_card_url);
-            Self::extend_with_optional_f64(hasher_input, ml_model.energy_kwh_training);
-
-            // Count-prefix each list: entries of both lists are three
-            // optional strings, so without framing a training dataset and a
-            // performance metric with the same payload are byte-identical
-            // and the two lists collide.
-            hasher_input.extend((ml_model.training_datasets.len() as u64).to_le_bytes());
-            for dataset in &ml_model.training_datasets {
-                Self::extend_with_optional_str(hasher_input, &dataset.reference);
-                Self::extend_with_optional_str(hasher_input, &dataset.name);
-                Self::extend_with_optional_str(hasher_input, &dataset.purl);
+        let Some(ml_model) = ml_model else {
+            return;
+        };
+        // The one float of the record is hashed by its bits, with 0.0 and
+        // -0.0 as one value and every NaN as one: as text they are not.
+        match ml_model.energy_kwh_training {
+            Some(energy) => {
+                let mut rest = ml_model.clone();
+                rest.energy_kwh_training = None;
+                Self::extend_with_record(hasher_input, &rest);
+                Self::extend_with_optional_f64(hasher_input, Some(energy));
             }
-            hasher_input.extend((ml_model.performance_metrics.len() as u64).to_le_bytes());
-            for metric in &ml_model.performance_metrics {
-                Self::extend_with_optional_str(hasher_input, &metric.metric_type);
-                Self::extend_with_optional_str(hasher_input, &metric.value);
-                Self::extend_with_optional_str(hasher_input, &metric.slice);
+            None => {
+                Self::extend_with_record(hasher_input, ml_model);
+                Self::extend_with_optional_f64(hasher_input, None);
             }
         }
     }
@@ -1200,11 +1211,10 @@ impl Component {
         dataset: &Option<crate::model::DatasetInfo>,
     ) {
         if let Some(dataset) = dataset {
-            Self::extend_with_optional_str(hasher_input, &dataset.dataset_type);
-            Self::extend_with_string_list(hasher_input, &dataset.sensitivity_classifications);
-            Self::extend_with_string_list(hasher_input, &dataset.governance_owners);
+            Self::extend_with_record(hasher_input, dataset);
         }
     }
+
     /// The vulnerabilities, as the content hash covers them.
     pub(super) fn extend_with_vulnerabilities(
         hasher_input: &mut Vec<u8>,
@@ -1261,63 +1271,14 @@ impl Component {
         }
     }
 
-    /// The cryptographic properties, as the content hash covers them: the
-    /// fields that affect security semantics.
+    /// The cryptographic properties, as the content hash covers them: every
+    /// field of the record and of the records in it.
     pub(super) fn extend_with_crypto(
         hasher_input: &mut Vec<u8>,
         crypto_properties: Option<&CryptoProperties>,
     ) {
-        if let Some(cp) = crypto_properties {
-            let mut crypto_buf = Vec::new();
-            Self::extend_with_optional_str(&mut crypto_buf, &Some(cp.asset_type.to_string()));
-            Self::extend_with_optional_str(&mut crypto_buf, &cp.oid);
-            let (family, level, classical) =
-                cp.algorithm_properties
-                    .as_ref()
-                    .map_or((None, None, None), |a| {
-                        (
-                            a.algorithm_family.clone(),
-                            a.nist_quantum_security_level,
-                            a.classical_security_level,
-                        )
-                    });
-            Self::extend_with_optional_str(&mut crypto_buf, &family);
-            match level {
-                Some(level) => {
-                    crypto_buf.push(1);
-                    crypto_buf.push(level);
-                }
-                None => crypto_buf.push(0),
-            }
-            // classical_security_level drives the crypto-downgrade detector;
-            // protocol version drives TLS-version change reporting — both
-            // must be hash-visible or those diffs are gated away.
-            match classical {
-                Some(bits) => {
-                    crypto_buf.push(1);
-                    crypto_buf.extend(bits.to_le_bytes());
-                }
-                None => crypto_buf.push(0),
-            }
-            Self::extend_with_optional_str(
-                &mut crypto_buf,
-                &cp.protocol_properties
-                    .as_ref()
-                    .and_then(|p| p.version.clone()),
-            );
-            Self::extend_with_optional_str(
-                &mut crypto_buf,
-                &cp.related_crypto_material_properties
-                    .as_ref()
-                    .and_then(|m| m.state.as_ref().map(std::string::ToString::to_string)),
-            );
-            Self::extend_with_optional_str(
-                &mut crypto_buf,
-                &cp.certificate_properties
-                    .as_ref()
-                    .and_then(|c| c.not_valid_after.as_ref().map(|e| e.to_rfc3339())),
-            );
-            hasher_input.extend(crypto_buf);
+        if let Some(crypto_properties) = crypto_properties {
+            Self::extend_with_record(hasher_input, crypto_properties);
         }
     }
 

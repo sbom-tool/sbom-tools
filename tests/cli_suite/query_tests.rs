@@ -25,6 +25,7 @@ fn base_config(paths: Vec<PathBuf>) -> QueryConfig {
             sarif_category: None,
             sarif_max_results: None,
             cra_violations: false,
+            sla_days: sbom_tools::diff::SlaPolicy::default(),
         },
         enrichment: EnrichmentConfig::default(),
         limit: None,

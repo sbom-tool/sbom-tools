@@ -447,9 +447,19 @@ impl FuzzyMatcher {
         // tokens).
         let combined = char_score.max(token_score);
 
-        // Version-aware boost (semantic version similarity)
-        let version_boost =
-            Self::compute_version_similarity(a.version.as_ref(), b.version.as_ref());
+        // Version-aware boost (semantic version similarity), for a pair
+        // whose names alone reach the threshold. Agreeing versions choose
+        // between names that already match (two versions of a renamed
+        // package); they are no evidence that two different names are one
+        // package. A look-alike copies the version of the package it
+        // imitates, so a boost that could carry a pair over the threshold
+        // paired `request` with `requests` and `cross-env` with `crossenv`
+        // at one version, and the look-alike was not reported as added.
+        let version_boost = if combined >= self.config.threshold {
+            Self::compute_version_similarity(a.version.as_ref(), b.version.as_ref())
+        } else {
+            0.0
+        };
 
         let uncapped = (combined + version_boost).min(1.0);
         let capped = !identical_names && uncapped > NON_IDENTICAL_NAME_CAP;
@@ -1317,6 +1327,39 @@ mod tests {
             score > 0.5,
             "Reordered names should still match, got {score}"
         );
+    }
+
+    /// Agreeing versions choose between names that already match. They do
+    /// not carry a pair over the threshold: a look-alike copies the version
+    /// of the package it imitates.
+    #[test]
+    fn a_shared_version_does_not_lift_a_pair_over_the_threshold() {
+        let config = FuzzyMatchConfig::strict();
+        let threshold = config.threshold;
+        let matcher = FuzzyMatcher::new(config);
+        for (name_a, name_b) in [("request", "requests"), ("cross-env", "crossenv")] {
+            let mut a = Component::new(name_a.to_string(), format!("{name_a}-id"));
+            a.version = Some("2.88.2".to_string());
+            let mut b = Component::new(name_b.to_string(), format!("{name_b}-id"));
+            b.version = Some("2.88.2".to_string());
+
+            let breakdown = matcher.fuzzy_breakdown(&a, &b, false);
+            assert_eq!(breakdown.version_boost, 0.0, "{name_a} vs {name_b}");
+            assert!(
+                breakdown.total < threshold,
+                "{name_a} vs {name_b} scored {} at one version",
+                breakdown.total
+            );
+        }
+
+        // Names that reach the threshold by themselves still get it.
+        let mut a = Component::new("python-dateutils".to_string(), "a".to_string());
+        a.version = Some("2.8.2".to_string());
+        let mut b = Component::new("python-dateutil".to_string(), "b".to_string());
+        b.version = Some("2.8.2".to_string());
+        let breakdown = matcher.fuzzy_breakdown(&a, &b, false);
+        assert!(breakdown.char_score.max(breakdown.token_score) >= threshold);
+        assert!(breakdown.version_boost > 0.0);
     }
 
     #[test]

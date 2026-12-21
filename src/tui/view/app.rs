@@ -161,6 +161,10 @@ pub struct ViewApp {
     /// Optional export filename template (from `--export-template` CLI arg).
     pub(crate) export_template: Option<String>,
 
+    /// The days a remediation deadline allows by severity (the
+    /// `output.sla_days` config block), for the exports.
+    pub(crate) sla_policy: crate::diff::SlaPolicy,
+
     /// The compliance run every check of this view uses (the compliance tab
     /// and its exports, the CRA section of exported reports, the quality
     /// score): the `--as-of` clock, the CRA sidecar and the product class,
@@ -306,6 +310,7 @@ impl ViewApp {
             ai_readiness_scroll: 0,
             bookmarked: HashSet::new(),
             export_template: None,
+            sla_policy: crate::diff::SlaPolicy::default(),
             compliance_run: compliance,
         };
 
@@ -1010,6 +1015,7 @@ impl ViewApp {
                 crate::quality::ComplianceLevel::CraPhase2,
                 self.judged_sbom(),
             )),
+            sla: self.sla_policy,
             ..ReportConfig::with_types(vec![report_type])
         };
         let result = export_view(

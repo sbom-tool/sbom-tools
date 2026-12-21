@@ -60,6 +60,7 @@ impl App {
             security_cache: crate::tui::security::SecurityAnalysisCache::new(),
             compliance_state: crate::tui::app_states::PolicyComplianceState::new(),
             export_template: None,
+            sla_policy: crate::diff::SlaPolicy::default(),
             tab_window: crate::tui::shared::TabWindow::default(),
             last_frame_area: None,
             summary_view: crate::tui::view_states::SummaryView::new(),

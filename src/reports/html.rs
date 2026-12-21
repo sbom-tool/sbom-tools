@@ -2,7 +2,7 @@
 
 use super::escape::{escape_html, escape_html_opt};
 use super::{ReportConfig, ReportError, ReportFormat, ReportGenerator, ReportType};
-use crate::diff::{DiffResult, SlaStatus, VulnerabilityDetail};
+use crate::diff::{DiffResult, SlaPolicy, SlaStatus, VulnerabilityDetail};
 use crate::model::NormalizedSbom;
 use crate::quality::{ComplianceResult, ViolationSeverity};
 use std::fmt::Write;
@@ -308,7 +308,11 @@ fn write_diff_component_table(html: &mut String, result: &DiffResult) -> std::fm
 }
 
 /// Write the introduced vulnerabilities table for diff reports.
-fn write_diff_vuln_table(html: &mut String, result: &DiffResult) -> std::fmt::Result {
+fn write_diff_vuln_table(
+    html: &mut String,
+    result: &DiffResult,
+    policy: &SlaPolicy,
+) -> std::fmt::Result {
     writeln!(html, "<div class=\"section\" id=\"vulnerabilities\">")?;
     writeln!(html, "    <h2>Introduced Vulnerabilities</h2>")?;
     writeln!(html, "    <table>")?;
@@ -355,7 +359,7 @@ fn write_diff_vuln_table(html: &mut String, result: &DiffResult) -> std::fmt::Re
                 .unwrap_or("-")
         )?;
         // SLA cell
-        let (sla_text, sla_class) = format_sla_html(vuln);
+        let (sla_text, sla_class) = format_sla_html(vuln, policy);
         if sla_class.is_empty() {
             writeln!(html, "                <td>{sla_text}</td>")?;
         } else {
@@ -467,7 +471,11 @@ type ViewVulnRow<'a> = (
 );
 
 /// Write the vulnerabilities table for view reports (with SLA columns).
-fn write_view_vuln_table(html: &mut String, sbom: &NormalizedSbom) -> std::fmt::Result {
+fn write_view_vuln_table(
+    html: &mut String,
+    sbom: &NormalizedSbom,
+    policy: &SlaPolicy,
+) -> std::fmt::Result {
     writeln!(html, "<div class=\"section\" id=\"vulnerabilities\">")?;
     writeln!(html, "    <h2>Vulnerabilities</h2>")?;
     writeln!(html, "    <table>")?;
@@ -527,7 +535,7 @@ fn write_view_vuln_table(html: &mut String, sbom: &NormalizedSbom) -> std::fmt::
 
         // Compute SLA from published date if available
         let (sla_text, sla_class) = if let Some(v) = vuln {
-            compute_view_sla(v)
+            compute_view_sla(v, policy)
         } else {
             ("-".to_string(), "sla-unknown")
         };
@@ -571,14 +579,17 @@ fn write_view_vuln_table(html: &mut String, sbom: &NormalizedSbom) -> std::fmt::
 
 /// The SLA cell of a vulnerability in a view report: the status a diff
 /// report gives the same vulnerability (see [`SlaStatus::from_days`]).
-fn compute_view_sla(vuln: &crate::model::VulnerabilityRef) -> (String, &'static str) {
-    let (status, age) = SlaStatus::of_vulnerability(vuln);
+fn compute_view_sla(
+    vuln: &crate::model::VulnerabilityRef,
+    policy: &SlaPolicy,
+) -> (String, &'static str) {
+    let (status, age) = SlaStatus::of_vulnerability(vuln, policy);
     sla_cell(status, age)
 }
 
 /// Format SLA status for HTML display.
-fn format_sla_html(vuln: &VulnerabilityDetail) -> (String, &'static str) {
-    sla_cell(vuln.sla_status(), vuln.days_since_published)
+fn format_sla_html(vuln: &VulnerabilityDetail, policy: &SlaPolicy) -> (String, &'static str) {
+    sla_cell(vuln.sla_status(policy), vuln.days_since_published)
 }
 
 /// The text and class of an SLA cell.
@@ -1135,7 +1146,7 @@ impl ReportGenerator for HtmlReporter {
 
         // Vulnerability changes
         if has_vulns {
-            write_diff_vuln_table(&mut html, result)?;
+            write_diff_vuln_table(&mut html, result, &config.sla)?;
         }
 
         // End-of-Life section
@@ -1256,7 +1267,7 @@ impl ReportGenerator for HtmlReporter {
 
         // Vulnerabilities table
         if has_vulns {
-            write_view_vuln_table(&mut html, sbom)?;
+            write_view_vuln_table(&mut html, sbom, &config.sla)?;
         }
 
         // CRA Compliance

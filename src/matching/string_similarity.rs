@@ -40,6 +40,10 @@ pub fn compute_token_similarity(name_a: &str, name_b: &str) -> f64 {
 
 /// Compute version similarity with semantic awareness.
 ///
+/// The fuzzy matcher adds it to a name score that reaches the threshold by
+/// itself, never to one below it: agreeing versions choose between names
+/// that already match and are no evidence that two names are one package.
+///
 /// Returns a boost value (0.0 - 0.1) based on how similar versions are:
 /// - Exact match: 0.10
 /// - Same major.minor: 0.07

@@ -107,6 +107,7 @@ pub fn run_view(config: ViewConfig) -> Result<i32> {
         // only where `validate` applies them.
         let mut app = view_app(parsed, whole, bom_profile, compliance);
         app.export_template = config.output.export_template.clone();
+        app.sla_policy = config.output.sla_days;
 
         // The sources that gave no data, in the footer
         if let Some(notice) = super::failed_enrichment_notice(&config.enrichment, &[&enrichment]) {
@@ -247,10 +248,11 @@ fn filtered_out(sbom: &NormalizedSbom, config: &ViewConfig) -> Result<HashSet<Ca
 
             // Check severity filter
             if let Some(min_sev) = &min_severity {
+                // One nobody rated is not known to be below the threshold.
                 let has_matching_vuln = comp.vulnerabilities.iter().any(|v| {
                     v.severity
                         .as_ref()
-                        .is_some_and(|s| severity_meets_minimum(s, min_sev))
+                        .is_none_or(|s| severity_meets_minimum(s, min_sev))
                 });
                 if !has_matching_vuln && !comp.vulnerabilities.is_empty() {
                     return Some(key.clone());
@@ -295,17 +297,11 @@ fn parse_severity(s: &str) -> Result<Severity> {
     }
 }
 
-/// Check if a severity meets the minimum threshold
+/// Whether a `--severity` filter at `minimum` keeps a vulnerability rated
+/// `severity`: its rating is `minimum` or above, or nobody rated it
+/// ([`Severity::meets_minimum`]).
 pub fn severity_meets_minimum(severity: &Severity, minimum: &Severity) -> bool {
-    let severity_order = |s: &Severity| match s {
-        Severity::Critical => 4,
-        Severity::High => 3,
-        Severity::Medium => 2,
-        Severity::Low => 1,
-        Severity::Info | Severity::None | Severity::Unknown => 0,
-    };
-
-    severity_order(severity) >= severity_order(minimum)
+    severity.meets_minimum(minimum)
 }
 
 /// Output view report to file or stdout: the components of `sbom`, the SBOM
@@ -331,6 +327,7 @@ fn output_view_report(
             ..Default::default()
         },
         view_cra_compliance: Some(cra_result),
+        sla: config.output.sla_days,
         sarif: match sarif_artifact {
             Some(artifact) => config.output.sarif_options().with_artifact(artifact),
             None => config.output.sarif_options(),
@@ -381,6 +378,20 @@ mod tests {
     }
 
     #[test]
+    fn a_rating_below_low_does_not_meet_low_and_no_rating_meets_every_minimum() {
+        assert!(!severity_meets_minimum(&Severity::Info, &Severity::Low));
+        assert!(!severity_meets_minimum(&Severity::None, &Severity::Low));
+        for minimum in [
+            Severity::Low,
+            Severity::Medium,
+            Severity::High,
+            Severity::Critical,
+        ] {
+            assert!(severity_meets_minimum(&Severity::Unknown, &minimum));
+        }
+    }
+
+    #[test]
     fn test_severity_order() {
         assert!(severity_meets_minimum(&Severity::Critical, &Severity::Low));
         assert!(severity_meets_minimum(
@@ -408,6 +419,7 @@ mod tests {
                 sarif_category: None,
                 sarif_max_results: None,
                 cra_violations: false,
+                sla_days: crate::diff::SlaPolicy::default(),
             },
             validate_ntia: false,
             min_severity: min_severity.map(str::to_string),

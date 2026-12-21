@@ -322,8 +322,8 @@ impl App {
             super::app_states::VulnSort::SlaUrgency => {
                 // Sort by SLA urgency (most overdue first)
                 all_vulns.sort_by(|a, b| {
-                    let sla_a = sla_sort_key(a.vuln);
-                    let sla_b = sla_sort_key(b.vuln);
+                    let sla_a = sla_sort_key(a.vuln, &self.sla_policy);
+                    let sla_b = sla_sort_key(b.vuln, &self.sla_policy);
                     sla_a.cmp(&sla_b)
                 });
             }
@@ -558,8 +558,8 @@ fn calculate_vuln_urgency(
 }
 
 /// Calculate SLA sort key for a vulnerability (lower = more urgent)
-fn sla_sort_key(vuln: &crate::diff::VulnerabilityDetail) -> i64 {
-    match vuln.sla_status() {
+fn sla_sort_key(vuln: &crate::diff::VulnerabilityDetail, policy: &crate::diff::SlaPolicy) -> i64 {
+    match vuln.sla_status(policy) {
         SlaStatus::Overdue(days) => -(days + crate::tui::constants::SLA_OVERDUE_SORT_OFFSET), // Most urgent (very negative)
         SlaStatus::DueSoon(days) | SlaStatus::OnTrack(days) => days,
         SlaStatus::NoDueDate => i64::MAX,

@@ -1,23 +1,18 @@
 //! Diff result structures.
 
-use crate::model::{CanonicalId, Component, ComponentRef, DependencyEdge, VulnerabilityRef};
+use crate::model::{
+    CanonicalId, Component, ComponentRef, DependencyEdge, Severity, VulnerabilityRef,
+};
 use crate::utils::time::TimestampExt as _;
 use crate::utils::time::WholeDays as _;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Map a severity string to a numeric rank for comparison.
-///
-/// Higher values indicate more severe vulnerabilities.
-/// Returns 0 for unrecognized severity strings.
-fn severity_rank(s: &str) -> u8 {
-    match s.to_lowercase().as_str() {
-        "critical" => 4,
-        "high" => 3,
-        "medium" => 2,
-        "low" => 1,
-        _ => 0,
-    }
+/// Whether a minimum-severity filter at `minimum` keeps a vulnerability
+/// whose severity reads `severity`: see [`Severity::meets_minimum`].
+fn meets_minimum(severity: &str, minimum: &Severity) -> bool {
+    let Ok(severity) = severity.parse::<Severity>();
+    severity.meets_minimum(minimum)
 }
 
 /// Complete result of an SBOM diff operation.
@@ -269,19 +264,26 @@ impl DiffResult {
             .collect()
     }
 
-    /// Filter vulnerabilities by minimum severity level
+    /// Keep the vulnerabilities rated `min_severity` or above, and those
+    /// nobody rated.
+    ///
+    /// A vulnerability whose severity is unknown is not known to be below
+    /// the threshold: it stays, so that a gate reading the filtered list
+    /// (`--fail-on-vuln`) does not pass on it. `Info` and `None` are ratings
+    /// and are below `low`. A `min_severity` that names no severity filters
+    /// nothing.
     pub fn filter_by_severity(&mut self, min_severity: &str) {
-        let min_sev = severity_rank(min_severity);
+        let Ok(minimum) = min_severity.parse::<Severity>();
 
         self.vulnerabilities
             .introduced
-            .retain(|v| severity_rank(&v.severity) >= min_sev);
+            .retain(|v| meets_minimum(&v.severity, &minimum));
         self.vulnerabilities
             .resolved
-            .retain(|v| severity_rank(&v.severity) >= min_sev);
+            .retain(|v| meets_minimum(&v.severity, &minimum));
         self.vulnerabilities
             .persistent
-            .retain(|v| severity_rank(&v.severity) >= min_sev);
+            .retain(|v| meets_minimum(&v.severity, &minimum));
 
         // Recalculate summary
         self.calculate_summary();
@@ -1257,6 +1259,54 @@ fn days_until(then: jiff::Timestamp, today: jiff::civil::Date) -> i64 {
 }
 
 /// SLA status for vulnerability remediation tracking
+/// The days a remediation deadline allows after a vulnerability was
+/// published, by severity: the `output.sla_days` config block.
+///
+/// A KEV due date, the deadline CISA set, always comes before them. A
+/// vulnerability of any other severity (`info`, `none`, unknown) has no
+/// deadline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct SlaPolicy {
+    /// Days for a critical vulnerability (default 1)
+    pub critical: u32,
+    /// Days for a high vulnerability (default 7)
+    pub high: u32,
+    /// Days for a medium vulnerability (default 30)
+    pub medium: u32,
+    /// Days for a low vulnerability (default 90)
+    pub low: u32,
+}
+
+impl Default for SlaPolicy {
+    fn default() -> Self {
+        Self {
+            critical: 1,
+            high: 7,
+            medium: 30,
+            low: 90,
+        }
+    }
+}
+
+impl SlaPolicy {
+    /// The days this policy allows a vulnerability whose severity reads
+    /// `severity`; `None` for a severity that has no deadline.
+    #[must_use]
+    pub fn days_for(&self, severity: &str) -> Option<i64> {
+        let Ok(severity) = severity.parse::<Severity>();
+        let days = match severity {
+            Severity::Critical => self.critical,
+            Severity::High => self.high,
+            Severity::Medium => self.medium,
+            Severity::Low => self.low,
+            _ => return None,
+        };
+        Some(i64::from(days))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SlaStatus {
     /// Past SLA deadline by N days
@@ -1274,9 +1324,10 @@ impl SlaStatus {
     /// report shows.
     ///
     /// 1. A KEV due date, the deadline CISA set, comes first.
-    /// 2. Otherwise a number of days after publication, by severity:
-    ///    critical 1, high 7, medium 30, low 90. Any other severity, and a
-    ///    vulnerability without a publication date, has no deadline.
+    /// 2. Otherwise the days `policy` allows its severity after publication
+    ///    (by default critical 1, high 7, medium 30, low 90). Any other
+    ///    severity, and a vulnerability without a publication date, has no
+    ///    deadline.
     ///
     /// Three days or fewer left is [`SlaStatus::DueSoon`].
     #[must_use]
@@ -1284,16 +1335,13 @@ impl SlaStatus {
         severity: &str,
         days_since_published: Option<i64>,
         days_until_due: Option<i64>,
+        policy: &SlaPolicy,
     ) -> Self {
         let remaining = if let Some(days) = days_until_due {
             days
         } else if let Some(age_days) = days_since_published {
-            let sla_days = match severity.to_lowercase().as_str() {
-                "critical" => 1,
-                "high" => 7,
-                "medium" => 30,
-                "low" => 90,
-                _ => return Self::NoDueDate,
+            let Some(sla_days) = policy.days_for(severity) else {
+                return Self::NoDueDate;
             };
             sla_days - age_days
         } else {
@@ -1314,7 +1362,7 @@ impl SlaStatus {
     /// vulnerability in a diff. For a report on one SBOM, which has no
     /// [`VulnerabilityDetail`].
     #[must_use]
-    pub fn of_vulnerability(vuln: &VulnerabilityRef) -> (Self, Option<i64>) {
+    pub fn of_vulnerability(vuln: &VulnerabilityRef, policy: &SlaPolicy) -> (Self, Option<i64>) {
         let today = jiff::Timestamp::now().date_utc();
         let age = vuln.published.map(|published| days_since(published, today));
         let until_due = vuln
@@ -1325,7 +1373,7 @@ impl SlaStatus {
             .severity
             .as_ref()
             .map_or_else(|| "Unknown".to_string(), ToString::to_string);
-        (Self::from_days(&severity, age, until_due), age)
+        (Self::from_days(&severity, age, until_due, policy), age)
     }
 
     /// Format for display (e.g., "3d late", "2d left", "45d old")
@@ -1557,17 +1605,19 @@ impl VulnerabilityDetail {
         detail
     }
 
-    /// Calculate SLA status based on KEV due date or severity-based policy
+    /// The remediation deadline of this vulnerability under `policy`.
     ///
     /// Priority order:
     /// 1. KEV due date (CISA mandated deadline)
-    /// 2. Severity-based SLA (Critical=1d, High=7d, Medium=30d, Low=90d)
+    /// 2. The days `policy` allows the severity after publication
+    ///    (by default critical 1, high 7, medium 30, low 90)
     #[must_use]
-    pub fn sla_status(&self) -> SlaStatus {
+    pub fn sla_status(&self, policy: &SlaPolicy) -> SlaStatus {
         SlaStatus::from_days(
             &self.severity,
             self.days_since_published,
             self.days_until_due,
+            policy,
         )
     }
 

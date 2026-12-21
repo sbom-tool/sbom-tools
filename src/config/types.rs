@@ -634,6 +634,12 @@ pub struct OutputConfig {
     /// article has.
     #[serde(default)]
     pub cra_violations: bool,
+    /// The days a remediation deadline (SLA) allows after a vulnerability
+    /// was published, by severity. Every report dates a deadline with them;
+    /// a KEV due date always comes first. Defaults: critical 1, high 7,
+    /// medium 30, low 90.
+    #[serde(default)]
+    pub sla_days: crate::diff::SlaPolicy,
 }
 
 impl Default for OutputConfig {
@@ -649,6 +655,7 @@ impl Default for OutputConfig {
             sarif_category: None,
             sarif_max_results: None,
             cra_violations: false,
+            sla_days: crate::diff::SlaPolicy::default(),
         }
     }
 }

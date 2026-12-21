@@ -167,6 +167,7 @@ impl AppConfig {
                 sarif_category: None,
                 sarif_max_results: None,
                 cra_violations: false,
+                sla_days: crate::diff::SlaPolicy::default(),
             },
             filtering: FilterConfig {
                 only_changes: true,
