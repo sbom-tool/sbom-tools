@@ -1006,6 +1006,11 @@ fn render_components_card(
     let added = result.summary.components_added;
     let removed = result.summary.components_removed;
     let modified = result.summary.components_modified;
+    // The renames are among the modified, as in the reports' summaries.
+    let renamed = match result.summary.components_renamed {
+        0 => String::new(),
+        count => format!(" ({count} renamed)"),
+    };
 
     let text = vec![
         Line::from(vec![
@@ -1036,7 +1041,7 @@ fn render_components_card(
                     .bg(scheme.modified)
                     .bold(),
             ),
-            Span::raw(format!("  {modified}")),
+            Span::raw(format!("  {modified}{renamed}")),
         ]),
         Line::from(""),
         Line::from(vec![

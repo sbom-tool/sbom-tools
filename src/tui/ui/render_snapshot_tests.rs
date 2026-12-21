@@ -942,6 +942,98 @@ mod diff_alignment {
         assert!(!text.contains("3d late"), "{text}");
     }
 
+    /// An introduced vulnerability says when the SBOM had it before, on
+    /// another component, and a resolved one when the SBOM still has it:
+    /// what `new_to_sbom: false` and `gone_from_sbom: false` say in
+    /// `-o json`. The usual case has no line.
+    #[test]
+    fn the_vulnerabilities_tab_says_where_a_vulnerability_is_new() {
+        let shown = |introduced: bool, flag: Option<bool>| {
+            let mut detail = vuln_detail("CVE-2024-0200", None);
+            let mut result = DiffResult::default();
+            if introduced {
+                detail.new_to_sbom = flag;
+                result.vulnerabilities.introduced.push(detail);
+            } else {
+                detail.gone_from_sbom = flag;
+                result.vulnerabilities.resolved.push(detail);
+            }
+            result.calculate_summary();
+            let mut app = app_with_result(result, TabKind::Vulnerabilities);
+            render_tab_text(&mut app, 160, 40)
+        };
+
+        let text = shown(true, Some(false));
+        assert!(
+            text.contains("Already in the old SBOM, on another component"),
+            "{text}"
+        );
+        let text = shown(false, Some(false));
+        assert!(
+            text.contains("Still in the new SBOM, on another component"),
+            "{text}"
+        );
+        // New to the SBOM, gone from it, or a diff that does not say: no
+        // line.
+        for (introduced, flag) in [(true, Some(true)), (false, Some(true)), (true, None)] {
+            let text = shown(introduced, flag);
+            assert!(!text.contains("on another component"), "{text}");
+        }
+    }
+
+    /// A pairing whose name changed is a rename in the reports; the
+    /// Components tab called it "modified" and showed the new name alone.
+    #[test]
+    fn the_components_tab_labels_a_rename() {
+        let change = |old_name: &str, new_name: &str| {
+            let old = Component::new(old_name.to_string(), format!("{old_name}-ref"))
+                .with_version("1.0.0".to_string());
+            let new = Component::new(new_name.to_string(), format!("{new_name}-ref"))
+                .with_version("1.1.0".to_string());
+            let fields = if old_name == new_name {
+                Vec::new()
+            } else {
+                vec![FieldChange {
+                    field: "name".to_string(),
+                    old_value: Some(old_name.to_string()),
+                    new_value: Some(new_name.to_string()),
+                }]
+            };
+            crate::diff::ComponentChange::modified(&old, &new, fields, 0)
+        };
+
+        let mut result = DiffResult::new();
+        result
+            .components
+            .modified
+            .push(change("left-pad", "leftpad"));
+        result.calculate_summary();
+        let mut app = app_with_result(result.clone(), TabKind::Components);
+        let text = render_tab_text(&mut app, 160, 40);
+        assert!(text.contains("RENAMED"), "the row and the badge:\n{text}");
+        assert!(text.contains("Renamed from: left-pad"), "{text}");
+        assert!(!text.contains("MODIFIED"), "{text}");
+
+        let mut app = app_with_result(result, TabKind::Summary);
+        let text = render_tab_text(&mut app, 160, 40);
+        assert!(text.contains("(1 renamed)"), "{text}");
+
+        // A component that kept its name is modified, as before.
+        let mut result = DiffResult::new();
+        result.components.modified.push(change("lodash", "lodash"));
+        result.calculate_summary();
+        let mut app = app_with_result(result.clone(), TabKind::Components);
+        let text = render_tab_text(&mut app, 160, 40);
+        assert!(
+            text.contains("MODIFIED") && !text.contains("RENAMED"),
+            "{text}"
+        );
+        assert!(!text.contains("Renamed from"), "{text}");
+        let mut app = app_with_result(result, TabKind::Summary);
+        let text = render_tab_text(&mut app, 160, 40);
+        assert!(!text.contains("renamed"), "{text}");
+    }
+
     /// introduced_without_vex is the security worklist; it is computed but was
     /// never rendered. The card must show gap counts and the by_state tail.
     #[test]

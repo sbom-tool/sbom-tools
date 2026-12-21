@@ -37,6 +37,10 @@ fn has_embedded_vulns(sbom: &crate::model::NormalizedSbom) -> bool {
 /// Structured vulnerability detail for the detail panel.
 struct VulnDetailInfo {
     status: String,
+    /// Where else the SBOM has the vulnerability, when it does: what
+    /// `new_to_sbom: false` says of an introduced one and
+    /// `gone_from_sbom: false` of a resolved one.
+    elsewhere: Option<&'static str>,
     id: String,
     severity: String,
     cvss: Option<f32>,
@@ -795,6 +799,7 @@ fn render_detail_panel(
                 // Show a summary for the component group header
                 Some(VulnDetailInfo {
                     status: "Component Group".to_string(),
+                    elsewhere: None,
                     id: name.clone(),
                     severity: max_severity.clone(),
                     cvss: None,
@@ -938,6 +943,12 @@ fn render_detail_panel(
                 Span::styled(&info.component, Style::default().fg(scheme.secondary)),
             ]),
         ];
+        if let Some(elsewhere) = info.elsewhere {
+            lines.push(Line::from(Span::styled(
+                elsewhere,
+                Style::default().fg(scheme.text_muted),
+            )));
+        }
 
         // === Section 2: Remediation (actionable fix) ===
         if info.fixed_version.is_some()
@@ -1211,8 +1222,23 @@ fn get_diff_vuln_at(
 ) -> Option<VulnDetailInfo> {
     items.get(index).map(|item| {
         let vuln = item.vuln;
+        // "Introduced" is new to the component, and "resolved" is gone from
+        // it. The line says so when the SBOM as a whole says otherwise: it
+        // had the vulnerability before, or still has it, on another
+        // component. The usual case (new to the SBOM, gone from it) needs
+        // no line.
+        let elsewhere = match (item.status, vuln.new_to_sbom, vuln.gone_from_sbom) {
+            (DiffVulnStatus::Introduced, Some(false), _) => {
+                Some("Already in the old SBOM, on another component")
+            }
+            (DiffVulnStatus::Resolved, _, Some(false)) => {
+                Some("Still in the new SBOM, on another component")
+            }
+            _ => None,
+        };
         VulnDetailInfo {
             status: item.status.label().to_string(),
+            elsewhere,
             id: vuln.id.clone(),
             severity: vuln.severity.clone(),
             cvss: vuln.cvss_score,
