@@ -54,13 +54,21 @@ impl CycloneDxParser {
         Ok(self.convert_to_normalized(cdx))
     }
 
-    /// Parse a `CycloneDX` BOM from a JSON reader (streaming - doesn't buffer entire file)
+    /// Parse a `CycloneDX` BOM from a JSON reader.
+    ///
+    /// `serde_json::from_reader` stops at the first value and would accept bytes
+    /// that `from_str` refuses. `Deserializer::end` applies that same trailing-byte
+    /// check, so the reader and the string agree.
     pub fn parse_json_reader<R: std::io::Read>(
         &self,
         reader: R,
     ) -> Result<NormalizedSbom, ParseError> {
-        let cdx: CycloneDxBom =
-            serde_json::from_reader(reader).map_err(|e| ParseError::JsonError(e.to_string()))?;
+        let mut deserializer = serde_json::Deserializer::from_reader(reader);
+        let cdx = CycloneDxBom::deserialize(&mut deserializer)
+            .map_err(|e| ParseError::JsonError(e.to_string()))?;
+        deserializer
+            .end()
+            .map_err(|e| ParseError::JsonError(e.to_string()))?;
 
         Ok(self.convert_to_normalized(cdx))
     }

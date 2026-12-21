@@ -85,13 +85,19 @@ impl SpdxParser {
         Ok(self.convert_to_normalized(&spdx))
     }
 
-    /// Parse an SPDX document from a JSON reader (streaming - doesn't buffer entire file)
+    /// Parse an SPDX document from a JSON reader.
+    ///
+    /// `Deserializer::end` refuses trailing bytes, matching `serde_json::from_str`.
     pub fn parse_json_reader<R: std::io::Read>(
         &self,
         reader: R,
     ) -> Result<NormalizedSbom, ParseError> {
-        let spdx: SpdxDocument =
-            serde_json::from_reader(reader).map_err(|e| ParseError::JsonError(e.to_string()))?;
+        let mut deserializer = serde_json::Deserializer::from_reader(reader);
+        let spdx = SpdxDocument::deserialize(&mut deserializer)
+            .map_err(|e| ParseError::JsonError(e.to_string()))?;
+        deserializer
+            .end()
+            .map_err(|e| ParseError::JsonError(e.to_string()))?;
 
         Ok(self.convert_to_normalized(&spdx))
     }

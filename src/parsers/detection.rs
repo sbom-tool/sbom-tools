@@ -333,85 +333,52 @@ impl FormatDetector {
         }
     }
 
-    /// Parse from a reader using streaming JSON parsing.
+    /// Parse from a reader.
     ///
-    /// Peeks at the content to detect format, then uses the appropriate
-    /// reader-based parser for memory-efficient parsing. All reads are
-    /// bounded by [`MAX_SBOM_FILE_SIZE`](super::MAX_SBOM_FILE_SIZE): unlike
-    /// the path-based `parse_sbom`, this entry point (used by the streaming
-    /// parser) has no up-front `metadata().len()` check, so an unbounded
-    /// `read_to_string` here was an OOM vector for a hostile stream.
+    /// The format is decided on the whole document, the same way [`Self::parse_str`]
+    /// decides it. A short peek is not enough: the reader's buffer can hold `<bom`
+    /// or a `"bomFormat"` key while the rest of the text is a different format, and
+    /// `bomFormat` / `spdxVersion` may sit further into a JSON object than the
+    /// buffer. JSON is still parsed with `serde_json::from_reader`, and that parser
+    /// refuses trailing bytes the same way `from_str` does.
+    ///
+    /// Every read is bounded by [`MAX_SBOM_FILE_SIZE`](super::MAX_SBOM_FILE_SIZE).
+    /// Unlike the path-based `parse_sbom`, this entry point (used by the streaming
+    /// parser) has no up-front `metadata().len()` check.
     pub fn parse_reader<R: BufRead>(&self, mut reader: R) -> Result<NormalizedSbom, ParseError> {
-        // Peek at the buffer to detect format
         let peek = reader
             .fill_buf()
             .map_err(|e| ParseError::IoError(e.to_string()))?;
-
         if peek.is_empty() {
             return Err(ParseError::IoError("Empty content".to_string()));
         }
 
-        // detect_from_peek already skips a leading BOM for its own analysis;
-        // separately note its length so it can be consumed from the actual
-        // stream below — parse_json_reader reads straight from `reader` with
-        // no string-level strip_bom() pass, so the BOM must be physically
-        // skipped here or it reaches serde_json and fails to parse.
-        let bom_len = usize::from(peek.starts_with(&[0xEF, 0xBB, 0xBF])) * 3;
-        let detection = self.detect_from_peek(peek);
-
-        // Log any warnings
+        // fill_buf only peeked, so the buffered bytes are still there to read.
+        // +1 lets read_to_string_capped see an overrun past the file-size cap.
+        let mut reader = reader.take(super::MAX_SBOM_FILE_SIZE + 1);
+        let content = read_to_string_capped(&mut reader)?;
+        let detection = self.detect_from_content(&content);
         for warning in &detection.warnings {
             tracing::warn!("{}", warning);
         }
 
-        reader.consume(bom_len);
-
-        // Cap every downstream read at the file-size limit (+1 to detect
-        // overrun). fill_buf only peeked, so the buffered bytes are preserved.
-        let mut reader = reader.take(super::MAX_SBOM_FILE_SIZE + 1);
-
         match detection.parser {
-            Some(ParserKind::CycloneDx) if detection.can_parse() => {
-                // Check if it's XML (needs string-based parsing)
-                let is_xml = detection.variant.as_deref() == Some("XML");
-                if is_xml {
-                    let content = read_to_string_capped(&mut reader)?;
-                    self.cyclonedx.parse_str(&content)
-                } else {
-                    self.cyclonedx.parse_json_reader(reader)
-                }
+            Some(ParserKind::CycloneDx)
+                if detection.can_parse() && detection.variant.as_deref() == Some("JSON") =>
+            {
+                self.cyclonedx
+                    .parse_json_reader(strip_bom(&content).as_bytes())
             }
-            Some(ParserKind::Spdx) if detection.can_parse() => {
-                // Check variant - tag-value and RDF need string-based parsing.
-                // detect() reports the RDF variant as "RDF/XML"; the old
-                // bare-"RDF" match never fired, so RDF/XML streams were
-                // misrouted to the JSON reader and always failed.
-                let needs_string = matches!(
-                    detection.variant.as_deref(),
-                    Some("tag-value" | "RDF" | "RDF/XML")
-                );
-                if needs_string {
-                    let content = read_to_string_capped(&mut reader)?;
-                    self.spdx.parse_str(&content)
-                } else {
-                    self.spdx.parse_json_reader(reader)
-                }
+            Some(ParserKind::Spdx)
+                if detection.can_parse() && detection.variant.as_deref() == Some("JSON") =>
+            {
+                self.spdx.parse_json_reader(strip_bom(&content).as_bytes())
             }
-            Some(ParserKind::Spdx3) if detection.can_parse() => {
-                // SPDX 3.0 is JSON-LD only - read full content and parse
-                let content = read_to_string_capped(&mut reader)?;
-                self.spdx3.parse_str(&content)
-            }
-            _ => {
-                // The start of the stream did not tell the format. The keys
-                // that do (`bomFormat`, `spdxVersion`) can come anywhere in
-                // a JSON object, after more than a buffer of other content:
-                // read the rest and decide on the whole document, as
-                // `parse_str` does, so that a document is read the same by
-                // either entry point.
-                let content = read_to_string_capped(&mut reader)?;
-                self.parse_str(&content)
-            }
+            // XML, tag-value, RDF/XML, and SPDX 3.0 are parsed from the string.
+            // SPDX 3.0's reader entry point buffers internally and then diverges
+            // from `parse_json_ld` on the bare-element form, so it stays on the
+            // string parser that `parse_str` uses.
+            _ => self.parse_str(&content),
         }
     }
 
@@ -571,5 +538,54 @@ mod tests {
             result.parser
         );
         assert!(!result.can_parse());
+    }
+
+    fn agreed_model(content: &str, capacity: usize) -> Option<String> {
+        let json = |result: Result<NormalizedSbom, ParseError>| {
+            result.ok().map(|sbom| {
+                crate::serialization::normalized_sbom_json(&sbom).expect("the model serialises")
+            })
+        };
+        let by_string = json(FormatDetector::new().parse_str(content));
+        let by_reader = json(FormatDetector::new().parse_reader(
+            std::io::BufReader::with_capacity(capacity, std::io::Cursor::new(content.to_string())),
+        ));
+        let by_stream = json(
+            crate::parsers::StreamingParser::default_config()
+                .parse_str(content)
+                .and_then(|mut stream| stream.collect_sbom()),
+        );
+        assert_eq!(by_string, by_reader, "buffer of {capacity} bytes");
+        assert_eq!(by_string, by_stream, "streaming parser");
+        by_string
+    }
+
+    /// A 16-byte peek sees `<bom` and would commit to CycloneDX XML. The
+    /// rest of this document is what the string parser accepts, so the
+    /// reader and the streaming parser must accept the same model.
+    #[test]
+    fn a_short_peek_does_not_reject_a_document_the_string_parser_accepts() {
+        let content = "\n<bom\n*\n\u{feff}l\n\u{0}\u{0}\u{0}Ua\u{1}\n<bo[[[[[[\nSPDXVersion:\u{1f}m\u{3}\nte\n\n \u{b} \u{b} ";
+        let model = agreed_model(content, 16);
+        assert!(model.is_some(), "the string parser accepts this document");
+        assert!(agreed_model(content, 256).is_some());
+        assert!(agreed_model(content, 8 * 1024).is_some());
+    }
+
+    /// The first 16 bytes are a CycloneDX `"bomFormat"` key. The whole
+    /// document is SPDX JSON, which outranks that key.
+    #[test]
+    fn a_short_peek_does_not_keep_a_json_format_the_string_parser_outranks() {
+        let content = r#"{"bomFormat":1,"spdxVersion":"SPDX-2.3","SPDXID":"SPDXRef-DOCUMENT","name":"n","dataLicense":"CC0-1.0"}"#;
+        assert!(agreed_model(content, 16).is_some());
+    }
+
+    /// `serde_json::from_reader` stops after one value. A trailing byte must
+    /// still be a refusal, because `from_str` refuses it.
+    #[test]
+    fn trailing_bytes_after_json_are_refused_by_the_reader() {
+        let content = r#"{"bomFormat":"CycloneDX","specVersion":"1.5","version":1}x"#;
+        assert!(agreed_model(content, 16).is_none());
+        assert!(agreed_model(content, 8 * 1024).is_none());
     }
 }
