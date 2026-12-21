@@ -55,13 +55,22 @@ pub fn render_pqc_compliance(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         .find(|r| r.level == ComplianceLevel::NistPqc)
         .unwrap_or(&pqc_fallback);
 
+    let compact = area.height < 22;
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(5),
-            Constraint::Min(6),
-            Constraint::Length(7),
-        ])
+        .constraints(if compact {
+            [
+                Constraint::Length(4),
+                Constraint::Min(8),
+                Constraint::Length(5),
+            ]
+        } else {
+            [
+                Constraint::Length(5),
+                Constraint::Min(6),
+                Constraint::Length(7),
+            ]
+        })
         .split(area);
 
     // ── Header: compliance summary ──
@@ -181,14 +190,13 @@ pub fn render_pqc_compliance(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         Line::raw("")
     };
 
-    let header_lines = vec![
-        summary_line,
-        other_note,
-        Line::styled(
+    let mut header_lines = vec![summary_line, other_note];
+    if !compact {
+        header_lines.push(Line::styled(
             " Algorithm-by-Algorithm Assessment",
             Style::default().add_modifier(Modifier::BOLD),
-        ),
-    ];
+        ));
+    }
 
     let header = Paragraph::new(header_lines).block(
         Block::default()
@@ -198,15 +206,17 @@ pub fn render_pqc_compliance(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
     frame.render_widget(header, chunks[0]);
 
     // ── Table: per-algorithm compliance status ──
-    let header_row = Row::new(vec![
+    let mut header_row = Row::new(vec![
         "Algorithm",
         "Family",
         "NIST Lvl",
         "CNSA 2.0",
         "NIST PQC",
     ])
-    .style(Style::default().add_modifier(Modifier::BOLD))
-    .bottom_margin(1);
+    .style(Style::default().add_modifier(Modifier::BOLD));
+    if !compact {
+        header_row = header_row.bottom_margin(1);
+    }
 
     let rows: Vec<Row> = algorithms
         .iter()

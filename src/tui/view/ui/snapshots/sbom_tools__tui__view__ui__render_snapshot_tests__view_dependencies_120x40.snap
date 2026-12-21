@@ -3,9 +3,7 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
-
 « [3] Dependencies  │ [4] Licenses  │ [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] Source
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 [/] search  [x] expand all  [X] collapse all  [c] component …     ┌ Stats & Info ──────────────────────────────────────┐
                                                                   │Components: 9  Edges: 2  Roots: 7  Depth: 1         │
@@ -19,6 +17,8 @@ sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
 │  │  └─ · typescript@5.0.4                                      ││acme-webapp  [APP]  Root                            │
 │  · react@18.2.0                                                ││2.0.0                                               │
 │  · zod@3.21.4                                                  ││Dependencies: 0  │  Depth: 0                        │
+│                                                                ││                                                    │
+│                                                                ││                                                    │
 │                                                                ││                                                    │
 │                                                                ││                                                    │
 │                                                                ││                                                    │

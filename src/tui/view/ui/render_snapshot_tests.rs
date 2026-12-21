@@ -314,8 +314,8 @@ fn models_tab_surfaces_mistyped_model_card_carriers() {
     );
 }
 
-/// Compliance help bar: the grouping toggle is labeled with the verb "group"
-/// (shared vocabulary with the Diff app) and a capitalized state.
+/// Compliance violations title surfaces Grouped vs Flat state cleanly without
+/// spending 3 vertical rows on a duplicate boxed help bar.
 #[test]
 fn compliance_help_bar_labels_grouping_toggle() {
     let mut app = demo_view_app(ViewTab::Compliance);
@@ -323,16 +323,16 @@ fn compliance_help_bar_labels_grouping_toggle() {
         render(frame, &mut app);
     });
     assert!(
-        text.contains("g group [Grouped]"),
-        "grouping hint must read 'g group [Grouped]':\n{text}"
+        text.contains("[Grouped:"),
+        "grouped state must be visible in Violations title:\n{text}"
     );
     handle_key_event(&mut app, key(KeyCode::Char('g')));
     let text = render_to_text(120, 40, |frame| {
         render(frame, &mut app);
     });
     assert!(
-        text.contains("g group [Flat]"),
-        "toggled grouping hint must read 'g group [Flat]':\n{text}"
+        text.contains("[Flat:"),
+        "toggled Flat state must be visible in Violations title:\n{text}"
     );
 }
 
@@ -809,19 +809,31 @@ fn aibom_tab_click_selects_a_profile_specific_tab() {
     let text = render_to_text(240, 40, |frame| {
         render(frame, &mut app);
     });
-    let tab_row = text.lines().nth(2).expect("tab bar row").to_string();
+    let tab_row = text.lines().nth(1).expect("tab bar row").to_string();
     let needle = target.title();
     let byte = tab_row
         .rfind(needle)
         .unwrap_or_else(|| panic!("{needle} not in tab row: {tab_row:?}"));
     let col = UnicodeWidthStr::width(&tab_row[..byte]) as u16;
 
+    // Header row 0 must not trigger tab switches.
     handle_mouse_event(
         &mut app,
         MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: col,
-            row: 2,
+            row: 0,
+            modifiers: KeyModifiers::empty(),
+        },
+    );
+    assert_eq!(app.active_tab, first, "header row 0 must not switch tabs");
+
+    handle_mouse_event(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: col,
+            row: 1,
             modifiers: KeyModifiers::empty(),
         },
     );

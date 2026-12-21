@@ -51,11 +51,9 @@ pub fn handle_mouse_event(app: &mut App, mouse: MouseEvent) {
                 return;
             }
 
-            // Tab bar is in the first rows. Derive the clicked tab from the real
-            // rendered tab set + geometry so every profile/mode tab is reachable
-            // (the old fixed-13-col estimate mis-selected once Compliance/Graph/
-            // Source were present).
-            if y <= 2 {
+            // Tab bar lives on row 1 (with its bottom border on row 2); row 0
+            // is the application header and must not trigger tab switches.
+            if y == 1 || y == 2 {
                 let entries = crate::tui::ui::diff_tab_entries(app);
                 let labels: Vec<String> = entries
                     .iter()
@@ -158,10 +156,10 @@ fn diff_click_index(app: &App, y: u16) -> Option<usize> {
     let frame_h = app.last_frame_area?.height;
     match app.active_tab {
         crate::tui::TabKind::Components | crate::tui::TabKind::Vulnerabilities => {
-            // content row 5 + filter bar 3 + block border 1 + header row 1
-            let body_start = 10u16;
-            // table area = frame_h - 10, minus 2 borders + 1 header
-            let visible_rows = (frame_h.saturating_sub(13)) as usize;
+            // content row 3 + filter bar 3 + block border 1 + header row 1
+            let body_start = 8u16;
+            // table area = frame_h - 8, minus 2 borders + 1 header
+            let visible_rows = (frame_h.saturating_sub(11)) as usize;
             let row = y.checked_sub(body_start)? as usize;
             if row >= visible_rows {
                 return None; // bottom border / status bar / footer
@@ -186,9 +184,9 @@ fn diff_click_index(app: &App, y: u16) -> Option<usize> {
             if deps.show_breadcrumbs && !deps.breadcrumb_trail.is_empty() {
                 context_height += 1;
             }
-            let body_start = 5 + context_height + 1;
+            let body_start = 3 + context_height + 1;
             let row = y.checked_sub(body_start)? as usize;
-            let viewport = (frame_h.saturating_sub(7 + context_height + 2)) as usize;
+            let viewport = (frame_h.saturating_sub(5 + context_height + 2)) as usize;
             if row >= viewport {
                 return None;
             }

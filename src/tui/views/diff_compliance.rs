@@ -162,20 +162,22 @@ pub fn render_diff_compliance(frame: &mut Frame, area: Rect, ctx: &RenderContext
         return;
     }
 
+    // The footer + `?` help overlay already surface navigation keys; omitting
+    // the redundant inline help strip below keeps the compliance header card
+    // intact (never collapsing to 0 inner rows) and gives the violation list
+    // extra breathing room on 80x24 terminals.
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(3), // Standard selector
-            Constraint::Length(3), // Compact compliance header
-            Constraint::Min(10),   // Violations / overview
-            Constraint::Length(2), // Help bar
+            Constraint::Length(3), // Compact compliance header (always 1 inner row)
+            Constraint::Min(6),    // Violations / overview
         ])
         .split(area);
 
     render_standard_selector(frame, chunks[0], ctx);
     render_compliance_header(frame, chunks[1], ctx);
     render_violations_panel(frame, chunks[2], ctx);
-    render_help_bar(frame, chunks[3], ctx);
 
     // Render detail overlay if active
     if ctx.compliance.show_detail
@@ -471,7 +473,7 @@ fn render_violations_panel(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
 
     match mode {
         DiffComplianceViewMode::Overview => {
-            render_overview(frame, area, old, new);
+            render_overview(frame, area, old, new, ctx);
         }
         DiffComplianceViewMode::NewViolations => {
             let violations = filter_violations(compute_new_violations(old, new), sev_filter);
@@ -834,7 +836,13 @@ fn filter_violations(
 // Overview panel
 // ============================================================================
 
-fn render_overview(frame: &mut Frame, area: Rect, old: &ComplianceResult, new: &ComplianceResult) {
+fn render_overview(
+    frame: &mut Frame,
+    area: Rect,
+    old: &ComplianceResult,
+    new: &ComplianceResult,
+    ctx: &RenderContext,
+) {
     let new_violations = compute_new_violations(old, new);
     let resolved_violations = compute_resolved_violations(old, new);
 
@@ -973,17 +981,22 @@ fn render_overview(frame: &mut Frame, area: Rect, old: &ComplianceResult, new: &
 
     lines.push(Line::from(""));
     lines.push(Line::from(vec![Span::styled(
-        "    Press v to cycle through: Overview \u{2192} New violations \u{2192} Resolved \u{2192} Pre-existing \u{2192} New-SBOM report",
+        "  Press v to cycle: Overview \u{2192} New \u{2192} Resolved \u{2192} Pre-existing \u{2192} New-SBOM",
         Style::default().fg(colors().text_muted),
     )]));
+
+    let group_label = if ctx.compliance.group_by_element {
+        "Grouped"
+    } else {
+        "Flat"
+    };
+    let filter_label = ctx.compliance.severity_filter.label();
+    let title = format!(" Compliance Diff Overview [{group_label} \u{b7} {filter_label}] ");
 
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(colors().border))
-        .title(Span::styled(
-            " Compliance Diff Overview ",
-            Style::default().fg(colors().accent),
-        ));
+        .title(Span::styled(title, Style::default().fg(colors().accent)));
 
     let paragraph = Paragraph::new(lines).block(block);
     frame.render_widget(paragraph, area);
@@ -1275,85 +1288,6 @@ fn render_grouped_violation_table(
             scroll_offset,
         );
     }
-}
-
-// ============================================================================
-// Help bar
-// ============================================================================
-
-fn render_help_bar(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
-    // Stage names match the Overview's cycle description exactly; "New
-    // violations" (delta) vs "New-SBOM report" (full document) no longer
-    // differ only by the word "SBOM".
-    let mode_name = match ctx.compliance.view_mode {
-        DiffComplianceViewMode::Overview => "Overview",
-        DiffComplianceViewMode::NewViolations => "New violations",
-        DiffComplianceViewMode::ResolvedViolations => "Resolved",
-        DiffComplianceViewMode::OldViolations => "Pre-existing",
-        DiffComplianceViewMode::NewSbomViolations => "New-SBOM report",
-    };
-
-    let filter_label = ctx.compliance.severity_filter.label();
-    let violation_count = diff_compliance_violation_count(ctx);
-    // Same verb and capitalized state vocabulary as the View app's compliance
-    // help bar ("Flat"/"Grouped"), so the shared toggle reads identically.
-    let group_label = if ctx.compliance.group_by_element {
-        "Grouped"
-    } else {
-        "Flat"
-    };
-
-    // Compliance-specific keys only: the global footer one line below already
-    // shows search/export-dialog/help/quit, and duplicating "e export"-style
-    // hints with different meanings ('E' = instant JSON write) misled.
-    let mut hints: Vec<(&str, String)> = vec![
-        ("f", format!("filter [{filter_label}]")),
-        ("g", format!("group [{group_label}]")),
-        ("\u{2190}/\u{2192}", "switch standard".to_string()),
-        ("v", format!("cycle view [{mode_name}]")),
-    ];
-    // Overview renders no violation list; advertising "j/k navigate (0)"
-    // there promised navigation over nothing.
-    if ctx.compliance.view_mode != DiffComplianceViewMode::Overview {
-        hints.push(("j/k", format!("navigate ({violation_count})")));
-    }
-    hints.push(("E", "export report (JSON)".to_string()));
-
-    // Whole-hint fitting: drop trailing key+label pairs (with a visible "…")
-    // rather than let ratatui clip mid-token ("E export report" → bare "E").
-    let budget = area.width as usize;
-    let mut help: Vec<Span<'static>> = Vec::new();
-    let mut used = 0usize;
-    let mut dropped = false;
-    for (i, (key, label)) in hints.iter().enumerate() {
-        let gap = if i == 0 { 0 } else { 2 };
-        let w = gap + key.chars().count() + 1 + label.chars().count();
-        if used + w > budget {
-            dropped = true;
-            break;
-        }
-        if gap > 0 {
-            help.push(Span::raw("  "));
-        }
-        help.push(Span::styled(
-            (*key).to_string(),
-            Style::default().fg(colors().accent),
-        ));
-        help.push(Span::styled(
-            format!(" {label}"),
-            Style::default().fg(colors().text_muted),
-        ));
-        used += w;
-    }
-    if dropped && used + 2 <= budget {
-        help.push(Span::styled(
-            " \u{2026}",
-            Style::default().fg(colors().text_muted),
-        ));
-    }
-
-    let bar = Paragraph::new(Line::from(help)).style(Style::default());
-    frame.render_widget(bar, area);
 }
 
 // ============================================================================

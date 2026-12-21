@@ -3,9 +3,7 @@ source: src/tui/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
-
 « [3] Dependencies  │ [4] Licenses  │ [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] SxS  │ [9] Source
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Transitive  Highlight  Cycles  │  Depth:5  Roots:50  Sort:Name
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -14,6 +12,8 @@ Transitive  Highlight  Cycles  │  Depth:5  Roots:50  Sort:Name
 │                                                                     │ │                                              │
 │├─▶ prisma@4.15.0 (+1) D0                                            │ │Select a dependency node to view details      │
 │└─▶ request@2.88.2 (-1) D0                                           │ │                                              │
+│                                                                     │ │                                              │
+│                                                                     │ │                                              │
 │                                                                     │ │                                              │
 │                                                                     │ │                                              │
 │                                                                     │ │                                              │

@@ -3,26 +3,26 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
-
 « [2] Components  │ [3] Dependencies  │ [4] Licenses  │ [5] Vulnerabilities  »
-
 ────────────────────────────────────────────────────────────────────────────────
-Group:  Ecosystem   Filter:  Bookmarked  (0)┌ Component Overview ──────────────┐
-                                            │Component Statistics              │
-┌ Components (0/9) ────────────────────────┐│                                  │
-│┌────────────────────────────────────────┐││Total Components: 9               │
+Group:  Ecosystem   Filter:  Bookmarked  (0)  │  [/] filter  [g] group …
+┌ Components (0/9) ────────────────────────┐┌ Component Overview ──────────────┐
+│┌────────────────────────────────────────┐││Component Statistics              │
 ││                                        │││                                  │
-││                    ∅                   │││By Type:                          │
+││                    ∅                   │││Total Components: 9               │
+││                                        │││                                  │
+││ No components match filter 'Bookmarked'│││By Type:                          │
 ││                                        │││Libraries       8 88% ██████      │
-││ No components match filter 'Bookmarked'│││Applications    1 11%             │
+││       Press [f] to change filter       │││Applications    1 11%             │
 ││                                        │││                                  │
-││       Press [f] to change filter       │││Vulnerability Status:             │
+││                                        │││Vulnerability Status:             │
 ││                                        │││Critical        1 11%             │
 ││                                        │││High            1 11%             │
 ││                                        │││Medium          0  0%             │
 ││                                        │││Low             0  0%             │
 ││                                        │││Clean           7 77% ██████      │
+││                                        │││                                  │
 │└────────────────────────────────────────┘││                                  │
 └──────────────────────────────────────────┘└──────────────────────────────────┘
- Components: 9 │ Vulns: 2 (1C/1H) │ Licenses: 2 │ Group:  Ecosystem  Filter:  Bo
+ Components: 9 │ Vulns: 2 (1C/1H) │ Licenses: 2
      p panel  Enter select │  Tab switch  / filter  e export  ? help  q quit

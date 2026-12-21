@@ -3,13 +3,12 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ SBOM │ CycloneDX  │ [SBOM]
-
 « [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] Source
-
 ────────────────────────────────────────────────────────────────────────────────
 ┌──────────────────┐┌──────────────────┐┌──────────────────┐┌──────────────────┐
 │     CRITICAL     ││       HIGH       ││      MEDIUM      ││        LOW       │
 │         1        ││         1        ││         0        ││         0        │
+│ ████████░░░░░░░░ ││ ████████░░░░░░░░ ││ ░░░░░░░░░░░░░░░░ ││ ░░░░░░░░░░░░░░░░ │
 └──────────────────┘└──────────────────┘└──────────────────┘└──────────────────┘
 ⚡  KEV 1 [K] · Fixable 1 · EPSS≥10% 1
 Filter:  All  KEV:  Off  Sort:  Severity  Dedupe:  On  Group:  Component
@@ -19,6 +18,7 @@ Filter:  All  KEV:  Off  Sort:  Severity  Dedupe:  On  Group:  Component
 │▶ ├─▶ kev-lib (1)                         ││                                  │
 │  └─▶ fix-lib (1)                         ││CVEs (1):                         │
 │                                          ││ C       CVE-2024-0001 KEV        │
+│                                          ││                                  │
 │                                          ││                                  │
 │                                          ││                                  │
 │                                          ││                                  │

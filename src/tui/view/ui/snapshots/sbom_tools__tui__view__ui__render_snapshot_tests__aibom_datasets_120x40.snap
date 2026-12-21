@@ -3,9 +3,7 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ bsi-aibom-complete-app │ CycloneDX 1.6 │ [AI-BOM]
-
 [1] Overview  │ [2] Models  │ [3] Datasets  │ [4] AI-Readiness  │ [5] Compliance  │ [6] Source
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ┌ Datasets (1) ────────────────────────────────┐┌ Dataset Detail ──────────────────────────────────────────────────────┐
 │product-reviews-1M                            ││Name: product-reviews-1M                                              │
@@ -15,6 +13,8 @@ sbom-tools  VIEW  │ bsi-aibom-complete-app │ CycloneDX 1.6 │ [AI-BOM]
 │                                              ││━━━ Dataset ━━━                                                       │
 │                                              ││Sensitivity: none                                                     │
 │                                              ││Governance: Data Stewardship Team                                     │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
 │                                              ││                                                                      │
 │                                              ││                                                                      │
 │                                              ││                                                                      │

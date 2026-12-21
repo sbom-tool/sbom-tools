@@ -3,25 +3,25 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
-
 [1] Overview  │ [2] Components  │ [3] Dependencies  │ [4] Licenses  »
-
 ────────────────────────────────────────────────────────────────────────────────
 ┌ Components ─┐┌ Vulns ─────┐┌ Licenses ───┐┌ Document Info ───────────────────┐
 │      9      ││      2     ││      2      ││Name:    acme-webapp              │
-│ Components  ││    Vulns   ││  Licenses   ││Format:   CycloneDX 1.5           │
+│ Components  ││    Vulns   ││  Licenses   ││Format:  CycloneDX 1.5            │
 │2 ecosystems ││ 1C 1H 0M 0L││  1 unknown  ││Created: 2024-06-15 10:00:00      │
-└─────────────┘└────────────┘└─────────────┘│[e] Export…                       │
-┌ Statistics ──────────────────────────────┐└──────────────────────────────────┘
-│── Vulnerability Severity ──              │┌ Top Vulnerable Components (2) ───┐
-│  Critical ██████████░░░░░░░░░░    1 (50%)││Component            CVEs Max Sev │
-│      High ██████████░░░░░░░░░░    1 (50%)││express              1    High    │
-│    Medium ░░░░░░░░░░░░░░░░░░░░    0 ( 0%)││axios                1    Critical│
-│       Low ░░░░░░░░░░░░░░░░░░░░    0 ( 0%)│└──────────────────────────────────┘
-│── Ecosystems ──                          │┌ Top Depended-On Components (2) ──┐
-│      Other: 2 ecosystems (9 components)  ││Component            Deps   Vulns │
-│── Licenses ──                            ││lodash               1      0     │
-│      Other: 2 licenses (8 components)    ││typescript           1      0     │
+└─────────────┘└────────────┘└─────────────┘│                                  │
+┌ Statistics ──────────────────────────────┐│[e] Export…                       │
+│── Vulnerability Severity ──              │└──────────────────────────────────┘
+│  Critical ██████████░░░░░░░░░░    1 (50%)│┌ Top Vulnerable Components (2) ───┐
+│      High ██████████░░░░░░░░░░    1 (50%)││Component            CVEs Max Sev │
+│    Medium ░░░░░░░░░░░░░░░░░░░░    0 ( 0%)││express              1    High    │
+│       Low ░░░░░░░░░░░░░░░░░░░░    0 ( 0%)││axios                1    Critical│
+│── Ecosystems ──                          ││                                  │
+│         npm ██████████████████████░░░    │└──────────────────────────────────┘
+│     Unknown ██░░░░░░░░░░░░░░░░░░░░░░░    │┌ Top Depended-On Components (2) ──┐
+│── Licenses ──                            ││Component            Deps   Vulns │
+│         MIT ████████████████░░░░░░░░░    ││lodash               1      0     │
+│  Apache-2.0 █████░░░░░░░░░░░░░░░░░░░░    ││typescript           1      0     │
 │ unlicensed: 1 component                  ││                                  │
 └──────────────────────────────────────────┘└──────────────────────────────────┘
  Components: 9 │ Vulns: 2 (1C/1H) │ Licenses: 2

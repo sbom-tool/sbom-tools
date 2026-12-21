@@ -3,9 +3,7 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
-
 « [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] Source
-
 ────────────────────────────────────────────────────────────────────────────────
 ┌ Compliance Standards (←/→ to switch) ────────────────────────────────────────┐
 │  ⚠ Min(10)  ✗ Std(13)  ✗ NTIA(21)  ✗ CRA-1(43)  ✗ CRA-2(47)  ✗ FDA(36) ›     │
@@ -13,16 +11,18 @@ sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
 ┌ NTIA Minimum Elements ───────────────────────────────────────────────────────┐
 │ NON-COMPLIANT  │  11 errors  1 warning  9 info                               │
 └──────────────────────────────────────────────────────────────────────────────┘
-┌ Violations (grouped: 5 patterns, 21 total┐┌ Affected (9) K/J scroll ─────────┐
-│Sev   Category Issue Pattern          Cnt █│  Component missing supplier/m... █
-│                                          █│  9 named                         █
-│ERROR Supplier Component missing s... 9   █│  ──────────────────────────────  █
-│ERROR Comp IDs Component missing u... 1   █│  zod                             ║
-│ERROR Doc Meta SBOM must have crea... 1   █│  axios                           ║
-│WARN  Deps     Primary component p... 1   █│  dayjs                           ║
+┌ Violations [Grouped: 5/21] ──────────────┐┌ Affected (9) K/J scroll ─────────┐
+│Sev   Category Issue Pattern          Cnt ││  Component missing supplier/m... █
+│                                          ││  9 named                         █
+│ERROR Supplier Component missing s... 9   ││  ──────────────────────────────  █
+│ERROR Comp IDs Component missing u... 1   ││  zod                             █
+│ERROR Doc Meta SBOM must have crea... 1   ││  axios                           █
+│WARN  Deps     Primary component p... 1   ││  dayjs                           █
+│INFO  Format   Component may be mi... 9   ││  react                           █
+│                                          ││  lodash                          █
+│                                          ││  prisma                          █
+│                                          ││  express                         █
+│                                          ││  typescript                      █
 └──────────────────────────────────────────┘└──────────────────────────────────┘
-┌──────────────────────────────────────────────────────────────────────────────┐
-│←/→ standard  j/k navigate  Enter details  g group [Grouped]  f filter [All] …│
-└──────────────────────────────────────────────────────────────────────────────┘
  Components: 9 │ Vulns: 2 (1C/1H) │ Licenses: 2
    …  f filter  ←→ standard │  Tab switch  / search  e export  ? help  q quit

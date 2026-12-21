@@ -150,52 +150,36 @@ pub fn render_compliance(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         return;
     }
 
-    // Height-aware layout. The full layout needs 3+7+10+3 = 23 rows; below
-    // that the Min(10) violations list would starve the fixed panels into
-    // border-only slivers, hiding the selected standard and its verdict at
-    // the advertised 80x24 minimum size. Degrade decorative-first instead:
-    // shrink the 7-row category breakdown to a 3-row one-line verdict, then
-    // drop the help bar, then the violations list — the selector and the
-    // verdict always render.
-    let full = area.height >= 23;
-    let (selector_area, verdict_area, violations_area, help_area) = if full {
+    // Height-aware layout. The footer + `?` overlay already advertise the tab
+    // shortcuts, so we omit the duplicate 3-row boxed help strip and hand those
+    // rows back to the violations table (+3 visible rows on 80x24).
+    let full = area.height >= 20;
+    let (selector_area, verdict_area, violations_area) = if full {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
                 Constraint::Length(3), // Standard selector tabs
                 Constraint::Length(7), // Category breakdown summary
-                Constraint::Min(10),   // Violations list (grouped or flat)
-                Constraint::Length(3), // Help bar
+                Constraint::Min(8),    // Violations list (grouped or flat)
             ])
             .split(area);
-        (chunks[0], chunks[1], Some(chunks[2]), Some(chunks[3]))
-    } else if area.height >= 13 {
+        (chunks[0], chunks[1], Some(chunks[2]))
+    } else if area.height >= 10 {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
                 Constraint::Length(3), // Standard selector tabs
                 Constraint::Length(3), // One-line verdict + counts
                 Constraint::Min(4),    // Violations list
-                Constraint::Length(3), // Help bar
             ])
             .split(area);
-        (chunks[0], chunks[1], Some(chunks[2]), Some(chunks[3]))
-    } else if area.height >= 10 {
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(3),
-                Constraint::Length(3),
-                Constraint::Min(4),
-            ])
-            .split(area);
-        (chunks[0], chunks[1], Some(chunks[2]), None)
+        (chunks[0], chunks[1], Some(chunks[2]))
     } else {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([Constraint::Length(3), Constraint::Min(3)])
             .split(area);
-        (chunks[0], chunks[1], None, None)
+        (chunks[0], chunks[1], None)
     };
 
     // Adjust scroll before borrowing results (avoids borrow conflict)
@@ -252,11 +236,6 @@ pub fn render_compliance(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
                 severity_filter,
             );
         }
-    }
-
-    // Render help bar
-    if let Some(help) = help_area {
-        render_help_bar(frame, help, severity_filter, grouped);
     }
 
     // Render detail overlay if active
@@ -853,9 +832,13 @@ fn render_grouped_violations(
     } else {
         format!(" [{}]", severity_filter.label())
     };
-    let title = format!(
-        " Violations (grouped: {total_groups} patterns, {total_violations} total){filter_label} ",
-    );
+    let title = if narrow {
+        format!(" Violations [Grouped: {total_groups}/{total_violations}]{filter_label} ")
+    } else {
+        format!(
+            " Violations [Grouped: {total_groups} patterns, {total_violations} total]{filter_label} ",
+        )
+    };
 
     let table = Table::new(rows, widths).header(header).block(
         Block::default()
@@ -1201,7 +1184,7 @@ fn render_flat_violations(
     };
     let title = if scroll_offset > 0 || visible_end < filtered.len() {
         format!(
-            " Violations ({}/{}) [{}-{}/{}]{} ",
+            " Violations [Flat: {}/{}] [{}-{}/{}]{} ",
             filtered.len(),
             result.violations.len(),
             scroll_offset + 1,
@@ -1210,7 +1193,7 @@ fn render_flat_violations(
             filter_label,
         )
     } else {
-        format!(" Violations ({}){} ", filtered.len(), filter_label,)
+        format!(" Violations [Flat: {}]{} ", filtered.len(), filter_label)
     };
 
     let table = Table::new(rows, widths).header(header).block(
@@ -1326,59 +1309,6 @@ fn render_empty_compliance(
             .border_style(Style::default().fg(scheme.success)),
     );
     frame.render_widget(widget, area);
-}
-
-// ---------------------------------------------------------------------------
-// Help bar
-// ---------------------------------------------------------------------------
-
-fn render_help_bar(frame: &mut Frame, area: Rect, severity_filter: SeverityFilter, grouped: bool) {
-    let scheme = colors();
-
-    let group_label = if grouped { "Grouped" } else { "Flat" };
-
-    // Whole-hint fitting: dropping a trailing hint (with a visible "…") beats
-    // ratatui clipping mid-token at the border ("E export" → bare "E").
-    let hints: Vec<(&str, String)> = vec![
-        ("\u{2190}/\u{2192}", "standard".to_string()),
-        ("j/k", "navigate".to_string()),
-        ("Enter", "details".to_string()),
-        ("g", format!("group [{group_label}]")),
-        ("f", format!("filter [{}]", severity_filter.label())),
-        ("E", "export".to_string()),
-        ("?", "help".to_string()),
-    ];
-    let budget = area.width.saturating_sub(2) as usize;
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    let mut used = 0usize;
-    let mut dropped = false;
-    for (i, (key, label)) in hints.iter().enumerate() {
-        let gap = if i == 0 { 0 } else { 2 };
-        let w = gap + key.chars().count() + 1 + label.chars().count();
-        if used + w > budget {
-            dropped = true;
-            break;
-        }
-        if gap > 0 {
-            spans.push(Span::raw("  "));
-        }
-        spans.push(Span::styled(
-            (*key).to_string(),
-            Style::default().fg(scheme.primary),
-        ));
-        spans.push(Span::styled(
-            format!(" {label}"),
-            Style::default().fg(scheme.muted),
-        ));
-        used += w;
-    }
-    if dropped && used + 2 <= budget {
-        spans.push(Span::styled(" \u{2026}", Style::default().fg(scheme.muted)));
-    }
-
-    let paragraph = Paragraph::new(Line::from(spans)).block(Block::default().borders(Borders::ALL));
-
-    frame.render_widget(paragraph, area);
 }
 
 // ---------------------------------------------------------------------------

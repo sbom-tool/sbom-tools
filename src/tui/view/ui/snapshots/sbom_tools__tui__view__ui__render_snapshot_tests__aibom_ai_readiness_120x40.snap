@@ -3,9 +3,7 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ bsi-aibom-complete-app │ CycloneDX 1.6 │ [AI-BOM]
-
 [1] Overview  │ [2] Models  │ [3] Datasets  │ [4] AI-Readiness  │ [5] Compliance  │ [6] Source
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ┌ AI Readiness Score ──────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ D Poor █████████████░░░░░░░ 66/100  Profile: AI Readiness  Engine v2.1                                               │
@@ -25,6 +23,8 @@ sbom-tools  VIEW  │ bsi-aibom-complete-app │ CycloneDX 1.6 │ [AI-BOM]
 │AI-009   Ethical considerations present                                                              7%       FAIL    │
 │AI-010   Model weight hashes present                                                                 10%      PASS    │
 │AI-011   Exploitability/advisory reference present                                                   10%      FAIL    │
+│                                                                                                                      │
+│                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌ Recommendations (4) ─────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ [P1] [Completeness] [AI-005] Fairness assessments included                                                           │

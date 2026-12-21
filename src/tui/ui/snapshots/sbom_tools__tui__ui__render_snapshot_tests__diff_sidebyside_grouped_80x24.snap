@@ -3,9 +3,7 @@ source: src/tui/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
-
 « [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] SxS  │ [9] Source
-
 ────────────────────────────────────────────────────────────────────────────────
 Mode: Grouped │ [a]lign [/]search [A/r/m]filter [a] for row actions
 
@@ -16,13 +14,15 @@ Mode: Grouped │ [a]lign [/]search [A/r/m]filter [a] for row actions
 │- jquery 3.5.1                       │ ││+ dayjs 1.11.7                       │
 │- moment 2.29.1                      │ ││+ typescript 5.0.4                   │
 │- request 2.88.2                     │ ││+ zod 3.21.4                         │
-│- underscore 1.12.0                  │ ◄│+ prisma 4.15.0                      │
-│                                     │ ││                                     │
+│- underscore 1.12.0                  │ ││+ prisma 4.15.0                      │
+│                                     │ ◄│                                     │
 │─── Modified (old) ───               │ ││─── Modified (new) ───               │
 │~ acme-webapp 1.0.0                  │ ││~ acme-webapp 2.0.0                  │
 │~ axios 0.21.1                       │ ││~ axios 1.4.0                        │
 │~ express 4.17.1                     │ ││~ express 4.18.2                     │
 │~ lodash 4.17.20                     │ ││~ lodash 4.17.21                     │
+│~ react 17.0.1                       │ ││~ react 18.2.0                       │
+│                                     │ ││                                     │
 └─────────────────────────────────────┘ │└─────────────────────────────────────┘
  Components: 9→9 │ Changes: 18 │ New vulns: 2 (1 Critical) │ Similarity: 58%
     …  a align  n/N change │  Tab switch  / search  e export  ? help  q quit

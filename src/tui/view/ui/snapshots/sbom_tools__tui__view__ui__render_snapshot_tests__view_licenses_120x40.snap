@@ -3,9 +3,7 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
-
 « [3] Dependencies  │ [4] Licenses  │ [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] Source
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Group:  License   │  [g] toggle  [Enter] inspect                  ┌ License Details ───────────────────────────────────┐
 components: ✓ 8  ⚠ 0  ? 1  │  3 licenses                          │MIT                                                 │
@@ -33,6 +31,8 @@ components: ✓ 8  ⚠ 0  ? 1  │  3 licenses                          │MIT  
 │                                                                ││L lodash@4.17.21                                    │
 │                                                                ││L react@18.2.0                                      │
 │                                                                ││L zod@3.21.4                                        │
+│                                                                ││                                                    │
+│                                                                ││                                                    │
 │                                                                ││                                                    │
 │                                                                ││                                                    │
 │                                                                ││                                                    │

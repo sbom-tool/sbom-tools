@@ -3,9 +3,7 @@ source: src/tui/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
-
 « [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] SxS  │ [9] Source
-
 ────────────────────────────────────────────────────────────────────────────────
 ┌ Old SBOM [sync] -4 ~7 [Tree]─────────┐┌ New SBOM [sync] +4 ~7 [Tree]─────────┐
 │[▴░████░████░░░░░░░██░█░] 11 changes  ││[▴░██░░██░░███░░░░░██░█░] 11 changes  │
@@ -15,14 +13,16 @@ sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
 │   ├─ ▼ components: [] (8 items)     █││   ├─ ▼ components: [] (8 items)     █│
 │~  │  ├─ ▶ [0]: lodash 4.17.20 → 4.1…█││~  │  ├─ ▶ [0]: lodash 4.17.20 → 4.1…█│
 │~  │  ├─ ▶ [1]: express 4.17.1 → 4.1…█││~  │  ├─ ▶ [1]: express 4.17.1 → 4.1…█│
-│-  │  ├─ ▶ [2]: moment@2.29.1 (lib...║││      ·····                          ║│
+│-  │  ├─ ▶ [2]: moment@2.29.1 (lib...█││      ·····                          █│
 │-  │  ├─ ▶ [3]: request@2.88.2 (li...║││      ·····                          ║│
 │      ·····                          ║││+  │  ├─ ▶ [2]: dayjs@1.11.7 (libr...║│
 │~  │  ├─ ▶ [4]: axios 0.21.1 → 1.4.0…║││~  │  ├─ ▶ [3]: axios 0.21.1 → 1.4.0…║│
 │-  │  ├─ ▶ [5]: underscore@1.12.0 ...║││      ·····                          ║│
 │-  │  ├─ ▶ [6]: jquery@3.5.1 (libr...║││      ·····                          ║│
 │~  │  └─ ▶ [7]: react 17.0.1 → 18.2.0║││~  │  ├─ ▶ [4]: react 17.0.1 → 18.2.0║│
-│      ·····                          ▼││+  │  ├─ ▶ [5]: typescript@5.0.4 (...▼│
+│      ·····                          ║││+  │  ├─ ▶ [5]: typescript@5.0.4 (...║│
+│      ·····                          ║││+  │  ├─ ▶ [6]: zod@3.21.4 (library) ║│
+│      ·····                          ▼││+  │  └─ ▶ [7]: prisma@4.15.0 (lib...▼│
 └──────────────────────── Ln 1/25 (4%) ┘└──────────────────────── Ln 1/25 (4%) ┘
  Components: 9→9 │ Changes: 18 │ New vulns: 2 (1 Critical) │ Similarity: 58%
   …  u collapse │  Tab switch  / search  e export  ? help  q quit [y] copy root

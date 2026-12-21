@@ -3,9 +3,7 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
-
 « [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] Source
-
 ────────────────────────────────────────────────────────────────────────────────
 ┌ SBOM Source [Tree] (126 nodes) 'v':Raw ──────────────┐┌ SBOM Map ────────────┐
 │root                                                  ││ CycloneDX 1.5 │ 2024…│
@@ -20,6 +18,8 @@ sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
 │                                                      ││ 2 vulnerabilities    │
 │                                                      ││ 2 licenses           │
 │                                                      ││ 2 dependency edges   │
+│                                                      ││                      │
+│                                                      ││                      │
 │                                                      ││                      │
 │                                                      ││                      │
 │                                                      ││ ▓░░░░░░░░░   1/8  12%│

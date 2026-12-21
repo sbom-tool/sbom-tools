@@ -57,7 +57,7 @@ fn render_diff_summary(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
 
     let plan = summary_layout_plan(area.height, findings_count, insights_policy_h, chart_height);
 
-    if plan.compact {
+    if plan.compact || area.width < 90 {
         // Dense risk strip + tall scrollable All Changes: at small heights the
         // stacked fixed rows collapsed every box to ~1 line (empty bordered
         // shells, 3 visible changes).
@@ -182,46 +182,6 @@ fn summary_layout_plan(
     }
 }
 
-/// Render the Quality Delta / Matching / VEX insights row (items 1.1, 1.2, 1.3).
-fn render_insights_row(frame: &mut Frame, area: Rect, result: &crate::diff::DiffResult) {
-    let has_quality = result.quality_delta.is_some();
-    let has_matching = result.match_metrics.is_some();
-    let has_vex = diff_total_vulns(result) > 0;
-
-    // Split row into columns for each present insight card
-    let col_count = usize::from(has_quality) + usize::from(has_matching) + usize::from(has_vex);
-    if col_count == 0 {
-        return;
-    }
-    let pct = 100u16 / col_count as u16;
-    let constraints: Vec<Constraint> = (0..col_count)
-        .map(|_| Constraint::Percentage(pct))
-        .collect();
-    let chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints(constraints)
-        .split(area);
-
-    let mut col = 0;
-
-    // --- 1.1: Quality Delta card ---
-    if let Some(qd) = &result.quality_delta {
-        render_quality_delta_card(frame, chunks[col], qd);
-        col += 1;
-    }
-
-    // --- 1.2: Match Metrics card ---
-    if let Some(mm) = &result.match_metrics {
-        render_match_metrics_card(frame, chunks[col], mm, result);
-        col += 1;
-    }
-
-    // --- 1.3: VEX Coverage card ---
-    if has_vex {
-        render_vex_coverage_card(frame, chunks[col], result);
-    }
-}
-
 /// Render quality delta card (item 1.1).
 fn render_quality_delta_card(frame: &mut Frame, area: Rect, qd: &crate::diff::QualityDelta) {
     let scheme = colors();
@@ -266,7 +226,7 @@ fn render_quality_delta_card(frame: &mut Frame, area: Rect, qd: &crate::diff::Qu
     // Line 2: regressions
     if !qd.regressions.is_empty() {
         lines.push(Line::from(vec![
-            Span::styled("Regressions: ", Style::default().fg(scheme.error)),
+            Span::styled("Regressed: ", Style::default().fg(scheme.error)),
             Span::styled(qd.regressions.join(", "), Style::default().fg(scheme.error)),
         ]));
     }
@@ -274,7 +234,7 @@ fn render_quality_delta_card(frame: &mut Frame, area: Rect, qd: &crate::diff::Qu
     // Line 3: improvements
     if !qd.improvements.is_empty() {
         lines.push(Line::from(vec![
-            Span::styled("Improvements: ", Style::default().fg(scheme.success)),
+            Span::styled("Improved: ", Style::default().fg(scheme.success)),
             Span::styled(
                 qd.improvements.join(", "),
                 Style::default().fg(scheme.success),
@@ -303,19 +263,19 @@ fn render_match_metrics_card(
 
     let mut lines = vec![
         Line::from(vec![
-            Span::styled("Matched: ", Style::default().fg(scheme.text_muted)),
+            Span::styled("Match: ", Style::default().fg(scheme.text_muted)),
             Span::styled(
                 format!("{}", mm.exact_matches),
                 Style::default().fg(scheme.success).bold(),
             ),
             // Score buckets (>=0.995 vs below), NOT match methods — a
             // Fuzzy-method pairing with score 1.00 counts as high-conf.
-            Span::styled(" high-conf, ", Style::default().fg(scheme.text_muted)),
+            Span::styled(" high, ", Style::default().fg(scheme.text_muted)),
             Span::styled(
                 format!("{}", mm.fuzzy_matches),
                 Style::default().fg(scheme.warning).bold(),
             ),
-            Span::styled(" low-conf", Style::default().fg(scheme.text_muted)),
+            Span::styled(" low", Style::default().fg(scheme.text_muted)),
             if mm.rule_matches > 0 {
                 Span::styled(
                     format!(", {} rule", mm.rule_matches),
@@ -341,7 +301,7 @@ fn render_match_metrics_card(
 
     if total_matched > 0 {
         lines.push(Line::from(vec![
-            Span::styled("Avg score: ", Style::default().fg(scheme.text_muted)),
+            Span::styled("Avg: ", Style::default().fg(scheme.text_muted)),
             Span::styled(
                 format!("{:.2}", mm.avg_match_score),
                 Style::default().fg(if mm.avg_match_score >= 0.9 {
@@ -435,7 +395,7 @@ fn render_vex_coverage_card(frame: &mut Frame, area: Rect, result: &crate::diff:
     // The security worklist: newly introduced vulns with no triage at all
     // (computed by vex_summary, previously never rendered).
     if vex.introduced_without_vex > 0 || vex.persistent_without_vex > 0 {
-        lines.push(Line::from(vec![
+        let mut gap_spans = vec![
             Span::styled("Gaps: ", Style::default().fg(scheme.text_muted)),
             Span::styled(
                 format!("{} new", vex.introduced_without_vex),
@@ -446,8 +406,14 @@ fn render_vex_coverage_card(frame: &mut Frame, area: Rect, result: &crate::diff:
                 format!("{} ongoing", vex.persistent_without_vex),
                 Style::default().fg(scheme.warning),
             ),
-            Span::styled(" (no VEX)", Style::default().fg(scheme.text_muted)),
-        ]));
+        ];
+        if area.width >= 35 {
+            gap_spans.push(Span::styled(
+                " (no VEX)",
+                Style::default().fg(scheme.text_muted),
+            ));
+        }
+        lines.push(Line::from(gap_spans));
     }
 
     if vex.actionable > 0
@@ -1198,7 +1164,8 @@ fn render_license_card(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     frame.render_widget(paragraph, area);
 }
 
-/// Merged insights + policy row.
+/// Merged insights + policy row with equal `Fill(1)` card columns (no 1-col
+/// rounding gap and no cramped 22-col insight cards next to an empty 48-col policy card).
 fn render_insights_policy_row(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     let Some(result) = ctx.diff_result.as_ref() else {
         return;
@@ -1207,29 +1174,38 @@ fn render_insights_policy_row(frame: &mut Frame, area: Rect, ctx: &RenderContext
     let has_quality = result.quality_delta.is_some();
     let has_matching = result.match_metrics.is_some();
     let has_vex = diff_total_vulns(result) > 0;
-    let has_insights = has_quality || has_matching || has_vex;
+    let total_cols =
+        usize::from(has_quality) + usize::from(has_matching) + usize::from(has_vex) + 1;
 
-    if has_insights {
-        // Split: insights on left, policy on right
-        let cols = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
-            .split(area);
+    let constraints: Vec<Constraint> = (0..total_cols).map(|_| Constraint::Fill(1)).collect();
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints(constraints)
+        .split(area);
 
-        render_insights_row(frame, cols[0], result);
-        render_policy_compact(frame, cols[1], ctx);
-    } else {
-        // Policy takes full width
-        render_policy_compact(frame, area, ctx);
+    let mut col = 0;
+    if let Some(qd) = &result.quality_delta {
+        render_quality_delta_card(frame, cols[col], qd);
+        col += 1;
     }
+    if let Some(mm) = &result.match_metrics {
+        render_match_metrics_card(frame, cols[col], mm, result);
+        col += 1;
+    }
+    if has_vex {
+        render_vex_coverage_card(frame, cols[col], result);
+        col += 1;
+    }
+    render_policy_compact(frame, cols[col], ctx);
 }
 
 /// Compact policy compliance widget.
 fn render_policy_compact(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     let scheme = colors();
     let compliance = ctx.compliance_state;
+    let multiline = area.height >= 4;
 
-    let mut spans = vec![
+    let mut line1 = vec![
         Span::styled("Policy: ", Style::default().fg(scheme.text_muted)),
         Span::styled(
             format!(" {} ", compliance.policy_preset.label()),
@@ -1238,27 +1214,38 @@ fn render_policy_compact(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
                 .bg(scheme.primary)
                 .bold(),
         ),
-        Span::raw("  "),
     ];
+    let mut line2: Vec<Span<'_>> = Vec::new();
+    let mut line3: Vec<Span<'_>> = Vec::new();
 
     if let Some(ref result) = compliance.result {
         // Applicability first: `passes` stays `true` for a standard that did
         // not evaluate this SBOM, and rendering it as a green PASS (or any
         // score) would report a verdict that was never computed.
         if let Some(reason) = result.not_applicable.as_deref() {
-            spans.push(Span::styled(
+            line1.push(Span::raw("  "));
+            line1.push(Span::styled(
                 " N/A ",
                 Style::default()
                     .fg(scheme.badge_fg_dark)
                     .bg(scheme.muted)
                     .bold(),
             ));
-            spans.push(Span::raw("  "));
-            spans.push(Span::styled(
-                crate::tui::widgets::truncate_str(reason, 60),
+            let reason_span = Span::styled(
+                crate::tui::widgets::truncate_str(reason, area.width.saturating_sub(2) as usize),
                 Style::default().fg(scheme.text_muted).italic(),
-            ));
-            render_policy_block(frame, area, compliance, spans);
+            );
+            if multiline {
+                line2.push(reason_span);
+            } else {
+                line1.push(Span::raw("  "));
+                line1.push(reason_span);
+            }
+            let mut lines = vec![Line::from(line1)];
+            if !line2.is_empty() {
+                lines.push(Line::from(line2));
+            }
+            render_policy_block(frame, area, compliance, lines);
             return;
         }
 
@@ -1280,88 +1267,119 @@ fn render_policy_compact(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
             )
         };
 
-        spans.push(Span::styled(status, status_style));
-        spans.push(Span::raw("  "));
-        spans.push(Span::styled(
-            format!("Score: {}", result.score),
-            Style::default().fg(if result.score >= 80 {
-                scheme.success
-            } else if result.score >= 50 {
-                scheme.warning
-            } else {
-                scheme.error
-            }),
+        line1.push(Span::raw("  "));
+        line1.push(Span::styled(status, status_style));
+
+        let score_spans = {
+            let mut s = vec![
+                Span::styled(
+                    format!("Score: {}", result.score),
+                    Style::default().fg(if result.score >= 80 {
+                        scheme.success
+                    } else if result.score >= 50 {
+                        scheme.warning
+                    } else {
+                        scheme.error
+                    }),
+                ),
+                Span::raw("  "),
+            ];
+            let critical = result.count_by_severity(crate::tui::security::PolicySeverity::Critical);
+            let high = result.count_by_severity(crate::tui::security::PolicySeverity::High);
+            let medium = result.count_by_severity(crate::tui::security::PolicySeverity::Medium);
+            let low = result.count_by_severity(crate::tui::security::PolicySeverity::Low);
+            if critical > 0 {
+                s.push(Span::styled(
+                    format!("\u{25cf}{critical} "),
+                    Style::default().fg(scheme.critical).bold(),
+                ));
+            }
+            if high > 0 {
+                s.push(Span::styled(
+                    format!("\u{25cf}{high} "),
+                    Style::default().fg(scheme.high),
+                ));
+            }
+            if medium > 0 {
+                s.push(Span::styled(
+                    format!("\u{25cf}{medium} "),
+                    Style::default().fg(scheme.medium),
+                ));
+            }
+            if low > 0 {
+                s.push(Span::styled(
+                    format!("\u{25cb}{low} "),
+                    Style::default().fg(scheme.low),
+                ));
+            }
+            s
+        };
+
+        if multiline {
+            line2.extend(score_spans);
+            if let Some(violation) = result.violations.first() {
+                line3.push(Span::styled(
+                    crate::tui::widgets::truncate_str(
+                        &violation.description,
+                        area.width.saturating_sub(2) as usize,
+                    ),
+                    Style::default().fg(scheme.text_muted).italic(),
+                ));
+            }
+        } else {
+            line1.push(Span::raw("  "));
+            line1.extend(score_spans);
+            if let Some(violation) = result.violations.first() {
+                line1.push(Span::styled(
+                    "\u{2502} ",
+                    Style::default().fg(scheme.border),
+                ));
+                line1.push(Span::styled(
+                    crate::tui::widgets::truncate_str(&violation.description, 50),
+                    Style::default().fg(scheme.text_muted).italic(),
+                ));
+            }
+        }
+    } else if multiline {
+        line2.push(Span::styled(
+            "Not checked",
+            Style::default().fg(scheme.text_muted),
         ));
-        spans.push(Span::raw("  "));
-
-        let critical = result.count_by_severity(crate::tui::security::PolicySeverity::Critical);
-        let high = result.count_by_severity(crate::tui::security::PolicySeverity::High);
-        let medium = result.count_by_severity(crate::tui::security::PolicySeverity::Medium);
-        let low = result.count_by_severity(crate::tui::security::PolicySeverity::Low);
-
-        if critical > 0 {
-            spans.push(Span::styled(
-                format!("\u{25cf}{critical} "),
-                Style::default().fg(scheme.critical).bold(),
-            ));
-        }
-        if high > 0 {
-            spans.push(Span::styled(
-                format!("\u{25cf}{high} "),
-                Style::default().fg(scheme.high),
-            ));
-        }
-        if medium > 0 {
-            spans.push(Span::styled(
-                format!("\u{25cf}{medium} "),
-                Style::default().fg(scheme.medium),
-            ));
-        }
-        if low > 0 {
-            spans.push(Span::styled(
-                format!("\u{25cb}{low} "),
-                Style::default().fg(scheme.low),
-            ));
-        }
-
-        if let Some(violation) = result.violations.first() {
-            spans.push(Span::styled(
-                "\u{2502} ",
-                Style::default().fg(scheme.border),
-            ));
-            spans.push(Span::styled(
-                crate::tui::widgets::truncate_str(&violation.description, 50),
-                Style::default().fg(scheme.text_muted).italic(),
-            ));
-        }
+        line3.extend([
+            Span::styled("[P]", Style::default().fg(scheme.accent)),
+            Span::styled(" check  ", Style::default().fg(scheme.text_muted)),
+            Span::styled("[p]", Style::default().fg(scheme.accent)),
+            Span::styled(" cycle", Style::default().fg(scheme.text_muted)),
+        ]);
     } else {
-        spans.push(Span::styled(
-            "Not checked  ",
-            Style::default().fg(scheme.text_muted),
-        ));
-        spans.push(Span::styled("[P]", Style::default().fg(scheme.accent)));
-        spans.push(Span::styled(
-            " check  ",
-            Style::default().fg(scheme.text_muted),
-        ));
-        spans.push(Span::styled("[p]", Style::default().fg(scheme.accent)));
-        spans.push(Span::styled(
-            " cycle",
-            Style::default().fg(scheme.text_muted),
-        ));
+        line1.extend([
+            Span::raw("  "),
+            Span::styled("Not checked  ", Style::default().fg(scheme.text_muted)),
+            Span::styled("[P]", Style::default().fg(scheme.accent)),
+            Span::styled(" check  ", Style::default().fg(scheme.text_muted)),
+            Span::styled("[p]", Style::default().fg(scheme.accent)),
+            Span::styled(" cycle", Style::default().fg(scheme.text_muted)),
+        ]);
     }
 
-    render_policy_block(frame, area, compliance, spans);
+    let mut lines = vec![Line::from(line1)];
+    if !line2.is_empty() {
+        lines.push(Line::from(line2));
+    }
+    if !line3.is_empty() {
+        lines.push(Line::from(line3));
+    }
+    render_policy_block(frame, area, compliance, lines);
 }
 
-/// Render the assembled policy spans in the bordered " Security Policy "
+/// Render the assembled policy lines in the bordered " Security Policy "
 /// block. The border stays neutral for N/A results (no verdict was
 /// computed, so neither the green pass nor the red fail border applies).
 fn render_policy_block<'a>(
     frame: &mut Frame,
     area: Rect,
     compliance: &crate::tui::app_states::PolicyComplianceState,
-    spans: Vec<Span<'a>>,
+    lines: Vec<Line<'a>>,
 ) {
     let scheme = colors();
     let not_applicable = compliance
@@ -1377,7 +1395,7 @@ fn render_policy_block<'a>(
         Style::default().fg(scheme.error)
     };
 
-    let paragraph = Paragraph::new(Line::from(spans)).block(
+    let paragraph = Paragraph::new(lines).block(
         Block::default()
             .title(" Security Policy ")
             .borders(Borders::ALL)
@@ -2035,22 +2053,17 @@ fn render_all_changes(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     // excluding the metadata section header, for the panel title.
     let total = entries.len() + result.metadata_changes.len();
 
-    // Document-metadata changes (author/tool/timestamp/spec-version/lifecycle/
-    // signature/version) are counted in summary.total_changes but were
-    // otherwise unrepresented in the diff TUI. Render them as a labeled block at
-    // the top so they reconcile the "N changes" header and stay visible above
-    // the priority-sorted component/vuln entries.
-    let mut lines: Vec<Line> = metadata_change_lines(result, &scheme);
+    // Triage-first ordering: show priority-sorted security/breaking/component
+    // changes at the top so Critical CVEs and major bumps are visible
+    // immediately, followed by document-metadata changes below.
+    let mut lines: Vec<Line> = entries.into_iter().map(|e| e.line).collect();
+    lines.extend(metadata_change_lines(result, &scheme));
 
-    if entries.is_empty() {
-        if lines.is_empty() {
-            lines.push(Line::styled(
-                "No significant changes to highlight",
-                Style::default().fg(scheme.muted),
-            ));
-        }
-    } else {
-        lines.extend(entries.into_iter().map(|e| e.line));
+    if lines.is_empty() {
+        lines.push(Line::styled(
+            "No significant changes to highlight",
+            Style::default().fg(scheme.muted),
+        ));
     }
     let major = result
         .components

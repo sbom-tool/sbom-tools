@@ -1159,7 +1159,7 @@ fn render_document_info(frame: &mut Frame, area: Rect, app: &ViewApp) {
     lines.push(Line::from(vec![
         Span::styled("Format:  ", label_style),
         Span::styled(
-            format!(" {} {} ", doc.format, doc.format_version),
+            format!("{} {}", doc.format, doc.format_version),
             Style::default().fg(scheme.badge_fg_dark).bg(scheme.primary),
         ),
     ]));
@@ -1172,10 +1172,10 @@ fn render_document_info(frame: &mut Frame, area: Rect, app: &ViewApp) {
             Span::styled("Created: ", label_style),
             Span::raw(doc.created.strftime("%Y-%m-%d %H:%M:%S").to_string()),
         ];
-        // Append the relative age only when it fits whole — narrow panels
-        // clipped it to a meaningless "(2 y".
-        let age_suffix = format!("  ({age_str})");
-        if 9 + 19 + age_suffix.len() <= area.width.saturating_sub(2) as usize {
+        // Append the relative age only when it fits whole with a 1-col right
+        // margin so the suffix never presses directly against the panel border.
+        let age_suffix = format!(" ({age_str})");
+        if 9 + 19 + age_suffix.len() < area.width.saturating_sub(2) as usize {
             spans.push(Span::styled(age_suffix, Style::default().fg(age_color)));
         }
         lines.push(Line::from(spans));

@@ -1626,7 +1626,24 @@ fn diff_tab_click_selects_the_rendered_tab_including_source() {
         app.prepare_render();
         render(frame, &mut app);
     });
-    let tab_row = text.lines().nth(2).expect("tab bar row").to_string();
+    let tab_row = text.lines().nth(1).expect("tab bar row").to_string();
+
+    // Clicking row 0 (header) must never trigger a tab switch.
+    app.active_tab = TabKind::Summary;
+    handle_mouse_event(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 40,
+            row: 0,
+            modifiers: KeyModifiers::empty(),
+        },
+    );
+    assert_eq!(
+        app.active_tab,
+        TabKind::Summary,
+        "header click on row 0 must not switch tabs"
+    );
 
     // Both sit past where the old fixed-13-col estimate placed them; "Source"
     // (rightmost) was entirely unreachable before this fix.
@@ -1644,7 +1661,7 @@ fn diff_tab_click_selects_the_rendered_tab_including_source() {
             MouseEvent {
                 kind: MouseEventKind::Down(MouseButton::Left),
                 column: col,
-                row: 2,
+                row: 1,
                 modifiers: KeyModifiers::empty(),
             },
         );
@@ -1937,11 +1954,15 @@ fn summary_all_changes_scrolls_below_the_fold() {
         app.prepare_render();
         render(frame, &mut app);
     });
-    // '~ lodash' is a patch-level bump, priority-sorted to the very end of
-    // the list and below the panel's fold.
+    // Triage-first ordering puts Critical CVEs and component changes above
+    // document metadata; Metadata Changes sits below the fold until scrolled.
     assert!(
-        !first.contains("~ lodash"),
-        "precondition: the patch entry starts below the fold:\n{first}"
+        first.contains("CVE-2023-45857"),
+        "critical security change must appear above the fold:\n{first}"
+    );
+    assert!(
+        !first.contains("Metadata Changes"),
+        "precondition: metadata entries start below the fold:\n{first}"
     );
 
     handle_key_event(&mut app, key(KeyCode::End));
@@ -1954,7 +1975,7 @@ fn summary_all_changes_scrolls_below_the_fold() {
         render(frame, &mut app);
     });
     assert!(
-        scrolled.contains("~ lodash"),
+        scrolled.contains("Metadata Changes"),
         "scrolling must reveal the entries below the fold:\n{scrolled}"
     );
 }
@@ -2657,7 +2678,7 @@ fn diff_vuln_and_dependency_clicks_select_under_cursor() {
     let rows: Vec<usize> = text
         .lines()
         .enumerate()
-        .filter(|(_, line)| line.contains("+ NEW"))
+        .filter(|(_, line)| line.contains("+NEW") || line.contains("+ NEW"))
         .map(|(i, _)| i)
         .collect();
     assert!(rows.len() >= 2, "vuln rows must render:\n{text}");
@@ -4910,8 +4931,8 @@ fn sidebyside_viewport_measured_from_real_render_and_selection_stays_onscreen() 
     });
     assert_eq!(
         app.side_by_side_state().viewport_rows,
-        13,
-        "the render must measure the real 80x24 window (17 content rows - 2 context bar - 2 borders), not keep the pre-render default of 20"
+        15,
+        "the render must measure the real 80x24 window (19 content rows - 2 context bar - 2 borders), not keep the pre-render default of 20"
     );
 
     // Walk the cursor well past the fold; the scroll window must follow it.
@@ -5645,32 +5666,23 @@ mod polish_residuals {
         app
     }
 
-    /// #165 + #142: the compliance help bar drops whole key+label pairs with
-    /// a trailing '…' when width runs out (no more bare 'E' at 80 cols), and
-    /// the grouping hint reads "g group [Flat]" — same verb and capitalized
-    /// state vocabulary as the View app.
+    /// Diff Compliance surfaces current group/filter state in the panel title
+    /// (zero extra rows) so the header card never collapses to 0 inner rows at
+    /// 80x24 while keeping Flat/Grouped and filter state clearly visible.
     #[test]
-    fn compliance_help_bar_elides_whole_hints() {
+    fn compliance_header_surfaces_state_and_stays_intact_at_80x24() {
         let mut app = demo_app(TabKind::Compliance);
-        let text = render_app(&mut app, 80, 24);
+        let text_80 = render_app(&mut app, 80, 24);
         assert!(
-            text.contains("g group [Flat]"),
-            "grouping hint must read 'g group [Flat]':\n{text}"
-        );
-        assert!(
-            !text.contains("export report"),
-            "at 80 cols the E hint does not fit and must be dropped whole:\n{text}"
-        );
-        assert!(
-            text.contains("[Overview] \u{2026}"),
-            "dropped hints must be marked with a trailing ellipsis:\n{text}"
+            text_80.contains("Errors:") && text_80.contains("[Flat · All]"),
+            "80x24 header must render counts and state badge without clipping:\n{text_80}"
         );
 
-        let mut app = demo_app(TabKind::Compliance);
-        let text = render_app(&mut app, 120, 40);
+        handle_key_event(&mut app, key(KeyCode::Char('g')));
+        let text_grouped = render_app(&mut app, 120, 40);
         assert!(
-            text.contains("E export report (JSON)"),
-            "at 120 cols the E hint fits and must render whole:\n{text}"
+            text_grouped.contains("[Grouped · All]"),
+            "toggling grouping must update the state badge:\n{text_grouped}"
         );
     }
 

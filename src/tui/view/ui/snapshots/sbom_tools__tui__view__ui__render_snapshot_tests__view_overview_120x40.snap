@@ -3,13 +3,11 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
-
 [1] Overview  │ [2] Components  │ [3] Dependencies  │ [4] Licenses  │ [5] Vulnerabilities  │ [6] Quality  »
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ┌ Components ────────┐┌ Vulnerabilities ───┐┌ Licenses ──────────┐┌ Document Info ─────────────────────────────────────┐
 │                    ││                    ││                    ││Name:    acme-webapp                                │
-│          9         ││          2         ││          2         ││Format:   CycloneDX 1.5                             │
+│          9         ││          2         ││          2         ││Format:  CycloneDX 1.5                              │
 │     Components     ││   Vulnerabilities  ││   Unique Licenses  ││Created: 2024-06-15 10:00:00 (AGE)│
 │                    ││                    ││                    ││                                                    │
 │    2 ecosystems    ││     1C 1H 0M 0L    ││      1 unknown     ││[e] Export (JSON, SARIF, Markdown, HTML, CSV)       │
@@ -26,11 +24,13 @@ sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
 ┌ Ecosystem Distribution ────────────────────────────────────────┐│                                                    │
 │         npm ██████████████████████░░░    8 (88%)               ││                                                    │
 │     Unknown ██░░░░░░░░░░░░░░░░░░░░░░░    1 (11%)               ││                                                    │
-└────────────────────────────────────────────────────────────────┘└────────────────────────────────────────────────────┘
-┌ License Distribution ──────────────────────────────────────────┐┌ Top Depended-On Components (2) ────────────────────┐
-│         MIT ████████████████░░░░░░░░░    6 (66%)               ││Component                              Deps   Vulns │
-│  Apache-2.0 █████░░░░░░░░░░░░░░░░░░░░    2 (22%)               ││lodash                                 1      0     │
-│ unlicensed: 1 component                                        ││typescript                             1      0     │
+└────────────────────────────────────────────────────────────────┘│                                                    │
+┌ License Distribution ──────────────────────────────────────────┐└────────────────────────────────────────────────────┘
+│         MIT ████████████████░░░░░░░░░    6 (66%)               │┌ Top Depended-On Components (2) ────────────────────┐
+│  Apache-2.0 █████░░░░░░░░░░░░░░░░░░░░    2 (22%)               ││Component                              Deps   Vulns │
+│ unlicensed: 1 component                                        ││lodash                                 1      0     │
+│                                                                ││typescript                             1      0     │
+│                                                                ││                                                    │
 │                                                                ││                                                    │
 │                                                                ││                                                    │
 │                                                                ││                                                    │
