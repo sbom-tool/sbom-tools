@@ -6876,3 +6876,286 @@ fn diff_components_yank_matches_ctrl_c_and_footer_preview() {
         "'y' and Ctrl+C must behave identically on the Components tab"
     );
 }
+
+/// Pins: Quick Filters (`Q`) on Diff Components actually filter the table rows,
+/// report active quick filters in the empty state instead of "Filter = All",
+/// and clear cleanly on `Esc`.
+#[test]
+fn diff_components_quick_filters_filter_rows_and_clear_on_esc() {
+    use crate::tui::app_states::ComponentFilter;
+
+    let mut app = demo_app(TabKind::Components);
+    app.prepare_render();
+    let total_all = app.diff_component_items(ComponentFilter::All).len();
+    assert!(total_all > 2);
+
+    // Open Q picker and enable HasVulns ('2'), then close picker.
+    handle_key_event(&mut app, key(KeyCode::Char('Q')));
+    handle_key_event(&mut app, key(KeyCode::Char('2')));
+    handle_key_event(&mut app, key(KeyCode::Esc));
+    app.prepare_render();
+
+    let vuln_only = app.diff_component_items(ComponentFilter::All);
+    assert!(
+        !vuln_only.is_empty() && vuln_only.len() < total_all,
+        "HasVulns quick filter must narrow rows (got {} of {total_all})",
+        vuln_only.len()
+    );
+
+    // Combine with Flagged ('6') when nothing is flagged -> empty state must
+    // name the active quick filter rather than claiming "Filter = All".
+    handle_key_event(&mut app, key(KeyCode::Char('Q')));
+    handle_key_event(&mut app, key(KeyCode::Char('6')));
+    handle_key_event(&mut app, key(KeyCode::Esc));
+    app.prepare_render();
+    assert!(app.diff_component_items(ComponentFilter::All).is_empty());
+    let empty_frame = render_to_text(120, 30, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    assert!(
+        empty_frame.contains("Flagged") || empty_frame.contains("Has vulns"),
+        "empty state must name the active quick filter:\n{empty_frame}"
+    );
+
+    // Esc clears active filters and restores all rows.
+    handle_key_event(&mut app, key(KeyCode::Esc));
+    app.prepare_render();
+    assert!(!app.components_state().security_filter.has_active_filters());
+    assert_eq!(
+        app.diff_component_items(ComponentFilter::All).len(),
+        total_all
+    );
+}
+
+/// Pins: ComponentFilter::EolOnly and EolRisk filter Diff Components by EOL
+/// status instead of falling back to ComponentFilter::All.
+#[test]
+fn diff_components_eol_filter_honors_eol_metadata() {
+    use crate::model::{EolInfo, EolStatus};
+    use crate::tui::app_states::ComponentFilter;
+
+    let (diff, old, mut new) = demo_diff();
+    let mut marked = 0usize;
+    for comp in new.components.values_mut() {
+        if comp.name == "axios" {
+            comp.eol = Some(EolInfo {
+                status: EolStatus::EndOfLife,
+                product: "axios".to_string(),
+                cycle: "1.4".to_string(),
+                eol_date: None,
+                support_end_date: None,
+                latest_in_cycle: None,
+                latest_release_date: None,
+                is_lts: false,
+                days_until_eol: Some(-30),
+            });
+            marked += 1;
+        } else if comp.name == "express" {
+            comp.eol = Some(EolInfo {
+                status: EolStatus::ApproachingEol,
+                product: "express".to_string(),
+                cycle: "4.18".to_string(),
+                eol_date: None,
+                support_end_date: None,
+                latest_in_cycle: None,
+                latest_release_date: None,
+                is_lts: false,
+                days_until_eol: Some(60),
+            });
+            marked += 1;
+        }
+    }
+    assert_eq!(marked, 2);
+
+    let app = App::new_diff(diff, old, new, "{}", "{}");
+    let eol_only: Vec<&str> = app
+        .diff_component_items(ComponentFilter::EolOnly)
+        .into_iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(eol_only, vec!["axios"]);
+
+    let eol_risk: Vec<&str> = app
+        .diff_component_items(ComponentFilter::EolRisk)
+        .into_iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(eol_risk, vec!["axios", "express"]);
+}
+
+/// Pins: Diff Vulnerabilities composes `K` (KEV only) and `a` (Actionable only),
+/// keeps the cache coherent on empty results, renders badges, and clears on Esc.
+#[test]
+fn diff_vulnerabilities_kev_and_actionable_filters_and_esc_clear() {
+    let mut app = demo_app(TabKind::Vulnerabilities);
+    app.prepare_render();
+    let initial = app.diff_vulnerability_items_from_cache().len();
+    assert!(initial > 0);
+
+    // Toggle KEV only ('K') -> renders badge and caches even if 0 matches.
+    handle_key_event(&mut app, key(KeyCode::Char('K')));
+    app.prepare_render();
+    assert!(app.vulnerabilities_state().advanced_filter.kev_only);
+    let kev_frame = render_to_text(120, 30, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    assert!(kev_frame.contains("KEV"), "filter bar must show KEV badge");
+
+    // Toggle Actionable ('a').
+    handle_key_event(&mut app, key(KeyCode::Char('a')));
+    app.prepare_render();
+    assert!(app.vulnerabilities_state().advanced_filter.actionable_only);
+    let act_frame = render_to_text(120, 30, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    assert!(
+        act_frame.contains("Actionable"),
+        "filter bar must show Actionable badge"
+    );
+
+    // Esc clears both composable filters and restores full vulnerability list.
+    handle_key_event(&mut app, key(KeyCode::Esc));
+    app.prepare_render();
+    assert!(app.vulnerabilities_state().advanced_filter.is_empty());
+    assert_eq!(app.diff_vulnerability_items_from_cache().len(), initial);
+}
+
+/// Pins: Tab-local modals (Components `Q` picker) report via `has_overlay()` so
+/// mouse clicks dismiss the modal instead of clicking tabs/rows behind it.
+#[test]
+fn diff_tab_local_modal_intercepts_mouse_clicks() {
+    use crate::tui::events::mouse::handle_mouse_event;
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    let mut app = demo_app(TabKind::Components);
+    let _ = render_to_text(120, 30, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+
+    handle_key_event(&mut app, key(KeyCode::Char('Q')));
+    assert!(
+        app.has_overlay(),
+        "Q picker must register as an active modal"
+    );
+
+    handle_mouse_event(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 5,
+            row: 2,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert!(
+        !app.has_overlay(),
+        "click while Q picker is open must close the modal"
+    );
+    assert_eq!(
+        app.active_tab,
+        TabKind::Components,
+        "click must not bleed through to switch tabs"
+    );
+}
+
+/// Pins: Diff Compliance yank honors `view_mode` and `group_by_element` rather
+/// than indexing raw `new_compliance_results.violations`.
+#[test]
+fn diff_compliance_yank_matches_view_mode_and_grouping() {
+    let mut app = demo_app(TabKind::Compliance);
+    app.prepare_render();
+
+    // Overview has nothing to copy.
+    assert_eq!(crate::tui::events::get_yank_text(&app), None);
+
+    // Switch to NewViolations (`v`), then grouped (`g`).
+    handle_key_event(&mut app, key(KeyCode::Char('v')));
+    app.prepare_render();
+    let flat_yank = crate::tui::events::get_yank_text(&app)
+        .expect("NewViolations must resolve a violation message to yank");
+    assert!(!flat_yank.is_empty());
+
+    handle_key_event(&mut app, key(KeyCode::Char('g')));
+    app.prepare_render();
+    let header_yank = crate::tui::events::get_yank_text(&app)
+        .expect("grouped header row must resolve its group element name");
+    // Expand the group and move to its first violation child.
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    handle_key_event(&mut app, key(KeyCode::Char('j')));
+    app.prepare_render();
+    let child_yank = crate::tui::events::get_yank_text(&app)
+        .expect("expanded violation row must resolve its violation message");
+    assert_ne!(header_yank, child_yank);
+}
+
+/// Pins: Diff global search overlay scrolls its 10-row viewport so results past
+/// index 9 remain visible as the user navigates down.
+#[test]
+fn diff_search_overlay_scrolls_beyond_ten_results() {
+    use crate::tui::app_states::{ChangeType, DiffSearchResult};
+
+    let mut app = demo_app(TabKind::Summary);
+    app.overlays.search.active = true;
+    app.overlays.search.query = "pkg".to_string();
+    app.overlays.search.results = (0..15)
+        .map(|i| DiffSearchResult::Component {
+            name: format!("pkg-item-{i:02}"),
+            version: Some("1.0.0".to_string()),
+            change_type: ChangeType::Added,
+        })
+        .collect();
+    app.overlays.search.selected = 13;
+
+    let text = render_to_text(100, 30, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    assert!(
+        text.contains("pkg-item-13"),
+        "selected result #13 must be scrolled into view:\n{text}"
+    );
+}
+
+/// Pins: Multi-mode apps list only their populated mode in ViewSwitcher and
+/// resolve `get_yank_text` by `app.mode` regardless of stale `active_tab`.
+#[test]
+fn multi_mode_view_switcher_and_yank_are_mode_honest() {
+    let mut app = App::new_multi_diff(crate::tui::test_support::demo_multi_diff());
+    assert_eq!(
+        app.overlays.view_switcher.available_views,
+        vec![crate::tui::app_states::MultiViewType::MultiDiff]
+    );
+    // Force a stale hidden diff tab and confirm yank still works via mode.
+    app.active_tab = TabKind::Summary;
+    assert!(
+        crate::tui::events::get_yank_text(&app).is_some(),
+        "MultiDiff yank must not depend on stale active_tab"
+    );
+}
+
+/// Pins: Matrix HTML export scales 0..=1 similarity scores to 0..=100%.
+#[test]
+fn matrix_html_export_formats_similarity_percentage() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let matrix = crate::tui::test_support::demo_matrix();
+    let res = crate::tui::export::export_matrix(
+        crate::tui::export::ExportFormat::Html,
+        &matrix,
+        Some(dir.path().to_str().expect("utf8 path")),
+    );
+    assert!(res.success, "HTML export failed: {}", res.message);
+    let html = std::fs::read_to_string(&res.path).expect("read exported html");
+    // Demo matrix pair similarities are > 10%, never fractional 0.x% unless truly 0.
+    assert!(
+        !html.contains(">0.5%<") && !html.contains(">0.8%<") && !html.contains(">0.9%<"),
+        "similarity must be scaled by 100:\n{html}"
+    );
+    assert!(
+        html.contains("100.0%") || html.contains("%</td>"),
+        "HTML must render percentage cells"
+    );
+}

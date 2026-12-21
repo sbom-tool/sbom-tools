@@ -1466,27 +1466,58 @@ fn render_with_detail_modal(frame: &mut Frame, area: Rect, ctx: &RenderContext) 
     // Get component details
     let mut content_lines: Vec<Line> = vec![];
 
-    // Aligned rows are built once per frame in `App::prepare_render` and cached.
-    let rows = &ctx.side_by_side.aligned_rows;
-    if let Some(row) = rows.get(ctx.side_by_side.selected_row) {
-        // Extract owned data from row
-        let component_name = row
-            .left_name
-            .as_ref()
-            .or(row.right_name.as_ref())
-            .cloned()
-            .unwrap_or_default();
-        let old_ver = row
-            .left_version
-            .clone()
-            .unwrap_or_else(|| "(none)".to_string());
-        let new_ver = row
-            .right_version
-            .clone()
-            .unwrap_or_else(|| "(none)".to_string());
-        let change_type = row.change_type;
-        let component_id = row.component_id.clone();
+    // Resolve selected row from the active row model (Unified vs Aligned).
+    let resolved_row: Option<(String, String, String, ChangeType, Option<String>)> =
+        if ctx.side_by_side.alignment_mode == AlignmentMode::Unified {
+            ctx.side_by_side
+                .unified_entries
+                .get(ctx.side_by_side.selected_row)
+                .map(|entry| {
+                    let ct = match entry.change_type {
+                        UnifiedChangeType::Added => ChangeType::Added,
+                        UnifiedChangeType::Removed => ChangeType::Removed,
+                        UnifiedChangeType::Upgrade
+                        | UnifiedChangeType::Downgrade
+                        | UnifiedChangeType::Modified => ChangeType::Modified,
+                    };
+                    (
+                        entry.name.clone(),
+                        entry
+                            .old_version
+                            .clone()
+                            .unwrap_or_else(|| "(none)".to_string()),
+                        entry
+                            .new_version
+                            .clone()
+                            .unwrap_or_else(|| "(none)".to_string()),
+                        ct,
+                        None,
+                    )
+                })
+        } else {
+            ctx.side_by_side
+                .aligned_rows
+                .get(ctx.side_by_side.selected_row)
+                .map(|row| {
+                    (
+                        row.left_name
+                            .as_ref()
+                            .or(row.right_name.as_ref())
+                            .cloned()
+                            .unwrap_or_default(),
+                        row.left_version
+                            .clone()
+                            .unwrap_or_else(|| "(none)".to_string()),
+                        row.right_version
+                            .clone()
+                            .unwrap_or_else(|| "(none)".to_string()),
+                        row.change_type,
+                        row.component_id.clone(),
+                    )
+                })
+        };
 
+    if let Some((component_name, old_ver, new_ver, change_type, component_id)) = resolved_row {
         // Header
         content_lines.push(Line::from(vec![
             Span::styled("Component: ", Style::default().fg(scheme.text_muted)),

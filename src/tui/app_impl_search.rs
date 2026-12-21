@@ -229,6 +229,7 @@ impl App {
                         self.find_component_index_all(&name, Some(change_type), version.as_deref())
                     {
                         self.components_state_mut().filter = ComponentFilter::All;
+                        self.components_state_mut().security_filter.clear_all();
                         self.components_state_mut().selected = index;
                         self.select_tab(TabKind::Components);
                         self.stop_search();
@@ -238,6 +239,7 @@ impl App {
                     // Fall back to name-only match across all components
                     if let Some(index) = self.find_component_index_all(&name, None, None) {
                         self.components_state_mut().filter = ComponentFilter::All;
+                        self.components_state_mut().security_filter.clear_all();
                         self.components_state_mut().selected = index;
                         self.select_tab(TabKind::Components);
                         self.stop_search();
@@ -245,17 +247,25 @@ impl App {
                     }
 
                     self.components_state_mut().filter = ComponentFilter::All;
+                    self.components_state_mut().security_filter.clear_all();
                     self.select_tab(TabKind::Components);
                 }
                 DiffSearchResult::Vulnerability {
                     id, change_type, ..
                 } => {
-                    // Align filter/sort so the selection is stable
-                    self.vulnerabilities_state_mut().sort_by = VulnSort::Id;
-                    self.vulnerabilities_state_mut().filter = match change_type {
-                        VulnChangeType::Introduced => VulnFilter::Introduced,
-                        VulnChangeType::Resolved => VulnFilter::Resolved,
-                    };
+                    // Align filter/sort/grouping so the selection lands on the
+                    // exact vulnerability row.
+                    {
+                        let vs = self.vulnerabilities_state_mut();
+                        vs.sort_by = VulnSort::Id;
+                        vs.filter = match change_type {
+                            VulnChangeType::Introduced => VulnFilter::Introduced,
+                            VulnChangeType::Resolved => VulnFilter::Resolved,
+                        };
+                        vs.group_by_component = false;
+                        vs.advanced_filter = Default::default();
+                        vs.invalidate_cache();
+                    }
 
                     if let Some(index) = self.find_vulnerability_index(&id) {
                         self.vulnerabilities_state_mut().selected = index;
@@ -264,30 +274,17 @@ impl App {
                     self.select_tab(TabKind::Vulnerabilities);
                 }
                 DiffSearchResult::License { license, .. } => {
-                    // Find the license index
-                    if let Some(ref diff) = self.data.diff_result {
-                        let mut index = 0;
-
-                        // Search new licenses first
-                        for lic in &diff.licenses.new_licenses {
-                            if lic.license == license {
-                                self.licenses_state_mut().selected = index;
-                                self.select_tab(TabKind::Licenses);
-                                self.stop_search();
-                                return;
-                            }
-                            index += 1;
-                        }
-
-                        // Then removed licenses
-                        for lic in &diff.licenses.removed_licenses {
-                            if lic.license == license {
-                                self.licenses_state_mut().selected = index;
-                                self.select_tab(TabKind::Licenses);
-                                self.stop_search();
-                                return;
-                            }
-                            index += 1;
+                    if let Some((focus_left, index)) =
+                        crate::tui::views::licenses::find_license_position(self, &license)
+                    {
+                        let ls = self.licenses_state_mut();
+                        ls.risk_filter = None;
+                        ls.focus_left = focus_left;
+                        ls.selected = index;
+                        if focus_left {
+                            ls.selected_new = index;
+                        } else {
+                            ls.selected_removed = index;
                         }
                     }
                     self.select_tab(TabKind::Licenses);

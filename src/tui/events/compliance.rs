@@ -66,7 +66,8 @@ pub(super) fn handle_diff_compliance_keys(app: &mut App, key: KeyEvent) -> bool 
     consumed
 }
 
-/// Toggle the expand/collapse state of the group at the currently selected position.
+/// Toggle expand/collapse on a group header, or open the detail modal when
+/// Enter is pressed on a violation row inside an expanded group.
 fn toggle_selected_group(app: &mut App) {
     use crate::tui::views::resolve_selected_group_element;
 
@@ -83,24 +84,13 @@ fn toggle_selected_group(app: &mut App) {
         } else {
             state.insert(element);
         }
+    } else {
+        app.compliance_view.inner_mut().show_detail = true;
     }
 }
 
 /// Get the component name from the currently selected compliance violation.
 fn get_selected_violation_component(app: &App) -> Option<String> {
     let ctx = RenderContext::from_app(app);
-    let idx = ctx.compliance.selected_standard;
-    let old = ctx.old_compliance_results?.get(idx)?;
-    let new = ctx.new_compliance_results?.get(idx)?;
-
-    // Resolve through the shared key-based, severity-filtered lookup so the
-    // "go to component" action targets the same violation the table shows.
-    crate::tui::views::nth_diff_violation(
-        old,
-        new,
-        ctx.compliance.view_mode,
-        ctx.compliance.severity_filter,
-        ctx.compliance.selected_violation,
-    )
-    .and_then(|v| v.element.clone())
+    crate::tui::views::selected_diff_compliance_component(&ctx)
 }

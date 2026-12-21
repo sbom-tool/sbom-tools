@@ -1094,21 +1094,128 @@ fn handle_search_key(app: &mut ViewApp, key: KeyEvent) {
                 match result {
                     super::app::SearchResult::Component { id, .. } => {
                         app.selected_component = Some(id.clone());
-                        app.active_tab = ViewTab::Tree;
-                        app.component_tab = ComponentDetailTab::Overview;
-                        app.focus_panel = FocusPanel::Right;
-                        app.jump_to_component_in_tree(&id);
+                        match app.bom_profile {
+                            crate::model::BomProfile::Cbom => {
+                                let target_tab = app
+                                    .sbom
+                                    .components
+                                    .values()
+                                    .find(|c| c.canonical_id.value() == id)
+                                    .and_then(|c| c.crypto_properties.as_ref())
+                                    .map_or(ViewTab::Overview, |cp| match cp.asset_type {
+                                        crate::model::CryptoAssetType::Algorithm => {
+                                            ViewTab::Algorithms
+                                        }
+                                        crate::model::CryptoAssetType::Certificate => {
+                                            ViewTab::Certificates
+                                        }
+                                        crate::model::CryptoAssetType::RelatedCryptoMaterial => {
+                                            ViewTab::Keys
+                                        }
+                                        crate::model::CryptoAssetType::Protocol => {
+                                            ViewTab::Protocols
+                                        }
+                                        _ => ViewTab::Overview,
+                                    });
+                                app.active_tab = target_tab;
+                                let visible = app.visible_crypto_components(target_tab);
+                                if let Some(idx) =
+                                    visible.iter().position(|c| c.canonical_id.value() == id)
+                                {
+                                    match target_tab {
+                                        ViewTab::Algorithms => app.algorithms_selected = idx,
+                                        ViewTab::Certificates => app.certificates_selected = idx,
+                                        ViewTab::Keys => app.keys_selected = idx,
+                                        ViewTab::Protocols => app.protocols_selected = idx,
+                                        _ => {}
+                                    }
+                                }
+                            }
+                            crate::model::BomProfile::AiBom => {
+                                let comp = app
+                                    .sbom
+                                    .components
+                                    .values()
+                                    .find(|c| c.canonical_id.value() == id);
+                                let is_model = comp.is_some_and(|c| {
+                                    c.component_type
+                                        == crate::model::ComponentType::MachineLearningModel
+                                        || c.ml_model.is_some()
+                                });
+                                let is_dataset = comp.is_some_and(|c| {
+                                    c.component_type == crate::model::ComponentType::Data
+                                });
+                                if is_model {
+                                    app.active_tab = ViewTab::Models;
+                                    let mut models: Vec<_> = app
+                                        .sbom
+                                        .components
+                                        .values()
+                                        .filter(|c| {
+                                            c.component_type
+                                                == crate::model::ComponentType::MachineLearningModel
+                                        })
+                                        .collect();
+                                    models.sort_by(|a, b| a.name.cmp(&b.name));
+                                    let mut mistyped: Vec<_> = app
+                                        .sbom
+                                        .components
+                                        .values()
+                                        .filter(|c| {
+                                            c.component_type
+                                                != crate::model::ComponentType::MachineLearningModel
+                                                && c.ml_model.is_some()
+                                        })
+                                        .collect();
+                                    mistyped.sort_by(|a, b| a.name.cmp(&b.name));
+                                    models.extend(mistyped);
+                                    if let Some(idx) =
+                                        models.iter().position(|c| c.canonical_id.value() == id)
+                                    {
+                                        app.models_selected = idx;
+                                        app.models_detail_scroll = 0;
+                                    }
+                                } else if is_dataset {
+                                    app.active_tab = ViewTab::Datasets;
+                                    let mut datasets: Vec<_> = app
+                                        .sbom
+                                        .components
+                                        .values()
+                                        .filter(|c| {
+                                            c.component_type == crate::model::ComponentType::Data
+                                        })
+                                        .collect();
+                                    datasets.sort_by(|a, b| a.name.cmp(&b.name));
+                                    if let Some(idx) =
+                                        datasets.iter().position(|c| c.canonical_id.value() == id)
+                                    {
+                                        app.datasets_selected = idx;
+                                        app.datasets_detail_scroll = 0;
+                                    }
+                                } else {
+                                    app.active_tab = ViewTab::Overview;
+                                }
+                            }
+                            crate::model::BomProfile::Sbom => {
+                                app.active_tab = ViewTab::Tree;
+                                app.component_tab = ComponentDetailTab::Overview;
+                                app.focus_panel = FocusPanel::Right;
+                                app.jump_to_component_in_tree(&id);
+                            }
+                        }
                     }
                     super::app::SearchResult::Vulnerability {
-                        id: _,
-                        component_id,
-                        ..
+                        id, component_id, ..
                     } => {
-                        // Navigate directly by ID - no name lookup needed
+                        // Ensure the Vulnerabilities tab is reachable under the active profile.
+                        if app.bom_profile != crate::model::BomProfile::Sbom {
+                            app.bom_profile = crate::model::BomProfile::Sbom;
+                        }
                         app.selected_component = Some(component_id.clone());
                         app.jump_to_component_in_tree(&component_id);
                         app.active_tab = ViewTab::Vulnerabilities;
                         app.focus_panel = FocusPanel::Left;
+                        app.jump_to_vuln_by_id(&id);
                     }
                 }
                 app.stop_search();
@@ -1149,10 +1256,10 @@ fn handle_export_key(app: &mut ViewApp, key: KeyEvent) {
     };
 
     app.show_export = false;
-    if app.active_tab == ViewTab::Compliance {
-        app.export_compliance(format);
-    } else {
-        app.export(format);
+    match app.active_tab {
+        ViewTab::Compliance => app.export_compliance(format),
+        ViewTab::PqcCompliance => app.export_pqc_compliance(format),
+        _ => app.export(format),
     }
 }
 
@@ -1468,6 +1575,18 @@ pub fn get_yank_text(app: &ViewApp) -> Option<String> {
                 .filter(|c| c.component_type == crate::model::ComponentType::MachineLearningModel)
                 .collect();
             models.sort_by(|a, b| a.name.cmp(&b.name));
+            // Match render_models: append mistyped model-card carriers after typed models.
+            let mut mistyped: Vec<_> = app
+                .sbom
+                .components
+                .values()
+                .filter(|c| {
+                    c.component_type != crate::model::ComponentType::MachineLearningModel
+                        && c.ml_model.is_some()
+                })
+                .collect();
+            mistyped.sort_by(|a, b| a.name.cmp(&b.name));
+            models.extend(mistyped);
             let selected = app.models_selected.min(models.len().saturating_sub(1));
             models
                 .get(selected)

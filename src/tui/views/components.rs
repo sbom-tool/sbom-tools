@@ -22,13 +22,31 @@ pub enum ComponentListData<'a> {
 ///
 /// `old_is_none` distinguishes additions (no old value) from removals for the
 /// per-classification keys the diff engine emits one row per value for
-/// (`ml_training_dataset`, `dataset_sensitivity`). The keys mirror the field
-/// strings produced in `diff/changes/components.rs` (#244):
+/// Parse a NIST quantum security level (0..=5) from a field-change string such
+/// as `"5"`, `"Level 5"`, or `"0"`.
+fn parse_quantum_level(val: Option<&str>) -> Option<u32> {
+    let s = val?.trim();
+    s.parse::<u32>().ok().or_else(|| {
+        s.split(|c: char| !c.is_ascii_digit())
+            .find(|tok| !tok.is_empty())
+            .and_then(|tok| tok.parse::<u32>().ok())
+    })
+}
+
+/// Severity badge for structured ML / dataset / crypto field changes.
+///
+/// The keys mirror the field strings produced in `diff/changes/components.rs`:
 /// - `ml_training_dataset` removal = provenance loss (red)
 /// - `dataset_sensitivity` addition = new PII/sensitive tag (warning)
 /// - `crypto_downgrade` / `ml_quantization` = security/precision downgrade
-fn field_change_severity(field: &str, old_is_none: bool) -> Option<(&'static str, Color, Color)> {
+/// - `crypto_quantum_level` increase = PQC upgrade (green), decrease = downgrade (red)
+fn field_change_severity(
+    field: &str,
+    old_value: Option<&str>,
+    new_value: Option<&str>,
+) -> Option<(&'static str, Color, Color)> {
     let scheme = colors();
+    let old_is_none = old_value.is_none();
     // Badge foreground follows the theme convention: light text on dark
     // `error` backgrounds, dark text on bright `warning` ones.
     match field {
@@ -42,11 +60,22 @@ fn field_change_severity(field: &str, old_is_none: bool) -> Option<(&'static str
         "dataset_sensitivity" if old_is_none => Some(("PII", scheme.warning, scheme.badge_fg_dark)),
         // Explicit classical-security-bit downgrade detected by the diff engine.
         "crypto_downgrade" => Some(("DOWNGRADE", scheme.error, scheme.badge_fg_light)),
-        // Quantization changes can reduce model precision; quantum-level changes
-        // alter post-quantum posture. Flag both as downgrades to draw the eye.
-        "ml_quantization" | "crypto_quantum_level" => {
-            Some(("DOWNGRADE", scheme.warning, scheme.badge_fg_dark))
-        }
+        // Direction-aware post-quantum level transitions: increasing NIST
+        // quantum security level is a PQC upgrade, not a downgrade.
+        "crypto_quantum_level" => match (
+            parse_quantum_level(old_value),
+            parse_quantum_level(new_value),
+        ) {
+            (Some(old_lvl), Some(new_lvl)) if new_lvl > old_lvl => {
+                Some(("PQC UPGRADE", scheme.added, scheme.badge_fg_dark))
+            }
+            (Some(old_lvl), Some(new_lvl)) if new_lvl < old_lvl => {
+                Some(("DOWNGRADE", scheme.error, scheme.badge_fg_light))
+            }
+            _ => Some(("CRYPTO", scheme.warning, scheme.badge_fg_dark)),
+        },
+        // Quantization changes can reduce model precision.
+        "ml_quantization" => Some(("DOWNGRADE", scheme.warning, scheme.badge_fg_dark)),
         // Algorithm / protocol / key-state churn is security-relevant.
         "crypto_algorithm"
         | "crypto_protocol_version"
@@ -531,8 +560,22 @@ fn render_component_table(
                 None,
             );
         } else {
-            // Filter is hiding everything
-            widgets::render_no_results_state(frame, area, "Filter", ctx.components.filter.label());
+            // Filter or quick filter is hiding everything — report honestly
+            // which filter(s) are active instead of claiming "Filter = All".
+            let base = ctx.components.filter;
+            let has_quick = ctx.components.security_filter.has_active_filters();
+            let active_label = match (base, has_quick) {
+                (crate::tui::app_states::ComponentFilter::All, true) => {
+                    ctx.components.security_filter.summary()
+                }
+                (_, true) => format!(
+                    "{} + {}",
+                    base.label(),
+                    ctx.components.security_filter.summary()
+                ),
+                (_, false) => base.label().to_string(),
+            };
+            widgets::render_no_results_state(frame, area, "Filter", &active_label);
         }
         return;
     }
@@ -981,9 +1024,11 @@ fn render_diff_detail(
                 let scheme = colors();
                 let mut field_line =
                     vec![Span::styled("  • ", Style::default().fg(scheme.text_muted))];
-                let field_color = if let Some((badge, color, badge_fg)) =
-                    field_change_severity(&change.field, change.old_value.is_none())
-                {
+                let field_color = if let Some((badge, color, badge_fg)) = field_change_severity(
+                    &change.field,
+                    change.old_value.as_deref(),
+                    change.new_value.as_deref(),
+                ) {
                     field_line.push(Span::styled(
                         format!(" {badge} "),
                         Style::default().fg(badge_fg).bg(color).bold(),
@@ -1308,16 +1353,26 @@ mod field_badge_tests {
         crate::tui::test_support::pin_theme();
         let scheme = colors();
 
-        let (_, _, fg) = field_change_severity("ml_training_dataset", false)
+        let (_, _, fg) = field_change_severity("ml_training_dataset", Some("ds-a"), None)
             .expect("training-data removal is flagged");
         assert_eq!(fg, scheme.badge_fg_light, "error-background badge");
 
-        let (_, _, fg) =
-            field_change_severity("dataset_sensitivity", true).expect("new PII tag is flagged");
+        let (_, _, fg) = field_change_severity("dataset_sensitivity", None, Some("pii"))
+            .expect("new PII tag is flagged");
         assert_eq!(fg, scheme.badge_fg_dark, "warning-background badge");
 
+        let (label, bg, _) = field_change_severity("crypto_quantum_level", Some("0"), Some("5"))
+            .expect("quantum level upgrade is flagged");
+        assert_eq!(label, "PQC UPGRADE");
+        assert_eq!(bg, scheme.added);
+
+        let (label, bg, _) = field_change_severity("crypto_quantum_level", Some("5"), Some("0"))
+            .expect("quantum level drop is flagged");
+        assert_eq!(label, "DOWNGRADE");
+        assert_eq!(bg, scheme.error);
+
         assert!(
-            field_change_severity("description", false).is_none(),
+            field_change_severity("description", Some("a"), Some("b")).is_none(),
             "benign fields render generically"
         );
     }

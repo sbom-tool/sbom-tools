@@ -16,12 +16,14 @@ use std::cell::RefCell;
 // the filter/sort/expand state hasn't changed.
 thread_local! {
     static GROUPED_ITEMS_CACHE: RefCell<GroupedItemsCache> = const { RefCell::new(GroupedItemsCache {
-        generation: u64::MAX, // Will never match initial state (0)
+        instance_id: 0, // Valid instance IDs start at 1
+        generation: u64::MAX,
         items: Vec::new(),
     }) };
 }
 
 struct GroupedItemsCache {
+    instance_id: u64,
     generation: u64,
     items: Vec<VulnRenderItem>,
 }
@@ -111,13 +113,15 @@ pub fn render_vulnerabilities(frame: &mut Frame, area: Rect, ctx: &RenderContext
         AppMode::MultiDiff | AppMode::Timeline | AppMode::Matrix => VulnListData::Empty,
     };
 
-    // Pre-compute grouped render items (cached across frames, only rebuilt when state changes)
+    // Pre-compute grouped render items (cached across frames, keyed per state instance)
     if ctx.vulnerabilities.group_by_component {
+        let instance_id = ctx.vulnerabilities.instance_id;
         let generation = ctx.vulnerabilities.grouped_cache_generation;
         GROUPED_ITEMS_CACHE.with(|cache| {
             let mut cache = cache.borrow_mut();
-            if cache.generation != generation {
+            if cache.instance_id != instance_id || cache.generation != generation {
                 cache.items = build_grouped_render_items(ctx, &vuln_data);
+                cache.instance_id = instance_id;
                 cache.generation = generation;
             }
         });
@@ -163,12 +167,34 @@ fn render_filter_bar(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     let mut spans = vec![
         Span::styled("Filter: ", Style::default().fg(colors().text_muted)),
         filter_badge(filter),
+    ];
+    if ctx.vulnerabilities.advanced_filter.kev_only {
+        spans.push(Span::raw(" "));
+        spans.push(Span::styled(
+            " KEV ",
+            Style::default()
+                .fg(colors().badge_fg_light)
+                .bg(colors().critical)
+                .bold(),
+        ));
+    }
+    if ctx.vulnerabilities.advanced_filter.actionable_only {
+        spans.push(Span::raw(" "));
+        spans.push(Span::styled(
+            " Actionable ",
+            Style::default()
+                .fg(colors().badge_fg_dark)
+                .bg(colors().accent)
+                .bold(),
+        ));
+    }
+    spans.extend(vec![
         Span::raw("  "),
         Span::styled("[s]", Style::default().fg(colors().accent)),
         Span::styled(" Sort: ", Style::default().fg(colors().text_muted)),
         Span::styled(sort_label, Style::default().fg(colors().accent).bold()),
         Span::raw("  "),
-    ];
+    ]);
 
     // Add stats based on mode
     if ctx.mode == AppMode::Diff

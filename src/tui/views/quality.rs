@@ -44,18 +44,56 @@ fn render_diff_quality(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
                 if (qd.overall_score_delta - (n.overall_score - o.overall_score)).abs() < 0.75)
         });
 
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(5),  // Compact header (2 gauges + separator + 2 border)
-            Constraint::Length(12), // Category bar chart
-            Constraint::Min(8),     // Linked recommendations
-        ])
-        .split(area);
+    use crate::tui::app_states::QualityViewMode;
 
-    render_quality_header(frame, chunks[0], old_report, new_report, quality_delta);
-    render_category_bar_chart(frame, chunks[1], old_report, new_report, quality_delta);
-    render_combined_recommendations(frame, chunks[2], old_report, new_report, ctx, quality_delta);
+    match ctx.quality.view_mode {
+        QualityViewMode::Summary => {
+            let chunks = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([
+                    Constraint::Length(5),  // Compact header (2 gauges + separator + 2 border)
+                    Constraint::Length(12), // Category bar chart
+                    Constraint::Min(8),     // Linked recommendations
+                ])
+                .split(area);
+
+            render_quality_header(frame, chunks[0], old_report, new_report, quality_delta);
+            render_category_bar_chart(frame, chunks[1], old_report, new_report, quality_delta);
+            render_combined_recommendations(
+                frame,
+                chunks[2],
+                old_report,
+                new_report,
+                ctx,
+                quality_delta,
+            );
+        }
+        QualityViewMode::Breakdown | QualityViewMode::Metrics => {
+            let chunks = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Length(5), Constraint::Min(10)])
+                .split(area);
+
+            render_quality_header(frame, chunks[0], old_report, new_report, quality_delta);
+            render_category_bar_chart(frame, chunks[1], old_report, new_report, quality_delta);
+        }
+        QualityViewMode::Recommendations => {
+            let chunks = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Length(5), Constraint::Min(10)])
+                .split(area);
+
+            render_quality_header(frame, chunks[0], old_report, new_report, quality_delta);
+            render_combined_recommendations(
+                frame,
+                chunks[1],
+                old_report,
+                new_report,
+                ctx,
+                quality_delta,
+            );
+        }
+    }
 }
 
 fn render_no_quality_data(frame: &mut Frame, area: Rect) {
@@ -856,7 +894,13 @@ fn render_combined_recommendations(
                 _ => true,
             }
         };
-        for (i, rec) in report.recommendations.iter().take(4).enumerate() {
+        let max_recs =
+            if ctx.quality.view_mode == crate::tui::app_states::QualityViewMode::Recommendations {
+                report.recommendations.len()
+            } else {
+                4
+            };
+        for (i, rec) in report.recommendations.iter().take(max_recs).enumerate() {
             let is_selected = i == ctx.quality.selected_recommendation;
             let prefix = if is_selected { "▶ " } else { "  " };
             let style = if is_selected {

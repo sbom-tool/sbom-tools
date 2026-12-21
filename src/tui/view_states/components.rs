@@ -52,10 +52,12 @@ impl ViewState for ComponentsView {
                 KeyCode::Char(c @ '1'..='8') => {
                     let idx = (c as u8 - b'1') as usize;
                     self.inner.security_filter.toggle_by_index(idx);
+                    self.inner.selected = 0;
                     EventResult::status(self.inner.security_filter.summary())
                 }
                 KeyCode::Char('0') => {
                     self.inner.security_filter.clear_all();
+                    self.inner.selected = 0;
                     EventResult::status("All quick filters cleared")
                 }
                 KeyCode::Esc | KeyCode::Char('Q' | 'q') => {
@@ -105,6 +107,16 @@ impl ViewState for ComponentsView {
                 self.inner.toggle_multi_select_mode();
                 EventResult::Consumed
             }
+            KeyCode::Esc
+                if self.inner.filter != crate::tui::app_states::ComponentFilter::All
+                    || self.inner.security_filter.has_active_filters() =>
+            {
+                self.inner.filter = crate::tui::app_states::ComponentFilter::All;
+                self.inner.security_filter.clear_all();
+                self.inner.selected = 0;
+                self.inner.multi_selected.clear();
+                EventResult::status("Filters cleared")
+            }
             KeyCode::Char('d') => {
                 // Navigate to Dependencies tab for the selected component
                 EventResult::NavigateTo(TabTarget::Dependencies)
@@ -137,6 +149,10 @@ impl ViewState for ComponentsView {
             Shortcut::new("Q", "Quick filters"),
             Shortcut::new("y", "Copy"),
         ]
+    }
+
+    fn has_modal(&self) -> bool {
+        self.quick_filter_picker_open
     }
 }
 

@@ -572,8 +572,19 @@ fn render_search_overlay(frame: &mut Frame, area: Rect, app: &ViewApp) {
 
         frame.render_widget(Clear, results_area);
 
+        let max_visible = 12usize;
+        let scroll = search
+            .selected
+            .saturating_sub(max_visible.saturating_sub(1));
         let mut lines = Vec::new();
-        for (i, result) in search.results.iter().take(12).enumerate() {
+        for (offset, result) in search
+            .results
+            .iter()
+            .skip(scroll)
+            .take(max_visible)
+            .enumerate()
+        {
+            let i = scroll + offset;
             let is_selected = i == search.selected;
             let style = if is_selected {
                 Style::default().bg(colors().selection).bold()

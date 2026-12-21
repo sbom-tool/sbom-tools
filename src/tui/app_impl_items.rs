@@ -2,9 +2,290 @@
 
 use super::app::App;
 use super::app_states::{
-    ChangeType, ComponentFilter, DiffVulnItem, DiffVulnStatus, VulnFilter, sort_component_changes,
+    ChangeType, ComponentFilter, ComponentSort, DiffVulnItem, DiffVulnStatus, VulnFilter,
+    sort_component_changes,
 };
-use crate::diff::SlaStatus;
+use crate::diff::{ComponentChange, DiffResult, SlaStatus};
+use crate::model::{CanonicalId, Component, EolStatus, NormalizedSbom};
+use crate::tui::security::{
+    LicenseRisk, SecurityAnalysisCache, VersionChange, detect_version_downgrade,
+};
+use crate::tui::viewmodel::{LicenseCategory, RiskLevel, SecurityFilterCriteria};
+
+/// Look up the full component record for a diff entry in `new_sbom` (falling
+/// back to `old_sbom` for removed components).
+fn resolve_diff_component<'a>(
+    comp: &ComponentChange,
+    old_sbom: Option<&'a NormalizedSbom>,
+    new_sbom: Option<&'a NormalizedSbom>,
+) -> Option<&'a Component> {
+    let cid = CanonicalId::from_format_id(&comp.id);
+    let lookup = |sbom: &'a NormalizedSbom| {
+        sbom.components
+            .get(&cid)
+            .or_else(|| {
+                sbom.components
+                    .values()
+                    .find(|c| c.canonical_id.value() == comp.id)
+            })
+            .or_else(|| sbom.components.values().find(|c| c.name == comp.name))
+    };
+    match comp.change_type {
+        crate::diff::ChangeType::Removed => old_sbom
+            .and_then(lookup)
+            .or_else(|| new_sbom.and_then(lookup)),
+        _ => new_sbom
+            .and_then(lookup)
+            .or_else(|| old_sbom.and_then(lookup)),
+    }
+}
+
+fn component_eol_status(
+    comp: &ComponentChange,
+    old_sbom: Option<&NormalizedSbom>,
+    new_sbom: Option<&NormalizedSbom>,
+) -> Option<EolStatus> {
+    resolve_diff_component(comp, old_sbom, new_sbom)
+        .and_then(|c| c.eol.as_ref())
+        .map(|e| e.status)
+}
+
+fn is_direct_dep_in_sbom(sbom: &NormalizedSbom, comp: &Component) -> bool {
+    if let Some(ref primary) = sbom.primary_component_id {
+        if &comp.canonical_id == primary {
+            return true;
+        }
+        return sbom
+            .edges
+            .iter()
+            .any(|e| &e.from == primary && e.to == comp.canonical_id);
+    }
+    // Without a declared primary root, treat components with no incoming edges as direct.
+    !sbom.edges.iter().any(|e| e.to == comp.canonical_id)
+}
+
+fn license_matches_category(expr: &str, category: LicenseCategory) -> bool {
+    match category {
+        LicenseCategory::Permissive => LicenseRisk::from_license(expr) == LicenseRisk::Low,
+        LicenseCategory::WeakCopyleft => LicenseRisk::from_license(expr) == LicenseRisk::Medium,
+        LicenseCategory::Copyleft => {
+            let lower = expr.to_lowercase();
+            (lower.contains("gpl") || lower.contains("agpl")) && !lower.contains("lgpl")
+        }
+        LicenseCategory::Proprietary => {
+            let lower = expr.to_lowercase();
+            lower.contains("proprietary") || lower.contains("commercial")
+        }
+        LicenseCategory::Unknown => {
+            let lower = expr.to_lowercase();
+            lower.is_empty() || lower.contains("unknown") || lower == "noassertion"
+        }
+    }
+}
+
+fn matches_security_criteria(
+    comp: &ComponentChange,
+    diff: &DiffResult,
+    old_sbom: Option<&NormalizedSbom>,
+    new_sbom: Option<&NormalizedSbom>,
+    security_cache: &SecurityAnalysisCache,
+    criteria: &SecurityFilterCriteria,
+) -> bool {
+    if criteria.is_empty() {
+        return true;
+    }
+
+    let full_comp = resolve_diff_component(comp, old_sbom, new_sbom);
+
+    // Collect vulnerabilities associated with this component across diff + SBOM record.
+    let diff_vulns = diff
+        .vulnerabilities
+        .introduced
+        .iter()
+        .chain(diff.vulnerabilities.persistent.iter())
+        .filter(|v| v.component_id == comp.id || v.component_name == comp.name);
+
+    let has_any_vuln = || {
+        diff_vulns.clone().next().is_some()
+            || full_comp.is_some_and(|c| !c.vulnerabilities.is_empty())
+    };
+
+    if criteria.has_vulns == Some(true) && !has_any_vuln() {
+        return false;
+    }
+
+    if let Some(min_count) = criteria.min_vuln_count {
+        let count = diff_vulns
+            .clone()
+            .count()
+            .max(full_comp.map_or(0, |c| c.vulnerabilities.len()));
+        if count < min_count {
+            return false;
+        }
+    }
+
+    if let Some(ref sev) = criteria.vuln_severity {
+        let matches_diff = diff_vulns
+            .clone()
+            .any(|v| v.severity.eq_ignore_ascii_case(sev));
+        let matches_sbom = full_comp.is_some_and(|c| {
+            c.vulnerabilities.iter().any(|v| {
+                v.severity
+                    .as_ref()
+                    .is_some_and(|s| s.to_string().eq_ignore_ascii_case(sev))
+            })
+        });
+        if !matches_diff && !matches_sbom {
+            return false;
+        }
+    }
+
+    if criteria.has_kev == Some(true) {
+        let diff_kev = diff_vulns.clone().any(|v| v.is_kev);
+        let sbom_kev = full_comp.is_some_and(|c| c.vulnerabilities.iter().any(|v| v.is_kev));
+        if !diff_kev && !sbom_kev {
+            return false;
+        }
+    }
+
+    if let Some(min_risk) = criteria.min_risk {
+        let has_crit_or_high = diff_vulns.clone().any(|v| {
+            v.severity.eq_ignore_ascii_case("critical")
+                || (min_risk <= RiskLevel::High && v.severity.eq_ignore_ascii_case("high"))
+        }) || full_comp.is_some_and(|c| {
+            c.vulnerabilities.iter().any(|v| {
+                v.severity.as_ref().is_some_and(|s| {
+                    let s = s.to_string();
+                    s.eq_ignore_ascii_case("critical")
+                        || (min_risk <= RiskLevel::High && s.eq_ignore_ascii_case("high"))
+                })
+            })
+        });
+        let has_downgrade = comp
+            .old_version
+            .as_deref()
+            .zip(comp.new_version.as_deref())
+            .is_some_and(|(old_v, new_v)| {
+                matches!(
+                    detect_version_downgrade(old_v, new_v),
+                    VersionChange::Downgrade
+                )
+            })
+            || comp
+                .field_changes
+                .iter()
+                .any(|fc| fc.field == "crypto_downgrade");
+        let is_eol = matches!(
+            full_comp.and_then(|c| c.eol.as_ref()).map(|e| e.status),
+            Some(EolStatus::EndOfLife)
+        );
+        if !has_crit_or_high && !has_downgrade && !is_eol {
+            return false;
+        }
+    }
+
+    if let Some(lic_cat) = criteria.license_type {
+        let matches = full_comp.is_some_and(|c| {
+            if c.licenses.declared.is_empty() && c.licenses.concluded.is_none() {
+                lic_cat == LicenseCategory::Unknown
+            } else {
+                c.licenses
+                    .declared
+                    .iter()
+                    .chain(c.licenses.concluded.iter())
+                    .any(|l| license_matches_category(&l.expression, lic_cat))
+            }
+        });
+        if !matches {
+            return false;
+        }
+    }
+
+    if criteria.is_flagged == Some(true) && !security_cache.is_flagged(&comp.name) {
+        return false;
+    }
+
+    if criteria.max_age_months.is_some() {
+        let is_stale = matches!(
+            full_comp.and_then(|c| c.eol.as_ref()).map(|e| e.status),
+            Some(EolStatus::EndOfLife | EolStatus::ApproachingEol | EolStatus::SecurityOnly)
+        );
+        if !is_stale {
+            return false;
+        }
+    }
+
+    if criteria.direct_deps_only == Some(true) {
+        let direct = match comp.change_type {
+            crate::diff::ChangeType::Removed => old_sbom
+                .zip(full_comp)
+                .is_some_and(|(sbom, c)| is_direct_dep_in_sbom(sbom, c)),
+            _ => new_sbom
+                .zip(full_comp)
+                .is_some_and(|(sbom, c)| is_direct_dep_in_sbom(sbom, c)),
+        };
+        if !direct {
+            return false;
+        }
+    }
+
+    if let Some(ref q) = criteria.text_query {
+        let ql = q.to_lowercase();
+        let name_hit = comp.name.to_lowercase().contains(&ql);
+        let purl_hit = full_comp
+            .and_then(|c| c.identifiers.purl.as_deref())
+            .is_some_and(|p| p.to_lowercase().contains(&ql));
+        if !name_hit && !purl_hit {
+            return false;
+        }
+    }
+
+    true
+}
+
+/// Shared single source of truth for Diff Components filtering + sorting,
+/// used by both `App` and `RenderContext`.
+#[must_use]
+pub(crate) fn filter_diff_component_items<'a>(
+    diff: &'a DiffResult,
+    old_sbom: Option<&NormalizedSbom>,
+    new_sbom: Option<&NormalizedSbom>,
+    security_cache: &SecurityAnalysisCache,
+    filter: ComponentFilter,
+    criteria: &SecurityFilterCriteria,
+    sort_by: ComponentSort,
+) -> Vec<&'a ComponentChange> {
+    let mut items = Vec::new();
+    match filter {
+        ComponentFilter::All | ComponentFilter::EolOnly | ComponentFilter::EolRisk => {
+            items.extend(diff.components.added.iter());
+            items.extend(diff.components.removed.iter());
+            items.extend(diff.components.modified.iter());
+        }
+        ComponentFilter::Added => items.extend(diff.components.added.iter()),
+        ComponentFilter::Removed => items.extend(diff.components.removed.iter()),
+        ComponentFilter::Modified => items.extend(diff.components.modified.iter()),
+    }
+
+    if matches!(filter, ComponentFilter::EolOnly | ComponentFilter::EolRisk) {
+        items.retain(
+            |comp| match component_eol_status(comp, old_sbom, new_sbom) {
+                Some(EolStatus::EndOfLife) => true,
+                Some(EolStatus::ApproachingEol) => filter == ComponentFilter::EolRisk,
+                _ => false,
+            },
+        );
+    }
+
+    if !criteria.is_empty() {
+        items.retain(|comp| {
+            matches_security_criteria(comp, diff, old_sbom, new_sbom, security_cache, criteria)
+        });
+    }
+
+    sort_component_changes(&mut items, sort_by);
+    items
+}
 
 /// Check whether a vulnerability matches the active filter.
 fn matches_vuln_filter(vuln: &crate::diff::VulnerabilityDetail, filter: VulnFilter) -> bool {
@@ -138,23 +419,33 @@ impl App {
         let name_lower = name.to_lowercase();
         let version_lower = version.map(str::to_lowercase);
 
-        self.diff_component_items(ComponentFilter::All)
-            .iter()
-            .position(|comp| {
-                let matches_type = change_type.is_none_or(|t| match t {
-                    ChangeType::Added => comp.change_type == crate::diff::ChangeType::Added,
-                    ChangeType::Removed => comp.change_type == crate::diff::ChangeType::Removed,
-                    ChangeType::Modified => comp.change_type == crate::diff::ChangeType::Modified,
-                    ChangeType::Unchanged => comp.change_type == crate::diff::ChangeType::Unchanged,
-                });
-                let matches_name = comp.name.to_lowercase() == name_lower;
-                let matches_version = version_lower.as_ref().is_none_or(|v| {
-                    comp.new_version.as_deref().map(str::to_lowercase) == Some(v.clone())
-                        || comp.old_version.as_deref().map(str::to_lowercase) == Some(v.clone())
-                });
+        let empty_criteria = SecurityFilterCriteria::default();
+        let diff = self.data.diff_result.as_ref()?;
+        filter_diff_component_items(
+            diff,
+            self.data.old_sbom.as_ref(),
+            self.data.new_sbom.as_ref(),
+            &self.security_cache,
+            ComponentFilter::All,
+            &empty_criteria,
+            self.components_state().sort_by,
+        )
+        .iter()
+        .position(|comp| {
+            let matches_type = change_type.is_none_or(|t| match t {
+                ChangeType::Added => comp.change_type == crate::diff::ChangeType::Added,
+                ChangeType::Removed => comp.change_type == crate::diff::ChangeType::Removed,
+                ChangeType::Modified => comp.change_type == crate::diff::ChangeType::Modified,
+                ChangeType::Unchanged => comp.change_type == crate::diff::ChangeType::Unchanged,
+            });
+            let matches_name = comp.name.to_lowercase() == name_lower;
+            let matches_version = version_lower.as_ref().is_none_or(|v| {
+                comp.new_version.as_deref().map(str::to_lowercase) == Some(v.clone())
+                    || comp.old_version.as_deref().map(str::to_lowercase) == Some(v.clone())
+            });
 
-                matches_type && matches_name && matches_version
-            })
+            matches_type && matches_name && matches_version
+        })
     }
 
     /// Build diff-mode components list in the same order as the table.
@@ -166,46 +457,39 @@ impl App {
         let Some(diff) = self.data.diff_result.as_ref() else {
             return Vec::new();
         };
-
-        let mut items = Vec::new();
-        // EOL filters are view-only; in diff mode they show all
-        let effective = if filter.is_view_filter() && filter != ComponentFilter::All {
-            ComponentFilter::All
-        } else {
-            filter
-        };
-        if effective == ComponentFilter::All || effective == ComponentFilter::Added {
-            items.extend(diff.components.added.iter());
-        }
-        if effective == ComponentFilter::All || effective == ComponentFilter::Removed {
-            items.extend(diff.components.removed.iter());
-        }
-        if effective == ComponentFilter::All || effective == ComponentFilter::Modified {
-            items.extend(diff.components.modified.iter());
-        }
-
-        sort_component_changes(&mut items, self.components_state().sort_by);
-        items
+        filter_diff_component_items(
+            diff,
+            self.data.old_sbom.as_ref(),
+            self.data.new_sbom.as_ref(),
+            &self.security_cache,
+            filter,
+            &self.components_state().security_filter.criteria,
+            self.components_state().sort_by,
+        )
     }
 
-    /// Count diff-mode components matching the filter (without building full list).
-    /// More efficient than `diff_component_items().len()` for just getting a count.
+    /// Count diff-mode components matching the active filter + quick filters.
     #[must_use]
     pub fn diff_component_count(&self, filter: ComponentFilter) -> usize {
         let Some(diff) = self.data.diff_result.as_ref() else {
             return 0;
         };
-
-        match filter {
-            ComponentFilter::All | ComponentFilter::EolOnly | ComponentFilter::EolRisk => {
-                diff.components.added.len()
-                    + diff.components.removed.len()
-                    + diff.components.modified.len()
-            }
-            ComponentFilter::Added => diff.components.added.len(),
-            ComponentFilter::Removed => diff.components.removed.len(),
-            ComponentFilter::Modified => diff.components.modified.len(),
+        if self.components_state().security_filter.criteria.is_empty()
+            && !matches!(filter, ComponentFilter::EolOnly | ComponentFilter::EolRisk)
+        {
+            return match filter {
+                ComponentFilter::All => {
+                    diff.components.added.len()
+                        + diff.components.removed.len()
+                        + diff.components.modified.len()
+                }
+                ComponentFilter::Added => diff.components.added.len(),
+                ComponentFilter::Removed => diff.components.removed.len(),
+                ComponentFilter::Modified => diff.components.modified.len(),
+                ComponentFilter::EolOnly | ComponentFilter::EolRisk => unreachable!(),
+            };
         }
+        self.diff_component_items(filter).len()
     }
 
     /// The Vulnerabilities table's rows without mutable access: from the
@@ -215,8 +499,8 @@ impl App {
     #[must_use]
     pub(crate) fn vulnerability_rows(&self) -> Vec<DiffVulnItem<'_>> {
         let state = self.vulnerabilities_state();
-        if state.cached_key == Some((state.filter, state.sort_by))
-            && !state.cached_indices.is_empty()
+        if state.cached_key.as_ref()
+            == Some(&(state.filter, state.sort_by, state.advanced_filter.clone()))
         {
             self.diff_vulnerability_items_from_cache()
         } else {
@@ -340,12 +624,11 @@ impl App {
         let current_key = (
             self.vulnerabilities_state().filter,
             self.vulnerabilities_state().sort_by,
+            self.vulnerabilities_state().advanced_filter.clone(),
         );
 
-        if self.vulnerabilities_state().cached_key == Some(current_key)
-            && !self.vulnerabilities_state().cached_indices.is_empty()
-        {
-            return; // Cache is warm
+        if self.vulnerabilities_state().cached_key.as_ref() == Some(&current_key) {
+            return; // Cache is warm (including validly empty filtered lists)
         }
 
         // Cache miss: compute full list, extract stable indices, then drop items
