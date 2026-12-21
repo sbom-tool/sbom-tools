@@ -24,6 +24,7 @@ mod run_parity_tests;
 mod tailor;
 mod validate;
 mod verify;
+mod version_range;
 mod vex;
 mod view;
 mod watch;
@@ -495,6 +496,112 @@ pub(crate) fn require_kev_data(
     Ok(())
 }
 
+/// Stop a run whose vulnerability gates lack data they judge, for any of the
+/// SBOMs in `runs`: the vulnerabilities from OSV ([`require_vuln_data`]) or
+/// the KEV catalog ([`require_kev_data`]). `diff`, `diff-multi`, `timeline`
+/// and `matrix` all check here, so a gate means the same in each.
+pub(crate) fn require_gate_data(
+    gates: VulnGates,
+    config: &crate::config::EnrichmentConfig,
+    runs: &[&crate::pipeline::AggregatedEnrichmentStats],
+) -> anyhow::Result<()> {
+    require_vuln_data(gates, runs.iter().any(|run| run.osv_missing(config)))?;
+    require_kev_data(
+        gates.fail_on_kev,
+        runs.iter()
+            .map(|run| run.outcome(crate::pipeline::EnrichmentSource::Kev, config)),
+    )
+}
+
+/// Say that the vulnerability gates have no data to judge: the SBOMs they
+/// judge list no vulnerability, and OSV was not asked for any. A pass then
+/// says nothing about the components. It is no error, since an SBOM that a
+/// scanner found clean looks the same. `subject` is the SBOMs and their verb,
+/// such as "the new SBOM lists".
+pub(crate) fn warn_no_vuln_data<'a>(
+    gates: VulnGates,
+    config: &crate::config::EnrichmentConfig,
+    subject: &str,
+    judged: impl IntoIterator<Item = &'a crate::model::NormalizedSbom>,
+) {
+    if let Some(notice) = no_vuln_data_notice(gates, config, subject, judged) {
+        eprintln!("{notice}");
+    }
+}
+
+fn no_vuln_data_notice<'a>(
+    gates: VulnGates,
+    config: &crate::config::EnrichmentConfig,
+    subject: &str,
+    judged: impl IntoIterator<Item = &'a crate::model::NormalizedSbom>,
+) -> Option<String> {
+    let flags = gates.flags();
+    let nothing_listed = || {
+        judged
+            .into_iter()
+            .flat_map(|sbom| sbom.components.values())
+            .all(|component| component.vulnerabilities.is_empty())
+    };
+    if flags.is_empty() || config.enabled || !nothing_listed() {
+        return None;
+    }
+    Some(format!(
+        "Warning: {} {} no vulnerability data to judge: {subject} none, and they are looked up \
+         only with --enrich-vulns",
+        flags.join(" and "),
+        if flags.len() == 1 { "has" } else { "have" },
+    ))
+}
+
+/// Whether `--fail-on-kev` fails on `introduced`, saying on stderr how many
+/// of them are in the catalog.
+pub(crate) fn kev_gate_fails<'a>(
+    introduced: impl IntoIterator<Item = &'a crate::diff::VulnerabilityDetail>,
+) -> bool {
+    let listed = introduced.into_iter().filter(|v| v.is_kev).count();
+    if listed > 0 {
+        eprintln!(
+            "KEV gate: {listed} introduced vulnerability(ies) are in CISA's Known Exploited Vulnerabilities catalog",
+        );
+    }
+    listed > 0
+}
+
+/// Stop a command that exists to fetch data, `enrich` and `cache warm`, when
+/// a source it was asked for did not answer, or an OSV lookup failed, so that
+/// vulnerabilities may be missing. Both used to say they were done and exit
+/// 0. The source has already printed the cause; `outcome` is what the command
+/// did not do.
+///
+/// Another source with some failed lookups has only warned: one package its
+/// registry cannot answer for should not cost the data of all the others.
+#[cfg(feature = "enrichment")]
+pub(crate) fn require_enrichment(
+    config: &crate::config::EnrichmentConfig,
+    run: &crate::pipeline::AggregatedEnrichmentStats,
+    outcome: &str,
+) -> anyhow::Result<()> {
+    use crate::pipeline::{EnrichmentSource, SourceOutcome};
+
+    let problems: Vec<&str> = EnrichmentSource::ALL
+        .into_iter()
+        .filter_map(|source| match run.outcome(source, config) {
+            SourceOutcome::Failed => Some(source.failure()),
+            SourceOutcome::Done if source == EnrichmentSource::Osv && run.osv_missing(config) => {
+                Some("OSV vulnerability data is incomplete")
+            }
+            _ => None,
+        })
+        .collect();
+    if problems.is_empty() {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "{}: {outcome} (see the warnings above for the cause)",
+        problems.join(", ")
+    )
+}
+
 /// What a TUI's footer says of the sources that gave no data in `runs`: each
 /// source once, in running order.
 pub(crate) fn failed_enrichment_notice(
@@ -520,6 +627,49 @@ pub(crate) fn warn_enrichment_unavailable(run: &crate::pipeline::AggregatedEnric
             eprintln!("Warning: {warning}");
         }
     }
+}
+
+/// Say that no component is from the ecosystem a flag names, and which ones
+/// the SBOMs have: a name with a typo otherwise reads as "none found".
+pub(crate) fn warn_unmatched_ecosystem<'a>(
+    flag: &str,
+    name: &str,
+    sboms: impl IntoIterator<Item = &'a crate::model::NormalizedSbom>,
+) {
+    if let Some(notice) = unmatched_ecosystem_notice(flag, name, sboms) {
+        eprintln!("{notice}");
+    }
+}
+
+fn unmatched_ecosystem_notice<'a>(
+    flag: &str,
+    name: &str,
+    sboms: impl IntoIterator<Item = &'a crate::model::NormalizedSbom>,
+) -> Option<String> {
+    use crate::reports::escape::sanitize_line;
+
+    let wanted = crate::model::Ecosystem::from_name(name);
+    let mut present = std::collections::BTreeSet::new();
+    for component in sboms.into_iter().flat_map(|sbom| sbom.components.values()) {
+        match &component.ecosystem {
+            Some(ecosystem) if *ecosystem == wanted => return None,
+            Some(ecosystem) => {
+                present.insert(ecosystem.to_string());
+            }
+            None => {}
+        }
+    }
+    let present = if present.is_empty() {
+        "none is recorded".to_string()
+    } else {
+        // A purl can name any type, so the list has a limit.
+        let names: Vec<&str> = present.iter().take(20).map(String::as_str).collect();
+        format!("there are {}", sanitize_line(&names.join(", ")))
+    };
+    Some(format!(
+        "Warning: {flag} {}: no component is from this ecosystem ({present})",
+        sanitize_line(name)
+    ))
 }
 
 /// Parse an `--as-of` evaluation-clock value (shared by every command that
@@ -579,6 +729,53 @@ mod tests {
         assert!(not_asked.contains("is not enabled"), "{not_asked}");
     }
 
+    /// A gate that passes on an SBOM nobody scanned looks like a clean
+    /// result, so the run says that it had nothing to judge.
+    #[test]
+    fn a_gate_without_vulnerability_data_says_so() {
+        use crate::config::EnrichmentConfig;
+        use crate::model::{Component, NormalizedSbom, VulnerabilityRef, VulnerabilitySource};
+
+        let mut unscanned = NormalizedSbom::default();
+        unscanned.add_component(Component::new("a".to_string(), "a".to_string()));
+        let mut scanned = NormalizedSbom::default();
+        let mut component = Component::new("b".to_string(), "b".to_string());
+        component.vulnerabilities.push(VulnerabilityRef::new(
+            "CVE-2026-0001".to_string(),
+            VulnerabilitySource::Osv,
+        ));
+        scanned.add_component(component);
+
+        let off = EnrichmentConfig::default();
+        let gate = super::VulnGates::vuln_only(true);
+        let notice = |gates, config, judged: &[&NormalizedSbom]| {
+            super::no_vuln_data_notice(gates, config, "the SBOM lists", judged.iter().copied())
+        };
+        assert_eq!(
+            notice(gate, &off, &[&unscanned]).as_deref(),
+            Some(
+                "Warning: --fail-on-vuln has no vulnerability data to judge: the SBOM lists \
+                 none, and they are looked up only with --enrich-vulns"
+            )
+        );
+        let both = super::VulnGates {
+            fail_on_kev: true,
+            ..gate
+        };
+        assert!(
+            notice(both, &off, &[&unscanned])
+                .is_some_and(|n| n.contains("--fail-on-vuln and --fail-on-kev have no"))
+        );
+        // Something to judge, a lookup, or no gate: nothing to say.
+        assert_eq!(notice(gate, &off, &[&unscanned, &scanned]), None);
+        let osv = EnrichmentConfig::osv();
+        assert_eq!(notice(gate, &osv, &[&unscanned]), None);
+        assert_eq!(
+            notice(super::VulnGates::default(), &off, &[&unscanned]),
+            None
+        );
+    }
+
     /// The footer names a source once, however many SBOMs it failed for,
     /// and in the order the sources run.
     #[test]
@@ -598,6 +795,39 @@ mod tests {
                 &[&nothing_ran]
             ),
             None
+        );
+    }
+
+    #[test]
+    fn an_ecosystem_nobody_has_is_named_with_those_there_are() {
+        use crate::model::{Component, Ecosystem, NormalizedSbom};
+        let mut sbom = NormalizedSbom::default();
+        let notice = |sbom: &NormalizedSbom, name: &str| {
+            super::unmatched_ecosystem_notice("--ecosystem", name, [sbom])
+        };
+        assert_eq!(
+            notice(&sbom, "npm").as_deref(),
+            Some(
+                "Warning: --ecosystem npm: no component is from this ecosystem \
+                 (none is recorded)"
+            )
+        );
+        for (name, ecosystem) in [
+            ("a", Ecosystem::Npm),
+            ("b", Ecosystem::Golang),
+            ("c", Ecosystem::Unknown("x\n::error::y".to_string())),
+        ] {
+            let mut component = Component::new(name.to_string(), name.to_string());
+            component.ecosystem = Some(ecosystem);
+            sbom.add_component(component);
+        }
+        assert_eq!(notice(&sbom, "go"), None);
+        assert_eq!(
+            notice(&sbom, "gom").as_deref(),
+            Some(
+                "Warning: --ecosystem gom: no component is from this ecosystem \
+                 (there are golang, npm, x\\n::error::y)"
+            )
         );
     }
 

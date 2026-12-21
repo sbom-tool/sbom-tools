@@ -9,7 +9,7 @@
 
 use sbom_tools::config::EnrichmentConfig;
 use sbom_tools::model::{Component, ComponentType, LicenseExpression, MlModelInfo, NormalizedSbom};
-use sbom_tools::pipeline::enrich_sbom_full;
+use sbom_tools::pipeline::{EnrichmentSource, SourceOutcome, enrich_sbom_full};
 use sbom_tools::quality::{QualityScorer, ScoringProfile};
 
 use httpmock::prelude::*;
@@ -102,6 +102,48 @@ fn enrich_sbom_full_injects_weight_hashes_and_task() {
 
     // lastModified → staleness signal.
     assert!(model.staleness.is_some());
+}
+
+/// A model the server does not have is an answer: nothing was missed, and the
+/// answer is cached. With no model answered for the source has failed, which
+/// stops `enrich` and `cache warm`.
+#[test]
+fn a_model_that_does_not_exist_is_an_answer_and_a_refusal_is_not() {
+    let server = MockServer::start();
+    let cache_dir = tempfile::tempdir().unwrap();
+    let private = server.mock(|when, then| {
+        when.method(GET).path("/api/models/acme/private");
+        then.status(404);
+    });
+    // The Hub answers 401 for a private model. This server is not the Hub,
+    // so here a 401 asks for a login.
+    let locked = server.mock(|when, then| {
+        when.method(GET).path("/api/models/acme/locked");
+        then.status(401);
+    });
+
+    let config = EnrichmentConfig::default()
+        .with_huggingface()
+        .with_huggingface_url(server.base_url())
+        .with_cache_dir(cache_dir.path().to_path_buf());
+    let outcome = |models: &[&str]| {
+        let mut sbom = NormalizedSbom::default();
+        for model in models {
+            sbom.add_component(hf_ml_component(&format!("pkg:huggingface/{model}@1")));
+        }
+        assert_eq!(sbom.component_count(), models.len());
+        enrich_sbom_full(&mut sbom, &config, true).outcome(EnrichmentSource::HuggingFace, &config)
+    };
+
+    assert_eq!(outcome(&["acme/private"]), SourceOutcome::Done);
+    assert_eq!(outcome(&["acme/locked"]), SourceOutcome::Failed);
+    assert_eq!(
+        outcome(&["acme/private", "acme/locked"]),
+        SourceOutcome::Done,
+        "one of two lookups was answered: the data is incomplete, not missing"
+    );
+    private.assert_calls(1);
+    locked.assert_calls(2);
 }
 
 #[test]

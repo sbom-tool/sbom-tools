@@ -86,7 +86,8 @@ pub mod exit_codes {
     /// argument, I/O, parse, config, invalid flag values). `main()` maps
     /// every clap usage error and every `anyhow` error to this code.
     pub const ERROR: i32 = 3;
-    /// Introduced vulnerabilities lack VEX statements (--fail-on-vex-gap)
+    /// Vulnerabilities of the new SBOM, introduced or already there, lack VEX
+    /// statements (--fail-on-vex-gap)
     pub const VEX_GAPS_FOUND: i32 = 4;
     /// License policy violations found
     pub const LICENSE_VIOLATIONS: i32 = 5;

@@ -198,6 +198,27 @@ where
     result
 }
 
+/// Whether a source that looks components up one at a time has answered.
+///
+/// Such a source counts the lookups that failed and carries on. With its
+/// server down every one fails, and the run read as "0 enriched". `answered`
+/// is how many did not fail, "not found" included, since a registry that does
+/// not have a private package has answered. With none, the source failed; with
+/// some, its data is incomplete. Either is said here.
+#[cfg(feature = "enrichment")]
+fn has_answered(what: &str, answered: usize, errors: &[String], say: &mut Voice<'_>) -> bool {
+    let Some(first) = errors.first() else {
+        return true;
+    };
+    let lookups = format!("{} lookup(s) failed (first: {first})", errors.len());
+    if answered == 0 {
+        say.warning(format!("{what} enrichment failed: {lookups}"));
+        return false;
+    }
+    say.warning(format!("{what} enrichment is incomplete: {lookups}"));
+    true
+}
+
 /// Enrich an SBOM with vulnerability data from OSV
 #[cfg(feature = "enrichment")]
 pub fn enrich_sbom(
@@ -231,8 +252,12 @@ pub(super) fn osv_step(
         Ok(enricher) => {
             // The availability probe is a live network call. In offline mode it
             // would always fail and wrongly skip cache-served enrichment, so it
-            // is bypassed: enrichment proceeds straight to the cache.
-            if !crate::enrichment::source::is_offline() && !enricher.is_available() {
+            // is bypassed: enrichment proceeds straight to the cache. An SBOM
+            // with nothing to look up misses nothing when the API is down.
+            if !crate::enrichment::source::is_offline()
+                && enricher.has_queries(sbom.components.values())
+                && !enricher.is_available()
+            {
                 say.warning("OSV API unavailable, skipping vulnerability enrichment");
                 return None;
             }
@@ -315,7 +340,8 @@ pub(super) fn eol_step(
                             stats.supported_count,
                             stats.skipped_count,
                         ));
-                    Some(stats)
+                    has_answered("EOL", enricher.products_answered(), &stats.errors, say)
+                        .then_some(stats)
                 }
                 Err(e) => {
                     say.warning(format!("EOL enrichment failed: {e}"));
@@ -491,7 +517,8 @@ pub(super) fn epss_step(
 /// registries (npm / `PyPI` / crates.io).
 ///
 /// Populates `Component::staleness`, which feeds the Lifecycle quality metric.
-/// Returns enrichment stats, or `None` on initialization failure (non-fatal).
+/// Returns enrichment stats, or `None` when the registries did not answer
+/// (non-fatal).
 #[cfg(feature = "enrichment")]
 pub fn enrich_staleness(
     sbom: &mut NormalizedSbom,
@@ -529,7 +556,8 @@ pub(super) fn staleness_step(
                     stats.deprecated_count,
                     stats.skipped_count,
                 ));
-            Some(stats)
+            // `api_calls` counts the lookups with an answer, cached ones too.
+            has_answered("staleness", stats.api_calls, &stats.errors, say).then_some(stats)
         }
         Err(e) => {
             say.warning(format!("staleness enrichment failed: {e}"));
@@ -542,8 +570,8 @@ pub(super) fn staleness_step(
 ///
 /// Injects weight hashes (`siblings[].lfs.sha256`), `task` (from `pipeline_tag`),
 /// a staleness signal (`lastModified`), and a declared license (only when none
-/// is declared). Returns enrichment stats, or `None` on initialization failure
-/// (non-fatal).
+/// is declared). Returns enrichment stats, or `None` when the Hub did not
+/// answer (non-fatal).
 #[cfg(feature = "enrichment")]
 pub fn enrich_huggingface(
     sbom: &mut NormalizedSbom,
@@ -582,7 +610,8 @@ pub(super) fn huggingface_step(
                     stats.licenses_added,
                     stats.purls_added,
                 ));
-            Some(stats)
+            let answered = stats.models_resolved.saturating_sub(stats.errors.len());
+            has_answered("HuggingFace", answered, &stats.errors, say).then_some(stats)
         }
         Err(e) => {
             say.warning(format!("HuggingFace enrichment failed: {e}"));
@@ -712,6 +741,46 @@ impl<'a> Voice<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The registries are asked once per package. With their server down
+    /// every lookup failed, and the run said "0 enriched" and nothing else.
+    #[cfg(feature = "enrichment")]
+    #[test]
+    fn a_source_that_answered_no_lookup_has_failed() {
+        let ask = |answered: usize, errors: &[&str]| {
+            let errors: Vec<String> = errors.iter().map(ToString::to_string).collect();
+            let mut said = Vec::new();
+            let mut listen = |event| match event {
+                EnrichmentEvent::Warning { message, .. } => said.push(message),
+                EnrichmentEvent::Progress { .. } => panic!("only warnings are expected"),
+            };
+            let mut say = Voice::of(EnrichmentSource::Staleness, &mut listen);
+            let answered = has_answered("staleness", answered, &errors, &mut say);
+            (answered, said.join("\n"))
+        };
+
+        assert_eq!(ask(3, &[]), (true, String::new()));
+        assert_eq!(
+            ask(0, &[]),
+            (true, String::new()),
+            "nothing to look up is nothing missed"
+        );
+        assert_eq!(
+            ask(0, &["a: timed out", "b: timed out"]),
+            (
+                false,
+                "staleness enrichment failed: 2 lookup(s) failed (first: a: timed out)".to_string()
+            )
+        );
+        assert_eq!(
+            ask(1, &["a: timed out"]),
+            (
+                true,
+                "staleness enrichment is incomplete: 1 lookup(s) failed (first: a: timed out)"
+                    .to_string()
+            )
+        );
+    }
 
     #[cfg(feature = "enrichment")]
     #[test]

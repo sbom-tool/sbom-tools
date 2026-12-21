@@ -440,7 +440,7 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 |------|-------------|
 | `--fail-on-change` | Exit with code 1 if changes are detected |
 | `--fail-on-vuln` | Exit with code 2 if vulnerabilities are introduced: a component carries one that its counterpart in the old SBOM did not, or an added component carries any |
-| `--fail-on-vex-gap` | Exit with code 4 if introduced vulnerabilities lack VEX statements |
+| `--fail-on-vex-gap` | Exit with code 4 if a vulnerability of the new SBOM has no VEX statement, whether it was introduced or was there before |
 | `--fail-on-kev` | Exit with code 6 if an introduced vulnerability is in CISA's KEV catalog (implies `--kev` enrichment) |
 | `--fail-on-ml-regression` | Exit with code 7 if a supported numeric ML metric regresses |
 | `--graph-diff` | Enable dependency graph structure diffing. The changes are in the Graph tab and in every report that lists changes: a section of Markdown, HTML, the table and CSV (`# Graph Changes`), `reports.graph_changes` with the counts under `summary.graph_changes` in `-o json`, one `graph_change` record each in `-o ndjson`, and one `SBOM-TOOLS-009` result each in `-o sarif` |
@@ -506,9 +506,9 @@ Launches an interactive TUI with component tree, vulnerability details, license 
 |------|-------------|
 | `--severity <level>` | Filter by minimum vulnerability severity (`critical`, `high`, `medium`, `low`); a vulnerability with no rating counts as meeting it |
 | `--vulnerable-only` | Only show components with known vulnerabilities |
-| `--ecosystem <name>` | Filter components by ecosystem (e.g., `npm`, `cargo`, `pypi`) |
+| `--ecosystem <name>` | Filter components by ecosystem, in any case: the PURL type or the common name (`npm`, `cargo`, `pypi`, `go` or `golang`, `gem` or `rubygems`) |
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |
-| `--validate-ntia` | Validate against NTIA minimum elements |
+| `--validate-ntia` | Check the NTIA minimum elements, and exit with code 1 when the SBOM does not meet them. The verdict comes before a summary or a table; a document on stdout (`-o json`, `sarif`, `csv`, `markdown`, `html`) stays whole and the verdict goes to stderr |
 | `--bom-type <type>` | BOM type override (`sbom`, `cbom`, `aibom`). Auto-detected from content if omitted |
 | `--as-of <datetime>`, `--cra-product-class <class>`, `--cra-sidecar <path>`, `--pqc-mode`, `--pqc-profile`, `--cnsa-category` | Inputs of the compliance checks (the TUI's compliance tab, `--validate-ntia`, the reports' CRA section), taken as `validate` takes them; see [Inputs of a run](docs/compliance-output.md#inputs-of-a-run) |
 | `--sarif-base <dir>`, `--sarif-category <name>`, `--sarif-max-results <n>` | Where `-o sarif` results point, the code-scanning category they report under, and the most results a run keeps (25,000 by default); see [SARIF and code scanning](#sarif-and-code-scanning) |
@@ -655,8 +655,8 @@ Search for components across multiple SBOMs by name, version, ecosystem, license
 | Flag | Description |
 |------|-------------|
 | `--name <str>` | Filter by component name (substring) |
-| `--version <ver>` | Filter by version — exact match or semver range (e.g., `<2.17.0`) |
-| `--ecosystem <eco>` | Filter by ecosystem (e.g., `npm`, `maven`, `pypi`) |
+| `--version <ver>` | Filter by version — exact match or range (e.g., `<2.17.0`, `>=1.2, <2`); see below |
+| `--ecosystem <eco>` | Filter by ecosystem, in any case: the PURL type or the common name (`npm`, `maven`, `go` or `golang`) |
 | `--license <str>` | Filter by license (substring) |
 | `--purl <str>` | Filter by PURL (substring) |
 | `--supplier <str>` | Filter by supplier name (substring) |
@@ -665,6 +665,13 @@ Search for components across multiple SBOMs by name, version, ecosystem, license
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |
 | `--limit <n>` | Maximum number of results |
 | `--group-by-sbom` | Group output by SBOM source |
+
+A range compares the numbers of a version, however many it has, so
+`<2.17.0` finds `2.14`, `v2.14.1` and `2.14.1.redhat-00001`. A pre-release is
+lower than its release: `2.0-beta9` and `2.17.0-rc1` are both `<2.17.0`. A
+component whose version has no number to compare (`latest`, a commit hash, none
+at all) is not in the result; if it passes the other filters, a warning on
+stderr names it, since it may still be one you are looking for.
 
 </details>
 
@@ -726,6 +733,12 @@ Each command opens a full-screen dashboard: press `p`/`Tab` to switch panels, `v
 SBOM of its compliance trend with them, so `--as-of` pins the trend.
 `diff-multi` and `matrix` check no compliance and take none of them.
 
+All three take the gates of `diff` on changes and vulnerabilities, with the same
+exit codes: `--fail-on-change`, `--fail-on-vuln`, `--fail-on-vex-gap` and
+`--fail-on-kev`. The pairs of a `matrix` have no old and new side, so a
+vulnerability that only one SBOM of a pair has counts as introduced, whichever
+SBOM was named first.
+
 These three commands accept `-o auto|tui|json` only (`auto` = TUI on a TTY,
 JSON when piped); any other value is rejected as a usage error before any
 SBOM is parsed. `diff-multi` and `timeline` both key components by
@@ -756,7 +769,7 @@ sbom-tools completions fish > ~/.config/fish/completions/sbom-tools.fish
 | `-v, --verbose` | Enable debug output |
 | `-q, --quiet` | Suppress non-essential output |
 | `--no-color` | Disable colored output, including the TUI and side-by-side reports (also respects a non-empty `NO_COLOR`; an empty `NO_COLOR=` counts as unset) |
-| `--offline` | Never make network calls; serve enrichment purely from cache, and refuse the options that exist to use the network (`watch --webhook`, `watch --cra-standards`, `cra-standards-watch --check-online`, `cache warm`). Also settable via `SBOM_TOOLS_OFFLINE` |
+| `--offline` | Never make network calls; serve enrichment purely from cache, and refuse the options that exist to use the network (`watch --webhook`, `watch --cra-standards`, `cra-standards-watch --check-online`, `cache warm`). Fill the cache before, while online, with `sbom-tools cache warm sbom.json --all-sources`. Also settable via `SBOM_TOOLS_OFFLINE` |
 
 ## Interactive TUI
 
@@ -1057,7 +1070,7 @@ sbom-tools diff old.json new.json --fail-on-change -o summary
 # Fail if new vulnerabilities are introduced, output SARIF for dashboards
 sbom-tools diff old.json new.json --fail-on-vuln --enrich-vulns -o sarif -O results.sarif
 
-# Fail if introduced vulnerabilities lack VEX statements
+# Fail if a vulnerability of the new SBOM lacks a VEX statement
 sbom-tools diff old.json new.json --fail-on-vex-gap --vex vex.json --enrich-vulns
 
 # Fail if a supported ML performance metric regresses
@@ -1194,7 +1207,7 @@ jobs:
 | Code | Meaning |
 |------|---------|
 | `0` | Success (no changes detected, or run without `--fail-on-change`) |
-| `1` | Changes detected (`--fail-on-change`, `watch --exit-on-change`) / compliance errors, a `--fail-on` finding, or a not-applicable standard under `--require-applicable` (`validate`) / quality score below `--min-score` or non-compliant with `--fail-on-noncompliant` (`quality`) / no query matches |
+| `1` | Changes detected (`--fail-on-change`, `watch --exit-on-change`) / compliance errors, a `--fail-on` finding, or a not-applicable standard under `--require-applicable` (`validate`) / NTIA minimum elements not met (`view --validate-ntia`) / quality score below `--min-score` or non-compliant with `--fail-on-noncompliant` (`quality`) / no query matches |
 | `2` | New vulnerabilities introduced (`--fail-on-vuln`) / compliance warnings (`validate --fail-on-warning`) |
 | `3` | Usage error (unknown flag or value, missing argument) or operational error (I/O, parse, config, invalid flag values) |
 | `4` | VEX coverage gaps found (`--fail-on-vex-gap`) |
@@ -1212,6 +1225,15 @@ explicit `--cra-sidecar`, an invalid config file, or a file that changed under
 `watch --exit-on-change` and cannot be read as an SBOM — exits `3`, in every
 command. `--help` and `--version` exit `0`. The compliance gates read the
 severities `--rule` sets.
+
+Data that was asked for and is missing is an operational error too, so a run that
+could check nothing does not pass: a vulnerability gate with `--enrich-vulns` or
+`--fail-on-kev` when the source cannot be reached, `enrich` and `cache warm` when a
+source did not answer or an OSV lookup failed, and `verify model-weights` when no
+model has a hash to compare. A gate that has no vulnerability to judge because
+none is listed and `--enrich-vulns` was not given does pass, with a warning on
+stderr.
+
 CI pipelines should therefore only interpret a nonzero exit as a gate verdict
 when the expected report output was produced.
 

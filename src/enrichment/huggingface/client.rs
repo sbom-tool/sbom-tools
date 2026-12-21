@@ -139,25 +139,43 @@ impl HuggingFaceClient {
         Self::new(HuggingFaceConfig::default())
     }
 
-    /// Open the shared file cache for model-info payloads.
-    fn cache(&self) -> Result<JsonCache<HfModelInfo>, EnrichmentError> {
+    /// Open the shared file cache for model-info payloads. `None` is one too:
+    /// "there is no such model" is an answer, and an offline run needs it.
+    fn cache(&self) -> Result<JsonCache<Option<HfModelInfo>>, EnrichmentError> {
         JsonCache::new(self.config.cache_dir.clone(), self.config.cache_ttl)
             .map_err(|e| EnrichmentError::CacheError(e.to_string()))
     }
 
-    /// Load model info from disk cache.
-    fn load_from_cache(&self, model_id: &str) -> Option<HfModelInfo> {
+    /// Load the answer for a model from disk cache.
+    fn load_from_cache(&self, model_id: &str) -> Option<Option<HfModelInfo>> {
         if self.config.bypass_cache {
             return None;
         }
         self.cache().ok()?.get_named(&cache_filename(model_id))
     }
 
-    /// Save model info to disk cache.
-    fn save_to_cache(&self, model_id: &str, info: &HfModelInfo) -> Result<(), EnrichmentError> {
+    /// Save the answer for a model to disk cache.
+    fn save_to_cache(
+        &self,
+        model_id: &str,
+        info: Option<&HfModelInfo>,
+    ) -> Result<(), EnrichmentError> {
         self.cache()?
-            .set_named(&cache_filename(model_id), info)
+            .set_named(&cache_filename(model_id), &info)
             .map_err(|e| EnrichmentError::CacheError(e.to_string()))
+    }
+
+    /// Whether `status` says that there is no such model, which is an answer
+    /// and not a failed lookup.
+    ///
+    /// The Hub answers 401 for a model that is private or does not exist when
+    /// the request has no token, and this client sends none. From any other
+    /// server a 401 asks for a login.
+    #[cfg(feature = "enrichment")]
+    fn is_no_such_model(&self, status: reqwest::StatusCode) -> bool {
+        status == reqwest::StatusCode::NOT_FOUND
+            || (status == reqwest::StatusCode::UNAUTHORIZED
+                && self.config.api_url.trim_end_matches('/') == HUGGINGFACE_API_URL)
     }
 
     /// Fetch model info from the HuggingFace API.
@@ -176,7 +194,7 @@ impl HuggingFaceClient {
         let response = crate::enrichment::source::get_with_retry(&client, &url, 3)
             .map_err(|e| EnrichmentError::ApiError(e.to_string()))?;
 
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
+        if self.is_no_such_model(response.status()) {
             // A private/removed model is not an error — just no enrichment.
             return Ok(None);
         }
@@ -218,13 +236,11 @@ impl HuggingFaceClient {
         }
         if let Some(cached) = self.load_from_cache(model_id) {
             stats.cache_hits += 1;
-            return Ok(Some(cached));
+            return Ok(cached);
         }
         stats.api_calls += 1;
         let info = self.fetch_from_api(model_id)?;
-        if let Some(ref info) = info {
-            let _ = self.save_to_cache(model_id, info);
-        }
+        let _ = self.save_to_cache(model_id, info.as_ref());
         Ok(info)
     }
 
@@ -433,6 +449,27 @@ fn apply_model_info(
 mod tests {
     use super::*;
     use crate::model::{ExternalRefType, ExternalReference, MlModelInfo};
+
+    /// The Hub answers 401, not 404, for a model that is private or does not
+    /// exist. Taken for a failed lookup, it made an SBOM with one private
+    /// model impossible to enrich.
+    #[cfg(feature = "enrichment")]
+    #[test]
+    fn the_hub_says_401_for_a_model_it_does_not_show() {
+        use reqwest::StatusCode;
+        let hub = HuggingFaceClient::with_defaults();
+        let mirror = HuggingFaceClient::new(HuggingFaceConfig {
+            api_url: "https://hub.example.com".to_string(),
+            ..Default::default()
+        });
+        for client in [&hub, &mirror] {
+            assert!(client.is_no_such_model(StatusCode::NOT_FOUND));
+            assert!(!client.is_no_such_model(StatusCode::FORBIDDEN));
+            assert!(!client.is_no_such_model(StatusCode::BAD_GATEWAY));
+        }
+        assert!(hub.is_no_such_model(StatusCode::UNAUTHORIZED));
+        assert!(!mirror.is_no_such_model(StatusCode::UNAUTHORIZED));
+    }
 
     /// Two DISTINCT valid model ids must map to distinct cache files — a
     /// separator-replacement scheme collapsed `a/b` and `a_b` (both valid)

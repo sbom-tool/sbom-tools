@@ -41,6 +41,9 @@ pub enum VerifyAction {
         format: String,
     },
     /// Verify ML-model weight files against the hashes recorded in an SBOM
+    ///
+    /// Exits 1 when a file does not match or is missing, and 3 when no model
+    /// has a hash to compare, so that nothing was verified.
     ModelWeights {
         /// SBOM file describing the model(s)
         file: PathBuf,
@@ -201,6 +204,9 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
             format,
         } => {
             let sbom = parse_sbom(&file)?;
+            if !model_dir.is_dir() {
+                anyhow::bail!("--model-dir {}: not a directory", model_dir.display());
+            }
             let report = verify_model_dir(&sbom, &model_dir);
 
             // A verification pass over zero models is vacuous — exiting 0
@@ -251,6 +257,23 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
                         }
                     }
                 }
+            }
+
+            // The same for models without a hash to compare: with no other,
+            // no file was read, and that is no pass.
+            if report.no_hash_count == report.total_models {
+                anyhow::bail!(
+                    "none of the {} model component(s) has a SHA-256 or SHA-512 hash in the \
+                     SBOM to check its files against; nothing was verified",
+                    report.total_models
+                );
+            }
+            if report.no_hash_count > 0 {
+                eprintln!(
+                    "Warning: {} of {} model component(s) have no SHA-256 or SHA-512 hash in the \
+                     SBOM, so their files were not checked",
+                    report.no_hash_count, report.total_models
+                );
             }
 
             if report.has_failures() {

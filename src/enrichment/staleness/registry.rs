@@ -100,7 +100,8 @@ pub struct StalenessEnrichmentStats {
 /// Multi-registry client for staleness enrichment
 pub struct RegistryClient {
     config: RegistryConfig,
-    cache: HashMap<String, PackageMetadata>,
+    /// The answers so far; `None` for a package its registry does not have.
+    cache: HashMap<String, Option<PackageMetadata>>,
 }
 
 impl RegistryClient {
@@ -118,24 +119,29 @@ impl RegistryClient {
         format!("{ecosystem}:{name}")
     }
 
-    /// Open the shared file cache for package metadata.
-    fn disk_cache(&self) -> Result<JsonCache<PackageMetadata>, EnrichmentError> {
+    /// Open the shared file cache for package metadata. `None` is kept too:
+    /// "there is no such package" is an answer, and an offline run needs it.
+    fn disk_cache(&self) -> Result<JsonCache<Option<PackageMetadata>>, EnrichmentError> {
         JsonCache::new(self.config.cache_dir.clone(), self.config.cache_ttl)
             .map_err(|e| EnrichmentError::CacheError(e.to_string()))
     }
 
-    /// Load from disk cache
-    fn load_from_cache(&self, key: &str) -> Option<PackageMetadata> {
+    /// Load the answer for a package from disk cache
+    fn load_from_cache(&self, key: &str) -> Option<Option<PackageMetadata>> {
         if self.config.bypass_cache {
             return None;
         }
         self.disk_cache().ok()?.get_named(&cache_filename(key))
     }
 
-    /// Save to disk cache
-    fn save_to_cache(&self, key: &str, metadata: &PackageMetadata) -> Result<(), EnrichmentError> {
+    /// Save the answer for a package to disk cache
+    fn save_to_cache(
+        &self,
+        key: &str,
+        metadata: Option<&PackageMetadata>,
+    ) -> Result<(), EnrichmentError> {
         self.disk_cache()?
-            .set_named(&cache_filename(key), metadata)
+            .set_named(&cache_filename(key), &metadata)
             .map_err(|e| EnrichmentError::CacheError(e.to_string()))
     }
 
@@ -370,31 +376,32 @@ impl RegistryClient {
         let cache_key = self.cache_key(ecosystem_str, name);
 
         // Check memory cache first
-        if let Some(metadata) = self.cache.get(&cache_key) {
-            return Ok(Some(metadata.clone()));
+        if let Some(answer) = self.cache.get(&cache_key) {
+            return Ok(answer.clone());
         }
 
         // Check disk cache
-        if let Some(metadata) = self.load_from_cache(&cache_key) {
-            self.cache.insert(cache_key.clone(), metadata.clone());
-            return Ok(Some(metadata));
+        if let Some(answer) = self.load_from_cache(&cache_key) {
+            self.cache.insert(cache_key, answer.clone());
+            return Ok(answer);
         }
 
         // Query registry
-        let result = match ecosystem {
+        let answer = match ecosystem {
             Ecosystem::Npm => self.query_npm(name),
             Ecosystem::PyPi => self.query_pypi(name),
             Ecosystem::Cargo => self.query_crates_io(name),
             _ => Ok(None),
-        };
+        }?;
 
-        // Cache result
-        if let Ok(Some(ref metadata)) = result {
-            let _ = self.save_to_cache(&cache_key, metadata);
-            self.cache.insert(cache_key, metadata.clone());
+        // Cache the answer. A build without the feature asks nobody, so its
+        // "not found" is none.
+        if cfg!(feature = "enrichment") {
+            let _ = self.save_to_cache(&cache_key, answer.as_ref());
+            self.cache.insert(cache_key, answer.clone());
         }
 
-        result
+        Ok(answer)
     }
 }
 
@@ -524,6 +531,39 @@ impl StalenessEnricher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "There is no such package" is an answer. It was not cached, so a run
+    /// after `cache warm --all-sources` still missed something for every
+    /// private package.
+    #[test]
+    fn a_package_the_registry_does_not_have_is_cached() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = RegistryClient::new(RegistryConfig {
+            cache_dir: dir.path().to_path_buf(),
+            ..Default::default()
+        });
+        assert!(client.load_from_cache("npm:internal").is_none());
+        client.save_to_cache("npm:internal", None).unwrap();
+        assert!(matches!(client.load_from_cache("npm:internal"), Some(None)));
+
+        // An entry written before "not found" was cached is read as before.
+        let known = PackageMetadata {
+            name: "known".to_string(),
+            ecosystem: "npm".to_string(),
+            latest_version: Some("1.0.0".to_string()),
+            last_published: None,
+            is_deprecated: false,
+            is_archived: false,
+            deprecation_message: None,
+            repository_url: None,
+        };
+        JsonCache::<PackageMetadata>::new(dir.path().to_path_buf(), Duration::from_secs(3600))
+            .unwrap()
+            .set_named(&cache_filename("npm:known"), &known)
+            .unwrap();
+        let loaded = client.load_from_cache("npm:known").flatten();
+        assert_eq!(loaded.map(|m| m.name).as_deref(), Some("known"));
+    }
 
     #[test]
     fn test_staleness_level_calculation() {

@@ -94,3 +94,60 @@ fn fail_on_vex_gap_trips_when_one_of_two_vulnerabilities_has_no_statement() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// Two identical SBOMs took a shortcut that listed no vulnerability at all, so
+/// the gate exited 0 for a gap it reported as soon as anything else changed.
+#[test]
+fn identical_sboms_keep_their_vulnerabilities_and_their_vex_gaps() {
+    let sbom = parse_sbom_str(NEW).expect("parses");
+    let result = DiffEngine::new().diff(&sbom, &sbom).expect("diff succeeds");
+    assert_eq!(result.summary.total_changes, 0);
+    assert_eq!(result.semantic_score, 100.0);
+    assert_eq!(result.summary.vulnerabilities_persistent, 2);
+    assert_eq!(
+        result.vulnerabilities.vex_summary().persistent_without_vex,
+        1
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let new = dir.path().join("new.cdx.json");
+    std::fs::write(&new, NEW).unwrap();
+    for command in ["diff", "diff-multi", "timeline", "matrix"] {
+        assert_eq!(vex_gate(command, &new, &new), Some(4), "{command}");
+    }
+}
+
+/// `matrix` compares each pair once, in the order the SBOMs were named. The
+/// gate counted the gaps of the second SBOM only, so the same two files
+/// passed or failed depending on which came first.
+#[test]
+fn matrix_finds_a_vex_gap_whichever_sbom_comes_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = dir.path().join("old.cdx.json");
+    let new = dir.path().join("new.cdx.json");
+    std::fs::write(&old, OLD).unwrap();
+    std::fs::write(&new, NEW).unwrap();
+
+    assert_eq!(vex_gate("matrix", &old, &new), Some(4));
+    assert_eq!(vex_gate("matrix", &new, &old), Some(4));
+    // From new to old the vulnerabilities are resolved, which is no gap in
+    // the commands whose arguments have an order.
+    for command in ["diff", "diff-multi", "timeline"] {
+        assert_eq!(vex_gate(command, &old, &new), Some(4), "{command}");
+        assert_eq!(vex_gate(command, &new, &old), Some(0), "{command}");
+    }
+}
+
+/// The exit code of `command` on two SBOMs with `--fail-on-vex-gap`.
+fn vex_gate(command: &str, first: &std::path::Path, second: &std::path::Path) -> Option<i32> {
+    Command::new(env!("CARGO_BIN_EXE_sbom-tools"))
+        .args(["--no-color", "--no-config", "-q", command])
+        .arg(first)
+        .arg(second)
+        .args(["-o", "json", "--fail-on-vex-gap"])
+        .env("RUST_LOG", "error")
+        .output()
+        .expect("run sbom-tools")
+        .status
+        .code()
+}

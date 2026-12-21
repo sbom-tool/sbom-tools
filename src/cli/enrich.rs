@@ -8,11 +8,17 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use crate::pipeline::{OutputTarget, exit_codes, write_output};
-use crate::reports::escape::{sanitize_line, sanitize_path};
+use crate::reports::escape::sanitize_path;
 
 /// Run the enrich command.
 ///
 /// Parses, enriches, and serializes the SBOM back to its original format.
+///
+/// # Errors
+///
+/// A source it was asked for that did not answer, or an OSV lookup that failed:
+/// nothing is written, since the next step would take a file without the data
+/// for an enriched one.
 #[cfg(feature = "enrichment")]
 pub fn run_enrich(
     file: &Path,
@@ -34,11 +40,7 @@ pub fn run_enrich(
     // file's `enrichment:` block are honored. Hand-rolling individual sources
     // here silently dropped --kev/--epss/--enrich-staleness/--huggingface.
     let stats = crate::pipeline::enrich_sbom_full(&mut sbom, &enrichment, quiet);
-    if !quiet {
-        for warning in &stats.warnings {
-            eprintln!("Warning: {}", sanitize_line(warning));
-        }
-    }
+    super::require_enrichment(&enrichment, &stats, "no SBOM was written")?;
 
     let enriched_json = enrich_sbom_json(&raw_json, &sbom)?;
 

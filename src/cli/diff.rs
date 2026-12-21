@@ -86,18 +86,14 @@ pub fn run_diff(config: DiffConfig) -> Result<i32> {
     let enrichment_runs = [&old_enrichment, &new_enrichment];
 
     // A gate is not judged on data that is missing (exit 3).
-    super::require_vuln_data(
-        super::VulnGates::of(&config.behavior, &config.filtering),
-        enrichment_runs
-            .iter()
-            .any(|run| run.osv_missing(&config.enrichment)),
-    )?;
-    super::require_kev_data(
-        config.behavior.fail_on_kev,
-        enrichment_runs
-            .iter()
-            .map(|run| run.outcome(crate::pipeline::EnrichmentSource::Kev, &config.enrichment)),
-    )?;
+    let gates = super::VulnGates::of(&config.behavior, &config.filtering);
+    super::require_gate_data(gates, &config.enrichment, &enrichment_runs)?;
+    super::warn_no_vuln_data(
+        gates,
+        &config.enrichment,
+        "the new SBOM lists",
+        [new_parsed.sbom()],
+    );
 
     // Compute the diff
     let mut result = compute_diff(&config, &old_parsed.sbom, &new_parsed.sbom)?;
@@ -207,19 +203,8 @@ fn determine_exit_code(config: &DiffConfig, result: &crate::diff::DiffResult) ->
     // KEV gate is more specific than the generic vuln gate: an actively
     // exploited (KEV) finding is the highest-priority signal for CRA Art.14
     // reporting, so it outranks --fail-on-vuln.
-    if config.behavior.fail_on_kev {
-        let kev_count = result
-            .vulnerabilities
-            .introduced
-            .iter()
-            .filter(|v| v.is_kev)
-            .count();
-        if kev_count > 0 {
-            eprintln!(
-                "KEV gate: {kev_count} introduced vulnerability(ies) are in CISA's Known Exploited Vulnerabilities catalog",
-            );
-            return exit_codes::KEV_INTRODUCED;
-        }
+    if config.behavior.fail_on_kev && super::kev_gate_fails(&result.vulnerabilities.introduced) {
+        return exit_codes::KEV_INTRODUCED;
     }
     if config.behavior.fail_on_vuln && result.summary.vulnerabilities_introduced > 0 {
         return exit_codes::VULNS_INTRODUCED;

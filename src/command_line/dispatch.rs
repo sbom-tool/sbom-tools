@@ -176,12 +176,9 @@ pub(crate) fn run() -> Result<i32> {
                      mode to choose. Drop the flag; for one record per line, use `-o ndjson`"
                 );
             }
-            let fail_on_kev = resolve_bool(args.fail_on_kev, app.behavior.fail_on_kev);
-            let mut enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
-            // --fail-on-kev is meaningless without KEV data, so it implies --kev.
-            if fail_on_kev {
-                enrichment.enable_kev = true;
-            }
+            let enrichment = args
+                .comparison
+                .enrichment(&args.enrichment, sm, &app, offline);
             // The compliance inputs both SBOMs share, parsed like every other
             // compliance command's (config-file fallback for the class, the
             // PQC flags and the rule settings).
@@ -226,7 +223,6 @@ pub(crate) fn run() -> Result<i32> {
                     ..args.comparison.filtering(&app)
                 },
                 behavior: BehaviorConfig {
-                    fail_on_kev,
                     explain_matches: resolve_bool(
                         args.explain_matches,
                         app.behavior.explain_matches,
@@ -388,7 +384,9 @@ pub(crate) fn run() -> Result<i32> {
 
         Commands::DiffMulti(args) => {
             let sm = sub_matches;
-            let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
+            let enrichment = args
+                .comparison
+                .enrichment(&args.enrichment, sm, &app, offline);
             let config = MultiDiffConfig {
                 baseline: args.baseline,
                 targets: args.targets,
@@ -433,7 +431,9 @@ pub(crate) fn run() -> Result<i32> {
 
         Commands::Timeline(args) => {
             let sm = sub_matches;
-            let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
+            let enrichment = args
+                .comparison
+                .enrichment(&args.enrichment, sm, &app, offline);
             // The compliance run the trend checks every SBOM with, parsed
             // like `diff`'s.
             let compliance = args.compliance.shared_run(&app)?;
@@ -478,7 +478,9 @@ pub(crate) fn run() -> Result<i32> {
 
         Commands::Matrix(args) => {
             let sm = sub_matches;
-            let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
+            let enrichment = args
+                .comparison
+                .enrichment(&args.enrichment, sm, &app, offline);
             let config = MatrixConfig {
                 sbom_paths: args.sboms,
                 output: OutputConfig {
@@ -681,10 +683,7 @@ pub(crate) fn run() -> Result<i32> {
                     provider: None,
                     cache_ttl_hours: args.vuln_cache_ttl,
                     max_concurrent: None,
-                    cache_dir: args
-                        .vuln_cache_dir
-                        .clone()
-                        .or_else(|| Some(dirs::osv_cache_dir())),
+                    cache_dir: args.vuln_cache_dir.clone(),
                     bypass_cache: args.refresh_vulns,
                     timeout_secs: args.api_timeout,
                     enable_eol: false,

@@ -121,7 +121,8 @@ pub fn run_diff_multi(config: MultiDiffConfig) -> Result<i32> {
 
     // Enrich baseline
     let baseline_stats = enrich_sbom_full(baseline_parsed.sbom_mut(), &config.enrichment, quiet);
-    super::require_vuln_data(gates, baseline_stats.osv_missing(&config.enrichment))?;
+    super::require_gate_data(gates, &config.enrichment, &[&baseline_stats])?;
+    super::warn_no_vuln_data(gates, &config.enrichment, "the targets list", &target_sboms);
 
     tracing::info!(
         "Comparing baseline ({} components) against {} targets",
@@ -233,12 +234,15 @@ pub fn run_timeline(config: TimelineConfig) -> Result<i32> {
         .compliance
         .warn_on_unmatched_rules(crate::quality::ComplianceLevel::all(), "the standards");
 
-    let (sboms, _enrich_stats) = parse_and_enrich_sboms(
-        &config.sbom_paths,
+    let gates = super::VulnGates::of(&config.behavior, &config.filtering);
+    let (sboms, _enrich_stats) =
+        parse_and_enrich_sboms(&config.sbom_paths, &config.enrichment, gates, quiet)?;
+    super::warn_no_vuln_data(
+        gates,
         &config.enrichment,
-        super::VulnGates::of(&config.behavior, &config.filtering),
-        quiet,
-    )?;
+        "the later SBOMs list",
+        &sboms[1..],
+    );
 
     tracing::info!("Analyzing timeline of {} SBOMs", sboms.len());
 
@@ -336,12 +340,10 @@ pub fn run_matrix(config: MatrixConfig) -> Result<i32> {
     let output_mode = resolve_multi_output(&config.output)?;
     validate_post_diff_filters(&config.filtering, &config.graph_diff)?;
 
-    let (sboms, _enrich_stats) = parse_and_enrich_sboms(
-        &config.sbom_paths,
-        &config.enrichment,
-        super::VulnGates::of(&config.behavior, &config.filtering),
-        quiet,
-    )?;
+    let gates = super::VulnGates::of(&config.behavior, &config.filtering);
+    let (sboms, _enrich_stats) =
+        parse_and_enrich_sboms(&config.sbom_paths, &config.enrichment, gates, quiet)?;
+    super::warn_no_vuln_data(gates, &config.enrichment, "the SBOMs list", &sboms);
 
     tracing::info!(
         "Computing {}x{} comparison matrix",
@@ -407,7 +409,7 @@ pub fn run_matrix(config: MatrixConfig) -> Result<i32> {
 
 /// Parse and optionally enrich multiple SBOMs.
 ///
-/// Fails when `--fail-on-vuln` is set and OSV enrichment was asked for but
+/// Fails when one of the vulnerability gates is set and a source it judges
 /// gave no data for one of them: the gate cannot be judged (exit 3).
 fn parse_and_enrich_sboms(
     paths: &[PathBuf],
@@ -428,7 +430,7 @@ fn parse_and_enrich_sboms(
     if let Some(first) = stats.first() {
         super::warn_enrichment_unavailable(first);
     }
-    super::require_vuln_data(gates, stats.iter().any(|s| s.osv_missing(enrichment)))?;
+    super::require_gate_data(gates, enrichment, &stats.iter().collect::<Vec<_>>())?;
     Ok((sboms, stats))
 }
 
@@ -455,7 +457,7 @@ enum PairDirection {
     /// triangle, so which side is "old" depends on argv order). A vuln
     /// present in exactly one side of a pair counts regardless of direction:
     /// `resolved` in diff(a,b) is `introduced` in diff(b,a), so both are
-    /// counted to make `--fail-on-vuln` symmetric — `matrix a b` and
+    /// counted to make every vulnerability gate symmetric — `matrix a b` and
     /// `matrix b a` must agree.
     Unordered,
 }
@@ -464,9 +466,9 @@ enum PairDirection {
 ///
 /// Aggregates VEX gaps, introduced vulnerabilities, and total changes across
 /// every pairwise [`DiffResult`] the command produced. Priority mirrors the
-/// single-SBOM `diff` gate (highest code wins): VEX gaps (4) > vulns (2) >
-/// changes (1). `--fail-on-vex-gap` is checked first because it is the most
-/// specific signal a user can ask for.
+/// single-SBOM `diff` gate: VEX gaps (4) > KEV (6) > vulns (2) > changes (1).
+/// `--fail-on-vex-gap` is checked first because it is the most specific
+/// signal a user can ask for.
 fn determine_multi_exit_code<'a, I>(
     behavior: &crate::config::BehaviorConfig,
     filtering: &FilterConfig,
@@ -481,20 +483,27 @@ where
     let mut total_gaps = 0usize;
     let mut introduced_gaps = 0usize;
     let mut persistent_gaps = 0usize;
+    let mut introduced = Vec::new();
 
     for diff in diffs {
+        introduced.extend(&diff.vulnerabilities.introduced);
         total_introduced += diff.summary.vulnerabilities_introduced;
         if direction == PairDirection::Unordered {
             // Reverse-direction introductions surface as "resolved" in the
             // single computed orientation of an unordered pair.
             total_introduced += diff.summary.vulnerabilities_resolved;
+            introduced.extend(&diff.vulnerabilities.resolved);
         }
         total_changes += diff.summary.total_changes;
         if filtering.fail_on_vex_gap {
             let vex = diff.vulnerabilities.vex_summary();
-            introduced_gaps += vex.introduced_without_vex;
+            let introduced = match direction {
+                PairDirection::Ordered => vex.introduced_without_vex,
+                PairDirection::Unordered => vex.without_vex - vex.persistent_without_vex,
+            };
+            introduced_gaps += introduced;
             persistent_gaps += vex.persistent_without_vex;
-            total_gaps += vex.introduced_without_vex + vex.persistent_without_vex;
+            total_gaps += introduced + vex.persistent_without_vex;
         }
     }
 
@@ -504,6 +513,9 @@ where
              ({introduced_gaps} introduced, {persistent_gaps} persistent)",
         );
         return exit_codes::VEX_GAPS_FOUND;
+    }
+    if behavior.fail_on_kev && super::kev_gate_fails(introduced) {
+        return exit_codes::KEV_INTRODUCED;
     }
     if behavior.fail_on_vuln && total_introduced > 0 {
         return exit_codes::VULNS_INTRODUCED;

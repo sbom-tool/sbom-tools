@@ -120,10 +120,16 @@ EnrichmentConfig
 A failed source is not an error of the function: it prints the cause and the
 run records the failure. The command decides what that means. A gate that
 needs a source's data reads its outcome and stops the run with exit code 3
-when the data is missing (`cli::require_vuln_data` for OSV,
-`cli::require_kev_data` for `--fail-on-kev`); the TUIs show the failed
-sources in the footer. The `vex` command reads its own `--vex` documents
-through `pipeline::apply_vex()`, where an unreadable document is an error.
+when the data is missing (`cli::require_gate_data`: OSV for every vulnerability
+gate, the KEV catalog for `--fail-on-kev`), and so do `enrich` and `cache warm`,
+which exist to fetch it (`cli::require_enrichment`); the TUIs show the failed
+sources in the footer. A source that looks components up one by one has failed
+when it answered no lookup; when only some of them failed it is `Done` and warns.
+"Not found" is an answer, and is cached like any other. Each source keeps its
+cache in its own folder (`osv`, `kev`, `eol`, ...), which `cache warm` fills for a
+later `--offline` run; `--vuln-cache-dir` puts them all in one.
+The `vex` command reads its own `--vex` documents through
+`pipeline::apply_vex()`, where an unreadable document is an error.
 
 A new source, client setting or gate goes into that module, so every command
 gets it.

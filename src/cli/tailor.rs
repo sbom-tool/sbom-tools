@@ -22,6 +22,9 @@ pub fn run_tailor(
     // SBOM via stdin and gives contextful errors instead of a raw ENOENT.
     let raw_json = read_input(file)?;
     let sbom = parse_sbom_str(&raw_json)?;
+    for ecosystem in &config.exclude_ecosystems {
+        super::warn_unmatched_ecosystem("--exclude-ecosystems", ecosystem, [&sbom]);
+    }
     let tailored = tailor_sbom_json(&raw_json, &sbom, &config)?;
 
     match output_file {

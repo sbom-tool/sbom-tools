@@ -346,6 +346,80 @@ fn diff_fail_on_kev_returns_exit_code_6() {
     );
 }
 
+/// `diff-multi`, `timeline` and `matrix` had no `--fail-on-kev`, and ignored
+/// `fail_on_kev: true` in the config file without a word: they exited 0 with
+/// a KEV-listed vulnerability added.
+#[test]
+fn every_comparison_command_has_the_kev_gate() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(GET).path("/kev.json");
+        then.status(200)
+            .json_body(kev_catalog_body("CVE-2021-44228"));
+    });
+    let work = tempfile::tempdir().unwrap();
+    let old = write_sbom(
+        work.path(),
+        "old.cdx.json",
+        r#""components": [
+    { "type": "library", "bom-ref": "lodash", "name": "lodash", "version": "4.17.21", "purl": "pkg:npm/lodash@4.17.21" }
+  ]"#,
+    );
+    let new = write_sbom(
+        work.path(),
+        "new.cdx.json",
+        r#""components": [
+    { "type": "library", "bom-ref": "lodash", "name": "lodash", "version": "4.17.21", "purl": "pkg:npm/lodash@4.17.21" },
+    { "type": "library", "bom-ref": "log4j", "name": "log4j", "version": "2.14.0", "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.0" }
+  ],
+  "vulnerabilities": [ { "id": "CVE-2021-44228", "affects": [ { "ref": "log4j" } ] } ]"#,
+    );
+    let gate = work.path().join("gate.yaml");
+    std::fs::write(&gate, "behavior:\n  fail_on_kev: true\n").unwrap();
+    let no_gate = work.path().join("no-gate.yaml");
+    std::fs::write(&no_gate, "behavior:\n  fail_on_kev: false\n").unwrap();
+
+    let exit_code = |command: &str, first: &PathBuf, second: &PathBuf, by_flag: bool| {
+        let mut cmd = Command::new(bin_path());
+        cmd.arg("--no-color")
+            .arg("--config")
+            .arg(if by_flag { &no_gate } else { &gate })
+            .env("RUST_LOG", "error")
+            .env_remove("SBOM_TOOLS_OFFLINE")
+            .env(
+                "SBOM_TOOLS_KEV_URL",
+                format!("{}/kev.json", server.base_url()),
+            )
+            .arg(command)
+            .arg(first)
+            .arg(second)
+            .args(["-o", "json", "--cache-dir"])
+            .arg(work.path().join("cache"));
+        if by_flag {
+            // On its own: the gate switches the catalog on.
+            cmd.arg("--fail-on-kev");
+        }
+        let output = cmd.output().expect("run sbom-tools");
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    for by_flag in [true, false] {
+        for command in ["diff", "diff-multi", "timeline", "matrix"] {
+            let (code, err) = exit_code(command, &old, &new, by_flag);
+            assert_eq!(code, Some(6), "{command}, flag {by_flag}: {err}");
+            assert!(err.contains("KEV gate: 1 introduced"), "{command}: {err}");
+
+            // Removing it is progress, except in a matrix, whose pairs have
+            // no direction.
+            let (code, err) = exit_code(command, &new, &old, by_flag);
+            let expected = if command == "matrix" { 6 } else { 0 };
+            assert_eq!(code, Some(expected), "{command} reversed: {err}");
+        }
+    }
+}
+
 /// The same gate, for a vulnerability the SBOM files under its GHSA id with
 /// the CVE given only as a reference. KEV is keyed by CVE id, so the gate has
 /// to find the entry through the alias. It used to exit 0.

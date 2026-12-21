@@ -12,6 +12,7 @@ mod ecosystem_rules_tests;
 mod graph_diff_report_tests;
 mod json_view_vulnerabilities_tests;
 mod lookalike_tests;
+mod missing_data_tests;
 mod multi_flag_tests;
 mod query_tests;
 mod severity_filter_tests;
