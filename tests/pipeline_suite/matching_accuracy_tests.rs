@@ -236,16 +236,13 @@ fn different_packages_are_never_paired_by_the_strict_preset() {
     }
 }
 
-/// Known gap. The pairs above carry the versions the packages really had. A
-/// look-alike that copies the original's version is still paired by the
-/// default preset when it is one edit away: agreeing versions add up to 0.10
-/// to the name score, which lifts `request`/`requests` and
-/// `cross-env`/`crossenv` (0.93 and 0.94 on the names) over 0.95. The
-/// pairing is reported as a rename, so it stays visible, but the package is
-/// not reported as added. This test states the wanted behaviour and is the
-/// reproduction for the fix.
+/// The pairs above carry the versions the packages really had. A look-alike
+/// copies the version of the package it imitates. Agreeing versions used to
+/// add up to 0.10 to the name score, which lifted `request`/`requests` and
+/// `cross-env`/`crossenv` (0.93 and 0.94 on the names) over 0.95: the pair
+/// was a rename, and the look-alike was not reported as added. Versions now
+/// count only between names that reach the threshold by themselves.
 #[test]
-#[ignore = "known gap: a one-edit look-alike that copies the original's version is paired"]
 fn look_alikes_that_copy_the_version_are_never_paired_by_default() {
     let mut paired = Vec::new();
     for (old, mut new) in different_packages() {
