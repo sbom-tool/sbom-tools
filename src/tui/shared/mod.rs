@@ -89,14 +89,26 @@ pub(crate) struct TerminalGuard;
 
 impl TerminalGuard {
     /// Enter raw + alternate-screen mode with mouse capture.
+    ///
+    /// Fails early without writing escape sequences when stdin or stdout is not
+    /// an interactive terminal (e.g. explicit `--output tui` on a piped stream).
     pub(crate) fn enter() -> std::io::Result<Self> {
+        use std::io::IsTerminal;
+        if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+            return Err(std::io::Error::other(
+                "TUI requires an interactive terminal (use --output summary or --output json when piped)",
+            ));
+        }
         crossterm::terminal::enable_raw_mode()?;
+        // Construct the guard right after enabling raw mode so Drop still
+        // restores the terminal if entering alternate screen fails.
+        let guard = Self;
         crossterm::execute!(
             std::io::stdout(),
             crossterm::terminal::EnterAlternateScreen,
             crossterm::event::EnableMouseCapture
         )?;
-        Ok(Self)
+        Ok(guard)
     }
 }
 

@@ -2785,3 +2785,50 @@ fn view_json_writes_the_vex_status_as_an_object() {
         assert!(unanalysed.get("vex_status").is_none(), "{unanalysed}");
     }
 }
+
+#[test]
+fn explicit_tui_output_without_tty_fails_cleanly_without_escape_output() {
+    use std::process::Stdio;
+
+    for args in [
+        vec![
+            "view".to_string(),
+            "--no-config".to_string(),
+            "-o".to_string(),
+            "tui".to_string(),
+            fixture_path("demo-new.cdx.json").display().to_string(),
+        ],
+        vec![
+            "diff".to_string(),
+            "--no-config".to_string(),
+            "-o".to_string(),
+            "tui".to_string(),
+            fixture_path("demo-old.cdx.json").display().to_string(),
+            fixture_path("demo-new.cdx.json").display().to_string(),
+        ],
+    ] {
+        let output = base_command()
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .expect("failed to execute sbom-tools");
+
+        assert_eq!(
+            output.status.code(),
+            Some(3),
+            "expected exit code 3 for {args:?}, stderr: {}",
+            stderr(&output)
+        );
+        assert!(
+            output.stdout.is_empty(),
+            "non-TTY -o tui must not write alternate-screen escapes to stdout for {args:?}"
+        );
+        assert!(
+            stderr(&output).contains("interactive terminal"),
+            "expected interactive terminal error for {args:?}, got: {}",
+            stderr(&output)
+        );
+    }
+}

@@ -6,6 +6,7 @@ use crate::tui::app_states::source::{
     JsonTreeNode, JsonValueType, SourceChangeStatus, SourcePanelState, SourceSortMode,
     SourceViewMode,
 };
+use crate::tui::shared::text::{sanitized_display_width, write_cell_char};
 use crate::tui::theme::colors;
 use ratatui::{
     buffer::Buffer,
@@ -1530,17 +1531,9 @@ fn render_json_line_highlighted(
                 };
 
                 for ch in &chars[start..i] {
-                    if cx >= limit {
+                    if !write_cell_char(buf, &mut cx, y, limit, *ch, style) {
                         break;
                     }
-                    let w = UnicodeWidthChar::width(*ch).unwrap_or(1) as u16;
-                    if cx + w > limit {
-                        break;
-                    }
-                    if let Some(cell) = buf.cell_mut((cx, y)) {
-                        cell.set_char(*ch).set_style(style);
-                    }
-                    cx += w;
                 }
             }
             't' | 'f' if json_looks_like_bool(&chars, i) => {
@@ -1589,14 +1582,8 @@ fn render_json_line_highlighted(
                 }
             }
             _ => {
-                let w = UnicodeWidthChar::width(ch).unwrap_or(1) as u16;
-                if cx + w <= limit {
-                    if let Some(cell) = buf.cell_mut((cx, y)) {
-                        cell.set_char(ch)
-                            .set_style(Style::default().fg(scheme.text));
-                    }
-                    cx += w;
-                }
+                let _ =
+                    write_cell_char(buf, &mut cx, y, limit, ch, Style::default().fg(scheme.text));
                 i += 1;
             }
         }
@@ -1641,14 +1628,9 @@ fn render_xml_line_highlighted(
                     let comment_style = Style::default().fg(scheme.text_muted);
                     // Render until -->
                     while i < chars.len() && cx < limit {
-                        let w = UnicodeWidthChar::width(chars[i]).unwrap_or(1) as u16;
-                        if cx + w > limit {
+                        if !write_cell_char(buf, &mut cx, y, limit, chars[i], comment_style) {
                             break;
                         }
-                        if let Some(cell) = buf.cell_mut((cx, y)) {
-                            cell.set_char(chars[i]).set_style(comment_style);
-                        }
-                        cx += w;
                         if i >= 2 && chars[i] == '>' && chars[i - 1] == '-' && chars[i - 2] == '-' {
                             i += 1;
                             break;
@@ -1683,14 +1665,9 @@ fn render_xml_line_highlighted(
                     && chars[i] != '>'
                     && chars[i] != '/'
                 {
-                    let w = UnicodeWidthChar::width(chars[i]).unwrap_or(1) as u16;
-                    if cx + w > limit {
+                    if !write_cell_char(buf, &mut cx, y, limit, chars[i], tag_style) {
                         break;
                     }
-                    if let Some(cell) = buf.cell_mut((cx, y)) {
-                        cell.set_char(chars[i]).set_style(tag_style);
-                    }
-                    cx += w;
                     i += 1;
                 }
 
@@ -1711,14 +1688,9 @@ fn render_xml_line_highlighted(
                         cx += 1;
                         i += 1;
                         while i < chars.len() && cx < limit && chars[i] != '"' {
-                            let w = UnicodeWidthChar::width(chars[i]).unwrap_or(1) as u16;
-                            if cx + w > limit {
+                            if !write_cell_char(buf, &mut cx, y, limit, chars[i], val_style) {
                                 break;
                             }
-                            if let Some(cell) = buf.cell_mut((cx, y)) {
-                                cell.set_char(chars[i]).set_style(val_style);
-                            }
-                            cx += w;
                             i += 1;
                         }
                         if i < chars.len() && cx < limit {
@@ -1735,22 +1707,19 @@ fn render_xml_line_highlighted(
                         cx += 1;
                         i += 1;
                     } else if chars[i].is_whitespace() {
-                        if let Some(cell) = buf.cell_mut((cx, y)) {
-                            cell.set_char(chars[i])
-                                .set_style(Style::default().fg(scheme.text));
-                        }
-                        cx += 1;
+                        let _ = write_cell_char(
+                            buf,
+                            &mut cx,
+                            y,
+                            limit,
+                            chars[i],
+                            Style::default().fg(scheme.text),
+                        );
                         i += 1;
                     } else {
                         // Attribute name
                         let attr_style = Style::default().fg(scheme.accent);
-                        let w = UnicodeWidthChar::width(chars[i]).unwrap_or(1) as u16;
-                        if cx + w <= limit {
-                            if let Some(cell) = buf.cell_mut((cx, y)) {
-                                cell.set_char(chars[i]).set_style(attr_style);
-                            }
-                            cx += w;
-                        }
+                        let _ = write_cell_char(buf, &mut cx, y, limit, chars[i], attr_style);
                         i += 1;
                     }
                 }
@@ -1768,14 +1737,9 @@ fn render_xml_line_highlighted(
                 // XML entity (e.g., &amp;)
                 let entity_style = Style::default().fg(scheme.accent);
                 while i < chars.len() && cx < limit {
-                    let w = UnicodeWidthChar::width(chars[i]).unwrap_or(1) as u16;
-                    if cx + w > limit {
+                    if !write_cell_char(buf, &mut cx, y, limit, chars[i], entity_style) {
                         break;
                     }
-                    if let Some(cell) = buf.cell_mut((cx, y)) {
-                        cell.set_char(chars[i]).set_style(entity_style);
-                    }
-                    cx += w;
                     let done = chars[i] == ';';
                     i += 1;
                     if done {
@@ -1785,14 +1749,8 @@ fn render_xml_line_highlighted(
             }
             _ => {
                 // Text content
-                let w = UnicodeWidthChar::width(ch).unwrap_or(1) as u16;
-                if cx + w <= limit {
-                    if let Some(cell) = buf.cell_mut((cx, y)) {
-                        cell.set_char(ch)
-                            .set_style(Style::default().fg(scheme.text));
-                    }
-                    cx += w;
-                }
+                let _ =
+                    write_cell_char(buf, &mut cx, y, limit, ch, Style::default().fg(scheme.text));
                 i += 1;
             }
         }
@@ -2011,19 +1969,14 @@ pub fn render_str(buf: &mut Buffer, x: u16, y: u16, s: &str, max_width: u16, sty
     // When the text will not fully fit, reserve the last column for an
     // explicit ellipsis: a silently clipped "4.17.20 → 4.17" reads as a
     // plausible but wrong value, which is worse than visibly truncating.
-    let fits = UnicodeWidthStr::width(s) as u16 <= max_width;
+    let fits = sanitized_display_width(s) <= usize::from(max_width);
     let draw_limit = if fits { limit } else { limit.saturating_sub(1) };
     let mut truncated = false;
     for ch in s.chars() {
-        let w = UnicodeWidthChar::width(ch).unwrap_or(1) as u16;
-        if cx + w > draw_limit {
+        if !write_cell_char(buf, &mut cx, y, draw_limit, ch, style) {
             truncated = true;
             break;
         }
-        if let Some(cell) = buf.cell_mut((cx, y)) {
-            cell.set_char(ch).set_style(style);
-        }
-        cx += w;
     }
     if truncated
         && cx < limit
@@ -2088,5 +2041,49 @@ mod tests {
         // İ(0) s(1) t(2) a(3) n(4) b(5) u(6) l(7) space(8) l(9) i(10) b(11)
         assert_eq!(highlighted("İstanbul lib", "lib"), [9, 10, 11]);
         assert_eq!(highlighted("İstanbul lib", "İ"), [0]);
+    }
+
+    /// Control characters (ESC, BEL, CR, LF, tabs, bidi overrides) in SBOM
+    /// source text must be sanitized before reaching ratatui cells: raw
+    /// control characters panic `ratatui_core::buffer::cell_width` in debug
+    /// builds and inject terminal escape sequences in release builds.
+    #[test]
+    fn source_renderers_sanitize_control_characters_without_panicking() {
+        let scheme = crate::tui::theme::ColorScheme::dark();
+        let empty = Buffer::empty(Rect::new(0, 0, 80, 1));
+
+        let hostile_json = "\t\"name\": \"evil\x1b[31mRED\x1b[0m\x07\r\n\u{202E}\"";
+        let mut buf_json = Buffer::empty(Rect::new(0, 0, 80, 1));
+        render_json_line_highlighted(&mut buf_json, 0, 0, hostile_json, 80, &scheme);
+        let diff_json = empty.diff(&buf_json);
+        assert!(!diff_json.is_empty());
+        assert!(
+            diff_json
+                .iter()
+                .all(|(_, _, cell)| !cell.symbol().chars().any(char::is_control))
+        );
+
+        let hostile_xml =
+            "\t<name attr=\"\x1b]0;PWN\x07\">evil\x1b[31m&amp;\r\n</name><!-- \x07 -->";
+        let mut buf_xml = Buffer::empty(Rect::new(0, 0, 80, 1));
+        render_xml_line_highlighted(&mut buf_xml, 0, 0, hostile_xml, 80, &scheme);
+        let diff_xml = empty.diff(&buf_xml);
+        assert!(!diff_xml.is_empty());
+        assert!(
+            diff_xml
+                .iter()
+                .all(|(_, _, cell)| !cell.symbol().chars().any(char::is_control))
+        );
+
+        let empty_40 = Buffer::empty(Rect::new(0, 0, 40, 1));
+        let mut buf_str = Buffer::empty(Rect::new(0, 0, 40, 1));
+        render_str(&mut buf_str, 0, 0, hostile_json, 40, Style::default());
+        let diff_str = empty_40.diff(&buf_str);
+        assert!(!diff_str.is_empty());
+        assert!(
+            diff_str
+                .iter()
+                .all(|(_, _, cell)| !cell.symbol().chars().any(char::is_control))
+        );
     }
 }

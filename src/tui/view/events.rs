@@ -9,8 +9,6 @@ use crossterm::event::{
     self, Event as CrosstermEvent, KeyCode, KeyEvent, KeyModifiers, MouseEventKind,
 };
 use std::io;
-use std::sync::mpsc;
-use std::thread;
 use std::time::Duration;
 
 /// Action for Enter key on Source tab (computed before borrow to avoid borrow conflicts).
@@ -68,51 +66,34 @@ pub enum Event {
 }
 
 /// Event handler.
+///
+/// Polls synchronously (matching `App`'s `EventHandler`) so input/TTY errors
+/// propagate cleanly instead of spinning in a detached background thread, and
+/// no background reader races against `TerminalGuard::drop()` on exit.
 pub struct EventHandler {
-    rx: mpsc::Receiver<Event>,
-    _tx: mpsc::Sender<Event>,
+    tick_rate: Duration,
 }
 
 impl Default for EventHandler {
     fn default() -> Self {
-        let (tx, rx) = mpsc::channel();
-        let tick_rate = Duration::from_millis(100);
-
-        let event_tx = tx.clone();
-        thread::spawn(move || {
-            loop {
-                if event::poll(tick_rate).unwrap_or(false) {
-                    match event::read() {
-                        Ok(CrosstermEvent::Key(key)) => {
-                            if event_tx.send(Event::Key(key)).is_err() {
-                                break;
-                            }
-                        }
-                        Ok(CrosstermEvent::Mouse(mouse)) => {
-                            if event_tx.send(Event::Mouse(mouse)).is_err() {
-                                break;
-                            }
-                        }
-                        Ok(CrosstermEvent::Resize(w, h))
-                            if event_tx.send(Event::Resize(w, h)).is_err() =>
-                        {
-                            break;
-                        }
-                        _ => {}
-                    }
-                } else if event_tx.send(Event::Tick).is_err() {
-                    break;
-                }
-            }
-        });
-
-        Self { rx, _tx: tx }
+        Self {
+            tick_rate: Duration::from_millis(100),
+        }
     }
 }
 
 impl EventHandler {
     pub fn next(&self) -> io::Result<Event> {
-        self.rx.recv().map_err(io::Error::other)
+        if event::poll(self.tick_rate)? {
+            match event::read()? {
+                CrosstermEvent::Key(key) => Ok(Event::Key(key)),
+                CrosstermEvent::Mouse(mouse) => Ok(Event::Mouse(mouse)),
+                CrosstermEvent::Resize(w, h) => Ok(Event::Resize(w, h)),
+                _ => Ok(Event::Tick),
+            }
+        } else {
+            Ok(Event::Tick)
+        }
     }
 }
 
