@@ -38,6 +38,8 @@ pub use cyclonedx::CycloneDxParser;
 pub use detection::{DetectionResult, FormatDetector, MIN_CONFIDENCE_THRESHOLD, ParserKind};
 pub use spdx::SpdxParser;
 pub use spdx3::Spdx3Parser;
+// Deprecated with the streaming parser; re-exported until it is removed.
+#[allow(deprecated)]
 pub use streaming::{ParseEvent, ParseProgress, ParsedMetadata, StreamingConfig, StreamingParser};
 pub use traits::{FormatConfidence, FormatDetection, ParseError, SbomParser};
 

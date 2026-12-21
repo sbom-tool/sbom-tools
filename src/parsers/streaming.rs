@@ -1,5 +1,15 @@
 //! An event interface over a parsed SBOM.
 //!
+//! **Deprecated since 0.5.0**, to be removed in the next release:
+//! [`StreamingParser`] and the types that exist for it ([`StreamingConfig`],
+//! [`ParseEvent`], [`ParsedMetadata`], [`ParseProgress`],
+//! [`ProgressCallback`], [`StreamingIterator`]). Nothing in the tool uses
+//! them and they bound no memory, as the next paragraphs say. Read a
+//! document with [`parse_sbom`](super::parse_sbom),
+//! [`parse_sbom_str`](super::parse_sbom_str) or
+//! [`FormatDetector::parse_reader`], and walk the components and edges of
+//! the [`NormalizedSbom`] they return.
+//!
 //! What this is: an iterator that yields a document's metadata, then its
 //! components, then its dependency edges. What it is not: a parser that
 //! bounds memory. The document is read and parsed in full, by the same
@@ -19,6 +29,7 @@
 //! # Usage
 //!
 //! ```no_run
+//! # #![allow(deprecated)]
 //! use sbom_tools::parsers::streaming::{StreamingParser, StreamingConfig, ParseEvent};
 //! use std::path::Path;
 //!
@@ -40,6 +51,9 @@
 //! }
 //! ```
 
+// The module defines and uses its own deprecated items.
+#![allow(deprecated)]
+
 use super::detection::FormatDetector;
 use super::traits::ParseError;
 use crate::model::{
@@ -52,6 +66,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 /// Progress information for streaming parsing
+#[deprecated(
+    since = "0.5.0",
+    note = "builds the whole model before the first event and saves no memory; use `parse_sbom`, `parse_sbom_str` or `FormatDetector::parse_reader`. Removed in the next release"
+)]
 #[derive(Debug, Clone)]
 pub struct ParseProgress {
     /// Bytes read so far
@@ -83,9 +101,17 @@ impl ParseProgress {
 }
 
 /// Progress callback type
+#[deprecated(
+    since = "0.5.0",
+    note = "builds the whole model before the first event and saves no memory; use `parse_sbom`, `parse_sbom_str` or `FormatDetector::parse_reader`. Removed in the next release"
+)]
 pub type ProgressCallback = Arc<dyn Fn(&ParseProgress) + Send + Sync>;
 
 /// Configuration for streaming parser
+#[deprecated(
+    since = "0.5.0",
+    note = "builds the whole model before the first event and saves no memory; use `parse_sbom`, `parse_sbom_str` or `FormatDetector::parse_reader`. Removed in the next release"
+)]
 #[derive(Clone)]
 pub struct StreamingConfig {
     /// Chunk size for reading (default: 64KB)
@@ -165,6 +191,10 @@ impl std::fmt::Debug for StreamingConfig {
 }
 
 /// Events emitted during streaming parsing
+#[deprecated(
+    since = "0.5.0",
+    note = "builds the whole model before the first event and saves no memory; use `parse_sbom`, `parse_sbom_str` or `FormatDetector::parse_reader`. Removed in the next release"
+)]
 #[derive(Debug, Clone)]
 pub enum ParseEvent {
     /// Document metadata has been parsed.
@@ -186,6 +216,10 @@ pub enum ParseEvent {
 }
 
 /// Payload for [`ParseEvent::Metadata`].
+#[deprecated(
+    since = "0.5.0",
+    note = "builds the whole model before the first event and saves no memory; use `parse_sbom`, `parse_sbom_str` or `FormatDetector::parse_reader`. Removed in the next release"
+)]
 #[derive(Debug, Clone)]
 pub struct ParsedMetadata {
     pub document: DocumentMetadata,
@@ -203,6 +237,10 @@ pub struct ParsedMetadata {
 }
 
 /// Streaming parser for large SBOMs
+#[deprecated(
+    since = "0.5.0",
+    note = "builds the whole model before the first event and saves no memory; use `parse_sbom`, `parse_sbom_str` or `FormatDetector::parse_reader`. Removed in the next release"
+)]
 #[derive(Debug)]
 pub struct StreamingParser {
     config: StreamingConfig,
@@ -270,6 +308,10 @@ impl Default for StreamingParser {
 }
 
 /// Iterator over streaming parse events
+#[deprecated(
+    since = "0.5.0",
+    note = "builds the whole model before the first event and saves no memory; use `parse_sbom`, `parse_sbom_str` or `FormatDetector::parse_reader`. Removed in the next release"
+)]
 #[allow(dead_code)]
 pub struct StreamingIterator {
     /// Internal state

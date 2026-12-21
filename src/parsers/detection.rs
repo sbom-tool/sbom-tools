@@ -542,6 +542,9 @@ mod tests {
         assert!(!result.can_parse());
     }
 
+    // The deprecated streaming parser is held to the same result until it
+    // is removed.
+    #[allow(deprecated)]
     fn agreed_model(content: &str, capacity: usize) -> Option<String> {
         let json = |result: Result<NormalizedSbom, ParseError>| {
             result.ok().map(|sbom| {

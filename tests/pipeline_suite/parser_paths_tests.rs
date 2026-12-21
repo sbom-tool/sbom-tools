@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use sbom_tools::model::NormalizedSbom;
 use sbom_tools::parsers::{
     CycloneDxParser, FormatDetector, ParserKind, SbomParser, Spdx3Parser, SpdxParser,
-    StreamingParser, parse_sbom_str,
+    parse_sbom_str,
 };
 use sbom_tools::serialization::normalized_sbom_json;
 
@@ -34,10 +34,12 @@ fn through_reader(content: &str, capacity: usize) -> Option<String> {
     )))
 }
 
-/// A document through the streaming parser.
+/// A document through the streaming parser: deprecated, and held to the
+/// same result until it is removed.
+#[allow(deprecated)]
 fn through_stream(content: &str) -> Option<String> {
     outcome(
-        StreamingParser::default_config()
+        sbom_tools::parsers::StreamingParser::default_config()
             .parse_str(content)
             .and_then(|mut stream| stream.collect_sbom()),
     )

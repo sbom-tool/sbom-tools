@@ -1,4 +1,7 @@
 #![no_main]
+// The streaming parser is deprecated, and held to the same result until it
+// is removed.
+#![allow(deprecated)]
 use std::io::{BufReader, Cursor};
 
 use libfuzzer_sys::fuzz_target;
