@@ -901,12 +901,16 @@ impl QuantumPosture {
 /// CNSA 2.0 verdict on a keyed construction that names no primitive: it
 /// cannot be shown to be built on an approved one. Like a SHA-2 or AES
 /// asset of unspecified size, it fails the rule of the primitive it is
-/// missing — the hash for HMAC and the constructions built on it, the
-/// block cipher for CMAC — and the general rule when it takes either.
+/// missing — the hash for HMAC, the constructions built on it and the
+/// hash-based DRBGs, the block cipher for CMAC and CTR_DRBG — and the
+/// general rule when it takes either.
 fn unspecified_construction_verdict(construction: &str) -> CnsaVerdict {
-    let (rule_id, primitive, required) = if construction.ends_with("CMAC") {
+    let (rule_id, primitive, required) = if ["CMAC", "CTR-DRBG"]
+        .iter()
+        .any(|cipher_based| construction.ends_with(cipher_based))
+    {
         ("SBOM-CNSA2-ALG-001", "block cipher", "AES-256")
-    } else if ["HMAC", "HKDF", "PBKDF2", "PBMAC1"]
+    } else if ["HMAC", "HKDF", "PBKDF2", "PBMAC1", "Hash-DRBG", "HMAC-DRBG"]
         .iter()
         .any(|hash_based| construction.ends_with(hash_based))
     {

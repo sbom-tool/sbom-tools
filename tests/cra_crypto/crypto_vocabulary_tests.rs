@@ -816,6 +816,156 @@ fn cnsa2_rejects_constructions_without_a_primitive() {
     }
 }
 
+/// The SP 800-90A DRBGs are constructions over a hash function or a block
+/// cipher, like a MAC: `CTR_DRBG` takes a block cipher, `Hash_DRBG` and
+/// `HMAC_DRBG` a hash function. Each is classified as its primitive, and
+/// one that names none is the construction alone, never unknown.
+#[test]
+fn drbgs_classify_by_their_primitive() {
+    for (cls, label, class) in [
+        (
+            named("CTR-DRBG-AES-256"),
+            "CTR-DRBG-AES-256",
+            AlgorithmClass::Symmetric,
+        ),
+        (
+            named("CTR_DRBG with AES-128"),
+            "CTR-DRBG-AES-128",
+            AlgorithmClass::Symmetric,
+        ),
+        (
+            named("HMAC-DRBG-SHA-384"),
+            "HMAC-DRBG-SHA-384",
+            AlgorithmClass::Sha2,
+        ),
+        (
+            named("Hash_DRBG using SHA-512"),
+            "Hash-DRBG-SHA-512",
+            AlgorithmClass::Sha2,
+        ),
+        // The joining word serves the other constructions too.
+        (
+            named("HMAC with SHA-384"),
+            "HMAC-SHA-384",
+            AlgorithmClass::Sha2,
+        ),
+        (
+            named("HMAC_DRBG_SHA1"),
+            "HMAC-DRBG-SHA-1",
+            AlgorithmClass::Broken,
+        ),
+        (
+            classify_algorithm(Some("CTR_DRBG"), None, None, Some("AES-256"), None),
+            "CTR-DRBG-AES-256",
+            AlgorithmClass::Symmetric,
+        ),
+        (
+            classify_algorithm(Some("Hash_DRBG"), Some("drbg"), None, Some("SHA-256"), None),
+            "Hash-DRBG-SHA-256",
+            AlgorithmClass::Sha2,
+        ),
+        (named("CTR_DRBG"), "CTR-DRBG", AlgorithmClass::Symmetric),
+        (named("Hash_DRBG"), "Hash-DRBG", AlgorithmClass::Symmetric),
+        (family("HMAC_DRBG"), "HMAC-DRBG", AlgorithmClass::Symmetric),
+    ] {
+        assert_eq!(cls.label(), label, "{cls:?}");
+        assert_eq!(cls.class, class, "{label}");
+    }
+    // A DRBG is built on the kind of primitive SP 800-90A gives it: a hash
+    // function named beside CTR_DRBG is not what it runs on.
+    assert_ne!(named("CTR_DRBG SHA-256").label(), "CTR-DRBG-SHA-256");
+}
+
+/// CNSA 2.0 judges a DRBG by its primitive: over SHA-384, SHA-512 or
+/// AES-256 it passes, over anything else it fails on that primitive, and
+/// with none named it fails on the primitive it is missing.
+#[test]
+fn cnsa2_judges_drbgs_by_their_primitive() {
+    let approved = cbom(&[
+        asset("HMAC-DRBG-SHA-384", "drbg"),
+        asset("Hash_DRBG SHA-512", "drbg"),
+        asset("CTR-DRBG-AES-256", "drbg"),
+        Asset {
+            family: Some("CTR_DRBG"),
+            parameter: Some("AES-256"),
+            ..asset("system random", "drbg")
+        },
+    ]);
+    let result = check(&approved, ComplianceLevel::Cnsa2);
+    assert!(result.is_compliant, "{:#?}", findings(&result));
+    assert_eq!(result.error_count, 0, "{:#?}", findings(&result));
+
+    for (name, rule, says) in [
+        ("HMAC-DRBG-SHA-256", "SBOM-CNSA2-ALG-002", "SHA-256"),
+        ("CTR-DRBG-AES-128", "SBOM-CNSA2-ALG-001", "AES-128"),
+        ("CTR_DRBG", "SBOM-CNSA2-ALG-001", "unspecified block cipher"),
+        (
+            "Hash_DRBG",
+            "SBOM-CNSA2-ALG-002",
+            "unspecified hash function",
+        ),
+        (
+            "HMAC_DRBG",
+            "SBOM-CNSA2-ALG-002",
+            "unspecified hash function",
+        ),
+    ] {
+        let result = check(&cbom(&[asset(name, "drbg")]), ComplianceLevel::Cnsa2);
+        assert!(
+            result
+                .violations
+                .iter()
+                .any(|v| v.rule_id == rule && v.message.contains(says)),
+            "{name}: {:#?}",
+            findings(&result)
+        );
+        assert!(
+            !result
+                .violations
+                .iter()
+                .any(|v| v.rule_id.ends_with("UNKNOWN")),
+            "{name}: {:#?}",
+            findings(&result)
+        );
+    }
+}
+
+/// NIST PQC: a DRBG is not quantum-vulnerable and not unknown; one over a
+/// broken hash is reported as that hash.
+#[test]
+fn pqc_judges_drbgs_by_their_primitive() {
+    let sbom = cbom(&[
+        Asset {
+            level: Some(1),
+            ..asset("CTR_DRBG", "drbg")
+        },
+        Asset {
+            level: Some(1),
+            ..asset("Hash_DRBG", "drbg")
+        },
+        Asset {
+            level: Some(3),
+            ..asset("HMAC-DRBG-SHA-384", "drbg")
+        },
+    ]);
+    let result = check(&sbom, ComplianceLevel::NistPqc);
+    assert!(result.violations.is_empty(), "{:#?}", findings(&result));
+
+    let sha1 = cbom(&[Asset {
+        level: Some(1),
+        ..asset("HMAC_DRBG_SHA1", "drbg")
+    }]);
+    let result = check(&sha1, ComplianceLevel::NistPqc);
+    assert!(
+        result
+            .violations
+            .iter()
+            .any(|v| v.rule_id == "SBOM-PQC-005"),
+        "{:#?}",
+        findings(&result)
+    );
+}
+
 /// NIST PQC (IR 8547 §4.1.3): symmetric MACs and KDFs at 128 bits of
 /// security or more are not quantum-vulnerable, so they neither warn nor
 /// fail.

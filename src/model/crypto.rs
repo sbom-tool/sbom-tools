@@ -2692,11 +2692,18 @@ fn is_secg_or_x9_curve(t: &str) -> bool {
     })
 }
 
-/// Keyed constructions — MACs, KDFs and PRFs — that take their security
-/// from an underlying hash function or block cipher, by normalized token
-/// span. KMAC is not one: it is a SHA-3 family function in its own right.
+/// Keyed constructions — MACs, KDFs, PRFs and the SP 800-90A DRBGs — that
+/// take their security from an underlying hash function or block cipher,
+/// by normalized token span. KMAC is not one: it is a SHA-3 family function
+/// in its own right.
 fn construction_alias(span: &str) -> Option<&'static str> {
     Some(match span {
+        // SP 800-90A Rev. 1 §10: Hash_DRBG and HMAC_DRBG over a hash
+        // function, CTR_DRBG over a block cipher. ("HMACDRBG" arrives as
+        // the tokens HMAC and DRBG.)
+        "CTR-DRBG" | "CTRDRBG" => "CTR-DRBG",
+        "HASH-DRBG" | "HASHDRBG" => "Hash-DRBG",
+        "HMAC-DRBG" => "HMAC-DRBG",
         "HMAC" => "HMAC",
         "HKDF" => "HKDF",
         "PBKDF2" => "PBKDF2",
@@ -2716,10 +2723,10 @@ fn construction_alias(span: &str) -> Option<&'static str> {
     })
 }
 
-/// Whether the keyed `construction` can be built on `primitive`: HMAC and
-/// the constructions defined over it take a hash function, CMAC and GMAC a
-/// block cipher, and the PRF-agnostic KDFs (PBES2, IKE-PRF, SP 800-108)
-/// either.
+/// Whether the keyed `construction` can be built on `primitive`: HMAC, the
+/// constructions defined over it and the hash-based DRBGs take a hash
+/// function, CMAC, GMAC and CTR_DRBG a block cipher, and the PRF-agnostic
+/// KDFs (PBES2, IKE-PRF, SP 800-108) either.
 fn builds_on(construction: &str, primitive: &AlgorithmClassification) -> bool {
     use AlgorithmClass as C;
     let hash = matches!(primitive.class, C::Sha2 | C::Sha3 | C::OtherHash)
@@ -2729,8 +2736,8 @@ fn builds_on(construction: &str, primitive: &AlgorithmClassification) -> bool {
         );
     let cipher = !hash && matches!(primitive.class, C::Symmetric | C::Broken);
     match construction {
-        "HMAC" | "HKDF" | "PBKDF2" | "PBMAC1" => hash,
-        "CMAC" | "GMAC" => cipher,
+        "HMAC" | "HKDF" | "PBKDF2" | "PBMAC1" | "Hash-DRBG" | "HMAC-DRBG" => hash,
+        "CMAC" | "GMAC" | "CTR-DRBG" => cipher,
         _ => hash || cipher,
     }
 }
@@ -3443,7 +3450,13 @@ fn scan_names(upper: &str, guarded: bool) -> Vec<AlgorithmClassification> {
                 i += span;
             }
             None => {
-                settle_constructions(&mut out, &mut pending, pending_at, last);
+                // A word that joins a construction to its primitive keeps
+                // the construction waiting ("HMAC with SHA-384", "CTR_DRBG
+                // using AES-256").
+                let joins = !pending.is_empty() && matches!(tokens[i], "WITH" | "USING");
+                if !joins {
+                    settle_constructions(&mut out, &mut pending, pending_at, last);
+                }
                 i += 1;
             }
         }
