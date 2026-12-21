@@ -181,6 +181,18 @@ fn ai_act_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
                 )];
             }),
         )
+        .with_departing_firing(
+            "declared high-risk system with untyped HuggingFace model",
+            Sev::Error,
+            broken(|s| {
+                s.components = vec![untyped_hf_model()];
+                s.dependencies = vec![(
+                    "ref-acme-assistant".to_string(),
+                    vec!["ref-bert-base".to_string()],
+                )];
+                high_risk(s);
+            }),
+        )
         .case_only("firing", Encoding::ALL_BUT_SPDX23, SPDX23_HAS_NO_AI_PROFILE)
         .case_only("silent", Encoding::ALL_BUT_SPDX23, SPDX23_HAS_NO_AI_PROFILE),
         // ── The Annex IV elements ──────────────────────────────────────────

@@ -34,27 +34,6 @@ fn has_non_empty_pointer(raw: Option<&Value>, pointers: &[&str]) -> bool {
         })
 }
 
-/// Returns true if a component is connected to the vulnerability/exploitability
-/// tooling stack: it carries at least one vulnerability reference (which
-/// OSV/KEV/EPSS/VEX enrichment acts on) OR a security/advisory external
-/// reference an analyst can pivot on. This realizes the BSI thesis that an AI
-/// SBOM is only useful when linked to cybersecurity tooling.
-fn ml_has_exploitability_reference(component: &crate::model::Component) -> bool {
-    use crate::model::ExternalRefType;
-    if !component.vulnerabilities.is_empty() {
-        return true;
-    }
-    component.external_refs.iter().any(|r| {
-        matches!(
-            r.ref_type,
-            ExternalRefType::Advisories
-                | ExternalRefType::SecurityContact
-                | ExternalRefType::VulnerabilityAssertion
-                | ExternalRefType::ExploitabilityStatement
-        )
-    })
-}
-
 /// Scoring profile determines weights and thresholds.
 ///
 /// The spellings are in one table, the [`NamedValue`] one below: the config
@@ -174,7 +153,9 @@ impl ScoringProfile {
             // A CBOM is judged on its cryptography, not on package fields
             // (Comprehensive ran only generic package checks).
             Self::Cbom => ComplianceLevel::NistPqc,
-            Self::AiReadiness => ComplianceLevel::Comprehensive,
+            // An AI-BOM is judged on EU AI Act Annex IV readiness, not generic
+            // software-package Comprehensive rules.
+            Self::AiReadiness => ComplianceLevel::EuAiAct,
         }
     }
 
@@ -917,7 +898,7 @@ impl QualityScorer {
         ];
 
         // Renormalize the per-check weights so they sum to exactly 1.0. Without
-        // this the literals above total 1.12 and a fully documented model would
+        // this the 11 literals above total 1.24 and a fully documented model would
         // score >100 (before the .min(100.0) clamp), distorting partial scores.
         let weight_sum: f32 = CHECK_DEFS.iter().map(|(_, _, w)| *w).sum();
 
@@ -928,17 +909,32 @@ impl QualityScorer {
         let mut failing_components = vec![0_usize; CHECK_DEFS.len()];
 
         for component in &ml_components {
+            use super::compliance::ai_shared::{
+                declares_training_datasets, has_model_card_ref, is_meaningful_text,
+                ml_has_exploitability_reference,
+            };
             let ml = component.ml_model.as_ref();
             let raw = component.extensions.raw.as_ref();
 
             let results: [bool; 11] = [
-                // AI-001: model card URL
-                ml.and_then(|m| m.model_card_url.as_ref()).is_some(),
-                // AI-002: architecture family
-                ml.and_then(|m| m.architecture_family.as_ref()).is_some(),
+                // AI-001: model card URL — inline modelCard URL OR spec-valid
+                // `model-card` external reference (matching BSI-AI / EU AI Act).
+                ml.and_then(|m| m.model_card_url.as_deref())
+                    .is_some_and(is_meaningful_text)
+                    || has_model_card_ref(component),
+                // AI-002: architecture declared — family or name (matching compliance
+                // evidence and rejecting placeholders like TBD/N/A).
+                ml.is_some_and(|m| {
+                    m.architecture_family
+                        .as_deref()
+                        .is_some_and(is_meaningful_text)
+                        || m.architecture_name
+                            .as_deref()
+                            .is_some_and(is_meaningful_text)
+                }),
                 // AI-003: training datasets — modelParameters.datasets, or
                 // dataset-evidenced components nested under the model.
-                super::compliance::ai_shared::declares_training_datasets(sbom, component),
+                declares_training_datasets(sbom, component),
                 // AI-004: quantitative analysis — typed performance metrics, with
                 // a raw-pointer fallback for SBOMs parsed before typed extraction.
                 ml.is_some_and(|m| !m.performance_metrics.is_empty())
@@ -967,7 +963,7 @@ impl QualityScorer {
                 // AI-006: energy consumption
                 ml.and_then(|m| m.energy_kwh_training).is_some(),
                 // AI-007: use-cases
-                ml.is_some_and(|m| !m.use_cases.is_empty())
+                ml.is_some_and(|m| m.use_cases.iter().any(|u| is_meaningful_text(u)))
                     || has_non_empty_pointer(
                         raw,
                         &[
@@ -976,8 +972,9 @@ impl QualityScorer {
                             "/mlModel/considerations/useCases",
                         ],
                     ),
-                // AI-008: limitations
-                ml.and_then(|m| m.limitations.as_ref()).is_some(),
+                // AI-008: limitations (rejecting empty/placeholder values)
+                ml.and_then(|m| m.limitations.as_deref())
+                    .is_some_and(is_meaningful_text),
                 // AI-009: ethical considerations
                 ml.is_some_and(|m| !m.ethical_considerations.is_empty())
                     || has_non_empty_pointer(
@@ -988,11 +985,10 @@ impl QualityScorer {
                             "/mlModel/considerations/ethicalConsiderations",
                         ],
                     ),
-                // AI-010: model weight hashes present. Integrity check — a
-                // MachineLearningModel component must carry at least one hash so
-                // its weights can be verified against tampering. Hashes typically
-                // arrive via HuggingFace enrichment (siblings[].lfs.sha256).
-                !component.hashes.is_empty(),
+                // AI-010: model weight hashes present. Integrity check — requires a
+                // plausible NIST-approved digest (SHA-256 or stronger), matching
+                // SBOM-AIBOM-010 and BSI-AI SBOM-BSIAI-MODEL-HASH-ALGO.
+                super::compliance::has_plausible_nist_hash(&component.hashes),
                 // AI-011: exploitability/advisory reference present. The model is
                 // only connected to the cybersecurity tooling stack (OSV/KEV/EPSS
                 // /VEX) when it carries at least one vulnerability reference OR a
@@ -1051,27 +1047,40 @@ impl QualityScorer {
         // Average across all ML components, scaled to 0-100.
         let overall_score = ((total_weighted_score / n as f32) * 100.0).min(100.0);
 
+        // Build recommendations weighted by actual recoverable score impact
+        // (`weight * 100 * affected / n`), assign accurate categories, and sort
+        // by descending impact BEFORE assigning priority tiers (so high-weight
+        // integrity/exploitability checks AI-010/AI-011 are P1/P2, not P4).
         let mut recommendations: Vec<Recommendation> = checks
             .iter()
             .zip(failing_components.iter())
             .filter(|(c, _)| !c.passed)
-            .enumerate()
-            .map(|(i, (chk, &affected_count))| Recommendation {
-                priority: (i as u8 / 3) + 1,
-                category: RecommendationCategory::Completeness,
-                message: format!("[{}] {}", chk.id, chk.name),
-                impact: chk.weight * 100.0,
-                affected_count,
+            .map(|(chk, &affected_count)| {
+                let category = match chk.id.as_str() {
+                    "AI-010" => RecommendationCategory::Integrity,
+                    "AI-011" => RecommendationCategory::Vulnerabilities,
+                    _ => RecommendationCategory::Completeness,
+                };
+                let impact = chk.weight * 100.0 * (affected_count as f32 / n as f32);
+                Recommendation {
+                    priority: 1,
+                    category,
+                    message: format!("[{}] {}", chk.id, chk.name),
+                    impact,
+                    affected_count,
+                }
             })
             .collect();
 
         recommendations.sort_by(|a, b| {
-            a.priority.cmp(&b.priority).then_with(|| {
-                b.impact
-                    .partial_cmp(&a.impact)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            })
+            b.impact
+                .partial_cmp(&a.impact)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.message.cmp(&b.message))
         });
+        for (idx, rec) in recommendations.iter_mut().enumerate() {
+            rec.priority = ((idx as u8 / 3) + 1).min(4);
+        }
 
         let metrics = AiReadinessMetrics {
             ml_component_count: n,
@@ -1531,7 +1540,7 @@ mod tests {
         );
         assert_eq!(
             ScoringProfile::AiReadiness.compliance_level(),
-            ComplianceLevel::Comprehensive
+            ComplianceLevel::EuAiAct
         );
     }
 
@@ -2046,6 +2055,91 @@ mod tests {
         assert!(
             !ai011.passed,
             "AI-011 should fail when a model has no exploitability/advisory reference"
+        );
+    }
+
+    #[test]
+    fn test_ai_readiness_unifies_extref_arch_placeholders_nist_hash_and_rec_priority() {
+        use crate::model::{ExternalRefType, ExternalReference, Hash, HashAlgorithm};
+
+        let mut sbom = NormalizedSbom::new(DocumentMetadata::default());
+
+        // Model 1: model-card external ref only (no inline modelCard URL),
+        // architecture_name only, weak MD5 hash (must fail AI-010!), placeholder
+        // limitations "TBD" (must fail AI-008!).
+        let mut m1 = ml_component(
+            "ml-1",
+            "model-1",
+            MlModelInfo {
+                architecture_name: Some("LlamaForCausalLM".to_string()),
+                limitations: Some("TBD".to_string()),
+                use_cases: vec!["N/A".to_string()],
+                ..Default::default()
+            },
+            json!({}),
+        );
+        m1.external_refs.push(ExternalReference {
+            ref_type: ExternalRefType::ModelCard,
+            url: "https://huggingface.co/acme/model-1".to_string(),
+            comment: None,
+            hashes: Vec::new(),
+        });
+        m1.hashes
+            .push(Hash::new(HashAlgorithm::Md5, "a".repeat(32)));
+        sbom.add_component(m1);
+
+        let report = QualityScorer::new(ScoringProfile::AiReadiness).score(&sbom);
+        let metrics = report
+            .ai_readiness_metrics
+            .expect("AI readiness metrics should be present");
+        let check = |id: &str| {
+            metrics
+                .checks
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap_or_else(|| panic!("missing check {id}"))
+                .passed
+        };
+
+        assert!(check("AI-001"), "external model-card ref must pass AI-001");
+        assert!(check("AI-002"), "architecture_name must pass AI-002");
+        assert!(
+            !check("AI-007"),
+            "placeholder use_case 'N/A' must fail AI-007"
+        );
+        assert!(
+            !check("AI-008"),
+            "placeholder limitations 'TBD' must fail AI-008"
+        );
+        assert!(
+            !check("AI-010"),
+            "weak MD5 hash must fail AI-010 (requires SHA-256+)"
+        );
+
+        // Recommendations: AI-010 (Integrity) and AI-011 (Vulnerabilities) carry
+        // weight 0.12 and must be P1/P2 (never buried at P4 behind 0.09 AI-008).
+        let ai010_rec = report
+            .recommendations
+            .iter()
+            .find(|r| r.message.contains("AI-010"))
+            .expect("AI-010 recommendation");
+        assert_eq!(ai010_rec.category, RecommendationCategory::Integrity);
+        assert!(
+            ai010_rec.priority <= 2,
+            "AI-010 priority should be P1/P2, got P{}",
+            ai010_rec.priority
+        );
+
+        let ai011_rec = report
+            .recommendations
+            .iter()
+            .find(|r| r.message.contains("AI-011"))
+            .expect("AI-011 recommendation");
+        assert_eq!(ai011_rec.category, RecommendationCategory::Vulnerabilities);
+        assert!(
+            ai011_rec.priority <= 2,
+            "AI-011 priority should be P1/P2, got P{}",
+            ai011_rec.priority
         );
     }
 }

@@ -185,6 +185,13 @@ impl HashFacts {
     }
 }
 
+/// Whether `hashes` contains at least one plausible NIST-approved digest
+/// (SHA-256+ / SHA-3-256+ / BLAKE2b / BLAKE3). Shared between BSI/G7
+/// SBOM-for-AI compliance and AI-Readiness `AI-010`.
+pub(crate) fn has_plausible_nist_hash(hashes: &[Hash]) -> bool {
+    HashFacts::of(hashes).plausible_nist_approved
+}
+
 /// Whether `algorithm` is SHA-256 or stronger.
 const fn is_strong(algorithm: &HashAlgorithm) -> bool {
     matches!(

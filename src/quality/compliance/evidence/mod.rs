@@ -48,6 +48,7 @@
 mod ai;
 mod attestations;
 mod component;
+pub(crate) use component::has_plausible_nist_hash;
 mod crypto;
 mod document;
 mod graph;
@@ -719,6 +720,12 @@ impl<'e, 'a> ComponentView<'e, 'a> {
     /// Whether the component appears in a dependency relationship.
     pub(crate) fn touched(&self) -> bool {
         self.ev.graph().touched[self.ix.0]
+    }
+
+    /// Whether the component appears in a non-training dependency relationship
+    /// (excluding `trained-on` dataset links).
+    pub(crate) fn touched_non_training(&self) -> bool {
+        self.ev.graph().touched_non_training[self.ix.0]
     }
 
     /// Whether the component positively declares it has no dependencies.

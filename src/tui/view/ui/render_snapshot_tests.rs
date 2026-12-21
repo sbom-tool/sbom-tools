@@ -1755,10 +1755,11 @@ fn ai_readiness_rec_pane_clamps_to_its_own_length_at_max_scroll() {
         text.contains("Recommendations (4)"),
         "precondition: the recommendations pane must render:\n{text}"
     );
-    // Bracketed rec-pane-only format: the checks table renders 'AI-011'
+    // Bracketed rec-pane-only format: the checks table renders 'AI-009'
     // without brackets, so this needle cannot be satisfied by the table.
+    // With impact-sorted recommendations, AI-009 (+7.3pts) sits at the bottom.
     assert!(
-        text.contains("[P2] [Completeness] [AI-011]"),
+        text.contains("[P2] [Completeness] [AI-009]"),
         "the recommendations pane must still show content at max checks scroll \
          (an unclamped shared offset of 10 blanks the 9-line pane):\n{text}"
     );

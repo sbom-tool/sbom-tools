@@ -793,32 +793,67 @@ impl CycloneDxParser {
             }
 
             comp.ml_model = Some(Box::new(ml_info));
+        } else if comp.component_type == ComponentType::MachineLearningModel
+            && let Some(model_card_url) = comp
+                .external_refs
+                .iter()
+                .find(|r| r.ref_type == ExternalRefType::ModelCard && !r.url.trim().is_empty())
+                .map(|r| r.url.clone())
+        {
+            // Typed ML models carrying a `model-card` external reference without an
+            // inline `modelCard` still populate `ml_model.model_card_url` so AI-001
+            // and model views stay consistent with compliance checks. Untyped
+            // components (e.g. `type: library`) are deliberately excluded here so
+            // evasion-suspect detection (`ai_shared::looks_like_ml_content`) still
+            // flags them.
+            comp.ml_model = Some(Box::new(crate::model::MlModelInfo {
+                model_card_url: Some(model_card_url),
+                ..Default::default()
+            }));
         }
 
         // Set dataset metadata (CycloneDX 1.5+). Per spec `component.data` is an array of
-        // componentData; a `data` component is represented by its first entry.
-        if let Some(data_component) = cdx.data_components.first() {
-            let governance_owners =
-                data_component
-                    .governance
-                    .as_ref()
-                    .map_or_else(Vec::new, |governance| {
-                        governance
-                            .owners
-                            .iter()
-                            .chain(governance.custodians.iter())
-                            .chain(governance.stewards.iter())
-                            .filter_map(CdxGovParty::display_name)
-                            .collect()
-                    });
+        // componentData; merge all entries instead of silently dropping entries after index 0.
+        if !cdx.data_components.is_empty() {
+            let mut dataset_type: Option<String> = None;
+            let mut confidentiality_level: Option<String> = None;
+            let mut sensitivity_classifications: Vec<String> = Vec::new();
+            let mut governance_owners: Vec<String> = Vec::new();
+
+            for data_component in &cdx.data_components {
+                if dataset_type.is_none() {
+                    dataset_type.clone_from(&data_component.data_type);
+                }
+                if confidentiality_level.is_none() {
+                    confidentiality_level.clone_from(&data_component.classification);
+                }
+                for tag in &data_component.sensitivity_data {
+                    if !sensitivity_classifications.contains(tag) {
+                        sensitivity_classifications.push(tag.clone());
+                    }
+                }
+                if let Some(governance) = &data_component.governance {
+                    for party in governance
+                        .owners
+                        .iter()
+                        .chain(governance.custodians.iter())
+                        .chain(governance.stewards.iter())
+                        .filter_map(CdxGovParty::display_name)
+                    {
+                        if !governance_owners.contains(&party) {
+                            governance_owners.push(party);
+                        }
+                    }
+                }
+            }
 
             comp.dataset = Some(crate::model::DatasetInfo {
-                dataset_type: data_component.data_type.clone(),
-                sensitivity_classifications: data_component.sensitivity_data.clone(),
+                dataset_type,
+                sensitivity_classifications,
                 governance_owners,
-                // intended_use / confidentiality_level / preprocessing /
-                // anonymization have no CycloneDX `componentData` analogue; they
-                // are SPDX-3.0-only and left unset here.
+                confidentiality_level,
+                // intended_use / preprocessing / anonymization have no CycloneDX
+                // `componentData` analogue; they are SPDX-3.0-only and left unset here.
                 ..Default::default()
             });
         }
@@ -3025,8 +3060,8 @@ impl CdxEnergyConsumption {
     fn training_energy_kwh(&self) -> Option<f64> {
         self.activity_energy_cost
             .as_ref()
-            .map(CdxEnergyMeasure::as_kwh)
-            .or(self.energy_kwh)
+            .and_then(CdxEnergyMeasure::as_kwh)
+            .or_else(|| self.energy_kwh.filter(|v| v.is_finite() && *v >= 0.0))
     }
 }
 
@@ -3039,14 +3074,23 @@ struct CdxEnergyMeasure {
 
 impl CdxEnergyMeasure {
     /// Normalize the measure to kWh based on its unit (defaults to kWh when unspecified).
-    fn as_kwh(&self) -> f64 {
-        match self.unit.as_deref() {
-            Some("Wh") => self.value / 1_000.0,
-            Some("MWh") => self.value * 1_000.0,
-            Some("J") => self.value / 3_600_000.0,
-            Some("kJ") => self.value / 3_600.0,
-            Some("MJ") => self.value / 3.6,
-            _ => self.value,
+    /// Returns `None` for unrecognized units or non-finite/negative values rather than
+    /// silently mis-scaling by 10³–10⁶×.
+    fn as_kwh(&self) -> Option<f64> {
+        if !self.value.is_finite() || self.value < 0.0 {
+            return None;
+        }
+        let unit = self.unit.as_deref().map(str::trim);
+        match unit.map(str::to_ascii_lowercase).as_deref() {
+            None | Some("kwh" | "") => Some(self.value),
+            Some("wh") => Some(self.value / 1_000.0),
+            Some("mwh") => Some(self.value * 1_000.0),
+            Some("gwh") => Some(self.value * 1_000_000.0),
+            Some("j") => Some(self.value / 3_600_000.0),
+            Some("kj") => Some(self.value / 3_600.0),
+            Some("mj") => Some(self.value / 3.6),
+            Some("gj") => Some(self.value / 0.0036),
+            Some(_) => None,
         }
     }
 }
@@ -3056,6 +3100,8 @@ impl CdxEnergyMeasure {
 struct CdxDataComponent {
     #[serde(rename = "type")]
     data_type: Option<String>,
+    /// CycloneDX 1.5+ `componentData.classification` (e.g., "public", "confidential", "restricted").
+    classification: Option<String>,
     /// Spec key is `sensitiveData`; `sensitivityData` accepted for non-spec emitters.
     #[serde(rename = "sensitiveData", alias = "sensitivityData", default)]
     sensitivity_data: Vec<String>,
@@ -4129,6 +4175,7 @@ struct CdxPropertyXml {
 struct CdxDataXml {
     #[serde(rename = "type")]
     data_type: Option<String>,
+    classification: Option<String>,
     #[serde(rename = "sensitiveData", default)]
     sensitive_data: Vec<String>,
     governance: Option<CdxDataGovernanceXml>,
@@ -4138,6 +4185,7 @@ impl From<CdxDataXml> for CdxDataComponent {
     fn from(xml: CdxDataXml) -> Self {
         Self {
             data_type: xml.data_type,
+            classification: xml.classification,
             sensitivity_data: xml.sensitive_data,
             governance: xml.governance.map(CdxDataGovernance::from),
         }
@@ -7587,5 +7635,90 @@ mod tests {
             .find(|v| v.id == "GHSA-p6mc-m468-83gw")
             .expect("second vulnerability");
         assert_eq!(second.aliases, ["CVE-2020-8203"]);
+    }
+
+    #[test]
+    fn cdx_model_card_extref_multi_data_classification_and_energy_units() {
+        let sbom = parse_json(
+            r#"{
+              "bomFormat": "CycloneDX",
+              "specVersion": "1.6",
+              "components": [
+                {
+                  "type": "machine-learning-model",
+                  "bom-ref": "m-ext",
+                  "name": "ext-only-model",
+                  "externalReferences": [
+                    {"type": "model-card", "url": "https://example.test/cards/ext-only"}
+                  ]
+                },
+                {
+                  "type": "library",
+                  "bom-ref": "lib-suspect",
+                  "name": "untyped-suspect",
+                  "externalReferences": [
+                    {"type": "model-card", "url": "https://example.test/cards/suspect"}
+                  ]
+                },
+                {
+                  "type": "machine-learning-model",
+                  "bom-ref": "m-energy",
+                  "name": "energy-model",
+                  "modelCard": {
+                    "considerations": {
+                      "environmentalConsiderations": {
+                        "energyConsumptions": [
+                          {"activity": "training", "activityEnergyCost": {"value": 500, "unit": "wh"}},
+                          {"activity": "training", "activityEnergyCost": {"value": 999, "unit": "bogus-unit"}}
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "data",
+                  "bom-ref": "ds-multi",
+                  "name": "multi-data",
+                  "data": [
+                    {"type": "dataset", "classification": "confidential", "sensitiveData": ["pii"]},
+                    {"type": "dataset", "sensitiveData": ["financial"], "governance": {"owners": [{"organization": {"name": "Data Team"}}]}}
+                  ]
+                }
+              ]
+            }"#,
+        );
+
+        let ext = component(&sbom, "ext-only-model");
+        assert_eq!(
+            ext.ml_model
+                .as_ref()
+                .and_then(|m| m.model_card_url.as_deref()),
+            Some("https://example.test/cards/ext-only"),
+            "typed ML model with external model-card ref must populate model_card_url"
+        );
+
+        let suspect = component(&sbom, "untyped-suspect");
+        assert!(
+            suspect.ml_model.is_none(),
+            "library with model-card ref must stay ml_model=None so untyped-ML detection still fires"
+        );
+
+        let energy = component(&sbom, "energy-model")
+            .ml_model
+            .as_ref()
+            .and_then(|m| m.energy_kwh_training)
+            .expect("lowercase wh converted to kWh");
+        assert!(
+            (energy - 0.5).abs() < 1e-6,
+            "500 wh should be 0.5 kWh and unknown unit ignored, got {energy}"
+        );
+
+        let ds = component(&sbom, "multi-data")
+            .dataset
+            .as_ref()
+            .expect("merged dataset");
+        assert_eq!(ds.confidentiality_level.as_deref(), Some("confidential"));
+        assert_eq!(ds.sensitivity_classifications, vec!["pii", "financial"]);
+        assert_eq!(ds.governance_owners, vec!["Data Team"]);
     }
 }

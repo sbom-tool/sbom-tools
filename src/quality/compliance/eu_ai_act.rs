@@ -61,23 +61,6 @@ impl ComplianceChecker {
         }
         let violations = &mut findings.violations;
 
-        // Evasion guard: ML-looking components (pkg:huggingface PURL or
-        // model-card reference) that are neither typed machine-learning-model
-        // nor carry ML metadata keep the profile applicable and are surfaced,
-        // so untyping a model cannot dodge the assessment.
-        push_untyped_ml_warning(
-            ctx.ev
-                .components_at(&scope.untyped_models)
-                .map(|c| c.name()),
-            "AI-Act",
-            "EU AI Act Annex IV: applicability (mistyped ML content)",
-            "SBOM-AIACT-UNTYPED-ML",
-            violations,
-        );
-
-        let ml_components: Vec<_> = ctx.ev.components_at(&scope.models).collect();
-        let dataset_components: Vec<_> = ctx.ev.components_at(&scope.datasets).collect();
-
         // The severity a missing-documentation finding takes. For declared
         // high-risk systems every Annex IV gap is blocking (Error); otherwise
         // gaps are surfaced as readiness Warnings.
@@ -86,6 +69,26 @@ impl ComplianceChecker {
         } else {
             ViolationSeverity::Warning
         };
+
+        // Evasion guard: ML-looking components (pkg:huggingface PURL or
+        // model-card reference) that are neither typed machine-learning-model
+        // nor carry ML metadata keep the profile applicable and are surfaced,
+        // so untyping a model cannot dodge the assessment. Escalated to Error
+        // for declared high-risk systems so an untyped model cannot pass as
+        // COMPLIANT.
+        push_untyped_ml_warning(
+            ctx.ev
+                .components_at(&scope.untyped_models)
+                .map(|c| c.name()),
+            missing_severity,
+            "AI-Act",
+            "EU AI Act Annex IV: applicability (mistyped ML content)",
+            "SBOM-AIACT-UNTYPED-ML",
+            violations,
+        );
+
+        let ml_components: Vec<_> = ctx.ev.components_at(&scope.models).collect();
+        let dataset_components: Vec<_> = ctx.ev.components_at(&scope.datasets).collect();
 
         self.check_ai_act_general_description(&ml_components, missing_severity, violations);
         self.check_ai_act_training_data(
@@ -439,29 +442,54 @@ impl ComplianceChecker {
     /// Energy / environmental disclosure (Annex IV §2(c): the computational
     /// resources used to develop, train, test and validate the AI system;
     /// explicit energy-consumption reporting is the GPAI technical
-    /// documentation, Annex XI). Informational: surfaced only when the SBOM
-    /// actually contains ML-model components and none of them models training
-    /// energy — a recommendation about models is meaningless on dataset-only
-    /// SBOMs.
+    /// documentation, Annex XI). Informational: checked per ML component so a
+    /// single documented model does not mask undocumented models in multi-model
+    /// AI-BOMs, and silent on dataset-only SBOMs.
     fn check_ai_act_energy(
         &self,
         ml_components: &[ComponentView<'_, '_>],
         violations: &mut Vec<Violation>,
     ) {
-        let any_energy = ml_components.iter().any(|c| c.declares_training_energy());
-        if !ml_components.is_empty() && !any_energy {
+        if ml_components.is_empty() {
+            return;
+        }
+        let without_energy: Vec<String> = ml_components
+            .iter()
+            .filter(|c| !c.declares_training_energy())
+            .map(|c| c.name().to_string())
+            .collect();
+        if !without_energy.is_empty() {
+            let message = if without_energy.len() == ml_components.len() {
+                "[AI-Act] Annex IV §2(c) readiness: no training energy consumption is \
+                 modeled (computational-resources disclosure recommended)"
+                    .to_string()
+            } else {
+                format!(
+                    "[AI-Act] Annex IV §2(c) readiness: {}/{} ML component(s) omit training \
+                     energy consumption (computational-resources disclosure recommended): {}",
+                    without_energy.len(),
+                    ml_components.len(),
+                    truncate_list(&without_energy, 5)
+                )
+            };
             violations.push(Violation {
                 severity: ViolationSeverity::Info,
                 category: ViolationCategory::DocumentMetadata,
-                message: "[AI-Act] Annex IV §2(c) readiness: no training energy consumption is \
-                          modeled (computational-resources disclosure recommended)"
-                    .to_string(),
-                element: None,
+                message,
+                element: if without_energy.len() == ml_components.len() && ml_components.len() == 1
+                {
+                    None
+                } else {
+                    without_energy.first().cloned()
+                },
                 requirement: "EU AI Act Annex IV §2(c): computational resources / energy"
                     .to_string(),
                 rule_id: "SBOM-AIACT-ANNEX-IV-2C-ENERGY",
                 component_id: None,
-                counts: None,
+                counts: Some(ViolationCounts {
+                    affected: without_energy.len(),
+                    total: ml_components.len(),
+                }),
                 standard_refs: Cow::Borrowed(&[]),
                 remediation: None,
                 finding_detail: None,
@@ -798,5 +826,61 @@ mod tests {
                 v.rule_id
             );
         }
+    }
+
+    #[test]
+    fn high_risk_sidecar_escalates_untyped_hf_model_to_non_compliant_error() {
+        let mut sbom = NormalizedSbom::default();
+        let mut c = Component::new("bert-base".to_string(), "bert-base".to_string());
+        c.component_type = ComponentType::Library;
+        c.identifiers.purl = Some("pkg:huggingface/google-bert/bert-base-uncased@1.0".to_string());
+        add(&mut sbom, c);
+
+        let sidecar = CraSidecarMetadata {
+            is_high_risk_ai: true,
+            ..Default::default()
+        };
+        let result = checker(ComplianceLevel::EuAiAct)
+            .with_sidecar(sidecar)
+            .check(&sbom);
+        assert!(
+            !result.is_compliant,
+            "untyped HuggingFace model in declared high-risk AI system must be NON-COMPLIANT"
+        );
+        assert!(
+            result.violations.iter().any(|v| {
+                v.rule_id == "SBOM-AIACT-UNTYPED-ML" && v.severity == ViolationSeverity::Error
+            }),
+            "SBOM-AIACT-UNTYPED-ML must escalate to Error under is_high_risk_ai; got {:?}",
+            result.violations
+        );
+    }
+
+    #[test]
+    fn energy_info_checks_every_model_in_multi_model_sbom() {
+        let mut sbom = NormalizedSbom::default();
+        let mut documented = bare_ml_component("model-documented");
+        documented.ml_model = Some(Box::new(MlModelInfo {
+            energy_kwh_training: Some(120.0),
+            ..Default::default()
+        }));
+        let undocumented = bare_ml_component("model-undocumented");
+        add(&mut sbom, documented);
+        add(&mut sbom, undocumented);
+
+        let result = checker(ComplianceLevel::EuAiAct).check(&sbom);
+        let energy = result
+            .violations
+            .iter()
+            .find(|v| v.rule_id == "SBOM-AIACT-ANNEX-IV-2C-ENERGY")
+            .expect("missing energy on 1 of 2 models must still emit energy finding");
+        assert_eq!(
+            energy.counts,
+            Some(ViolationCounts {
+                affected: 1,
+                total: 2,
+            })
+        );
+        assert_eq!(energy.element.as_deref(), Some("model-undocumented"));
     }
 }

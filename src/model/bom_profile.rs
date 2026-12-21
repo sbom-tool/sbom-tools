@@ -53,21 +53,32 @@ impl BomProfile {
             .filter(|c| c.component_type == ComponentType::Cryptographic)
             .count();
 
+        // Count both declared MachineLearningModel components and mistyped
+        // carriers holding parsed `ml_model` metadata (aligning with
+        // `ai_shared::ai_bom_scope` and `ViewApp::ml_model_count`).
         let ml_count = sbom
             .components
             .values()
-            .filter(|c| c.component_type == ComponentType::MachineLearningModel)
+            .filter(|c| {
+                c.component_type == ComponentType::MachineLearningModel || c.ml_model.is_some()
+            })
             .count();
-        // AI-relevant components: models plus their training/eval datasets.
-        let ai_count = ml_count
-            + sbom
-                .components
-                .values()
-                .filter(|c| c.component_type == ComponentType::Data)
-                .count();
+        // AI-relevant components: models plus their training/eval datasets
+        // (excluding components already counted as models).
+        let dataset_count = sbom
+            .components
+            .values()
+            .filter(|c| {
+                !(c.component_type == ComponentType::MachineLearningModel || c.ml_model.is_some())
+                    && (c.component_type == ComponentType::Data || c.dataset.is_some())
+            })
+            .count();
+        let ai_count = ml_count + dataset_count;
 
         // An AI-BOM must contain at least one model; datasets alone are not enough.
-        let is_aibom = ml_count >= 1 && (ai_count * 2 > total || ai_count >= 3);
+        // `ai_count * 2 >= total` ensures minimal 2-component AI-BOMs (1 root app
+        // + 1 model = 50% AI) auto-detect as AI-BOM too.
+        let is_aibom = ml_count >= 1 && (ai_count * 2 >= total || ai_count >= 3);
         let is_cbom = crypto_count >= 3 && crypto_count * 2 > total;
 
         match (is_aibom, is_cbom) {
@@ -276,5 +287,22 @@ mod tests {
         assert_eq!(format!("{}", BomProfile::Sbom), "SBOM");
         assert_eq!(format!("{}", BomProfile::Cbom), "CBOM");
         assert_eq!(format!("{}", BomProfile::AiBom), "AI-BOM");
+    }
+
+    #[test]
+    fn test_detect_aibom_mistyped_carrier_and_minimal_two_component_bom() {
+        // Minimal 2-component AI-BOM: 1 app + 1 model (50% AI) → AiBom.
+        let mut minimal = NormalizedSbom::default();
+        minimal.add_component(Component::new("app".to_string(), "app@1.0".to_string()));
+        minimal.add_component(ml_component("bert"));
+        assert_eq!(BomProfile::detect(&minimal), BomProfile::AiBom);
+
+        // Mistyped carrier: `type: application` carrying parsed `ml_model` → AiBom.
+        let mut mistyped = NormalizedSbom::default();
+        let mut carrier = Component::new("mistral".to_string(), "mistral@1.0".to_string());
+        carrier.component_type = ComponentType::Application;
+        carrier.ml_model = Some(Box::new(crate::model::MlModelInfo::default()));
+        mistyped.add_component(carrier);
+        assert_eq!(BomProfile::detect(&mistyped), BomProfile::AiBom);
     }
 }

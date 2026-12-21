@@ -150,10 +150,43 @@ pub(crate) fn declares_training_datasets(sbom: &NormalizedSbom, model: &Componen
 /// an inline CycloneDX modelCard object. The parser only copies the URL into
 /// [`crate::model::MlModelInfo::model_card_url`] when a modelCard object
 /// exists, so checks that credit model cards must consult this too.
+/// Whether `value` carries real information: non-empty after trimming, not a
+/// placeholder (`TBD`, `N/A`, …), and not an explicit unknown sentinel
+/// (`NOASSERTION`, `NONE`). Shared by AI-Readiness checks and AI compliance
+/// evidence predicates so empty/placeholder text never satisfies documentation
+/// requirements.
+pub(crate) fn is_meaningful_text(value: &str) -> bool {
+    let trimmed = value.trim();
+    !trimmed.is_empty()
+        && !crate::model::is_placeholder(trimmed)
+        && !crate::model::is_declared_unknown(trimmed)
+}
+
+/// Returns true if a component is connected to the vulnerability/exploitability
+/// tooling stack: it carries at least one vulnerability reference (which
+/// OSV/KEV/EPSS/VEX enrichment acts on) OR a security/advisory external
+/// reference an analyst can pivot on. Shared between AI-Readiness `AI-011` and
+/// BSI/G7 `SBOM-BSIAI-SEC-EXPLOITABILITY`.
+pub(crate) fn ml_has_exploitability_reference(component: &Component) -> bool {
+    if !component.vulnerabilities.is_empty() {
+        return true;
+    }
+    component.external_refs.iter().any(|r| {
+        matches!(
+            r.ref_type,
+            ExternalRefType::Advisories
+                | ExternalRefType::SecurityContact
+                | ExternalRefType::VulnerabilityAssertion
+                | ExternalRefType::ExploitabilityStatement
+        )
+    })
+}
+
+/// Whether `c` carries a `model-card` external reference with a meaningful URL.
 pub(crate) fn has_model_card_ref(c: &Component) -> bool {
     c.external_refs
         .iter()
-        .any(|r| r.ref_type == ExternalRefType::ModelCard)
+        .any(|r| r.ref_type == ExternalRefType::ModelCard && is_meaningful_text(&r.url))
 }
 
 /// Heuristic ML-content detection for components that are not declared as
@@ -178,6 +211,7 @@ fn looks_like_ml_content(c: &Component) -> bool {
 /// (`SBOM-AIACT-UNTYPED-ML` / `SBOM-BSIAI-UNTYPED-ML`).
 pub(crate) fn push_untyped_ml_warning<'n>(
     untyped: impl IntoIterator<Item = &'n str>,
+    severity: ViolationSeverity,
     profile_tag: &str,
     requirement: &str,
     rule_id: &'static str,
@@ -188,7 +222,7 @@ pub(crate) fn push_untyped_ml_warning<'n>(
         return;
     }
     violations.push(Violation {
-        severity: ViolationSeverity::Warning,
+        severity,
         category: ViolationCategory::ComponentIdentification,
         message: format!(
             "[{profile_tag}] ML content detected but not typed machine-learning-model: \

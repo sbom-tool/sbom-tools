@@ -15,7 +15,9 @@ use sbom_tools::quality::{QualityScorer, ScoringProfile};
 use httpmock::prelude::*;
 
 /// A HuggingFace model-info response body with two LFS weight files and the
-/// freeform `cardData` block that must be ignored.
+/// freeform `cardData` block that must be ignored. The digests are full
+/// SHA-256 hex: AI-010 only counts a plausible NIST digest, so a short
+/// placeholder would no longer satisfy the integrity check.
 fn hf_model_body() -> serde_json::Value {
     serde_json::json!({
         "id": "google-bert/bert-base-uncased",
@@ -27,11 +29,11 @@ fn hf_model_body() -> serde_json::Value {
             { "rfilename": "config.json" },
             {
                 "rfilename": "model.safetensors",
-                "lfs": { "sha256": "AAAA1111", "size": 440473133 }
+                "lfs": { "sha256": "AAAA1111AAAA1111AAAA1111AAAA1111AAAA1111AAAA1111AAAA1111AAAA1111", "size": 440473133 }
             },
             {
                 "rfilename": "pytorch_model.bin",
-                "lfs": { "sha256": "BBBB2222", "size": 440473133 }
+                "lfs": { "sha256": "BBBB2222BBBB2222BBBB2222BBBB2222BBBB2222BBBB2222BBBB2222BBBB2222", "size": 440473133 }
             }
         ]
     })
@@ -87,8 +89,12 @@ fn enrich_sbom_full_injects_weight_hashes_and_task() {
 
     // sha256 → component hashes (lower-cased).
     let hash_values: Vec<&str> = model.hashes.iter().map(|h| h.value.as_str()).collect();
-    assert!(hash_values.contains(&"aaaa1111"));
-    assert!(hash_values.contains(&"bbbb2222"));
+    assert!(
+        hash_values.contains(&"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111")
+    );
+    assert!(
+        hash_values.contains(&"bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222")
+    );
 
     // pipeline_tag → task.
     assert_eq!(

@@ -117,27 +117,36 @@ impl ComponentView<'_, '_> {
     /// sense (Annex IV §1): a description, a model-card reference, an
     /// architecture or a model-card URL.
     pub(crate) fn has_general_description(&self) -> bool {
-        self.component.description.is_some()
+        use super::super::ai_shared::is_meaningful_text;
+        self.component
+            .description
+            .as_deref()
+            .is_some_and(is_meaningful_text)
             || has_model_card_ref(self.component)
             || self.component.ml_model.as_ref().is_some_and(|m| {
-                m.architecture_family.is_some()
-                    || m.architecture_name.is_some()
-                    || m.model_card_url.is_some()
+                m.architecture_family
+                    .as_deref()
+                    .is_some_and(is_meaningful_text)
+                    || m.architecture_name
+                        .as_deref()
+                        .is_some_and(is_meaningful_text)
+                    || m.model_card_url.as_deref().is_some_and(is_meaningful_text)
             })
     }
 
     /// Whether the model declares its intended use-cases.
     pub(crate) fn declares_use_cases(&self) -> bool {
+        use super::super::ai_shared::is_meaningful_text;
         self.component
             .ml_model
             .as_ref()
-            .is_some_and(|m| !m.use_cases.is_empty())
+            .is_some_and(|m| m.use_cases.iter().any(|u| is_meaningful_text(u)))
     }
 
     /// Whether the model gives validation or testing metrics, as the EU AI
     /// Act's Annex IV §2(g) check reads them: typed performance metrics, or
     /// a model card's `quantitativeAnalysis` kept in the raw extensions that
-    /// is not null and not an empty list or object.
+    /// is not null and not an empty list, object, or blank string.
     pub(crate) fn declares_validation_metrics(&self) -> bool {
         let typed = self
             .component
@@ -156,6 +165,7 @@ impl ComponentView<'_, '_> {
                     serde_json::Value::Null => false,
                     serde_json::Value::Array(a) => !a.is_empty(),
                     serde_json::Value::Object(o) => !o.is_empty(),
+                    serde_json::Value::String(s) => !s.trim().is_empty(),
                     _ => true,
                 })
             })
@@ -166,8 +176,9 @@ impl ComponentView<'_, '_> {
     /// BSI/G7 check accepts only the limitations
     /// ([`Self::states_limitations`]).
     pub(crate) fn states_limitations_or_considerations(&self) -> bool {
+        use super::super::ai_shared::is_meaningful_text;
         self.component.ml_model.as_ref().is_some_and(|m| {
-            m.limitations.is_some()
+            m.limitations.as_deref().is_some_and(is_meaningful_text)
                 || !m.ethical_considerations.is_empty()
                 || !m.fairness.is_empty()
         })
@@ -186,31 +197,44 @@ impl ComponentView<'_, '_> {
     /// this; the EU AI Act accepts more as a general description
     /// ([`Self::has_general_description`]).
     pub(crate) fn references_model_card(&self) -> bool {
+        use super::super::ai_shared::is_meaningful_text;
         self.component
             .ml_model
             .as_ref()
-            .and_then(|m| m.model_card_url.as_ref())
-            .is_some()
+            .and_then(|m| m.model_card_url.as_deref())
+            .is_some_and(is_meaningful_text)
             || has_model_card_ref(self.component)
     }
 
     /// Whether the model declares its architecture: a family or a name.
     pub(crate) fn declares_architecture(&self) -> bool {
-        self.component
-            .ml_model
-            .as_ref()
-            .is_some_and(|m| m.architecture_family.is_some() || m.architecture_name.is_some())
+        use super::super::ai_shared::is_meaningful_text;
+        self.component.ml_model.as_ref().is_some_and(|m| {
+            m.architecture_family
+                .as_deref()
+                .is_some_and(is_meaningful_text)
+                || m.architecture_name
+                    .as_deref()
+                    .is_some_and(is_meaningful_text)
+        })
     }
 
     /// Whether the model states its limitations. The BSI/G7 check asks
     /// this; the EU AI Act accepts ethical or fairness considerations too
     /// ([`Self::states_limitations_or_considerations`]).
     pub(crate) fn states_limitations(&self) -> bool {
+        use super::super::ai_shared::is_meaningful_text;
         self.component
             .ml_model
             .as_ref()
-            .and_then(|m| m.limitations.as_ref())
-            .is_some()
+            .and_then(|m| m.limitations.as_deref())
+            .is_some_and(is_meaningful_text)
+    }
+
+    /// Whether the component carries a vulnerability or security/advisory
+    /// exploitability reference (`AI-011` / `SBOM-BSIAI-SEC-EXPLOITABILITY`).
+    pub(crate) fn has_exploitability_reference(&self) -> bool {
+        super::super::ai_shared::ml_has_exploitability_reference(self.component)
     }
 
     /// Whether the component references a BOM (a runtime, framework or

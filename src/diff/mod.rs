@@ -71,7 +71,6 @@ pub(crate) use multi_engine::classify_version_strings;
 // keep the version) against logical variable-component ids.
 #[cfg(feature = "tui")]
 pub(crate) use multi_engine::strip_purl_version;
-pub use result::ml_metric_higher_is_better;
 pub use result::{
     CategoryDelta, ChangeSet, ChangeType, ComponentChange, ComponentLicenseChange,
     ConfidenceInterval, DependencyChange, DependencyChangeType, DependencyGraphChange, DiffResult,
@@ -80,6 +79,7 @@ pub use result::{
     MetadataChange, MetadataChangeKind, MlRegression, QualityDelta, SlaPolicy, SlaStatus,
     VexCoverageSummary, VexStatusChange, VulnerabilityChanges, VulnerabilityDetail,
 };
+pub use result::{find_ml_regressions, ml_metric_higher_is_better, parse_ml_metric_value};
 pub use traits::{
     ChangeComputer, ComponentChangeSet, ComponentMatches, DependencyChangeSet, LicenseChangeSet,
     VulnerabilityChangeSet,
