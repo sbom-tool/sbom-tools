@@ -216,6 +216,21 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
     let output_target = OutputTarget::from_option(config.output_file);
     write_output(&output_text, &output_target, false)?;
 
+    // Helpful hint when running the default `standard` profile on a detected
+    // AI-BOM (stderr only so stdout/piped reports remain untouched).
+    if profile == ScoringProfile::Standard
+        && !matches!(
+            config.output,
+            ReportFormat::Json | ReportFormat::Sarif | ReportFormat::SbomqsJson
+        )
+        && crate::model::BomProfile::detect(parsed.sbom()) == crate::model::BomProfile::AiBom
+    {
+        eprintln!(
+            "Tip: detected AI-BOM — re-run with '--profile ai-readiness' for ML model-card \
+             and weight-hash scoring."
+        );
+    }
+
     // An N/A AI-readiness report (no ML components) has no meaningful score
     // and no rendered compliance verdict (text and SARIF both show "N/A"),
     // so NEITHER gate below may fire on it.

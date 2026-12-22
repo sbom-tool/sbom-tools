@@ -169,6 +169,11 @@ impl<'w, W: Write> NdjsonWriter<'w, W> {
             self.write_diff_components(result)?;
         }
 
+        // Write ML metric regressions
+        for reg in &result.ml_regressions {
+            self.write_tagged("ml_regression", reg)?;
+        }
+
         // Write vulnerabilities
         if config.includes(ReportType::Vulnerabilities) {
             self.write_diff_vulnerabilities(result)?;
@@ -259,6 +264,11 @@ impl WriterReporter for NdjsonReporter {
             name: &'a str,
             version: Option<&'a str>,
             ecosystem: Option<String>,
+            component_type: String,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            ml_model: Option<&'a crate::model::MlModelInfo>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            dataset: Option<&'a crate::model::DatasetInfo>,
         }
 
         let mut ndjson = NdjsonWriter::new(writer);
@@ -281,6 +291,9 @@ impl WriterReporter for NdjsonReporter {
                     .ecosystem
                     .as_ref()
                     .map(std::string::ToString::to_string),
+                component_type: comp.component_type.to_string(),
+                ml_model: comp.ml_model.as_deref(),
+                dataset: comp.dataset.as_ref(),
             };
             ndjson.write_item(&line)?;
         }

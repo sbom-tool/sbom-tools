@@ -1,6 +1,5 @@
 ---
 source: tests/golden_reports.rs
-assertion_line: 165
 expression: "render(&HtmlReporter::new())"
 ---
 <!DOCTYPE html>
@@ -278,6 +277,7 @@ expression: "render(&HtmlReporter::new())"
                 <th>Old Version</th>
                 <th>New Version</th>
                 <th>Ecosystem</th>
+                <th>Changes</th>
             </tr>
         </thead>
         <tbody>
@@ -287,6 +287,7 @@ expression: "render(&HtmlReporter::new())"
                 <td>-</td>
                 <td>1.11.7</td>
                 <td>npm</td>
+                <td>-</td>
             </tr>
             <tr>
                 <td><span class="badge badge-added">Added</span></td>
@@ -294,6 +295,7 @@ expression: "render(&HtmlReporter::new())"
                 <td>-</td>
                 <td>5.0.4</td>
                 <td>npm</td>
+                <td>-</td>
             </tr>
             <tr>
                 <td><span class="badge badge-added">Added</span></td>
@@ -301,6 +303,7 @@ expression: "render(&HtmlReporter::new())"
                 <td>-</td>
                 <td>3.21.4</td>
                 <td>npm</td>
+                <td>-</td>
             </tr>
             <tr>
                 <td><span class="badge badge-added">Added</span></td>
@@ -308,6 +311,7 @@ expression: "render(&HtmlReporter::new())"
                 <td>-</td>
                 <td>4.15.0</td>
                 <td>npm</td>
+                <td>-</td>
             </tr>
             <tr>
                 <td><span class="badge badge-removed">Removed</span></td>
@@ -315,6 +319,7 @@ expression: "render(&HtmlReporter::new())"
                 <td>3.5.1</td>
                 <td>-</td>
                 <td>npm</td>
+                <td>-</td>
             </tr>
             <tr>
                 <td><span class="badge badge-removed">Removed</span></td>
@@ -322,6 +327,7 @@ expression: "render(&HtmlReporter::new())"
                 <td>2.29.1</td>
                 <td>-</td>
                 <td>npm</td>
+                <td>-</td>
             </tr>
             <tr>
                 <td><span class="badge badge-removed">Removed</span></td>
@@ -329,6 +335,7 @@ expression: "render(&HtmlReporter::new())"
                 <td>2.88.2</td>
                 <td>-</td>
                 <td>npm</td>
+                <td>-</td>
             </tr>
             <tr>
                 <td><span class="badge badge-removed">Removed</span></td>
@@ -336,6 +343,7 @@ expression: "render(&HtmlReporter::new())"
                 <td>1.12.0</td>
                 <td>-</td>
                 <td>npm</td>
+                <td>-</td>
             </tr>
             <tr>
                 <td><span class="badge badge-modified">Modified</span></td>
@@ -343,6 +351,7 @@ expression: "render(&HtmlReporter::new())"
                 <td>1.0.0</td>
                 <td>2.0.0</td>
                 <td>-</td>
+                <td>version: 1.0.0 → 2.0.0</td>
             </tr>
             <tr>
                 <td><span class="badge badge-modified">Modified</span></td>
@@ -350,6 +359,7 @@ expression: "render(&HtmlReporter::new())"
                 <td>0.21.1</td>
                 <td>1.4.0</td>
                 <td>npm</td>
+                <td>version: 0.21.1 → 1.4.0</td>
             </tr>
             <tr>
                 <td><span class="badge badge-modified">Modified</span></td>
@@ -357,6 +367,7 @@ expression: "render(&HtmlReporter::new())"
                 <td>4.17.1</td>
                 <td>4.18.2</td>
                 <td>npm</td>
+                <td>version: 4.17.1 → 4.18.2</td>
             </tr>
             <tr>
                 <td><span class="badge badge-modified">Modified</span></td>
@@ -364,6 +375,7 @@ expression: "render(&HtmlReporter::new())"
                 <td>4.17.20</td>
                 <td>4.17.21</td>
                 <td>npm</td>
+                <td>version: 4.17.20 → 4.17.21</td>
             </tr>
             <tr>
                 <td><span class="badge badge-modified">Modified</span></td>
@@ -371,6 +383,7 @@ expression: "render(&HtmlReporter::new())"
                 <td>17.0.1</td>
                 <td>18.2.0</td>
                 <td>npm</td>
+                <td>version: 17.0.1 → 18.2.0</td>
             </tr>
         </tbody>
     </table>

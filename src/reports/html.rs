@@ -259,7 +259,11 @@ fn write_diff_graph_table(html: &mut String, result: &DiffResult) -> std::fmt::R
 }
 
 /// Write the component changes table for diff reports.
-fn write_diff_component_table(html: &mut String, result: &DiffResult) -> std::fmt::Result {
+fn write_diff_component_table(
+    html: &mut String,
+    result: &DiffResult,
+    include_field_changes: bool,
+) -> std::fmt::Result {
     writeln!(html, "<div class=\"section\" id=\"component-changes\">")?;
     writeln!(html, "    <h2>Component Changes</h2>")?;
     writeln!(html, "    <table>")?;
@@ -270,6 +274,9 @@ fn write_diff_component_table(html: &mut String, result: &DiffResult) -> std::fm
     writeln!(html, "                <th>Old Version</th>")?;
     writeln!(html, "                <th>New Version</th>")?;
     writeln!(html, "                <th>Ecosystem</th>")?;
+    if include_field_changes {
+        writeln!(html, "                <th>Changes</th>")?;
+    }
     writeln!(html, "            </tr>")?;
     writeln!(html, "        </thead>")?;
     writeln!(html, "        <tbody>")?;
@@ -292,6 +299,9 @@ fn write_diff_component_table(html: &mut String, result: &DiffResult) -> std::fm
             "                <td>{}</td>",
             escape_html_opt(comp.ecosystem.as_deref())
         )?;
+        if include_field_changes {
+            writeln!(html, "                <td>-</td>")?;
+        }
         writeln!(html, "            </tr>")?;
     }
 
@@ -313,6 +323,9 @@ fn write_diff_component_table(html: &mut String, result: &DiffResult) -> std::fm
             "                <td>{}</td>",
             escape_html_opt(comp.ecosystem.as_deref())
         )?;
+        if include_field_changes {
+            writeln!(html, "                <td>-</td>")?;
+        }
         writeln!(html, "            </tr>")?;
     }
 
@@ -353,9 +366,57 @@ fn write_diff_component_table(html: &mut String, result: &DiffResult) -> std::fm
             "                <td>{}</td>",
             escape_html_opt(comp.ecosystem.as_deref())
         )?;
+        if include_field_changes {
+            let summary = if comp.field_changes.is_empty() {
+                "-".to_string()
+            } else {
+                comp.field_changes
+                    .iter()
+                    .map(
+                        |fc| match (fc.old_value.as_deref(), fc.new_value.as_deref()) {
+                            (Some(o), Some(n)) if o.len() <= 32 && n.len() <= 32 => {
+                                format!("{}: {} → {}", fc.field, o, n)
+                            }
+                            (None, Some(n)) if n.len() <= 32 => format!("{}: +{}", fc.field, n),
+                            (Some(o), None) if o.len() <= 32 => format!("{}: -{}", fc.field, o),
+                            _ => fc.field.clone(),
+                        },
+                    )
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            writeln!(html, "                <td>{}</td>", escape_html(&summary))?;
+        }
         writeln!(html, "            </tr>")?;
     }
 
+    writeln!(html, "        </tbody>")?;
+    writeln!(html, "    </table>")?;
+    writeln!(html, "</div>")
+}
+
+/// Write the ML metric regressions table for diff reports.
+fn write_diff_ml_regressions_html(html: &mut String, result: &DiffResult) -> std::fmt::Result {
+    writeln!(html, "<div class=\"section\" id=\"ml-regressions\">")?;
+    writeln!(html, "    <h2>ML Metric Regressions</h2>")?;
+    writeln!(html, "    <table>")?;
+    writeln!(html, "        <thead><tr>")?;
+    writeln!(
+        html,
+        "            <th>Component</th><th>Metric</th><th>Previous</th><th>New</th>"
+    )?;
+    writeln!(html, "        </tr></thead>")?;
+    writeln!(html, "        <tbody>")?;
+    for reg in &result.ml_regressions {
+        writeln!(
+            html,
+            "            <tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+            escape_html(&reg.component),
+            escape_html(&reg.metric),
+            reg.previous_value,
+            reg.new_value,
+        )?;
+    }
     writeln!(html, "        </tbody>")?;
     writeln!(html, "    </table>")?;
     writeln!(html, "</div>")
@@ -511,6 +572,117 @@ fn write_view_component_table(html: &mut String, sbom: &NormalizedSbom) -> std::
 
     writeln!(html, "        </tbody>")?;
     writeln!(html, "    </table>")?;
+    writeln!(html, "</div>")
+}
+
+/// Write the AI/ML Inventory section (ML Models + Datasets) for view reports.
+fn write_view_ai_inventory_html(html: &mut String, sbom: &NormalizedSbom) -> std::fmt::Result {
+    let mut models: Vec<_> = sbom
+        .components
+        .values()
+        .filter(|c| {
+            c.component_type == crate::model::ComponentType::MachineLearningModel
+                || c.ml_model.is_some()
+        })
+        .collect();
+    models.sort_by(|a, b| a.name.cmp(&b.name));
+
+    let mut datasets: Vec<_> = sbom
+        .components
+        .values()
+        .filter(|c| c.dataset.is_some())
+        .collect();
+    datasets.sort_by(|a, b| a.name.cmp(&b.name));
+
+    writeln!(html, "<div class=\"section\" id=\"ai-inventory\">")?;
+    writeln!(html, "    <h2>AI/ML Inventory</h2>")?;
+
+    if !models.is_empty() {
+        writeln!(html, "    <h3>ML Models ({})</h3>", models.len())?;
+        writeln!(html, "    <table>")?;
+        writeln!(html, "        <thead><tr>")?;
+        writeln!(
+            html,
+            "            <th>Name</th><th>Version</th><th>Architecture</th><th>Task</th><th>Datasets</th><th>Hashes</th>"
+        )?;
+        writeln!(html, "        </tr></thead>")?;
+        writeln!(html, "        <tbody>")?;
+        for comp in &models {
+            let arch = comp
+                .ml_model
+                .as_ref()
+                .and_then(|m| {
+                    match (
+                        m.architecture_family.as_deref(),
+                        m.architecture_name.as_deref(),
+                    ) {
+                        (Some(f), Some(n)) => Some(format!("{f}/{n}")),
+                        (Some(v), None) | (None, Some(v)) => Some(v.to_string()),
+                        (None, None) => None,
+                    }
+                })
+                .unwrap_or_else(|| "-".to_string());
+            let task = comp
+                .ml_model
+                .as_ref()
+                .and_then(|m| m.task.as_deref())
+                .unwrap_or("-");
+            let ds_count = comp
+                .ml_model
+                .as_ref()
+                .map_or(0, |m| m.training_datasets.len());
+            writeln!(
+                html,
+                "            <tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                escape_html(&comp.name),
+                escape_html_opt(comp.version.as_deref()),
+                escape_html(&arch),
+                escape_html(task),
+                ds_count,
+                comp.hashes.len(),
+            )?;
+        }
+        writeln!(html, "        </tbody>")?;
+        writeln!(html, "    </table>")?;
+    }
+
+    if !datasets.is_empty() {
+        writeln!(html, "    <h3>Datasets ({})</h3>", datasets.len())?;
+        writeln!(html, "    <table>")?;
+        writeln!(html, "        <thead><tr>")?;
+        writeln!(
+            html,
+            "            <th>Name</th><th>Type</th><th>Sensitivity</th><th>Confidentiality</th><th>Governance</th>"
+        )?;
+        writeln!(html, "        </tr></thead>")?;
+        writeln!(html, "        <tbody>")?;
+        for comp in &datasets {
+            if let Some(ds) = &comp.dataset {
+                let sens = if ds.sensitivity_classifications.is_empty() {
+                    "-".to_string()
+                } else {
+                    ds.sensitivity_classifications.join(", ")
+                };
+                let gov = if ds.governance_owners.is_empty() {
+                    "-".to_string()
+                } else {
+                    ds.governance_owners.join(", ")
+                };
+                writeln!(
+                    html,
+                    "            <tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                    escape_html(&comp.name),
+                    escape_html_opt(ds.dataset_type.as_deref()),
+                    escape_html(&sens),
+                    escape_html_opt(ds.confidentiality_level.as_deref()),
+                    escape_html(&gov),
+                )?;
+            }
+        }
+        writeln!(html, "        </tbody>")?;
+        writeln!(html, "    </table>")?;
+    }
+
     writeln!(html, "</div>")
 }
 
@@ -1138,6 +1310,7 @@ impl ReportGenerator for HtmlReporter {
         // Build TOC entries based on what will render
         let has_components =
             config.includes(ReportType::Components) && !result.components.is_empty();
+        let has_ml_regressions = !result.ml_regressions.is_empty();
         let has_vulns = config.includes(ReportType::Vulnerabilities)
             && !result.vulnerabilities.introduced.is_empty();
         let has_metadata = !result.metadata_changes.is_empty();
@@ -1149,6 +1322,9 @@ impl ReportGenerator for HtmlReporter {
         }
         if has_components {
             toc_entries.push(("component-changes", "Components"));
+        }
+        if has_ml_regressions {
+            toc_entries.push(("ml-regressions", "ML Regressions"));
         }
         if has_vulns {
             toc_entries.push(("vulnerabilities", "Vulnerabilities"));
@@ -1200,7 +1376,12 @@ impl ReportGenerator for HtmlReporter {
 
         // Component changes
         if has_components {
-            write_diff_component_table(&mut html, result)?;
+            write_diff_component_table(&mut html, result, config.include_field_changes)?;
+        }
+
+        // ML Metric Regressions
+        if has_ml_regressions {
+            write_diff_ml_regressions_html(&mut html, result)?;
         }
 
         // Vulnerability changes
@@ -1278,10 +1459,18 @@ impl ReportGenerator for HtmlReporter {
 
         // Build TOC
         let has_components = config.includes(ReportType::Components) && total_components > 0;
+        let has_ai_inventory = sbom.components.values().any(|c| {
+            c.component_type == crate::model::ComponentType::MachineLearningModel
+                || c.ml_model.is_some()
+                || c.dataset.is_some()
+        });
         let has_vulns = config.includes(ReportType::Vulnerabilities) && total_vulns > 0;
         let mut toc_entries: Vec<(&str, &str)> = Vec::new();
         if has_components {
             toc_entries.push(("components", "Components"));
+        }
+        if has_ai_inventory {
+            toc_entries.push(("ai-inventory", "AI/ML Inventory"));
         }
         if has_vulns {
             toc_entries.push(("vulnerabilities", "Vulnerabilities"));
@@ -1327,6 +1516,11 @@ impl ReportGenerator for HtmlReporter {
         // Components table
         if has_components {
             write_view_component_table(&mut html, sbom)?;
+        }
+
+        // AI/ML Inventory (models + datasets)
+        if has_ai_inventory {
+            write_view_ai_inventory_html(&mut html, sbom)?;
         }
 
         // Vulnerabilities table

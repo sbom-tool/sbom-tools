@@ -7,6 +7,7 @@ mod json_schema;
 #[path = "../common/sbom_fixtures.rs"]
 mod sbom_fixtures;
 
+mod aibom_cli_parity_tests;
 mod cdx_json_xml_twin_tests;
 mod convert_emit_tests;
 mod convert_normalized_tests;

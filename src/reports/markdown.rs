@@ -75,6 +75,9 @@ impl ReportGenerator for MarkdownReporter {
             if config.includes(ReportType::Components) {
                 writeln!(md, "- [Component Changes](#component-changes)")?;
             }
+            if !result.ml_regressions.is_empty() {
+                writeln!(md, "- [ML Metric Regressions](#ml-metric-regressions)")?;
+            }
             if config.includes(ReportType::Dependencies) {
                 writeln!(md, "- [Dependency Changes](#dependency-changes)")?;
             }
@@ -226,6 +229,29 @@ impl ReportGenerator for MarkdownReporter {
                     let changes: Vec<String> =
                         if comp.change_type == crate::diff::ChangeType::Unchanged {
                             vec!["_unchanged_".to_string()]
+                        } else if config.include_field_changes {
+                            comp.field_changes
+                                .iter()
+                                .map(|c| {
+                                    let field = escape_markdown_table(&c.field);
+                                    match (c.old_value.as_deref(), c.new_value.as_deref()) {
+                                        (Some(o), Some(n)) if o.len() <= 32 && n.len() <= 32 => {
+                                            format!(
+                                                "{field} ({} → {})",
+                                                escape_markdown_table(o),
+                                                escape_markdown_table(n)
+                                            )
+                                        }
+                                        (None, Some(n)) if n.len() <= 32 => {
+                                            format!("{field} (+{})", escape_markdown_table(n))
+                                        }
+                                        (Some(o), None) if o.len() <= 32 => {
+                                            format!("{field} (-{})", escape_markdown_table(o))
+                                        }
+                                        _ => field,
+                                    }
+                                })
+                                .collect()
                         } else {
                             comp.field_changes
                                 .iter()
@@ -251,6 +277,24 @@ impl ReportGenerator for MarkdownReporter {
                 }
                 writeln!(md)?;
             }
+        }
+
+        // ML metric regressions section
+        if !result.ml_regressions.is_empty() {
+            writeln!(md, "## ML Metric Regressions\n")?;
+            writeln!(md, "| Component | Metric | Previous | New |")?;
+            writeln!(md, "|-----------|--------|----------|-----|")?;
+            for reg in &result.ml_regressions {
+                writeln!(
+                    md,
+                    "| {} | {} | {} | {} |",
+                    escape_markdown_table(&reg.component),
+                    escape_markdown_table(&reg.metric),
+                    reg.previous_value,
+                    reg.new_value
+                )?;
+            }
+            writeln!(md)?;
         }
 
         // Dependency changes section
@@ -733,6 +777,126 @@ impl ReportGenerator for MarkdownReporter {
                             .collect::<Vec<_>>()
                             .join(", ")
                     )?;
+                }
+            }
+        }
+
+        // AI/ML Inventory section (only if ML model or dataset components exist)
+        {
+            let mut ml_comps: Vec<_> = sbom
+                .components
+                .values()
+                .filter(|c| {
+                    c.component_type == crate::model::ComponentType::MachineLearningModel
+                        || c.ml_model.is_some()
+                })
+                .collect();
+            ml_comps.sort_by(|a, b| a.name.cmp(&b.name));
+
+            let mut ds_comps: Vec<_> = sbom
+                .components
+                .values()
+                .filter(|c| c.dataset.is_some())
+                .collect();
+            ds_comps.sort_by(|a, b| a.name.cmp(&b.name));
+
+            if !ml_comps.is_empty() || !ds_comps.is_empty() {
+                writeln!(md, "\n## AI/ML Inventory\n")?;
+                if !ml_comps.is_empty() {
+                    writeln!(md, "### ML Models ({})\n", ml_comps.len())?;
+                    writeln!(
+                        md,
+                        "| Name | Version | Architecture | Task | Training Datasets | Hashes |"
+                    )?;
+                    writeln!(
+                        md,
+                        "|------|---------|--------------|------|-------------------|--------|"
+                    )?;
+                    for comp in &ml_comps {
+                        let arch = comp
+                            .ml_model
+                            .as_ref()
+                            .and_then(|m| {
+                                match (
+                                    m.architecture_family.as_deref(),
+                                    m.architecture_name.as_deref(),
+                                ) {
+                                    (Some(f), Some(n)) => Some(format!("{f}/{n}")),
+                                    (Some(v), None) | (None, Some(v)) => Some(v.to_string()),
+                                    (None, None) => None,
+                                }
+                            })
+                            .unwrap_or_else(|| "-".to_string());
+                        let task = comp
+                            .ml_model
+                            .as_ref()
+                            .and_then(|m| m.task.as_deref())
+                            .unwrap_or("-");
+                        let ds_count = comp
+                            .ml_model
+                            .as_ref()
+                            .map_or(0, |m| m.training_datasets.len());
+                        writeln!(
+                            md,
+                            "| {} | {} | {} | {} | {} | {} |",
+                            escape_markdown_table(&comp.name),
+                            escape_md_opt(comp.version.as_deref()),
+                            escape_markdown_table(&arch),
+                            escape_markdown_table(task),
+                            ds_count,
+                            comp.hashes.len(),
+                        )?;
+                    }
+                    let ai_report = crate::quality::QualityScorer::new(
+                        crate::quality::ScoringProfile::AiReadiness,
+                    )
+                    .score(sbom);
+                    if let Some(ai_m) = ai_report.ai_readiness_metrics.as_ref()
+                        && !ai_m.is_not_applicable()
+                    {
+                        writeln!(
+                            md,
+                            "\n**AI Readiness:** {:.1}/100 (Grade {}, {}/{} models fully documented)",
+                            ai_report.overall_score,
+                            ai_report.grade.letter(),
+                            ai_m.components_fully_documented,
+                            ai_m.ml_component_count
+                        )?;
+                    }
+                }
+                if !ds_comps.is_empty() {
+                    writeln!(md, "\n### Datasets ({})\n", ds_comps.len())?;
+                    writeln!(
+                        md,
+                        "| Name | Type | Sensitivity | Confidentiality | Governance |"
+                    )?;
+                    writeln!(
+                        md,
+                        "|------|------|-------------|-----------------|------------|"
+                    )?;
+                    for comp in &ds_comps {
+                        if let Some(ds) = &comp.dataset {
+                            let sens = if ds.sensitivity_classifications.is_empty() {
+                                "-".to_string()
+                            } else {
+                                ds.sensitivity_classifications.join(", ")
+                            };
+                            let gov = if ds.governance_owners.is_empty() {
+                                "-".to_string()
+                            } else {
+                                ds.governance_owners.join(", ")
+                            };
+                            writeln!(
+                                md,
+                                "| {} | {} | {} | {} | {} |",
+                                escape_markdown_table(&comp.name),
+                                escape_md_opt(ds.dataset_type.as_deref()),
+                                escape_markdown_table(&sens),
+                                escape_md_opt(ds.confidentiality_level.as_deref()),
+                                escape_markdown_table(&gov),
+                            )?;
+                        }
+                    }
                 }
             }
         }

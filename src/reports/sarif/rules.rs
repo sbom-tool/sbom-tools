@@ -160,6 +160,38 @@ const DIFF_RULES: &[(&str, &str, &str, SarifLevel, &str, &str)] = &[
         "End-of-life data shows the component's version reaching end-of-life soon.",
         "Plan the upgrade to a supported release before the end-of-life date.",
     ),
+    (
+        "SBOM-AI-DIFF-001",
+        "MlMetricRegression",
+        "An ML model performance metric regressed",
+        SarifLevel::Warning,
+        "A tracked quantitative performance metric (e.g., accuracy, F1, loss, perplexity, latency) moved in the adverse direction between the old and new AI-BOM.",
+        "Review the model evaluation delta before release or adjust training/quantization parameters to recover the regressed metric.",
+    ),
+    (
+        "SBOM-AI-DIFF-002",
+        "TrainingDatasetRemoved",
+        "A training dataset reference was removed from an ML model",
+        SarifLevel::Warning,
+        "A training dataset previously declared on the ML model is no longer present in the new AI-BOM, indicating a provenance loss or undocumented retraining change.",
+        "Verify whether the model was retrained without this dataset and restore complete dataset provenance (EU AI Act Annex IV §2(d) / BSI SBOM-for-AI).",
+    ),
+    (
+        "SBOM-AI-DIFF-003",
+        "DatasetSensitivityEscalated",
+        "A dataset gained a personal or sensitive data classification",
+        SarifLevel::Warning,
+        "A dataset component gained a sensitive/personal data classification (such as PII, personal, sensitive, or confidential) in the new AI-BOM.",
+        "Document the GDPR lawful basis, anonymization/preprocessing controls, and data-governance owners for the newly sensitive dataset.",
+    ),
+    (
+        "SBOM-AI-DIFF-004",
+        "MlModelProfileChanged",
+        "An ML model architecture or quantization setting changed",
+        SarifLevel::Note,
+        "The declared architecture family/name or quantization format of an ML model changed between the old and new AI-BOM.",
+        "Confirm the architecture or quantization change is intentional and re-verify downstream evaluation benchmarks and safety testing.",
+    ),
 ];
 
 /// The rule catalogue of `diff -o sarif`: the change-tracking and
