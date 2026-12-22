@@ -327,9 +327,9 @@ either mode unless `--rule` raises them; see
 A finding no schedule dates keeps its readiness severity, carries no
 deadline, and says why in its message: an algorithm already disallowed with
 no transition (MD5, DES, RSA below 2048 bits, SHA-1 signatures), one IR 8547
-does not list (DSA, SM2), one that is not CNSA 1.0 either, ECB mode, and
-every finding about evidence the checks cannot read (an unidentified
-algorithm, a missing `nistQuantumSecurityLevel`, an empty inventory).
+does not list (DSA, SM2), one that is not CNSA 1.0 either, and every
+finding about evidence the checks cannot read (an unidentified algorithm, a
+missing `nistQuantumSecurityLevel`, an empty inventory).
 
 A finding about what the CBOM declares, not about an algorithm's schedule,
 is the same in both modes and carries no deadline: a quantum security level
@@ -337,9 +337,13 @@ that contradicts the algorithm (`SBOM-CNSA2-ALG-007`, `SBOM-PQC-013`),
 fields that name different algorithms (`SBOM-CNSA2-ALG-CONFLICT`,
 `SBOM-PQC-ALG-CONFLICT`), a parameter set its standard does not define
 (`SBOM-PQC-ALG-PARAM`), a post-quantum algorithm that is not a NIST
-standard as named (`SBOM-PQC-ALG-DRAFT`), AES in ECB mode under
-`cnsa2` (`SBOM-CNSA2-ALG-009`), and a key whose size contradicts the
+standard as named (`SBOM-PQC-ALG-DRAFT`), a cipher in ECB mode
+(`SBOM-CNSA2-ALG-009`, `SBOM-PQC-008`), and a key whose size contradicts the
 algorithm it names (`SBOM-CNSA2-KEY-001`, `SBOM-PQC-KEY-002`).
+
+ECB is a warning in both standards because what disallows it for encryption,
+SP 800-131A Rev. 3, is a draft; Rev. 2, which is in force, does not. To gate
+on it, raise it: `--rule SBOM-PQC-008=error`.
 `--pqc-profile` and `--cnsa-category` need `--pqc-mode deadline`; without
 it either is a usage error (exit `3`). Like the other
 [inputs of a run](#inputs-of-a-run), the three flags are taken by every
@@ -656,7 +660,7 @@ one finding per item on a subject sets `finding_detail` to the item:
 | Rule | One finding per | `finding_detail` |
 |---|---|---|
 | `SBOM-CRA-VULN-METADATA`, `SBOM-CRA-VULN-METADATA-REMEDIATION` | vulnerability of a component | the vulnerability id |
-| `SBOM-CNSA2-PROTO-002`, `SBOM-PQC-PROTO-002` | cipher suite of a protocol, the TLS groups and the signature schemes it offers, plus the protocol's IKEv2 transforms, its crypto references and the suite its specification fixes | the suite's name, else its IANA identifiers, else its algorithm refs; that detail plus `/tls-groups` or `/tls-signature-schemes`; `ikev2-transforms`; `crypto-refs`; `fixed-suite` |
+| `SBOM-CNSA2-PROTO-002`, `SBOM-PQC-PROTO-002` | cipher suite of a protocol, the TLS groups and the signature schemes it offers, plus the protocol's IKEv2 transforms, its crypto references, the algorithm assets it depends on and the suite its specification fixes | the suite's name, else its IANA identifiers, else its algorithm refs; that detail plus `/tls-groups` or `/tls-signature-schemes`; `ikev2-transforms`; `crypto-refs`; `depends-on`; `fixed-suite` |
 | `SBOM-CNSA2-CERT-001`, `SBOM-CNSA2-CERT-UNKNOWN`, `SBOM-PQC-CERT-001`, `SBOM-PQC-CERT-UNKNOWN` | signature-algorithm candidate of a certificate | the candidate's bom-ref; none on the finding for a certificate that names no signature algorithm |
 | `SBOM-CNSA2-CERT-002`, `SBOM-PQC-CERT-002` | certificate, for the key it certifies | the `subjectPublicKeyRef` |
 | `SBOM-CNSA2-KEY-001`, `SBOM-PQC-KEY-002`, `SBOM-CNSA2-KEY-UNKNOWN`, `SBOM-PQC-KEY-UNKNOWN` | key, for the algorithm it names | the `algorithmRef`; none on the finding about the key's size |
@@ -789,11 +793,22 @@ its algorithm through `dependencies` instead. The state of a key
 cipher and the hash only (RFC 8446 §B.4), so `TLS_AES_256_GCM_SHA384` says
 nothing of how keys are established, which is the part a quantum computer
 breaks. A TLS 1.3 or DTLS 1.3 protocol whose suites offer no group
-(`tlsGroups`, CycloneDX 1.7) and that references or names no
+(`tlsGroups`, CycloneDX 1.7) and that references, names or depends on no
 key-establishment algorithm gets `SBOM-CNSA2-PROTO-UNKNOWN` or
 `SBOM-PQC-PROTO-UNKNOWN` as a warning, with the `finding_detail`
 `tls13-key-exchange`. TLS 1.2 is not reported: its suites name the key
 exchange.
+
+**A protocol's algorithms in the dependency graph.** A generator may state
+which algorithms a protocol runs through `dependencies` and not through
+`cipherSuites`: cdxgen writes a `dependsOn` from the protocol asset to each
+algorithm asset. Those algorithm assets are judged under
+`SBOM-CNSA2-PROTO-002` and `SBOM-PQC-PROTO-002` with the `finding_detail`
+`depends-on`, and a key-establishment algorithm among them is the key
+exchange a TLS 1.3 asset has to name. An algorithm the protocol also names
+in a cipher suite or in `cryptoRefArray` is judged there and not twice. A
+dependency on a certificate, a key or a library says nothing about the
+protocol's algorithms.
 
 **A protocol with a fixed suite.** WireGuard has no cipher agility: every
 tunnel runs `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`, which is X25519,

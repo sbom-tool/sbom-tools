@@ -22,6 +22,9 @@ const REMEDIATION_CONFLICT: &str = "An asset whose fields name different algorit
 /// Remediation for AES in ECB mode under CNSA 2.0 (SBOM-CNSA2-ALG-009).
 const REMEDIATION_ECB: &str = "Use an authenticated mode such as AES-256-GCM. ECB encrypts equal plaintext blocks to equal ciphertext blocks. CNSA 2.0 names the cipher and its key size, not the mode, so this is a warning; the draft of SP 800-131A Rev. 3 disallows ECB for encryption, and the NIST PQC check reports it as SBOM-PQC-008.";
 
+/// Remediation for ECB mode under NIST PQC (SBOM-PQC-008).
+const REMEDIATION_PQC_ECB: &str = "Use an authenticated mode such as AES-256-GCM. ECB encrypts equal plaintext blocks to equal ciphertext blocks. The document that disallows ECB for encryption, SP 800-131A Rev. 3, is a draft, so this is a warning.";
+
 /// Remediation for a parameter set its standard does not define
 /// (SBOM-PQC-ALG-PARAM).
 const REMEDIATION_PQC_PARAM: &str = "State a parameter set the standard defines: ML-KEM-512, -768 or -1024 (FIPS 203); ML-DSA-44, -65 or -87 (FIPS 204); SLH-DSA over SHA2 or SHAKE at 128, 192 or 256 bits, small or fast (FIPS 205); LMS and XMSS over SHA-256 or SHAKE256 with 256-bit or 192-bit outputs (SP 800-208). XMSS over SHA-512 or SHAKE128, which RFC 8391 names, is not approved by SP 800-208.";
@@ -374,13 +377,15 @@ pub(super) fn declared_rule_meta(rule_id: &str) -> Option<RuleMeta> {
             remediation: REMEDIATION_PQC,
             advice: None,
         },
+        // ECB mode. Rev. 3, which disallows it for encryption, is a draft,
+        // and Rev. 2 does not: a Warning until the final document says so.
         "SBOM-PQC-008" => RuleMeta {
             sarif_id: "SBOM-PQC-008",
             name: "PqcEcbModeDisallowed",
             short_description: "NIST SP 800-131A Rev. 3 (draft): ECB mode of operation disallowed for encryption",
-            default_severity: ViolationSeverity::Error,
-            refs: &[(K::NistPqc, "SP 800-131A Rev. 2")],
-            remediation: REMEDIATION_PQC,
+            default_severity: ViolationSeverity::Warning,
+            refs: &[(K::NistPqc, "SP 800-131A Rev. 3 (draft)")],
+            remediation: REMEDIATION_PQC_ECB,
             advice: None,
         },
         // An algorithm NIST approves for post-quantum use. A pass-only rule
