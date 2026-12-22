@@ -604,15 +604,24 @@ th { background: #313244; color: #89b4fa; font-weight: 600; }
 
 /// Export raw source content to a file.
 ///
-/// Detects XML vs JSON from content prefix and writes to `sbom-source-{label}.{ext}`.
-pub fn export_source_content(content: &str, label: &str) -> ExportResult {
-    let ext = if content.trim_start().starts_with('<') {
-        "xml"
+/// Detects XML vs JSON from content prefix and writes to `sbom-source-{label}.{ext}`
+/// (or expands `template` when `--export-template` is configured).
+pub fn export_source_content(content: &str, label: &str, template: Option<&str>) -> ExportResult {
+    let is_xml = content.trim_start().starts_with('<');
+    let ext = if is_xml { "xml" } else { "json" };
+    let path = if let Some(tmpl) = template {
+        let expanded = expand_template(tmpl, label, &ExportFormat::Json);
+        let base = if is_xml && expanded.ends_with(".json") {
+            format!("{}.xml", &expanded[..expanded.len() - 5])
+        } else if std::path::Path::new(&expanded).extension().is_some() {
+            expanded
+        } else {
+            format!("{expanded}.{ext}")
+        };
+        PathBuf::from(base)
     } else {
-        "json"
+        PathBuf::from(format!("sbom-source-{label}.{ext}"))
     };
-    let filename = format!("sbom-source-{label}.{ext}");
-    let path = PathBuf::from(&filename);
 
     match write_to_file(&path, content) {
         Ok(actual_path) => ExportResult {

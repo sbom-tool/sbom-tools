@@ -328,7 +328,105 @@ impl ReportGenerator for SarifReporter {
                         SarifResultProperties::default(),
                     ));
                 }
+
+                // Dedicated AI-BOM diff findings so provenance loss, PII escalation,
+                // and architecture/quantization swaps are surfaced cleanly in CI SARIF.
+                for fc in &comp.field_changes {
+                    if fc.field == "ml_training_dataset"
+                        && fc.old_value.is_some()
+                        && fc.new_value.is_none()
+                    {
+                        let ds = fc.old_value.as_deref().unwrap_or("unknown");
+                        results.push(sarif_result(
+                            "SBOM-AI-DIFF-002",
+                            SarifLevel::Warning,
+                            format!(
+                                "Training dataset provenance removed from {}: {}",
+                                comp.name, ds
+                            ),
+                            new_keys.claim(
+                                DIFF_SCOPE,
+                                "SBOM-AI-DIFF-002",
+                                Some(ds),
+                                Some(&comp.id),
+                            ),
+                            locate(new, Some(&comp.id)),
+                            SarifResultProperties::default(),
+                        ));
+                    } else if fc.field == "dataset_sensitivity"
+                        && fc.old_value.is_none()
+                        && let Some(tag) = fc.new_value.as_deref()
+                    {
+                        let lower = tag.trim().to_ascii_lowercase();
+                        let is_benign = matches!(
+                            lower.as_str(),
+                            "" | "none" | "public" | "clear" | "non-sensitive" | "unclassified"
+                        );
+                        if !is_benign {
+                            results.push(sarif_result(
+                                "SBOM-AI-DIFF-003",
+                                SarifLevel::Warning,
+                                format!(
+                                    "Dataset sensitivity classification added on {}: {}",
+                                    comp.name, tag
+                                ),
+                                new_keys.claim(
+                                    DIFF_SCOPE,
+                                    "SBOM-AI-DIFF-003",
+                                    Some(tag),
+                                    Some(&comp.id),
+                                ),
+                                locate(new, Some(&comp.id)),
+                                SarifResultProperties::default(),
+                            ));
+                        }
+                    } else if self.include_info
+                        && matches!(fc.field.as_str(), "ml_architecture" | "ml_quantization")
+                    {
+                        results.push(sarif_result(
+                            "SBOM-AI-DIFF-004",
+                            SarifLevel::Note,
+                            format!(
+                                "ML model {} changed on {}: {} -> {}",
+                                fc.field,
+                                comp.name,
+                                fc.old_value.as_deref().unwrap_or("-"),
+                                fc.new_value.as_deref().unwrap_or("-")
+                            ),
+                            new_keys.claim(
+                                DIFF_SCOPE,
+                                "SBOM-AI-DIFF-004",
+                                Some(&fc.field),
+                                Some(&comp.id),
+                            ),
+                            locate(new, Some(&comp.id)),
+                            SarifResultProperties::default(),
+                        ));
+                    }
+                }
             }
+        }
+
+        // ML metric regressions (always emitted as Warning so `diff --fail-on-ml-regression -o sarif`
+        // produces actionable findings matching exit code 7).
+        for reg in &result.ml_regressions {
+            let comp_id = result
+                .components
+                .modified
+                .iter()
+                .find(|c| c.name == reg.component)
+                .map(|c| c.id.as_str());
+            results.push(sarif_result(
+                "SBOM-AI-DIFF-001",
+                SarifLevel::Warning,
+                format!(
+                    "ML metric regression in {}: {} moved {} -> {}",
+                    reg.component, reg.metric, reg.previous_value, reg.new_value
+                ),
+                new_keys.claim(DIFF_SCOPE, "SBOM-AI-DIFF-001", Some(&reg.metric), comp_id),
+                locate(new, comp_id),
+                SarifResultProperties::default(),
+            ));
         }
 
         // Add vulnerability results

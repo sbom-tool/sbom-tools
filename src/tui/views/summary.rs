@@ -466,11 +466,66 @@ fn render_vex_coverage_card(frame: &mut Frame, area: Rect, result: &crate::diff:
 }
 
 /// Compute risk level label and color from a diff result.
+/// High-signal crypto / AI-BOM changes counted across modified components so
+/// Summary risk assessment and findings surface CBOM & AI-BOM regressions.
+struct TypedBomRiskSignals {
+    crypto_downgrades: usize,
+    pqc_upgrades: usize,
+    provenance_losses: usize,
+    pii_additions: usize,
+}
+
+fn parse_level_digits(val: Option<&str>) -> Option<u32> {
+    let s = val?.trim();
+    s.parse::<u32>().ok().or_else(|| {
+        s.split(|c: char| !c.is_ascii_digit())
+            .find(|tok| !tok.is_empty())
+            .and_then(|tok| tok.parse::<u32>().ok())
+    })
+}
+
+fn collect_typed_bom_signals(result: &crate::diff::DiffResult) -> TypedBomRiskSignals {
+    let mut signals = TypedBomRiskSignals {
+        crypto_downgrades: 0,
+        pqc_upgrades: 0,
+        provenance_losses: 0,
+        pii_additions: 0,
+    };
+    for comp in &result.components.modified {
+        for fc in &comp.field_changes {
+            match fc.field.as_str() {
+                "crypto_downgrade" => signals.crypto_downgrades += 1,
+                "crypto_quantum_level" => {
+                    if let (Some(o), Some(n)) = (
+                        parse_level_digits(fc.old_value.as_deref()),
+                        parse_level_digits(fc.new_value.as_deref()),
+                    ) {
+                        if n < o {
+                            signals.crypto_downgrades += 1;
+                        } else if n > o {
+                            signals.pqc_upgrades += 1;
+                        }
+                    }
+                }
+                "ml_training_dataset" if fc.old_value.is_some() && fc.new_value.is_none() => {
+                    signals.provenance_losses += 1;
+                }
+                "dataset_sensitivity" if fc.old_value.is_none() => {
+                    signals.pii_additions += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    signals
+}
+
 fn compute_risk_level(
     result: &crate::diff::DiffResult,
     scheme: &crate::tui::theme::ColorScheme,
 ) -> (&'static str, Color, Color) {
     let major_bumps = count_major_bumps(&result.components.modified);
+    let typed = collect_typed_bom_signals(result);
     let critical_vulns = *result
         .vulnerabilities
         .introduced_by_severity()
@@ -491,9 +546,18 @@ fn compute_risk_level(
     // bright warning/success ones.
     if critical_vulns > 0 {
         ("Critical Risk", scheme.critical, scheme.badge_fg_light)
-    } else if high_vulns > 0 || major_bumps >= 3 {
+    } else if high_vulns > 0
+        || major_bumps >= 3
+        || typed.crypto_downgrades > 0
+        || !result.ml_regressions.is_empty()
+        || typed.provenance_losses > 0
+    {
         ("High Risk", scheme.error, scheme.badge_fg_light)
-    } else if major_bumps > 0 || new_vulns > 0 || result.summary.components_removed > 3 {
+    } else if major_bumps > 0
+        || new_vulns > 0
+        || result.summary.components_removed > 3
+        || typed.pii_additions > 0
+    {
         ("Medium Risk", scheme.warning, scheme.badge_fg_dark)
     } else if total_changes > 0 {
         ("Low Risk", scheme.success, scheme.badge_fg_dark)
@@ -557,6 +621,13 @@ fn count_findings(result: &crate::diff::DiffResult) -> usize {
 
     // ML regressions (up to 3 lines + one overflow line)
     count += result.ml_regressions.len().min(3) + usize::from(result.ml_regressions.len() > 3);
+
+    // Crypto / AI-BOM governance findings
+    let typed = collect_typed_bom_signals(result);
+    count += usize::from(typed.crypto_downgrades > 0)
+        + usize::from(typed.pqc_upgrades > 0)
+        + usize::from(typed.provenance_losses > 0)
+        + usize::from(typed.pii_additions > 0);
 
     // Added components
     if !result.components.added.is_empty() {
@@ -882,6 +953,80 @@ fn render_summary_header(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
             ),
             Style::default().fg(scheme.muted),
         ));
+    }
+    // Crypto / AI-BOM governance findings
+    let typed = collect_typed_bom_signals(result);
+    if typed.crypto_downgrades > 0 {
+        lines.push(Line::from(vec![
+            Span::styled(
+                " \u{26a0} CRYPTO DOWNGRADE ",
+                Style::default()
+                    .fg(scheme.badge_fg_light)
+                    .bg(scheme.error)
+                    .bold(),
+            ),
+            Span::styled(
+                format!(
+                    " {} cryptographic strength / quantum drop(s)",
+                    typed.crypto_downgrades
+                ),
+                Style::default().fg(scheme.error),
+            ),
+        ]));
+    }
+    if typed.pqc_upgrades > 0 {
+        lines.push(Line::from(vec![
+            Span::styled(
+                " \u{25b2} PQC UPGRADE ",
+                Style::default()
+                    .fg(scheme.badge_fg_dark)
+                    .bg(scheme.added)
+                    .bold(),
+            ),
+            Span::styled(
+                format!(
+                    " {} component(s) increased NIST quantum level",
+                    typed.pqc_upgrades
+                ),
+                Style::default().fg(scheme.added),
+            ),
+        ]));
+    }
+    if typed.provenance_losses > 0 {
+        lines.push(Line::from(vec![
+            Span::styled(
+                " \u{26a0} PROVENANCE LOSS ",
+                Style::default()
+                    .fg(scheme.badge_fg_light)
+                    .bg(scheme.error)
+                    .bold(),
+            ),
+            Span::styled(
+                format!(
+                    " {} training dataset reference(s) removed",
+                    typed.provenance_losses
+                ),
+                Style::default().fg(scheme.error),
+            ),
+        ]));
+    }
+    if typed.pii_additions > 0 {
+        lines.push(Line::from(vec![
+            Span::styled(
+                " \u{26a0} PII ",
+                Style::default()
+                    .fg(scheme.badge_fg_dark)
+                    .bg(scheme.warning)
+                    .bold(),
+            ),
+            Span::styled(
+                format!(
+                    " {} new dataset sensitivity classification(s)",
+                    typed.pii_additions
+                ),
+                Style::default().fg(scheme.warning),
+            ),
+        ]));
     }
     // Added/removed summaries
     let added_count = result.components.added.len();

@@ -432,11 +432,15 @@ fn diff_and_view_sarif_declare_the_cra_phase2_rules() {
     );
     let tool_rules: Vec<&String> = diff
         .iter()
-        .take_while(|id| id.starts_with("SBOM-TOOLS-") || id.starts_with("SBOM-EOL-"))
+        .take_while(|id| {
+            id.starts_with("SBOM-TOOLS-")
+                || id.starts_with("SBOM-EOL-")
+                || id.starts_with("SBOM-AI-DIFF-")
+        })
         .collect();
-    // Nine change-tracking rules (the graph change rule is the ninth) and two
-    // end-of-life rules.
-    assert_eq!(tool_rules.len(), 11, "{diff:?}");
+    // Nine change-tracking rules (the graph change rule is the ninth), two
+    // end-of-life rules, and four AI-BOM diff rules.
+    assert_eq!(tool_rules.len(), 15, "{diff:?}");
     assert_eq!(
         diff[tool_rules.len()..],
         *rules_for_level(ComplianceLevel::CraPhase2)

@@ -38,6 +38,9 @@ pub struct MultiDiffEngine {
     /// The compliance run the timeline's compliance trend checks every SBOM
     /// with (the wall clock, no sidecar, unless set).
     compliance: ComplianceRunConfig,
+    /// Optional per-SBOM compliance runs (one per timeline point), used when
+    /// callers auto-discover adjacent CRA/AI sidecars next to each SBOM.
+    per_sbom_compliance: Option<Vec<ComplianceRunConfig>>,
     /// Caching wrapper built lazily on first diff operation.
     incremental: Option<IncrementalDiffEngine>,
 }
@@ -52,6 +55,7 @@ impl MultiDiffEngine {
             matching_rules: None,
             ecosystem_rules: None,
             compliance: ComplianceRunConfig::new(),
+            per_sbom_compliance: None,
             incremental: None,
         }
     }
@@ -102,6 +106,14 @@ impl MultiDiffEngine {
     #[must_use]
     pub fn with_compliance(mut self, compliance: ComplianceRunConfig) -> Self {
         self.compliance = compliance;
+        self
+    }
+
+    /// Provide per-SBOM compliance runs (matching the order of SBOMs passed to
+    /// [`Self::timeline`]) so adjacent CRA/AI sidecars are honored per release.
+    #[must_use]
+    pub fn with_per_sbom_compliance(mut self, runs: Vec<ComplianceRunConfig>) -> Self {
+        self.per_sbom_compliance = Some(runs);
         self
     }
 
@@ -702,13 +714,17 @@ impl MultiDiffEngine {
             })
             .collect();
 
-        // Build compliance trend
+        // Build compliance trend (using per-SBOM sidecar-aware runs when provided)
         let compliance_trend: Vec<ComplianceSnapshot> = sboms
             .iter()
             .enumerate()
             .map(|(i, (sbom, name, _))| {
-                let scores = self
-                    .compliance
+                let run = self
+                    .per_sbom_compliance
+                    .as_ref()
+                    .and_then(|runs| runs.get(i))
+                    .unwrap_or(&self.compliance);
+                let scores = run
                     .check_levels(crate::quality::ComplianceLevel::all(), sbom)
                     .into_iter()
                     .map(|result| {
@@ -719,6 +735,7 @@ impl MultiDiffEngine {
                             warning_count: result.warning_count,
                             info_count: result.info_count,
                             is_compliant: result.is_compliant,
+                            applicable: result.is_applicable(),
                         }
                     })
                     .collect();

@@ -117,6 +117,32 @@ impl ViewState for ComponentsView {
                 self.inner.multi_selected.clear();
                 EventResult::status("Filters cleared")
             }
+            // Detail pane scrolling (J/K always scroll detail; j/k/arrows/PgUp/PgDn
+            // scroll detail when the detail panel is focused via `p`).
+            KeyCode::Char('J') => {
+                self.inner.detail_scroll = self.inner.detail_scroll.saturating_add(1);
+                EventResult::Consumed
+            }
+            KeyCode::Char('K') => {
+                self.inner.detail_scroll = self.inner.detail_scroll.saturating_sub(1);
+                EventResult::Consumed
+            }
+            KeyCode::Down | KeyCode::Char('j') if self.inner.focus_detail => {
+                self.inner.detail_scroll = self.inner.detail_scroll.saturating_add(1);
+                EventResult::Consumed
+            }
+            KeyCode::Up | KeyCode::Char('k') if self.inner.focus_detail => {
+                self.inner.detail_scroll = self.inner.detail_scroll.saturating_sub(1);
+                EventResult::Consumed
+            }
+            KeyCode::PageDown if self.inner.focus_detail => {
+                self.inner.detail_scroll = self.inner.detail_scroll.saturating_add(5);
+                EventResult::Consumed
+            }
+            KeyCode::PageUp if self.inner.focus_detail => {
+                self.inner.detail_scroll = self.inner.detail_scroll.saturating_sub(5);
+                EventResult::Consumed
+            }
             KeyCode::Char('d') => {
                 // Navigate to Dependencies tab for the selected component
                 EventResult::NavigateTo(TabTarget::Dependencies)
@@ -143,6 +169,8 @@ impl ViewState for ComponentsView {
             Shortcut::primary("o", "CVE"),
             Shortcut::primary("n", "note"),
             Shortcut::new("j/k", "Navigate"),
+            Shortcut::new("J/K", "Scroll detail"),
+            Shortcut::new("p", "Toggle panel focus"),
             Shortcut::new("Enter", "Component deep dive"),
             Shortcut::new("d", "Dependencies"),
             Shortcut::new("v", "Multi-select"),

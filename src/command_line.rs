@@ -1269,13 +1269,13 @@ struct QualityArgs {
     /// Path to the SBOM file
     sbom: PathBuf,
 
-    /// Scoring profile
+    /// Scoring profile [default: cbom for a CBOM, standard otherwise]
     ///
     /// Aliases: license (license-compliance), cyber-resilience (cra),
     /// tr-03183/tr03183/bsi-tr-03183-2 (bsi), full (comprehensive),
     /// cryptographic (cbom), ai_readiness (ai-readiness).
-    #[arg(long, value_enum, ignore_case = true, default_value = "standard")]
-    profile: ScoringProfile,
+    #[arg(long, value_enum, ignore_case = true)]
+    profile: Option<ScoringProfile>,
 
     /// Output format (summary, json, sarif, sbomqs-json; auto = summary).
     /// sbomqs-json emits 0-10 scores in the shape of interlynk-io/sbomqs
@@ -1377,12 +1377,35 @@ struct QueryArgs {
     algorithm_family: Option<String>,
 
     /// Show only quantum-safe cryptographic assets
+    ///
+    /// An algorithm is quantum-safe when the NIST PQC check identifies it
+    /// and finds it neither broken nor quantum-vulnerable, whatever
+    /// quantum security level it declares.
     #[arg(long, conflicts_with = "quantum_vulnerable")]
     quantum_safe: bool,
 
-    /// Show only quantum-vulnerable cryptographic assets
+    /// Show only algorithms that are not quantum-safe
+    ///
+    /// Quantum-vulnerable, broken, or not identifiable: everything
+    /// `--quantum-safe` leaves out among the algorithms.
     #[arg(long, conflicts_with = "quantum_safe")]
     quantum_vulnerable: bool,
+
+    /// Filter by component type (e.g., machine-learning-model, data, library, cryptographic)
+    #[arg(long)]
+    component_type: Option<String>,
+
+    /// Filter ML models by architecture family or name (substring, e.g., "transformer", "llama")
+    #[arg(long)]
+    architecture: Option<String>,
+
+    /// Filter ML models by declared task (substring, e.g., "text-generation", "classification")
+    #[arg(long)]
+    ml_task: Option<String>,
+
+    /// Filter datasets by sensitivity classification or confidentiality level (substring, e.g., "pii")
+    #[arg(long)]
+    dataset_sensitivity: Option<String>,
 
     /// Output format (auto, table, json, csv, summary); unsupported formats error
     #[arg(short, long, default_value = "auto")]

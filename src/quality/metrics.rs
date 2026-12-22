@@ -6,10 +6,11 @@ use crate::utils::time::WholeDays as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::model::{
-    AlgorithmClass, CompletenessDeclaration, Component, ComponentType, CreatorType,
-    CryptoAssetType, CryptoMaterialState, CryptoPrimitive, EolStatus, ExternalRefType,
-    HashAlgorithm, NormalizedSbom, StalenessLevel, classify_algorithm,
+    CompletenessDeclaration, Component, ComponentType, CreatorType, CryptoAssetType,
+    CryptoMaterialState, CryptoPrimitive, EolStatus, ExternalRefType, HashAlgorithm,
+    NormalizedSbom, StalenessLevel,
 };
+use crate::quality::QuantumPosture;
 use serde::{Deserialize, Serialize};
 
 /// Overall completeness metrics for an SBOM
@@ -1708,11 +1709,16 @@ pub struct CryptographyMetrics {
     pub keys_count: usize,
     /// Number of protocol assets
     pub protocols_count: usize,
-    /// Algorithms with `nistQuantumSecurityLevel > 0`
+    /// Algorithms the NIST PQC check identifies and finds neither broken
+    /// nor quantum-vulnerable: a standardized post-quantum algorithm, a
+    /// hybrid by its post-quantum part, a symmetric cipher or a hash. The
+    /// declared `nistQuantumSecurityLevel` does not decide it.
     pub quantum_safe_count: usize,
-    /// Algorithms with `nistQuantumSecurityLevel == 0`
+    /// Algorithms the NIST PQC check reports as quantum-vulnerable
+    /// (`SBOM-PQC-001`)
     pub quantum_vulnerable_count: usize,
-    /// Algorithms flagged as weak/broken (MD5, SHA-1, DES, etc.)
+    /// Algorithms the NIST PQC check reports as broken or disallowed
+    /// (`SBOM-PQC-005`: MD5, SHA-1, DES, etc.)
     pub weak_algorithm_count: usize,
     /// Hybrid PQC combiner algorithms
     pub hybrid_pqc_count: usize,
@@ -1817,47 +1823,26 @@ impl CryptographyMetrics {
                         }
                     }
 
-                    // Weakness / quantum posture come from the same shared
-                    // classifier the compliance checkers use (family, OID,
-                    // name, curve, alias normalization), unioned with the
-                    // declared-field helpers — so the quality score cannot
-                    // be softer than `validate` on the same file (a name
-                    // like "HMAC_SHA1" escaped the old `starts_with` check).
-                    let algo = cp.algorithm_properties.as_ref();
-                    let cls = classify_algorithm(
-                        algo.and_then(|a| a.algorithm_family.as_deref()),
-                        Some(&comp.name),
-                        cp.oid.as_deref(),
-                        algo.and_then(|a| a.parameter_set_identifier.as_deref()),
-                        algo.and_then(|a| a.elliptic_curve.as_deref()),
-                    );
-                    // A classical public-key family (RSA/ECDSA/DH/…) is
-                    // quantum-vulnerable on the family alone — real CBOMs
-                    // rarely set nistQuantumSecurityLevel=0. A broken
-                    // algorithm (RSA-1024, …) is counted as weak below, not
-                    // here as well: counting it twice inflated the
-                    // quantum-vulnerable figure past what `validate` reports.
-                    // A PQ/T hybrid counts by its post-quantum part, as the
-                    // NIST PQC check judges it.
-                    let quantum = cls.hybrid_parts().map_or(&cls, |h| &h.post_quantum);
-                    if cls.class != AlgorithmClass::Broken
-                        && (cls.class == AlgorithmClass::ClassicalQuantumVulnerable
-                            || algo.is_some_and(|a| {
-                                a.is_classical_quantum_vulnerable()
-                                    || a.nist_quantum_security_level == Some(0)
-                            }))
-                    {
-                        m.quantum_vulnerable_count += 1;
-                    } else if matches!(quantum.class, AlgorithmClass::PostQuantum(_))
-                        || algo.is_some_and(|a| a.is_quantum_safe())
-                    {
-                        m.quantum_safe_count += 1;
-                    }
-                    if cls.class == AlgorithmClass::Broken
-                        || algo.is_some_and(|a| a.is_weak_by_name(&comp.name))
-                    {
-                        m.weak_algorithm_count += 1;
-                        m.weak_algorithm_names.push(comp.name.clone());
+                    // Weak, quantum-vulnerable and quantum-safe are the
+                    // verdicts of the NIST PQC check, decided by the one
+                    // function both use, so the score can be neither softer
+                    // nor harder than `validate` on the same file. What the
+                    // asset declares of itself decides nothing: a declared
+                    // level of 0 made AES-256 quantum-vulnerable and a
+                    // level above 0 made an unknown algorithm quantum-safe,
+                    // an undeclared AES-256 counted as neither, and a name
+                    // that begins like a weak cipher's ("Destination key
+                    // wrap") counted as DES. A broken algorithm (RSA-1024)
+                    // is weak and not quantum-vulnerable as well, and an
+                    // asset the check cannot verify is none of the three.
+                    match QuantumPosture::of_asset(comp) {
+                        QuantumPosture::Broken => {
+                            m.weak_algorithm_count += 1;
+                            m.weak_algorithm_names.push(comp.name.clone());
+                        }
+                        QuantumPosture::Vulnerable => m.quantum_vulnerable_count += 1,
+                        QuantumPosture::Safe => m.quantum_safe_count += 1,
+                        QuantumPosture::Unverified => {}
                     }
                 }
                 CryptoAssetType::Certificate => {

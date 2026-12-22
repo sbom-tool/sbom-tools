@@ -28,18 +28,10 @@ pub fn handle_mouse_event(app: &mut App, mouse: MouseEvent) {
 
     match mouse.kind {
         MouseEventKind::ScrollUp => {
-            if app.active_tab == crate::tui::TabKind::Source {
-                app.source_state_mut().select_prev();
-            } else {
-                app.select_up();
-            }
+            handle_diff_scroll(app, mouse.column, true);
         }
         MouseEventKind::ScrollDown => {
-            if app.active_tab == crate::tui::TabKind::Source {
-                app.source_state_mut().select_next();
-            } else {
-                app.select_down();
-            }
+            handle_diff_scroll(app, mouse.column, false);
         }
         MouseEventKind::Down(MouseButton::Left) => {
             let x = mouse.column;
@@ -107,16 +99,125 @@ pub fn handle_mouse_event(app: &mut App, mouse: MouseEvent) {
     }
 }
 
-/// Handle a click on a list item
-pub(super) fn handle_list_click(app: &mut App, clicked_index: usize, _x: u16) {
-    match app.active_tab {
-        crate::tui::TabKind::Components if clicked_index < app.components_state().total => {
-            app.components_state_mut().selected = clicked_index;
+/// Route scroll wheel events in Diff mode: scroll open modals first, scroll
+/// the right detail panel when hovering it, and cover all 10 Diff tabs.
+fn handle_diff_scroll(app: &mut App, x: u16, up: bool) {
+    use crate::tui::TabKind;
+    use crate::tui::state::ListNavigation;
+
+    if app.overlays.shortcuts.visible {
+        if up {
+            app.overlays.shortcuts.scroll_up();
+        } else {
+            app.overlays.shortcuts.scroll_down();
         }
-        crate::tui::TabKind::Vulnerabilities
-            if clicked_index < app.vulnerabilities_state().total =>
-        {
-            app.vulnerabilities_state_mut().selected = clicked_index;
+        return;
+    }
+    if app.overlays.search.active {
+        if up {
+            app.overlays.search.select_prev();
+        } else {
+            app.overlays.search.select_next();
+        }
+        return;
+    }
+    if app.has_overlay() {
+        return;
+    }
+
+    // Hovering over the right 45% detail pane on Components scrolls details.
+    if app.active_tab == TabKind::Components
+        && let Some(area) = app.last_frame_area
+        && x >= area.width * 55 / 100
+    {
+        let st = app.components_state_mut();
+        st.detail_scroll = if up {
+            st.detail_scroll.saturating_sub(2)
+        } else {
+            st.detail_scroll.saturating_add(2)
+        };
+        return;
+    }
+
+    match app.active_tab {
+        TabKind::Source => {
+            if up {
+                app.source_state_mut().select_prev();
+            } else {
+                app.source_state_mut().select_next();
+            }
+        }
+        TabKind::Dependencies => {
+            if up {
+                app.dependencies_state_mut().select_prev();
+            } else {
+                app.dependencies_state_mut().select_next();
+            }
+        }
+        TabKind::Quality => {
+            if up {
+                app.quality_state_mut().select_prev();
+            } else {
+                app.quality_state_mut().select_next();
+            }
+        }
+        TabKind::Compliance => {
+            app.ensure_compliance_results();
+            let max_v = {
+                let ctx = crate::tui::render_context::RenderContext::from_app(app);
+                crate::tui::views::diff_compliance_violation_count(&ctx)
+            };
+            if up {
+                app.compliance_view.inner_mut().select_prev();
+            } else {
+                app.compliance_view.inner_mut().select_next(max_v);
+            }
+        }
+        TabKind::SideBySide => {
+            if up {
+                app.side_by_side_state_mut().scroll_up();
+            } else {
+                app.side_by_side_state_mut().scroll_down();
+            }
+        }
+        TabKind::GraphChanges => {
+            if up {
+                app.graph_changes_state_mut().select_prev();
+            } else {
+                app.graph_changes_state_mut().select_next();
+            }
+        }
+        _ => {
+            if up {
+                app.select_up();
+            } else {
+                app.select_down();
+            }
+        }
+    }
+}
+
+/// Handle a click on a list item, respecting the left/right 55/45 split so
+/// clicking the detail panel focuses it instead of mutating left-list selection.
+pub(super) fn handle_list_click(app: &mut App, clicked_index: usize, x: u16) {
+    let left_pane_limit = app.last_frame_area.map_or(u16::MAX, |a| a.width * 55 / 100);
+
+    match app.active_tab {
+        crate::tui::TabKind::Components => {
+            if x >= left_pane_limit {
+                app.components_state_mut().focus_detail = true;
+            } else if clicked_index < app.components_state().total {
+                app.components_state_mut().focus_detail = false;
+                if app.components_state().selected != clicked_index {
+                    app.components_state_mut().detail_scroll = 0;
+                }
+                app.components_state_mut().selected = clicked_index;
+            }
+        }
+        crate::tui::TabKind::Vulnerabilities => {
+            if x < left_pane_limit && clicked_index < app.vulnerabilities_state().total {
+                app.vulnerabilities_state_mut().selected = clicked_index;
+            }
         }
         crate::tui::TabKind::Dependencies if clicked_index < app.dependencies_state().total => {
             app.dependencies_state_mut().selected = clicked_index;
