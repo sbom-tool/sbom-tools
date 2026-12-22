@@ -80,9 +80,22 @@ enum CnsaVerdict {
 pub(crate) fn crypto_component_identity(comp: &Component) -> AlgorithmIdentity {
     let cp = comp.crypto_properties.as_ref();
     let algo = cp.and_then(|c| c.algorithm_properties.as_ref());
+    let family = algo.and_then(|a| a.algorithm_family.as_deref());
+    // The family "GOST" covers the hash and the cipher too, and a name can
+    // say which. One declared as signing or establishing keys is neither.
+    let gost_public_key = family.is_some_and(|f| f.trim().eq_ignore_ascii_case("GOST"))
+        && algo.is_some_and(|a| {
+            matches!(
+                a.primitive,
+                CryptoPrimitive::Signature
+                    | CryptoPrimitive::KeyAgree
+                    | CryptoPrimitive::Kem
+                    | CryptoPrimitive::Pke
+            )
+        });
     let identity = classify_algorithm_identity(
-        algo.and_then(|a| a.algorithm_family.as_deref()),
-        Some(&comp.name),
+        family,
+        (!gost_public_key).then_some(comp.name.as_str()),
         cp.and_then(|c| c.oid.as_deref()),
         algo.and_then(|a| a.parameter_set_identifier.as_deref()),
         algo.and_then(|a| a.elliptic_curve.as_deref()),

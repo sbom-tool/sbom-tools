@@ -164,6 +164,22 @@ fn the_gost_family_is_the_algorithm_its_name_says() {
     // The family alone, or beside a name that says nothing, stays the
     // signature: what "GOST" most often means.
     assert_eq!(declared("GOST", "signing").class, QV);
+    // A hash or cipher named beside what signs or agrees keys does not
+    // stand for the whole.
+    for name in [
+        "GOSTR3411-with-GOSTR3410",
+        "id-GostR3411-94-with-GostR3410-2001",
+        "GOSTR3411-GOSTR3410-2012",
+        "GOSTR3411_2012_256-GOSTR3410",
+        "Streebog-GOSTR3410",
+        "GOSTR3411withGOSTR3410",
+        "GOSTR3411-with-ECGOST",
+        "GOSTR3411-ECGOST",
+        "Magma-wrap-GOSTR3410-2012",
+        "VKO-GOSTR3411-2012-256",
+    ] {
+        assert_eq!(declared("GOST", name).class, QV, "GOST / {name}");
+    }
 }
 
 #[test]

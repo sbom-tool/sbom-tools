@@ -3472,7 +3472,10 @@ fn name_tokens(upper: &str) -> Vec<&str> {
         .filter(|t| !t.bytes().all(|b| b == b'+'))
         .filter(|t| {
             let at = t.as_ptr() as usize - start;
-            !oids.iter().any(|oid| oid.contains(&at))
+            // The ranges are in order: only the last one that starts at or
+            // before the token can hold it.
+            let after = oids.partition_point(|oid| oid.start <= at);
+            !oids[..after].last().is_some_and(|oid| oid.contains(&at))
         })
         .flat_map(split_infix_plus)
         .flat_map(split_glued_hmac)
@@ -4318,11 +4321,22 @@ fn is_size_of_named_digest(cls: &AlgorithmClassification, set: &str, name: Optio
 /// What a name says an asset of the CycloneDX family "GOST" is. The family
 /// covers the signature (GOST R 34.10), the hash (GOST R 34.11) and the
 /// block ciphers, so the family alone cannot say.
+///
+/// A name that also signs or agrees keys is not the hash or the cipher it
+/// mentions beside that ("GOSTR3411-with-GOSTR3410", "VKO-GOSTR3411-2012-256"):
+/// the family then stands for the signature.
 fn gost_named(name: &str) -> Option<AlgorithmClassification> {
+    let upper = name.to_ascii_uppercase();
+    if ["3410", "34.10", "ECGOST", "VKO", "WITH"]
+        .iter()
+        .any(|mark| upper.contains(mark))
+    {
+        return None;
+    }
     classify_algorithm_names(name).into_iter().find(|m| {
         matches!(
             m.family.as_deref(),
-            Some("GOST-R-34.10" | "GOST-R-34.11" | "MAGMA" | "KUZNYECHIK")
+            Some("GOST-R-34.11" | "MAGMA" | "KUZNYECHIK")
         )
     })
 }
