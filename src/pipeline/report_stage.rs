@@ -11,7 +11,7 @@ use crate::quality::{ComplianceLevel, ComplianceRunConfig};
 use crate::reports::{ReportConfig, ReportFormat, create_reporter_with_options};
 use anyhow::Result;
 
-use super::{OutputTarget, auto_detect_format, should_use_color, write_output_with};
+use super::{OutputTarget, auto_detect_format, write_output_with};
 
 /// Output a diff report to the configured destination.
 ///
@@ -96,7 +96,7 @@ pub fn output_report_with_sarif(
         report_config.sarif = report_config.sarif.with_artifact(new_artifact);
     }
 
-    let use_color = should_use_color(config.output.no_color);
+    let use_color = output_target.use_color(config.output.no_color);
     let reporter = create_reporter_with_options(effective_output, use_color);
 
     // Straight to the output: JSON and NDJSON are written as they are

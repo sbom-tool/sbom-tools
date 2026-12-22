@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use crate::model::NormalizedSbom;
+use crate::parsers::strip_bom;
 
 /// Populate each component's `source_json` slot from the raw input JSON.
 ///
@@ -23,7 +24,7 @@ use crate::model::NormalizedSbom;
 /// Silently does nothing if `raw_json` is not valid JSON (the typed model is
 /// still fully usable for synthesis-only emission).
 pub fn preserve_source_json(raw_json: &str, sbom: &mut NormalizedSbom) {
-    let Ok(doc): Result<Value, _> = serde_json::from_str(raw_json) else {
+    let Ok(doc): Result<Value, _> = serde_json::from_str(strip_bom(raw_json)) else {
         return;
     };
 

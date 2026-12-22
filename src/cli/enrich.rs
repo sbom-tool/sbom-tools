@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
-use crate::pipeline::{OutputTarget, exit_codes, write_output};
-use crate::reports::escape::sanitize_path;
+use super::documents::{read_json_sbom, write_sbom};
+use crate::pipeline::exit_codes;
 
 /// Run the enrich command.
 ///
@@ -26,14 +26,9 @@ pub fn run_enrich(
     enrichment: crate::config::EnrichmentConfig,
     quiet: bool,
 ) -> Result<i32> {
-    use crate::parsers::parse_sbom_str;
-    use crate::pipeline::read_input;
     use crate::serialization::enrich_sbom_json;
 
-    // Shared '-'-aware input path (same as view/validate): supports piping an
-    // SBOM via stdin and gives contextful errors instead of a raw ENOENT.
-    let raw_json = read_input(file)?;
-    let mut sbom = parse_sbom_str(&raw_json)?;
+    let (raw_json, mut sbom) = read_json_sbom(file, "enrich")?;
 
     // Route through the unified orchestrator so every advertised source
     // (OSV / KEV / EPSS / EOL / staleness / HuggingFace / VEX) and the config
@@ -44,15 +39,6 @@ pub fn run_enrich(
 
     let enriched_json = enrich_sbom_json(&raw_json, &sbom)?;
 
-    match output_file {
-        Some(path) => {
-            std::fs::write(path, &enriched_json)?;
-            if !quiet {
-                eprintln!("Enriched SBOM written to {}", sanitize_path(path));
-            }
-        }
-        None => write_output(&enriched_json, &OutputTarget::Stdout, quiet)?,
-    }
-
+    write_sbom(&enriched_json, output_file, "Enriched SBOM", quiet)?;
     Ok(exit_codes::SUCCESS)
 }

@@ -15,6 +15,16 @@ pub enum VexParseError {
     JsonError(#[from] serde_json::Error),
     #[error("Invalid VEX document: {0}")]
     InvalidDocument(String),
+    /// One of the documents of [`VexEnricher::from_files`] that was not read.
+    ///
+    /// [`VexEnricher::from_files`]: super::VexEnricher::from_files
+    #[error("{}: {source}", .path.display())]
+    InFile {
+        /// The document
+        path: std::path::PathBuf,
+        /// What is wrong with it
+        source: Box<Self>,
+    },
 }
 
 // ============================================================================

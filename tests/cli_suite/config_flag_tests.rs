@@ -2,6 +2,7 @@
 //! `config check` action. Exercises the real binary via `CARGO_BIN_EXE` so the
 //! full clap -> EffectiveConfig -> per-command seeding path is covered.
 
+use super::sandbox::{LODASH, LOG4J, Sandbox};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use tempfile::TempDir;
@@ -654,4 +655,178 @@ fn cra_docs_honors_config_compliance_sidecar_and_product_class() {
         doc.contains("Critical (Annex IV)"),
         "config-supplied product class must be applied: {doc}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// One configured format for every command
+// ---------------------------------------------------------------------------
+
+/// `output.format` holds for every command, and no value but `json` is a
+/// format of all of them. `format: html`, set for `diff`, ended `query`,
+/// `watch` and the multi-SBOM commands with exit 3; `oscal-json` and
+/// `sbomqs-json` ended `diff` and `view` too, and so did `tui` in a pipe.
+#[test]
+fn a_configured_format_never_stops_a_command() {
+    let sandbox = Sandbox::new();
+    sandbox.sbom("a.cdx.json", &[LODASH], "");
+    sandbox.sbom("b.cdx.json", &[LODASH, LOG4J], "");
+    let commands: [&[&str]; 9] = [
+        &["diff", "a.cdx.json", "b.cdx.json"],
+        &["view", "b.cdx.json"],
+        &["validate", "b.cdx.json"],
+        &["quality", "b.cdx.json"],
+        &["query", "lodash", "b.cdx.json"],
+        &["diff-multi", "a.cdx.json", "b.cdx.json"],
+        &["timeline", "a.cdx.json", "b.cdx.json"],
+        &["matrix", "a.cdx.json", "b.cdx.json"],
+        &["watch", "--dir", ".", "--dry-run"],
+    ];
+    for format in [
+        "auto",
+        "tui",
+        "side-by-side",
+        "json",
+        "sarif",
+        "oscal-json",
+        "markdown",
+        "html",
+        "summary",
+        "table",
+        "csv",
+        "ndjson",
+        "sbomqs-json",
+    ] {
+        sandbox.write(".sbom-tools.yaml", format!("output:\n  format: {format}\n"));
+        for args in commands {
+            let run = sandbox.run(args);
+            assert_ne!(run.code, Some(3), "{format}: {args:?}: {}", run.stderr);
+            // `-v` says that the format is not used, and why.
+            if format == "html" && args[0] == "query" {
+                let verbose = sandbox.run(&[&["-v"], args].concat());
+                assert!(
+                    verbose
+                        .stderr
+                        .contains("'html' is not supported by `sbom-tools query`"),
+                    "{}",
+                    verbose.stderr
+                );
+            }
+        }
+    }
+    // The commands that have the format use it.
+    sandbox.write(".sbom-tools.yaml", "output:\n  format: html\n");
+    for args in &commands[..2] {
+        let run = sandbox.run(args);
+        assert!(run.stdout.contains("<html"), "{args:?}: {}", run.stdout);
+    }
+    // One that was typed is refused as before.
+    for args in &commands[4..] {
+        let run = sandbox.run(&[*args, &["-o", "html"]].concat());
+        assert_eq!(run.code, Some(3), "{args:?} -o html: {}", run.stderr);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Which config file is in use
+// ---------------------------------------------------------------------------
+
+/// A config file is found from a folder below it, up to the root of the
+/// repository, and can change a verdict from there. No command named the file
+/// it used, and `config path` left the root of the repository out of the
+/// folders it listed.
+#[test]
+fn the_config_file_in_use_is_named() {
+    let sandbox = Sandbox::new();
+    std::fs::create_dir_all(sandbox.path().join("the-repo/.git")).expect("a repository");
+    sandbox.write(
+        "the-repo/.sbom-tools.yaml",
+        "behavior:\n  fail_on_change: true\n",
+    );
+    sandbox.sbom("the-repo/below/a.cdx.json", &[LODASH], "");
+    sandbox.sbom("the-repo/below/b.cdx.json", &[LODASH, LOG4J], "");
+    let run = |args: &[&str]| -> crate::sandbox::Run {
+        sandbox
+            .command()
+            .current_dir(sandbox.path().join("the-repo").join("below"))
+            .args(args)
+            .output()
+            .expect("run sbom-tools")
+            .into()
+    };
+    let diff = ["diff", "a.cdx.json", "b.cdx.json", "-o", "summary"];
+
+    let found = run(&diff);
+    assert_eq!(found.code, Some(1), "{}", found.stderr);
+    let named = |stderr: &str| {
+        stderr
+            .lines()
+            .any(|line| line.contains("Config file: ") && line.contains("the-repo"))
+    };
+    assert!(named(&found.stderr), "{}", found.stderr);
+    let ignored = run(&[&["--no-config"], diff.as_slice()].concat());
+    assert_eq!(ignored.code, Some(0), "{}", ignored.stderr);
+    assert!(!named(&ignored.stderr), "{}", ignored.stderr);
+
+    // `config path` is asked for this, so `-q` does not hide the answer.
+    for args in [&["config", "path"][..], &["-q", "config", "path"]] {
+        let path = run(args);
+        assert_eq!(path.code, Some(0), "{}", path.stderr);
+        let lines: Vec<&str> = path.stderr.lines().collect();
+        let position = |end: &str| lines.iter().position(|line| line.ends_with(end));
+        let (here, root) = (position("below"), position("the-repo"));
+        assert!(here.is_some() && here < root, "{args:?}: {}", path.stderr);
+        let active = lines.last().copied().unwrap_or_default();
+        assert!(
+            active.starts_with("Active config file: ") && active.contains("the-repo"),
+            "{args:?}: {}",
+            path.stderr
+        );
+    }
+    let path = run(&["--no-config", "config", "path"]);
+    assert!(!path.stderr.contains("Active"), "{}", path.stderr);
+    assert!(path.stderr.contains("--no-config"), "{}", path.stderr);
+}
+
+/// The file `config init` writes says that a global one goes to
+/// `~/.config/sbom-tools`, and macOS did not look there. (On Windows the home
+/// folder cannot be changed for a test.)
+#[cfg(unix)]
+#[test]
+fn a_global_config_file_is_found_in_dot_config() {
+    let sandbox = Sandbox::new();
+    sandbox.sbom("a.cdx.json", &[LODASH], "");
+    sandbox.sbom("b.cdx.json", &[LODASH, LOG4J], "");
+    let diff = ["diff", "a.cdx.json", "b.cdx.json", "-o", "summary"];
+    assert_eq!(sandbox.run(&diff).code, Some(0));
+    sandbox.write(
+        "home/.config/sbom-tools/sbom-tools.yaml",
+        "behavior:\n  fail_on_change: true\n",
+    );
+    let run = sandbox.run(&diff);
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+}
+
+/// `config show` said "failed to load config" about a file it had found
+/// itself.
+#[test]
+fn config_show_names_the_file_it_cannot_load() {
+    let sandbox = Sandbox::new();
+    sandbox.write(".sbom-tools.yaml", "outptu:\n  format: json\n");
+    for args in [["config", "show"], ["config", "check"]] {
+        let run = sandbox.run(&args);
+        assert_eq!(run.code, Some(3), "{args:?}: {}", run.stderr);
+        // The error is all there is to say: the log does not say it as well.
+        let error = run.stderr.strip_prefix("Error: ").unwrap_or_default();
+        assert!(
+            error.contains(".sbom-tools.yaml"),
+            "{args:?}: {}",
+            run.stderr
+        );
+        assert!(error.contains("outptu"), "{args:?}: {}", run.stderr);
+    }
+    // A command that only reads `quiet` and `offline` from it goes on.
+    let run = sandbox.run(&["config", "path"]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert!(run.stderr.contains("WARN"), "{}", run.stderr);
+    assert!(run.stderr.contains("outptu"), "{}", run.stderr);
 }

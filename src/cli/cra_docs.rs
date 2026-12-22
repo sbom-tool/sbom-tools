@@ -13,7 +13,7 @@
 //! left as `_TBD_` so the operator can complete the document by hand.
 
 use crate::model::{ConformityRoute, CraProductClass, CraSidecarMetadata, NormalizedSbom};
-use crate::pipeline::parse_sbom_with_context;
+use crate::pipeline::{parse_sbom_with_context, write_file};
 use crate::quality::{ComplianceLevel, ComplianceResult};
 use crate::reports::escape::{
     escape_markdown_inline, markdown_link_destination, markdown_url_or_text,
@@ -126,29 +126,25 @@ pub fn run_cra_docs_with_force(
     std::fs::create_dir_all(&output_dir)
         .with_context(|| format!("creating output directory {}", output_dir.display()))?;
 
-    write_doc(
+    write_file(
         &output_dir.join(DOSSIER_FILES[0]),
-        &render_doc(sbom, sidecar, effective_class, route),
+        render_doc(sbom, sidecar, effective_class, route),
     )?;
-    write_doc(
+    write_file(
         &output_dir.join(DOSSIER_FILES[1]),
-        &render_tech_doc(sbom, sidecar, effective_class, route, &compliance),
+        render_tech_doc(sbom, sidecar, effective_class, route, &compliance),
     )?;
-    write_doc(
+    write_file(
         &output_dir.join(DOSSIER_FILES[2]),
-        &render_vuln_policy(sbom, sidecar),
+        render_vuln_policy(sbom, sidecar),
     )?;
 
-    println!(
+    tracing::info!(
         "CRA dossier written to {} ({} files)",
         crate::reports::escape::sanitize_path(&output_dir),
-        3
+        DOSSIER_FILES.len()
     );
     Ok(())
-}
-
-fn write_doc(path: &std::path::Path, content: &str) -> Result<()> {
-    std::fs::write(path, content).with_context(|| format!("writing {}", path.display()))
 }
 
 /// Render the EU Declaration of Conformity (Annex V) template.
