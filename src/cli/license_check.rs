@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
+use super::gates;
 use crate::license::{
     LicenseConflict, LicensePolicyConfig, LicensePolicyResult, PolicyDecision,
     check_license_propagation, evaluate_license_policy,
@@ -113,16 +114,65 @@ pub fn run_license_check(
         }
     }
 
-    let propagation_violations = conflicts.as_deref().is_some_and(|c| !c.is_empty());
-
-    // `passed` is the policy's own verdict: no denied license and, under
-    // --strict, no undeclared one. Reading the denied count here instead
-    // let strict mode exit 0 with undeclared licenses.
-    if !result.passed || propagation_violations {
-        Ok(exit_codes::LICENSE_VIOLATIONS)
-    } else {
-        Ok(exit_codes::SUCCESS)
+    let reasons = violations(&result, conflicts.as_deref().unwrap_or_default(), strict);
+    if reasons.is_empty() {
+        return Ok(exit_codes::SUCCESS);
     }
+    for reason in &reasons {
+        gates::say("License gate", reason);
+    }
+    Ok(exit_codes::LICENSE_VIOLATIONS)
+}
+
+/// Why the check fails: the licenses the policy does not allow, and the
+/// copyleft that reaches a component through its dependencies. Empty when it
+/// passes.
+///
+/// `passed` is the policy's own verdict: no denied license and, under
+/// `--strict`, no undeclared one. Reading the denied count here instead let
+/// strict mode exit 0 with undeclared licenses.
+fn violations(
+    result: &LicensePolicyResult,
+    conflicts: &[LicenseConflict],
+    strict: bool,
+) -> Vec<String> {
+    let mut reasons = Vec::new();
+    if !result.passed {
+        let failing: Vec<_> = result
+            .violations
+            .iter()
+            .filter(|v| match v.decision {
+                PolicyDecision::Denied => true,
+                PolicyDecision::Undeclared => strict,
+                _ => false,
+            })
+            .collect();
+        reasons.push(format!(
+            "{}{}",
+            gates::plural(failing.len(), "policy violation", "policy violations"),
+            gates::named(failing.iter().map(|v| gates::finding(
+                &v.license,
+                &v.component,
+                v.version.as_deref()
+            )))
+        ));
+    }
+    if !conflicts.is_empty() {
+        reasons.push(format!(
+            "{}{}",
+            gates::plural(
+                conflicts.len(),
+                "license propagation conflict",
+                "license propagation conflicts"
+            ),
+            gates::named(
+                conflicts
+                    .iter()
+                    .map(|c| format!("{} → {}", c.component, c.dependency))
+            )
+        ));
+    }
+    reasons
 }
 
 /// Build the JSON report document: the policy result, plus a

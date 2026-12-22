@@ -90,15 +90,15 @@ pub enum SourceOutcome {
 ///
 /// The run prints nothing itself. It hands each of these to its listener as
 /// it happens ([`enrich_sbom_full_with`]), so a program that uses the library
-/// decides what becomes of them; the command line prints them to stderr
-/// ([`EnrichmentEvent::print`]).
+/// decides what becomes of them; the command line logs the progress and prints
+/// the warnings ([`EnrichmentEvent::print`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EnrichmentEvent {
     /// A line of progress: a source is about to be asked, or has answered.
     Progress {
         /// The source the line is about
         source: EnrichmentSource,
-        /// The line, as the command line prints it
+        /// The line, as the command line logs it
         message: String,
     },
     /// A source failed, or the data it gave is incomplete.
@@ -111,16 +111,18 @@ pub enum EnrichmentEvent {
 }
 
 impl EnrichmentEvent {
-    /// Print the event to stderr the way the command line does: progress
-    /// unless `quiet`, a warning always, after "Warning: ". A warning can
-    /// quote a file name or a server's answer, so the text is cleaned like
-    /// SBOM text.
+    /// Say the event the way the command line does. Progress is a line of the
+    /// log at `info`, like the progress of every other step, unless `quiet`:
+    /// it went straight to stderr, where neither `--quiet` nor `RUST_LOG`
+    /// reached it in most commands. A warning is printed to stderr always,
+    /// after "Warning: ". Either can quote a file name or a server's answer,
+    /// so the text is cleaned like SBOM text.
     pub fn print(&self, quiet: bool) {
         use crate::reports::escape::sanitize_line;
         match self {
             Self::Progress { message, .. } => {
                 if !quiet {
-                    eprintln!("{}", sanitize_line(message));
+                    tracing::info!("{}", sanitize_line(message));
                 }
             }
             Self::Warning { message, .. } => eprintln!("Warning: {}", sanitize_line(message)),
@@ -349,7 +351,7 @@ fn huggingface_config(config: &EnrichmentConfig) -> crate::enrichment::HuggingFa
 /// Non-fatal: individual enrichment failures are captured as warnings,
 /// not propagated as errors. Returns stats for display in TUI/reports.
 ///
-/// Progress and the cause of each failure go to stderr, progress unless
+/// The cause of each failure goes to stderr, and progress to the log unless
 /// `quiet`. [`enrich_sbom_full_with`] hands them to a listener instead.
 #[cfg(feature = "enrichment")]
 pub fn enrich_sbom_full(

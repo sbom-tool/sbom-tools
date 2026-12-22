@@ -4,10 +4,10 @@
 
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
-use crate::parsers::parse_sbom;
-use crate::pipeline::{OutputTarget, exit_codes, write_output};
+use super::gates;
+use crate::pipeline::{OutputTarget, exit_codes, parse_sbom_with_context, write_output};
 use crate::reports::escape::{sanitize_line, sanitize_path};
 use crate::verification::{
     ModelVerifyResult, audit_component_hashes, verify_file_hash, verify_model_dir,
@@ -112,7 +112,7 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
             let expected_hash = if let Some(e) = expected {
                 e
             } else if let Some(hf) = hash_file {
-                crate::verification::read_hash_file(&hf)?
+                read_hash(&hf)?
             } else {
                 // Try to find a sidecar hash file
                 let sha_path = file.with_extension(
@@ -124,7 +124,7 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
                     if !quiet {
                         eprintln!("Using sidecar hash file: {}", sanitize_path(&sha_path));
                     }
-                    crate::verification::read_hash_file(&sha_path)?
+                    read_hash(&sha_path)?
                 } else {
                     anyhow::bail!(
                         "no hash provided. Use --expected <hash> or --hash-file <path>, \
@@ -133,16 +133,23 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
                 }
             };
 
-            let result = verify_file_hash(&file, &expected_hash)?;
+            let result = verify_file_hash(&file, &expected_hash)
+                .with_context(|| format!("cannot verify {}", file.display()))?;
 
+            // The expected value can come from a sidecar file.
+            let verdict = super::clean_lines(&result.to_string());
             if !quiet {
-                // The expected value can come from a sidecar file.
-                println!("{}", super::clean_lines(&result.to_string()));
+                println!("{verdict}");
             }
 
             if result.verified {
                 Ok(exit_codes::SUCCESS)
             } else {
+                // The mismatch is all this command has to say, so a quiet
+                // run says it too, as every gate that fails does.
+                if quiet {
+                    eprintln!("{verdict}");
+                }
                 // A failed verification is a VERDICT, not an operational
                 // error — exit 1 so scripts can distinguish "hash mismatch"
                 // from "could not verify" (exit 3).
@@ -150,7 +157,7 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
             }
         }
         VerifyAction::AuditHashes { file, format } => {
-            let sbom = parse_sbom(&file)?;
+            let sbom = parse_sbom_with_context(&file, true)?.into_sbom();
             let report = audit_component_hashes(&sbom);
 
             if format == "json" {
@@ -192,7 +199,17 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
                 }
             }
 
-            if report.missing_count > 0 || report.weak_only_count > 0 {
+            let failing = report.missing_count + report.weak_only_count;
+            if failing > 0 {
+                gates::say(
+                    "Hash gate",
+                    &format!(
+                        "{failing} of {} no strong hash ({} without any, {} with weak ones only)",
+                        gates::plural(report.total_components, "component has", "components have"),
+                        report.missing_count,
+                        report.weak_only_count
+                    ),
+                );
                 Ok(exit_codes::CHANGES_DETECTED) // non-zero for CI gating
             } else {
                 Ok(exit_codes::SUCCESS)
@@ -203,7 +220,7 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
             model_dir,
             format,
         } => {
-            let sbom = parse_sbom(&file)?;
+            let sbom = parse_sbom_with_context(&file, true)?.into_sbom();
             if !model_dir.is_dir() {
                 anyhow::bail!("--model-dir {}: not a directory", model_dir.display());
             }
@@ -277,6 +294,16 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
             }
 
             if report.has_failures() {
+                gates::say(
+                    "Model weight gate",
+                    &format!(
+                        "{} of {} failed ({} with a hash mismatch, {} without a file)",
+                        report.mismatch_count + report.missing_count,
+                        gates::plural(report.total_models, "model", "models"),
+                        report.mismatch_count,
+                        report.missing_count
+                    ),
+                );
                 // Verdict, not operational error: exit 1 (see verify hash).
                 Ok(exit_codes::CHANGES_DETECTED)
             } else {
@@ -366,6 +393,12 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
             }
         }
     }
+}
+
+/// The hash a sidecar file holds.
+fn read_hash(path: &std::path::Path) -> Result<String> {
+    crate::verification::read_hash_file(path)
+        .with_context(|| format!("cannot read the hash file {}", path.display()))
 }
 
 /// Print a JSON document to stdout.
