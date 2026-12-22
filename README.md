@@ -1429,6 +1429,22 @@ A file with an unknown key, or with a pattern that cannot be read, stops the run
 | `balanced` | Pairs looser renames, and with them some different packages with similar names, such as `request` and `requests` |
 | `permissive` | Aggressive fuzzy matching for noisy SBOMs; expect false pairings |
 
+### Where vulnerability data comes from
+
+`--enrich-vulns`, `--kev`, `--epss` and `--huggingface` ask the public servers of OSV, CISA, FIRST and the HuggingFace Hub. The `enrichment` block of the config file can name others, such as a mirror, and the folder their answers are cached in:
+
+```yaml
+enrichment:
+  api_base: https://osv.example.com   # also: kev_url, epss_url, huggingface_url
+  cache_dir: /var/cache/sbom-tools
+```
+
+Whoever writes these settings decides what `--fail-on-vuln` and `--fail-on-kev` see, so they are read only from a file you chose: one named with `--config`, or one in your home or user config folder. A file found in the working directory or the repository can be part of the change a gate is there to judge. A run that would use one of these settings from it stops with exit code `3`.
+
+Such a file can still set everything else, `filtering.min_severity`, VEX documents and rule severities included. For a gate on changes from people you do not trust, name a file they cannot change with `--config`, or use `--no-config`.
+
+A run that asks another server than the public one says so on stderr, with `--quiet` too.
+
 ### Remediation deadlines (SLA)
 
 Every report that lists vulnerabilities dates a remediation deadline for each one (`sla_status` and `sla_category` in `diff -o json`, the SLA column of the Markdown, HTML and CSV reports and of the TUI, the `[SLA: …]` note in SARIF, and the SLA column of `view -o html`):

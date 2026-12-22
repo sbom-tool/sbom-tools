@@ -6,6 +6,7 @@ mod json_schema;
 mod cli_contract_tests;
 mod cli_standard_alias_tests;
 mod comparison_options_tests;
+mod config_data_source_tests;
 mod config_dead_keys_tests;
 mod config_flag_tests;
 mod crypto_regression_tests;

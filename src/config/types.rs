@@ -997,7 +997,10 @@ pub struct EnrichmentConfig {
     /// removed in the next release.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_concurrent: Option<usize>,
-    /// Cache directory for vulnerability data
+    /// Cache directory for vulnerability data.
+    /// The command line reads it only from a file the user chose (`--config`,
+    /// or one in a folder of their own), not from one found in the working
+    /// directory or the repository.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache_dir: Option<std::path::PathBuf>,
     /// Bypass cache and fetch fresh vulnerability data
@@ -1023,19 +1026,31 @@ pub struct EnrichmentConfig {
     /// Paths to external VEX documents (OpenVEX format)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vex_paths: Vec<std::path::PathBuf>,
-    /// OSV API base URL override (defaults to the public OSV API)
+    /// OSV API base URL override (defaults to the public OSV API).
+    /// The command line reads it only from a file the user chose (`--config`,
+    /// or one in a folder of their own), not from one found in the working
+    /// directory or the repository.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub api_base: Option<String>,
     /// CISA KEV catalog URL override (defaults to the public CISA feed).
     /// Primarily a test seam for pointing the KEV enricher at a mock server.
+    /// The command line reads it only from a file the user chose (`--config`,
+    /// or one in a folder of their own), not from one found in the working
+    /// directory or the repository.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kev_url: Option<String>,
     /// FIRST EPSS scores URL override (defaults to the public FIRST feed).
     /// Primarily a test seam for pointing the EPSS enricher at a mock server.
+    /// The command line reads it only from a file the user chose (`--config`,
+    /// or one in a folder of their own), not from one found in the working
+    /// directory or the repository.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub epss_url: Option<String>,
     /// HuggingFace Hub API base URL override (defaults to the public Hub).
     /// Primarily a test seam for pointing the HF enricher at a mock server.
+    /// The command line reads it only from a file the user chose (`--config`,
+    /// or one in a folder of their own), not from one found in the working
+    /// directory or the repository.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub huggingface_url: Option<String>,
     /// Offline mode: never make network calls. Enrichment is served purely
