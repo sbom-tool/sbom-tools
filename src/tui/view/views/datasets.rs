@@ -1,7 +1,8 @@
 //! Dataset inventory view for the AI-BOM TUI mode.
 //!
-//! Lists `Data` components (training / evaluation datasets) with a detail panel
-//! that reuses the shared ML / dataset metadata renderer.
+//! Lists `Data` components (plus mistyped carriers holding parsed dataset
+//! metadata) with a detail panel that reuses the shared ML / dataset metadata
+//! renderer.
 
 use crate::model::ComponentType;
 use crate::tui::shared::components::render_ml_dataset_lines;
@@ -16,13 +17,7 @@ use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, Wrap};
 /// Render the Datasets tab (AI-BOM mode).
 pub fn render_datasets(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
     let scheme = colors();
-    let mut datasets: Vec<_> = app
-        .sbom
-        .components
-        .values()
-        .filter(|c| c.component_type == ComponentType::Data)
-        .collect();
-    datasets.sort_by(|a, b| a.name.cmp(&b.name));
+    let datasets = app.visible_datasets();
 
     if datasets.is_empty() {
         crate::tui::widgets::render_empty_state_enhanced(
@@ -55,11 +50,17 @@ pub fn render_datasets(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
                 Style::default()
             };
             let ver = comp.version.as_deref().unwrap_or("");
-            ListItem::new(Line::from(vec![
+            let mut spans = vec![
                 Span::styled(comp.name.clone(), Style::default().fg(scheme.text)),
                 Span::styled(format!("  {ver}"), Style::default().fg(scheme.text_muted)),
-            ]))
-            .style(style)
+            ];
+            if comp.component_type != ComponentType::Data {
+                spans.push(Span::styled(
+                    format!("  [typed: {}]", comp.component_type),
+                    Style::default().fg(scheme.warning),
+                ));
+            }
+            ListItem::new(Line::from(spans)).style(style)
         })
         .collect();
 
@@ -82,19 +83,61 @@ pub fn render_datasets(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         Span::styled("Name: ", Style::default().add_modifier(Modifier::BOLD)),
         Span::styled(comp.name.clone(), Style::default().fg(scheme.accent)),
     ])];
+    if let Some(version) = &comp.version {
+        lines.push(Line::from(vec![
+            Span::styled("Version: ", Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(version.clone(), Style::default().fg(scheme.text)),
+        ]));
+    }
+    if comp.component_type != ComponentType::Data {
+        lines.push(Line::from(vec![
+            Span::styled("Type: ", Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(
+                format!(
+                    "{} — has dataset metadata but is not typed data; fix the 'type' field",
+                    comp.component_type
+                ),
+                Style::default().fg(scheme.warning),
+            ),
+        ]));
+    }
     if let Some(purl) = &comp.identifiers.purl {
         lines.push(Line::from(vec![
             Span::styled("PURL: ", Style::default().add_modifier(Modifier::BOLD)),
             Span::styled(purl.clone(), Style::default().fg(scheme.text_muted)),
         ]));
     }
+    if let Some(supplier) = &comp.supplier {
+        lines.push(Line::from(vec![
+            Span::styled("Supplier: ", Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(supplier.name.clone(), Style::default().fg(scheme.text)),
+        ]));
+    }
     if !comp.licenses.declared.is_empty() {
+        let licenses: Vec<&str> = comp
+            .licenses
+            .declared
+            .iter()
+            .map(|l| l.expression.as_str())
+            .collect();
         lines.push(Line::from(vec![
             Span::styled("License: ", Style::default().add_modifier(Modifier::BOLD)),
-            Span::styled(
-                comp.licenses.declared[0].expression.clone(),
-                Style::default().fg(scheme.text),
-            ),
+            Span::styled(licenses.join(", "), Style::default().fg(scheme.text)),
+        ]));
+    }
+    if !comp.hashes.is_empty() {
+        let summary: Vec<String> = comp
+            .hashes
+            .iter()
+            .take(3)
+            .map(|h| {
+                let short = crate::tui::widgets::truncate_str(&h.value, 17);
+                format!("{}: {short}", h.algorithm)
+            })
+            .collect();
+        lines.push(Line::from(vec![
+            Span::styled("Hashes: ", Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(summary.join(", "), Style::default().fg(scheme.text_muted)),
         ]));
     }
     // Reuse the shared ML / Dataset metadata renderer (dataset governance,

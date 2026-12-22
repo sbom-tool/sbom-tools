@@ -502,12 +502,21 @@ pub fn render_ml_dataset_lines(
             ]));
         }
         if !dataset.sensitivity_classifications.is_empty() {
+            let all_benign = dataset
+                .sensitivity_classifications
+                .iter()
+                .all(|s| crate::model::DatasetInfo::is_benign_sensitivity(s));
+            let sensitivity_color = if all_benign {
+                scheme.text
+            } else {
+                // Sensitive/PII data is high-attention — flag it with the critical color.
+                scheme.critical
+            };
             lines.push(Line::from(vec![
                 Span::styled("  Sensitivity: ", Style::default().fg(scheme.text_muted)),
-                // Sensitive/PII data is high-attention — flag it with the critical color.
                 Span::styled(
                     dataset.sensitivity_classifications.join(", "),
-                    Style::default().fg(scheme.critical),
+                    Style::default().fg(sensitivity_color),
                 ),
             ]));
         }
@@ -533,15 +542,41 @@ pub fn render_ml_dataset_lines(
             ]));
         }
         if let Some(confidentiality) = &dataset.confidentiality_level {
+            let conf_color = if crate::model::DatasetInfo::is_benign_sensitivity(confidentiality) {
+                scheme.text
+            } else {
+                // Restricted confidentiality classification is high-attention.
+                scheme.critical
+            };
             lines.push(Line::from(vec![
                 Span::styled(
                     "  Confidentiality: ",
                     Style::default().fg(scheme.text_muted),
                 ),
-                // Confidentiality classification is high-attention, like sensitivity.
+                Span::styled(confidentiality.clone(), Style::default().fg(conf_color)),
+            ]));
+        }
+        if !dataset.preprocessing.is_empty() {
+            lines.push(Line::from(vec![
+                Span::styled("  Preprocessing: ", Style::default().fg(scheme.text_muted)),
                 Span::styled(
-                    confidentiality.clone(),
-                    Style::default().fg(scheme.critical),
+                    crate::tui::widgets::truncate_str(
+                        &dataset.preprocessing.join(", "),
+                        width.saturating_sub(17),
+                    ),
+                    Style::default().fg(scheme.text),
+                ),
+            ]));
+        }
+        if !dataset.anonymization.is_empty() {
+            lines.push(Line::from(vec![
+                Span::styled("  Anonymization: ", Style::default().fg(scheme.text_muted)),
+                Span::styled(
+                    crate::tui::widgets::truncate_str(
+                        &dataset.anonymization.join(", "),
+                        width.saturating_sub(17),
+                    ),
+                    Style::default().fg(scheme.text),
                 ),
             ]));
         }

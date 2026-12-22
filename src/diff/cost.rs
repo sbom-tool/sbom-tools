@@ -143,6 +143,14 @@ impl CostModel {
         Self {
             license_changed: 12,
             supplier_changed: 8,
+            // EU AI Act / BSI / CRA governance obligations: sensitivity
+            // escalations (PII), training-data provenance loss, model
+            // re-quantization, and dataset governance changes carry heightened
+            // compliance impact.
+            dataset_sensitivity_added: 20,
+            ml_training_dataset_removed: 18,
+            ml_quantization_changed: 10,
+            dataset_governance_changed: 8,
             ..Default::default()
         }
     }

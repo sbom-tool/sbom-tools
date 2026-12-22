@@ -3361,3 +3361,225 @@ fn view_profile_defaults_compliance_standard_and_resyncs_on_p_switch() {
         aibom.quality_report.recommendations.len()
     );
 }
+
+#[test]
+fn aibom_overview_models_datasets_parity_for_mistyped_carriers_and_nested_datasets() {
+    use crate::model::{
+        BomProfile, Component, ComponentType, DatasetInfo, DependencyEdge, DependencyType, Hash,
+        HashAlgorithm, LicenseExpression, MlModelInfo, NormalizedSbom, Organization,
+        VulnerabilityRef,
+    };
+
+    pin_theme();
+    let mut sbom = NormalizedSbom::default();
+
+    let mut mistyped_model = Component::new("hidden-llm".to_string(), "m-1".to_string())
+        .with_version("2.0.0".to_string())
+        .with_purl("pkg:huggingface/acme/hidden-llm@2.0.0".to_string());
+    mistyped_model.component_type = ComponentType::Library;
+    mistyped_model.supplier = Some(Organization::new("Acme AI".to_string()));
+    mistyped_model
+        .licenses
+        .add_declared(LicenseExpression::new("Apache-2.0".to_string()));
+    mistyped_model.hashes.push(Hash::new(
+        HashAlgorithm::Sha256,
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_string(),
+    ));
+    mistyped_model.vulnerabilities.push(VulnerabilityRef::new(
+        "CVE-2026-0001".to_string(),
+        crate::model::VulnerabilitySource::Osv,
+    ));
+    mistyped_model.ml_model = Some(Box::new(MlModelInfo {
+        architecture_family: Some("transformer".to_string()),
+        ..Default::default()
+    }));
+    let model_id = mistyped_model.canonical_id.clone();
+    sbom.add_component(mistyped_model);
+
+    let mut mistyped_ds =
+        Component::new("corpus-v1".to_string(), "d-1".to_string()).with_version("1.0".to_string());
+    mistyped_ds.component_type = ComponentType::Library;
+    mistyped_ds.supplier = Some(Organization::new("Data Org".to_string()));
+    mistyped_ds.hashes.push(Hash::new(
+        HashAlgorithm::Sha256,
+        "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210".to_string(),
+    ));
+    mistyped_ds.dataset = Some(DatasetInfo {
+        sensitivity_classifications: vec!["none".to_string()],
+        confidentiality_level: Some("clear".to_string()),
+        preprocessing: vec!["tokenized".to_string()],
+        anonymization: vec!["pii-scrubbed".to_string()],
+        ..Default::default()
+    });
+    let ds_id = mistyped_ds.canonical_id.clone();
+    sbom.add_component(mistyped_ds);
+    sbom.add_edge(DependencyEdge::new(
+        model_id,
+        ds_id,
+        DependencyType::Contains,
+    ));
+
+    let mut app = ViewApp::new(sbom, "", BomProfile::AiBom);
+    assert_eq!(app.ml_model_count(), 1);
+    assert_eq!(app.dataset_count(), 1);
+
+    // Overview lists both mistyped model and mistyped dataset with [typed: library].
+    app.active_tab = ViewTab::Overview;
+    let overview = render_to_text(120, 40, |frame| render(frame, &mut app));
+    assert!(
+        overview.contains("Models: 1") && overview.contains("hidden-llm"),
+        "Overview must include mistyped models:\n{overview}"
+    );
+    assert!(
+        overview.contains("Datasets: 1") && overview.contains("corpus-v1"),
+        "Overview must include mistyped datasets:\n{overview}"
+    );
+    assert!(
+        overview.contains("[typed: library]"),
+        "Overview must badge mistyped AI carriers:\n{overview}"
+    );
+
+    // Models tab renders Supplier, License, Hashes, Vulnerabilities, and Nested Datasets.
+    app.active_tab = ViewTab::Models;
+    let models = render_to_text(120, 40, |frame| render(frame, &mut app));
+    for needle in [
+        "Supplier: Acme AI",
+        "License: Apache-2.0",
+        "Hashes: SHA-256: 0123456789abcd...",
+        "Vulnerabilities (1): CVE-2026-0001",
+        "Nested Datasets (1):",
+        "corpus-v1",
+    ] {
+        assert!(
+            models.contains(needle),
+            "Models detail missing {needle:?}:\n{models}"
+        );
+    }
+
+    // Datasets tab renders Version, Supplier, Hashes, Preprocessing, Anonymization.
+    app.active_tab = ViewTab::Datasets;
+    let datasets = render_to_text(120, 40, |frame| render(frame, &mut app));
+    for needle in [
+        "Version: 1.0",
+        "Supplier: Data Org",
+        "Hashes: SHA-256: fedcba98765432...",
+        "Preprocessing: tokenized",
+        "Anonymization: pii-scrubbed",
+    ] {
+        assert!(
+            datasets.contains(needle),
+            "Datasets detail missing {needle:?}:\n{datasets}"
+        );
+    }
+
+    // Benign sensitivity ("none") and confidentiality ("clear") must NOT use critical red.
+    let benign_lines = crate::tui::shared::components::render_ml_dataset_lines(
+        None,
+        Some(&DatasetInfo {
+            sensitivity_classifications: vec!["none".to_string()],
+            confidentiality_level: Some("clear".to_string()),
+            ..Default::default()
+        }),
+        80,
+    );
+    let scheme = crate::tui::theme::colors();
+    let sens_span = benign_lines
+        .iter()
+        .flat_map(|l| l.spans.iter())
+        .find(|s| s.content.as_ref() == "none")
+        .expect("sensitivity span");
+    assert_ne!(
+        sens_span.style.fg,
+        Some(scheme.critical),
+        "benign sensitivity must not render in critical red"
+    );
+    let conf_span = benign_lines
+        .iter()
+        .flat_map(|l| l.spans.iter())
+        .find(|s| s.content.as_ref() == "clear")
+        .expect("confidentiality span");
+    assert_ne!(
+        conf_span.style.fg,
+        Some(scheme.critical),
+        "benign confidentiality must not render in critical red"
+    );
+}
+
+#[test]
+fn aibom_multi_model_ai_readiness_and_search_navigation() {
+    use crate::model::{
+        BomProfile, Component, ComponentType, FairnessAssessment, MlModelInfo, NormalizedSbom,
+        VulnerabilityRef, VulnerabilitySource,
+    };
+    use crate::quality::ScoringProfile;
+
+    pin_theme();
+    let mut sbom = NormalizedSbom::default();
+    for (name, has_fairness, has_vuln) in
+        [("model-alpha", true, false), ("model-beta", false, true)]
+    {
+        let mut c =
+            Component::new(name.to_string(), name.to_string()).with_version("1.0.0".to_string());
+        c.component_type = ComponentType::MachineLearningModel;
+        c.ml_model = Some(Box::new(MlModelInfo {
+            architecture_family: Some("transformer".to_string()),
+            model_card_url: Some(format!("https://example.test/{name}")),
+            fairness: if has_fairness {
+                vec![FairnessAssessment {
+                    group_at_risk: Some("general".to_string()),
+                    ..Default::default()
+                }]
+            } else {
+                vec![]
+            },
+            ..Default::default()
+        }));
+        if has_vuln {
+            c.vulnerabilities.push(VulnerabilityRef::new(
+                "CVE-2026-9999".to_string(),
+                VulnerabilitySource::Osv,
+            ));
+        }
+        sbom.add_component(c);
+    }
+
+    let mut app = ViewApp::new(sbom, "", BomProfile::AiBom);
+    app.active_tab = ViewTab::AiReadiness;
+
+    // Multi-model partial pass renders "1/2" and pinpoints the missing model at 120x40.
+    let wide = render_to_text(120, 40, |frame| render(frame, &mut app));
+    assert!(
+        wide.contains("1/2") && wide.contains("missing: model-beta"),
+        "wide AI-Readiness must surface 1/2 partial pass and failing model:\n{wide}"
+    );
+    // And renders cleanly without panic at 80x24; scrolling to AI-005 surfaces
+    // the partial pass ratio even on the compact 4-column table.
+    let _compact_top = render_to_text(80, 24, |frame| render(frame, &mut app));
+    app.ai_readiness_scroll = 4; // AI-005 (0-indexed)
+    let compact = render_to_text(80, 24, |frame| render(frame, &mut app));
+    assert!(
+        compact.contains("AI-005") && compact.contains("1/2"),
+        "80x24 AI-Readiness must surface partial pass ratio for AI-005:\n{compact}"
+    );
+    app.ai_readiness_scroll = 0;
+
+    // Global search for a model stays in AI-BOM mode and opens Models tab on that model.
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    for ch in "model-beta".chars() {
+        handle_key_event(&mut app, key(KeyCode::Char(ch)));
+    }
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    assert_eq!(app.bom_profile, BomProfile::AiBom);
+    assert_eq!(app.active_tab, ViewTab::Models);
+    assert_eq!(app.models_selected, 1);
+
+    // Global search for a vulnerability switches to SBOM mode and re-scores quality_report.
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    for ch in "CVE-2026-9999".chars() {
+        handle_key_event(&mut app, key(KeyCode::Char(ch)));
+    }
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    assert_eq!(app.bom_profile, BomProfile::Sbom);
+    assert_eq!(app.active_tab, ViewTab::Vulnerabilities);
+    assert_eq!(app.quality_report.profile, ScoringProfile::Standard);
+}

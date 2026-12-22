@@ -178,10 +178,10 @@ fn render_header(frame: &mut Frame, area: Rect, app: &ViewApp) {
         app.sbom.document.format, app.sbom.document.format_version
     );
 
-    let profile_color = if app.bom_profile == crate::model::BomProfile::Cbom {
-        colors().primary
-    } else {
-        colors().text_muted
+    let profile_color = match app.bom_profile {
+        crate::model::BomProfile::Cbom => colors().primary,
+        crate::model::BomProfile::AiBom => colors().accent,
+        crate::model::BomProfile::Sbom => colors().text_muted,
     };
 
     let header_line = Line::from(vec![

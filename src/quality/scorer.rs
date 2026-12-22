@@ -415,6 +415,30 @@ pub struct AiCheck {
     pub weight: f32,
 }
 
+impl AiCheck {
+    /// Extract `(passed, total)` component counts from `detail` when formatted
+    /// with the standard `"X/Y components passed..."` prefix.
+    #[must_use]
+    pub fn pass_fraction(&self) -> Option<(u32, u32)> {
+        let detail = self.detail.as_deref()?;
+        let fraction = detail.split_whitespace().next()?;
+        let (passed_s, total_s) = fraction.split_once('/')?;
+        let passed = passed_s.parse::<u32>().ok()?;
+        let total = total_s.parse::<u32>().ok()?;
+        (total > 0).then_some((passed.min(total), total))
+    }
+
+    /// Pass rate (`0.0..=100.0`) for this check, reflecting partial multi-model
+    /// pass counts when present and falling back to `100.0` / `0.0`.
+    #[must_use]
+    pub fn pass_rate_pct(&self) -> f32 {
+        if let Some((passed, total)) = self.pass_fraction() {
+            return (passed as f32 / total as f32) * 100.0;
+        }
+        if self.passed { 100.0 } else { 0.0 }
+    }
+}
+
 /// AI/ML model-card completeness metrics (populated only for the `AiReadiness` profile)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]

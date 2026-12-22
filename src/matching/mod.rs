@@ -174,7 +174,9 @@ impl FuzzyMatcher {
                     0.0
                 }
             }
-            TierOutcome::CrossEcosystemRejected { .. } => 0.0,
+            TierOutcome::CrossEcosystemRejected { .. } | TierOutcome::IncompatibleComponentType => {
+                0.0
+            }
         }
     }
 
@@ -210,6 +212,17 @@ impl FuzzyMatcher {
                     outcome: TierOutcome::ExactPurl,
                 };
             }
+        }
+
+        // Cross-domain type guard: an ML model and a dataset (or either and a
+        // cryptographic asset) sharing a name (e.g. model "mnist" vs training
+        // dataset "mnist") are distinct artifacts and must not match on name
+        // similarity alone when they do not share an exact PURL.
+        if component_domain_incompatible(a, b) {
+            return ScoredPair {
+                score: 0.0,
+                outcome: TierOutcome::IncompatibleComponentType,
+            };
         }
 
         let identical_names = a.name.to_lowercase() == b.name.to_lowercase();
@@ -638,6 +651,8 @@ enum TierOutcome {
     CrossEcosystemRejected {
         reason: CrossEcoRejection,
     },
+    /// Disjoint specialized domains (ML model vs dataset vs cryptographic asset)
+    IncompatibleComponentType,
     Fuzzy {
         breakdown: FuzzyBreakdown,
     },
@@ -753,7 +768,8 @@ impl ComponentMatcher for FuzzyMatcher {
             }
             TierOutcome::Fuzzy { .. }
             | TierOutcome::MultiField { .. }
-            | TierOutcome::CrossEcosystemRejected { .. } => MatchResult::no_match(),
+            | TierOutcome::CrossEcosystemRejected { .. }
+            | TierOutcome::IncompatibleComponentType => MatchResult::no_match(),
         }
     }
 
@@ -856,6 +872,10 @@ impl ComponentMatcher for FuzzyMatcher {
                     ),
                 })
             }
+            TierOutcome::IncompatibleComponentType => MatchExplanation::no_match(format!(
+                "'{}' ({}) and '{}' ({}) belong to incompatible component domains",
+                a.name, a.component_type, b.name, b.component_type,
+            )),
             TierOutcome::Fuzzy { breakdown } => {
                 let is_match = scored.score >= self.config.threshold;
                 let mut explanation = if is_match {
@@ -1008,6 +1028,36 @@ const fn is_known_ecosystem(eco: &crate::model::Ecosystem) -> bool {
         eco,
         crate::model::Ecosystem::Unknown(_) | crate::model::Ecosystem::Generic
     )
+}
+
+/// Whether two components belong to disjoint specialized BOM domains
+/// (ML model vs dataset vs cryptographic asset) and must not match on name
+/// similarity alone when they do not share an exact PURL.
+///
+/// Software components (`Library` ↔ `MachineLearningModel` or `Library` ↔ `Data`)
+/// are intentionally allowed to match so fixing a mistyped component's declared
+/// `type` across versions stays a modification rather than a remove + add pair.
+fn component_domain_incompatible(a: &Component, b: &Component) -> bool {
+    use crate::model::ComponentType;
+    let is_model = |c: &Component| {
+        c.component_type == ComponentType::MachineLearningModel || c.ml_model.is_some()
+    };
+    let is_dataset = |c: &Component| c.component_type == ComponentType::Data || c.dataset.is_some();
+    let is_crypto = |c: &Component| {
+        c.component_type == ComponentType::Cryptographic || c.crypto_properties.is_some()
+    };
+
+    let (a_model, b_model) = (is_model(a), is_model(b));
+    let (a_dataset, b_dataset) = (is_dataset(a), is_dataset(b));
+    let (a_crypto, b_crypto) = (is_crypto(a), is_crypto(b));
+
+    // Disjoint specialized domains:
+    // - pure Model vs pure Dataset
+    // - Model/Dataset vs Crypto (unless both share the same domain)
+    ((a_model && !a_dataset) && (b_dataset && !b_model))
+        || ((a_dataset && !a_model) && (b_model && !b_dataset))
+        || ((a_model || a_dataset) && !a_crypto && b_crypto && !b_model && !b_dataset)
+        || ((b_model || b_dataset) && !b_crypto && a_crypto && !a_model && !a_dataset)
 }
 
 #[cfg(test)]
@@ -1857,6 +1907,79 @@ mod tests {
         assert!(
             score > 0.0 && score < 1.0,
             "knob off: normalization variants fall to capped fuzzy, got {score}"
+        );
+    }
+
+    #[test]
+    fn huggingface_purl_and_org_name_match_via_ecosystem_rules() {
+        let matcher = FuzzyMatcher::new(FuzzyMatchConfig::balanced());
+        let cdx_model = Component::new("Llama-3.2-1B".to_string(), "m-cdx".to_string())
+            .with_purl("pkg:huggingface/meta-llama/Llama-3.2-1B@main".to_string());
+        let spdx_model =
+            Component::new("meta-llama/Llama-3.2-1B".to_string(), "m-spdx".to_string());
+
+        let score = matcher.match_components(&cdx_model, &spdx_model);
+        assert!(
+            (score - 1.0).abs() < 1e-9,
+            "HuggingFace org/model name must match PURL namespace spelling at 1.0, got {score}"
+        );
+        assert_eq!(
+            matcher.match_detailed(&cdx_model, &spdx_model).tier,
+            MatchTier::EcosystemRule
+        );
+    }
+
+    #[test]
+    fn cross_domain_type_guard_blocks_model_vs_dataset_and_crypto_but_allows_mistyped_library() {
+        use crate::model::{ComponentType, MlModelInfo};
+
+        let matcher = FuzzyMatcher::new(FuzzyMatchConfig::balanced());
+
+        let mut model = Component::new("mnist".to_string(), "model-mnist".to_string())
+            .with_version("1.0.0".to_string());
+        model.component_type = ComponentType::MachineLearningModel;
+        model.ml_model = Some(Box::new(MlModelInfo::default()));
+
+        let mut dataset = Component::new("mnist".to_string(), "data-mnist".to_string())
+            .with_version("1.0.0".to_string());
+        dataset.component_type = ComponentType::Data;
+
+        let mut crypto = Component::new("mnist".to_string(), "crypto-mnist".to_string())
+            .with_version("1.0.0".to_string());
+        crypto.component_type = ComponentType::Cryptographic;
+
+        let mistyped_lib = Component::new("mnist".to_string(), "lib-mnist".to_string())
+            .with_version("1.0.0".to_string());
+
+        assert_eq!(
+            matcher.match_components(&model, &dataset),
+            0.0,
+            "ML model and same-named dataset must not match without exact PURL"
+        );
+        assert!(
+            !matcher.match_detailed(&model, &dataset).is_match(),
+            "model vs dataset must return no_match"
+        );
+        assert!(
+            matcher
+                .explain_match(&model, &dataset)
+                .summary()
+                .contains("incompatible component domains"),
+            "explanation should mention domain incompatibility"
+        );
+        assert_eq!(
+            matcher.match_components(&model, &crypto),
+            0.0,
+            "ML model and cryptographic asset must not match"
+        );
+        assert_eq!(
+            matcher.match_components(&dataset, &crypto),
+            0.0,
+            "dataset and cryptographic asset must not match"
+        );
+        assert!(
+            (matcher.match_components(&model, &mistyped_lib) - 1.0).abs() < 1e-9,
+            "fixing a mistyped library to machine-learning-model must still match as a modification"
         );
     }
 }

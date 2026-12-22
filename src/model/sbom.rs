@@ -1356,7 +1356,13 @@ impl Component {
     fn namespace_from_purl(&self) -> Option<String> {
         matches!(
             self.ecosystem,
-            Some(Ecosystem::Maven | Ecosystem::Golang | Ecosystem::Npm | Ecosystem::Composer)
+            Some(
+                Ecosystem::Maven
+                    | Ecosystem::Golang
+                    | Ecosystem::Npm
+                    | Ecosystem::Composer
+                    | Ecosystem::HuggingFace
+            )
         )
         .then(|| {
             self.identifiers
@@ -1629,5 +1635,14 @@ mod tests {
             make_ds(vec!["financial", "pii"], vec!["Bob", "Alice"]),
             "reordering dataset set fields must keep content_hash identical"
         );
+    }
+
+    #[test]
+    fn huggingface_purl_namespace_feeds_qualified_name() {
+        let with_purl = Component::new("Llama-3.2-1B".to_string(), "m1".to_string())
+            .with_purl("pkg:huggingface/meta-llama/Llama-3.2-1B@main".to_string());
+        let with_slash = Component::new("meta-llama/Llama-3.2-1B".to_string(), "m2".to_string());
+        assert_eq!(with_purl.qualified_name(), "meta-llama/Llama-3.2-1B");
+        assert_eq!(with_purl.qualified_name(), with_slash.qualified_name());
     }
 }

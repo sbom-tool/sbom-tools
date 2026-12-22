@@ -357,12 +357,7 @@ impl ReportGenerator for SarifReporter {
                         && fc.old_value.is_none()
                         && let Some(tag) = fc.new_value.as_deref()
                     {
-                        let lower = tag.trim().to_ascii_lowercase();
-                        let is_benign = matches!(
-                            lower.as_str(),
-                            "" | "none" | "public" | "clear" | "non-sensitive" | "unclassified"
-                        );
-                        if !is_benign {
+                        if !crate::model::DatasetInfo::is_benign_sensitivity(tag) {
                             results.push(sarif_result(
                                 "SBOM-AI-DIFF-003",
                                 SarifLevel::Warning,

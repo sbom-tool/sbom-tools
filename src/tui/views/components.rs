@@ -17,11 +17,29 @@ pub enum ComponentListData<'a> {
     Empty,
 }
 
-/// Classify an AI/dataset/crypto field-change key into a severity badge label
-/// and color, or `None` for fields that should render generically.
-///
-/// `old_is_none` distinguishes additions (no old value) from removals for the
-/// per-classification keys the diff engine emits one row per value for
+/// Approximate numeric bit-width rank for common ML quantization labels so
+/// diffs can tell precision downgrades (`fp16 -> int4`) apart from upgrades
+/// (`int4 -> fp16`).
+fn quantization_precision_rank(label: &str) -> Option<u8> {
+    let norm = label.trim().to_ascii_lowercase();
+    match norm.as_str() {
+        "fp64" | "float64" | "f64" => Some(64),
+        "fp32" | "float32" | "f32" | "full" => Some(32),
+        "tf32" => Some(19),
+        "bf16" | "bfloat16" | "fp16" | "float16" | "f16" | "half" => Some(16),
+        "fp8" | "float8" | "e4m3" | "e5m2" => Some(9),
+        "int8" | "uint8" | "q8" | "q8_0" | "w8a8" | "w8a16" => Some(8),
+        "int6" | "q6" | "q6_k" => Some(6),
+        "int5" | "q5" | "q5_0" | "q5_k" | "q5_k_m" | "q5_k_s" => Some(5),
+        "int4" | "uint4" | "nf4" | "fp4" | "q4" | "q4_0" | "q4_k" | "q4_k_m" | "q4_k_s" | "awq"
+        | "gptq" | "w4a16" => Some(4),
+        "int3" | "q3" | "q3_k" | "q3_k_m" | "q3_k_s" => Some(3),
+        "int2" | "q2" | "q2_k" => Some(2),
+        "binary" | "1bit" | "int1" => Some(1),
+        _ => None,
+    }
+}
+
 /// Parse a NIST quantum security level (0..=5) from a field-change string such
 /// as `"5"`, `"Level 5"`, or `"0"`.
 fn parse_quantum_level(val: Option<&str>) -> Option<u32> {
@@ -33,12 +51,13 @@ fn parse_quantum_level(val: Option<&str>) -> Option<u32> {
     })
 }
 
-/// Severity badge for structured ML / dataset / crypto field changes.
+/// Classify an AI/dataset/crypto field-change key into a severity badge label
+/// and color, or `None` for fields that should render generically.
 ///
 /// The keys mirror the field strings produced in `diff/changes/components.rs`:
 /// - `ml_training_dataset` removal = provenance loss (red)
-/// - `dataset_sensitivity` addition = new PII/sensitive tag (warning)
-/// - `crypto_downgrade` / `ml_quantization` = security/precision downgrade
+/// - `dataset_sensitivity` non-benign addition = new PII/sensitive tag (warning)
+/// - `ml_quantization` = direction-aware precision DOWNGRADE / UPGRADE / QUANT
 /// - `crypto_quantum_level` increase = PQC upgrade (green), decrease = downgrade (red)
 fn field_change_severity(
     field: &str,
@@ -46,22 +65,44 @@ fn field_change_severity(
     new_value: Option<&str>,
 ) -> Option<(&'static str, Color, Color)> {
     let scheme = colors();
-    let old_is_none = old_value.is_none();
     // Badge foreground follows the theme convention: light text on dark
-    // `error` backgrounds, dark text on bright `warning` ones.
+    // `error` backgrounds, dark text on bright `warning` / `added` ones.
     match field {
         // Training-data removal drops model provenance — the highest-cost ML
         // signal. An addition is benign and renders generically.
-        "ml_training_dataset" if !old_is_none => {
+        "ml_training_dataset" if old_value.is_some() && new_value.is_none() => {
             Some(("PROVENANCE LOSS", scheme.error, scheme.badge_fg_light))
         }
-        // A dataset newly gaining a sensitivity classification (e.g. `pii`) is a
-        // data-governance escalation; losing one renders generically.
-        "dataset_sensitivity" if old_is_none => Some(("PII", scheme.warning, scheme.badge_fg_dark)),
+        // A dataset newly gaining a non-benign sensitivity classification
+        // (e.g. `pii`, `confidential`) is a data-governance escalation; benign
+        // labels like `none` or `public` and removals render generically.
+        "dataset_sensitivity"
+            if old_value.is_none()
+                && new_value
+                    .is_some_and(|v| !crate::model::DatasetInfo::is_benign_sensitivity(v)) =>
+        {
+            Some(("PII", scheme.warning, scheme.badge_fg_dark))
+        }
         // Explicit classical-security-bit downgrade detected by the diff engine.
         "crypto_downgrade" => Some(("DOWNGRADE", scheme.error, scheme.badge_fg_light)),
+        // Quantization changes are direction-aware: reducing precision (e.g.
+        // fp16 -> int4) is a downgrade, increasing precision (int4 -> fp16) is
+        // an upgrade, and unrecognized/equal schemes get a neutral QUANT badge.
+        "ml_quantization" => match (
+            old_value.and_then(quantization_precision_rank),
+            new_value.and_then(quantization_precision_rank),
+        ) {
+            (Some(old_r), Some(new_r)) if new_r < old_r => {
+                Some(("DOWNGRADE", scheme.warning, scheme.badge_fg_dark))
+            }
+            (Some(old_r), Some(new_r)) if new_r > old_r => {
+                Some(("UPGRADE", scheme.added, scheme.badge_fg_dark))
+            }
+            _ => Some(("QUANT", scheme.info, scheme.badge_fg_dark)),
+        },
         // Direction-aware post-quantum level transitions: increasing NIST
         // quantum security level is a PQC upgrade, not a downgrade.
+        // `parse_quantum_level` accepts `"Level 5"` as well as a bare number.
         "crypto_quantum_level" => match (
             parse_quantum_level(old_value),
             parse_quantum_level(new_value),
@@ -74,8 +115,6 @@ fn field_change_severity(
             }
             _ => Some(("CRYPTO", scheme.warning, scheme.badge_fg_dark)),
         },
-        // Quantization changes can reduce model precision.
-        "ml_quantization" => Some(("DOWNGRADE", scheme.warning, scheme.badge_fg_dark)),
         // Algorithm / protocol / key-state churn is security-relevant.
         "crypto_algorithm"
         | "crypto_protocol_version"
@@ -1088,8 +1127,8 @@ fn render_diff_detail(
                     .strip_prefix("ml_metric:")
                     .and_then(crate::diff::ml_metric_higher_is_better)
                     .and_then(|hib| {
-                        let old: f64 = change.old_value.as_deref()?.parse().ok()?;
-                        let new: f64 = change.new_value.as_deref()?.parse().ok()?;
+                        let old = crate::diff::parse_ml_metric_value(change.old_value.as_deref()?)?;
+                        let new = crate::diff::parse_ml_metric_value(change.new_value.as_deref()?)?;
                         // NaN/inf compare as "not regressed, not equal" and
                         // would fall through to green "improved".
                         if !old.is_finite() || !new.is_finite() {
@@ -1384,7 +1423,7 @@ mod field_badge_tests {
         crate::tui::test_support::pin_theme();
         let scheme = colors();
 
-        let (_, _, fg) = field_change_severity("ml_training_dataset", Some("ds-a"), None)
+        let (_, _, fg) = field_change_severity("ml_training_dataset", Some("imagenet"), None)
             .expect("training-data removal is flagged");
         assert_eq!(fg, scheme.badge_fg_light, "error-background badge");
 
@@ -1401,6 +1440,27 @@ mod field_badge_tests {
             .expect("quantum level drop is flagged");
         assert_eq!(label, "DOWNGRADE");
         assert_eq!(bg, scheme.error);
+
+        assert!(
+            field_change_severity("dataset_sensitivity", None, Some("none")).is_none(),
+            "benign sensitivity label must not badge PII"
+        );
+        assert!(
+            field_change_severity("dataset_sensitivity", None, Some("public")).is_none(),
+            "public sensitivity label must not badge PII"
+        );
+
+        let (label, _, _) = field_change_severity("ml_quantization", Some("fp16"), Some("int4"))
+            .expect("precision drop is flagged");
+        assert_eq!(label, "DOWNGRADE");
+
+        let (label, _, _) = field_change_severity("ml_quantization", Some("int4"), Some("fp16"))
+            .expect("precision increase is flagged as upgrade");
+        assert_eq!(label, "UPGRADE");
+
+        let (label, _, _) = field_change_severity("ml_quantization", Some("custom"), Some("mixed"))
+            .expect("unknown quantization gets neutral badge");
+        assert_eq!(label, "QUANT");
 
         assert!(
             field_change_severity("description", Some("a"), Some("b")).is_none(),

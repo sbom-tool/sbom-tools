@@ -321,6 +321,7 @@ pub fn handle_key_event(app: &mut ViewApp, key: KeyEvent) {
                 // Jump to Tree tab for the component in context footer
                 if let Some(comp_id) = app.get_map_context_component_id() {
                     app.selected_component = Some(comp_id.clone());
+                    app.ensure_tab_visible(ViewTab::Tree);
                     app.active_tab = ViewTab::Tree;
                     app.component_tab = ComponentDetailTab::Overview;
                     app.focus_panel = FocusPanel::Right;
@@ -332,6 +333,7 @@ pub fn handle_key_event(app: &mut ViewApp, key: KeyEvent) {
                 // Jump to Vulnerabilities tab for the component in context footer
                 if let Some(comp_id) = app.get_map_context_component_id() {
                     app.selected_component = Some(comp_id);
+                    app.ensure_tab_visible(ViewTab::Vulnerabilities);
                     app.active_tab = ViewTab::Vulnerabilities;
                     app.focus_panel = FocusPanel::Left;
                 }
@@ -555,6 +557,7 @@ fn handle_view_key(app: &mut ViewApp, key: KeyEvent) {
                             link.display_label.clone(),
                             app.source_state.selected,
                         );
+                        app.ensure_tab_visible(link.tab);
                         match link.tab {
                             ViewTab::Tree => {
                                 app.selected_component = Some(link.entity_id.clone());
@@ -1180,67 +1183,10 @@ fn handle_search_key(app: &mut ViewApp, key: KeyEvent) {
                                 }
                             }
                             crate::model::BomProfile::AiBom => {
-                                let comp = app
-                                    .sbom
-                                    .components
-                                    .values()
-                                    .find(|c| c.canonical_id.value() == id);
-                                let is_model = comp.is_some_and(|c| {
-                                    c.component_type
-                                        == crate::model::ComponentType::MachineLearningModel
-                                        || c.ml_model.is_some()
-                                });
-                                let is_dataset = comp.is_some_and(|c| {
-                                    c.component_type == crate::model::ComponentType::Data
-                                });
-                                if is_model {
-                                    app.active_tab = ViewTab::Models;
-                                    let mut models: Vec<_> = app
-                                        .sbom
-                                        .components
-                                        .values()
-                                        .filter(|c| {
-                                            c.component_type
-                                                == crate::model::ComponentType::MachineLearningModel
-                                        })
-                                        .collect();
-                                    models.sort_by(|a, b| a.name.cmp(&b.name));
-                                    let mut mistyped: Vec<_> = app
-                                        .sbom
-                                        .components
-                                        .values()
-                                        .filter(|c| {
-                                            c.component_type
-                                                != crate::model::ComponentType::MachineLearningModel
-                                                && c.ml_model.is_some()
-                                        })
-                                        .collect();
-                                    mistyped.sort_by(|a, b| a.name.cmp(&b.name));
-                                    models.extend(mistyped);
-                                    if let Some(idx) =
-                                        models.iter().position(|c| c.canonical_id.value() == id)
-                                    {
-                                        app.models_selected = idx;
-                                        app.models_detail_scroll = 0;
-                                    }
-                                } else if is_dataset {
-                                    app.active_tab = ViewTab::Datasets;
-                                    let mut datasets: Vec<_> = app
-                                        .sbom
-                                        .components
-                                        .values()
-                                        .filter(|c| {
-                                            c.component_type == crate::model::ComponentType::Data
-                                        })
-                                        .collect();
-                                    datasets.sort_by(|a, b| a.name.cmp(&b.name));
-                                    if let Some(idx) =
-                                        datasets.iter().position(|c| c.canonical_id.value() == id)
-                                    {
-                                        app.datasets_selected = idx;
-                                        app.datasets_detail_scroll = 0;
-                                    }
-                                } else {
+                                // Models and Datasets, including mistyped carriers.
+                                // Anything else stays on Overview so the jump does
+                                // not land on a tab this profile hides.
+                                if !app.jump_to_model_or_dataset(&id) {
                                     app.active_tab = ViewTab::Overview;
                                 }
                             }
@@ -1255,11 +1201,10 @@ fn handle_search_key(app: &mut ViewApp, key: KeyEvent) {
                     super::app::SearchResult::Vulnerability {
                         id, component_id, ..
                     } => {
-                        // Ensure the Vulnerabilities tab is reachable under the active profile.
-                        if app.bom_profile != crate::model::BomProfile::Sbom {
-                            app.bom_profile = crate::model::BomProfile::Sbom;
-                        }
+                        // Switching profiles re-scores quality_report so the tab bar
+                        // and the quality views stay on the same profile.
                         app.selected_component = Some(component_id.clone());
+                        app.ensure_tab_visible(ViewTab::Vulnerabilities);
                         app.jump_to_component_in_tree(&component_id);
                         app.active_tab = ViewTab::Vulnerabilities;
                         app.focus_panel = FocusPanel::Left;
@@ -1749,38 +1694,14 @@ pub fn get_yank_text(app: &ViewApp) -> Option<String> {
             visible.get(selected).map(|c| c.name.clone())
         }
         ViewTab::Models => {
-            let mut models: Vec<_> = app
-                .sbom
-                .components
-                .values()
-                .filter(|c| c.component_type == crate::model::ComponentType::MachineLearningModel)
-                .collect();
-            models.sort_by(|a, b| a.name.cmp(&b.name));
-            // Match render_models: append mistyped model-card carriers after typed models.
-            let mut mistyped: Vec<_> = app
-                .sbom
-                .components
-                .values()
-                .filter(|c| {
-                    c.component_type != crate::model::ComponentType::MachineLearningModel
-                        && c.ml_model.is_some()
-                })
-                .collect();
-            mistyped.sort_by(|a, b| a.name.cmp(&b.name));
-            models.extend(mistyped);
+            let models = app.visible_models();
             let selected = app.models_selected.min(models.len().saturating_sub(1));
             models
                 .get(selected)
                 .map(|c| c.identifiers.purl.clone().unwrap_or_else(|| c.name.clone()))
         }
         ViewTab::Datasets => {
-            let mut datasets: Vec<_> = app
-                .sbom
-                .components
-                .values()
-                .filter(|c| c.component_type == crate::model::ComponentType::Data)
-                .collect();
-            datasets.sort_by(|a, b| a.name.cmp(&b.name));
+            let datasets = app.visible_datasets();
             let selected = app.datasets_selected.min(datasets.len().saturating_sub(1));
             datasets
                 .get(selected)

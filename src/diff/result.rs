@@ -555,14 +555,14 @@ impl QualityDelta {
             let old_by_id: std::collections::HashMap<&str, f32> = old_ai
                 .checks
                 .iter()
-                .map(|c| (c.id.as_str(), ai_check_pass_pct(c)))
+                .map(|c| (c.id.as_str(), c.pass_rate_pct()))
                 .collect();
             new_ai
                 .checks
                 .iter()
                 .map(|new_c| {
                     let old_score = old_by_id.get(new_c.id.as_str()).copied().unwrap_or(0.0);
-                    let new_score = ai_check_pass_pct(new_c);
+                    let new_score = new_c.pass_rate_pct();
                     CategoryDelta {
                         category: format!("{}: {}", new_c.id, new_c.name),
                         old_score,
@@ -652,23 +652,6 @@ impl QualityDelta {
         }
         category_deltas
     }
-}
-
-/// Pass rate (0.0..=100.0) of a single [`AiCheck`](crate::quality::AiCheck).
-///
-/// Parses the leading `"X/Y components passed"` prefix from `check.detail` so
-/// multi-model AI-BOMs report smooth partial pass-rate deltas (matching the
-/// per-model averaged `overall_score`), falling back to `100.0`/`0.0`.
-fn ai_check_pass_pct(check: &crate::quality::AiCheck) -> f32 {
-    if let Some(detail) = check.detail.as_deref()
-        && let Some(fraction) = detail.split_whitespace().next()
-        && let Some((passed_s, total_s)) = fraction.split_once('/')
-        && let (Ok(passed), Ok(total)) = (passed_s.parse::<u32>(), total_s.parse::<u32>())
-        && total > 0
-    {
-        return (passed as f32 / total as f32) * 100.0;
-    }
-    if check.passed { 100.0 } else { 0.0 }
 }
 
 /// Metrics about the component matching process.
