@@ -336,6 +336,15 @@ pub struct ComplianceScoreEntry {
     pub warning_count: usize,
     pub info_count: usize,
     pub is_compliant: bool,
+    /// Whether this compliance standard applied to the SBOM (`false` for N/A
+    /// standards such as EU AI Act / BSI-AI on non-AI SBOMs, preventing N/A
+    /// entries from being mistaken for `is_compliant: true, 0 errors`).
+    #[serde(default = "default_true")]
+    pub applicable: bool,
+}
+
+const fn default_true() -> bool {
+    true
 }
 
 /// Vulnerability counts at a point in timeline

@@ -102,6 +102,23 @@ impl ReportGenerator for CsvReporter {
             }
         }
 
+        // ML metric regressions (only appended when regressions exist so
+        // non-AI diff CSVs keep their exact existing section layout).
+        if !result.ml_regressions.is_empty() {
+            content.push_str("\n# ML Regressions\n");
+            content.push_str("Component,Metric,Previous,New\n");
+            for reg in &result.ml_regressions {
+                let _ = writeln!(
+                    content,
+                    "\"{}\",\"{}\",{},{}",
+                    escape_csv(&reg.component),
+                    escape_csv(&reg.metric),
+                    reg.previous_value,
+                    reg.new_value,
+                );
+            }
+        }
+
         Ok(content)
     }
 
@@ -114,7 +131,7 @@ impl ReportGenerator for CsvReporter {
         let mut content = String::with_capacity(sbom.components.len() * 150 + 100);
 
         content.push_str(
-            "Name,Version,Ecosystem,Type,PURL,Licenses,Vulnerabilities,EOL Status,EOL Date,Crypto Asset Type,Algorithm Family,Quantum Level\n",
+            "Name,Version,Ecosystem,Type,PURL,Licenses,Vulnerabilities,EOL Status,EOL Date,Crypto Asset Type,Algorithm Family,Quantum Level,ML Architecture,ML Task,Dataset Sensitivity\n",
         );
 
         for (_, comp) in &sbom.components {
@@ -136,9 +153,7 @@ impl ReportGenerator for CsvReporter {
                 .and_then(|e| e.eol_date.map(|d| d.to_string()));
             let eol_date = eol_date.as_deref().unwrap_or("-");
 
-            // A type outside the fixed list carries the SBOM's own text
-            // (`Other("archive")`), quotes included.
-            let component_type = escape_csv(&format!("{:?}", comp.component_type));
+            let component_type = escape_csv(&comp.component_type.to_string());
 
             // Crypto fields
             let crypto_type = comp
@@ -165,9 +180,36 @@ impl ReportGenerator for CsvReporter {
                 })
                 .unwrap_or_default();
 
+            // AI/ML & Dataset fields
+            let ml_arch = comp
+                .ml_model
+                .as_ref()
+                .and_then(|m| {
+                    match (
+                        m.architecture_family.as_deref(),
+                        m.architecture_name.as_deref(),
+                    ) {
+                        (Some(f), Some(n)) => Some(escape_csv(&format!("{f}/{n}"))),
+                        (Some(v), None) | (None, Some(v)) => Some(escape_csv(v)),
+                        (None, None) => None,
+                    }
+                })
+                .unwrap_or_default();
+            let ml_task = comp
+                .ml_model
+                .as_ref()
+                .and_then(|m| m.task.as_deref().map(escape_csv))
+                .unwrap_or_default();
+            let ds_sens = comp
+                .dataset
+                .as_ref()
+                .filter(|d| !d.sensitivity_classifications.is_empty())
+                .map(|d| escape_csv(&d.sensitivity_classifications.join("; ")))
+                .unwrap_or_default();
+
             let _ = writeln!(
                 content,
-                "\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",{},\"{}\",\"{}\",\"{}\",\"{}\",\"{}\"",
+                "\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",{},\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\"",
                 escape_csv(&comp.name),
                 escape_csv_opt(comp.version.as_deref()),
                 ecosystem,
@@ -180,6 +222,9 @@ impl ReportGenerator for CsvReporter {
                 crypto_type,
                 algo_family,
                 quantum_level,
+                ml_arch,
+                ml_task,
+                ds_sens,
             );
         }
 

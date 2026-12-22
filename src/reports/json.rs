@@ -249,6 +249,9 @@ impl ReportGenerator for JsonReporter {
                         .as_ref()
                         .and_then(|e| e.eol_date.map(|d| d.to_string())),
                     eol_product: c.eol.as_ref().map(|e| e.product.clone()),
+                    component_type: c.component_type.to_string(),
+                    ml_model: c.ml_model.as_deref().cloned(),
+                    dataset: c.dataset.clone(),
                 }
             })
             .collect();
@@ -277,6 +280,20 @@ impl ReportGenerator for JsonReporter {
             summary: ViewSummary {
                 total_components: sbom.component_count(),
                 total_dependencies: sbom.edges.len(),
+                bom_profile: crate::model::BomProfile::detect(sbom).label().to_string(),
+                ml_models_count: sbom
+                    .components
+                    .values()
+                    .filter(|c| {
+                        c.component_type == crate::model::ComponentType::MachineLearningModel
+                            || c.ml_model.is_some()
+                    })
+                    .count(),
+                datasets_count: sbom
+                    .components
+                    .values()
+                    .filter(|c| c.dataset.is_some())
+                    .count(),
                 ecosystems: sbom
                     .ecosystems()
                     .iter()
@@ -625,8 +642,17 @@ struct JsonViewMetadata {
 struct ViewSummary {
     total_components: usize,
     total_dependencies: usize,
+    bom_profile: String,
+    #[serde(skip_serializing_if = "is_zero")]
+    ml_models_count: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    datasets_count: usize,
     ecosystems: Vec<String>,
     vulnerability_counts: crate::model::VulnerabilityCounts,
+}
+
+const fn is_zero(v: &usize) -> bool {
+    *v == 0
 }
 
 #[derive(Serialize)]
@@ -634,6 +660,7 @@ struct ComponentView {
     name: String,
     version: Option<String>,
     ecosystem: Option<String>,
+    component_type: String,
     licenses: Vec<String>,
     supplier: Option<String>,
     /// "primary", "direct", or "transitive" relative to the SBOM's primary component.
@@ -648,6 +675,10 @@ struct ComponentView {
     eol_date: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     eol_product: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ml_model: Option<crate::model::MlModelInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dataset: Option<crate::model::DatasetInfo>,
 }
 
 #[derive(Serialize, Clone, Copy)]
