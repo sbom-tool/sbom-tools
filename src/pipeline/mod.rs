@@ -10,12 +10,12 @@ mod parse;
 mod report_stage;
 
 // The multi-SBOM commands (`cli/multi.rs`) load the ecosystem rules as `diff` does.
-#[cfg(feature = "cli")]
-pub(crate) use diff_stage::load_ecosystem_rules;
 pub use diff_stage::{
     DiffDiagnostics, MatchExplanation, apply_post_diff_filters, compute_diff,
     compute_diff_with_diagnostics, graph_diff_config_from, validate_post_diff_filters,
 };
+#[cfg(feature = "cli")]
+pub(crate) use diff_stage::{load_ecosystem_rules, load_matching_rules};
 #[cfg(feature = "enrichment")]
 pub use enrich::enrich_sbom_full_with;
 pub use enrich::{

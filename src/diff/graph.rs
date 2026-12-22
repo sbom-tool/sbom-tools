@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::model::{CanonicalId, DependencyScope, DependencyType, NormalizedSbom};
+use crate::utils::name_key;
 
 use super::result::{
     DependencyChangeType, DependencyGraphChange, GraphChangeImpact, GraphChangeSummary,
@@ -29,7 +30,8 @@ pub struct GraphDiffConfig {
     pub detect_depth_changes: bool,
     /// Maximum depth to analyze (0 = unlimited)
     pub max_depth: u32,
-    /// Relationship type filter — only include edges matching these types (empty = all)
+    /// Relationship type filter — only include edges matching these types
+    /// (empty = all). `DependsOn`, `depends-on` and `DEPENDS_ON` are one type
     pub relation_filter: Vec<String>,
 }
 
@@ -75,14 +77,16 @@ impl<'a> DependencyGraph<'a> {
         let mut edge_attrs: HashMap<(CanonicalId, CanonicalId), EdgeAttrs> = HashMap::new();
         let mut vulnerable_components = HashSet::new();
 
-        // Build edge maps from SBOM edges, applying relation filter if set
+        // Build edge maps from SBOM edges, applying relation filter if set.
+        // `DependsOn`, `depends-on` and `DEPENDS_ON` are one relationship.
+        let wanted: HashSet<String> = config
+            .relation_filter
+            .iter()
+            .map(|name| name_key(name))
+            .filter(|key| !key.is_empty())
+            .collect();
         for edge in &sbom.edges {
-            if !config.relation_filter.is_empty()
-                && !config
-                    .relation_filter
-                    .iter()
-                    .any(|f| f.eq_ignore_ascii_case(&edge.relationship.to_string()))
-            {
+            if !wanted.is_empty() && !wanted.contains(&name_key(&edge.relationship.to_string())) {
                 continue; // Skip edges not matching the filter
             }
 
@@ -1805,6 +1809,16 @@ mod tests {
             c_id.clone(),
             DependencyType::DevDependsOn,
         ));
+
+        // Every spelling of the name is the same filter.
+        for name in ["DependsOn", "dependsOn", "DEPENDS_ON", "Depends-On"] {
+            let config = GraphDiffConfig {
+                relation_filter: vec![name.to_string()],
+                ..Default::default()
+            };
+            let graph = DependencyGraph::from_sbom(&sbom, &config);
+            assert_eq!(graph.get_children(&a_id).len(), 1, "{name}");
+        }
 
         let config = GraphDiffConfig {
             relation_filter: vec!["depends-on".to_string()],

@@ -31,7 +31,7 @@ const LOGGING: &[&[&str]] = &[
     &["timeline", "a.cdx.json", "b.cdx.json", "-o", "json"],
     &["matrix", "a.cdx.json", "b.cdx.json", "-o", "json"],
     &["convert", "a.cdx.json", "--to", "spdx", "-O", "a.spdx.json"],
-    &["cra-docs", "b.cdx.json", "-o", "dossier", "--force"],
+    &["cra-docs", "b.cdx.json", "-O", "dossier", "--force"],
     &["watch", "--dir", ".", "--dry-run"],
 ];
 
@@ -39,7 +39,7 @@ const LOGGING: &[&[&str]] = &[
 const CONFIRMING: &[&[&str]] = &[
     &["tailor", "a.cdx.json", "-O", "tailored.json"],
     &["merge", "a.cdx.json", "b.cdx.json", "-O", "merged.json"],
-    &["config-schema", "-o", "schema.json"],
+    &["config-schema", "-O", "schema.json"],
     &["config", "show"],
     &["config", "check"],
 ];
@@ -156,7 +156,7 @@ fn a_gate_that_fails_says_why() {
             &format!("VEX gate: 1 actionable vulnerability: {log4shell}"),
         ),
         (
-            &["verify", "audit-hashes", b, "-f", "json"],
+            &["verify", "audit-hashes", b, "-o", "json"],
             1,
             "Hash gate: 2 of 2 components have no strong hash",
         ),

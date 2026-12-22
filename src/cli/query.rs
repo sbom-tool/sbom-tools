@@ -11,8 +11,9 @@ use crate::model::{
 };
 use crate::pipeline::{OutputTarget, auto_detect_format, exit_codes, write_output};
 use crate::quality::QuantumPosture;
-use crate::reports::ReportFormat;
 use crate::reports::escape::{sanitize_csv_field, sanitize_line};
+use crate::reports::{ReportFormat, to_json_with_tool};
+use crate::utils::name_key;
 use anyhow::{Result, bail};
 use serde::Serialize;
 use std::borrow::Cow;
@@ -244,13 +245,14 @@ impl QueryFilter {
         let Some(cp) = &component.crypto_properties else {
             return false;
         };
-        let ct_lower = crypto_type.to_lowercase();
-        match ct_lower.as_str() {
+        let wanted = name_key(crypto_type);
+        match wanted.as_str() {
             "algorithm" | "algo" => cp.asset_type == CryptoAssetType::Algorithm,
             "certificate" | "cert" => cp.asset_type == CryptoAssetType::Certificate,
             "key" | "material" => cp.asset_type == CryptoAssetType::RelatedCryptoMaterial,
             "protocol" | "proto" => cp.asset_type == CryptoAssetType::Protocol,
-            _ => cp.asset_type.to_string().to_lowercase().contains(&ct_lower),
+            "" => false,
+            _ => name_key(&cp.asset_type.to_string()).contains(&wanted),
         }
     }
 
@@ -293,24 +295,56 @@ impl QueryFilter {
     }
 
     fn matches_component_type(&self, component: &Component, filter: &str) -> bool {
-        let f = filter.trim().to_ascii_lowercase();
-        match f.as_str() {
-            "ml" | "ml-model" | "model" | "machine-learning-model" => {
+        let wanted = ComponentType::key(filter);
+        match wanted.as_str() {
+            // `model` has the key of `machine-learning-model`.
+            "ml" | "mlmodel" | "machinelearningmodel" => {
                 component.component_type == ComponentType::MachineLearningModel
                     || component.ml_model.is_some()
             }
             "dataset" | "data" => {
                 component.component_type == ComponentType::Data || component.dataset.is_some()
             }
-            "crypto" | "cryptographic" | "cryptographic-asset" => {
-                component.component_type == ComponentType::Cryptographic
-            }
-            _ => component
-                .component_type
-                .to_string()
-                .to_ascii_lowercase()
-                .contains(&f),
+            // As has `cryptographic-asset` that of `cryptographic`.
+            "crypto" | "cryptographic" => component.component_type == ComponentType::Cryptographic,
+            "" => false,
+            _ => ComponentType::key(&component.component_type.to_string()).contains(&wanted),
         }
+    }
+
+    /// The type filters whose text is no type that an SBOM format has, nor a
+    /// part of one. They can only match a component whose own type it is.
+    fn unknown_types(&self) -> Vec<UnknownType<'_>> {
+        let mut unknown = Vec::new();
+        if let Some(name) = &self.component_type {
+            let wanted = ComponentType::key(name);
+            let known = matches!(wanted.as_str(), "ml" | "mlmodel" | "dataset")
+                || ComponentType::known_keys().any(|key| key.contains(&wanted));
+            if wanted.is_empty() || !known {
+                unknown.push(UnknownType {
+                    option: "--component-type",
+                    name,
+                    matches: Self::matches_component_type,
+                    valid: ComponentType::valid_names(),
+                });
+            }
+        }
+        if let Some(name) = &self.crypto_type {
+            let wanted = name_key(name);
+            let known = wanted == "key"
+                || CryptoAssetType::NAMES
+                    .iter()
+                    .any(|known| name_key(known).contains(&wanted));
+            if wanted.is_empty() || !known {
+                unknown.push(UnknownType {
+                    option: "--crypto-type",
+                    name,
+                    matches: Self::matches_crypto_type,
+                    valid: CryptoAssetType::NAMES.join(", "),
+                });
+            }
+        }
+        unknown
     }
 
     fn matches_architecture(&self, component: &Component, filter: &str) -> bool {
@@ -463,6 +497,14 @@ fn uncompared_label(component: &Component) -> String {
         None | Some("") => format!("{name} (no version)"),
         Some(version) => format!("{name} ({})", sanitize_line(version)),
     }
+}
+
+/// A type filter with a text that names no type we know.
+struct UnknownType<'a> {
+    option: &'static str,
+    name: &'a str,
+    matches: fn(&QueryFilter, &Component, &str) -> bool,
+    valid: String,
 }
 
 // ============================================================================
@@ -656,6 +698,7 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
         .ecosystem
         .as_deref()
         .map(super::SeenEcosystems::looking_for);
+    let mut unknown_types = filter.unknown_types();
     let mut total_components = 0;
     let mut uncompared = BTreeSet::new();
     let mut sbom_summaries: Vec<SbomSummary> = Vec::with_capacity(config.sbom_paths.len());
@@ -691,6 +734,12 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
         if let Some(ecosystems) = &mut ecosystems {
             ecosystems.add(&sbom);
         }
+        unknown_types.retain(|unknown| {
+            !sbom
+                .components
+                .values()
+                .any(|c| (unknown.matches)(&filter, c, unknown.name))
+        });
 
         let index = NormalizedSbomIndex::build(&sbom);
         let component_count = sbom.component_count();
@@ -763,6 +812,16 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
         return Err(unreadable_error(&unreadable, config.sbom_paths.len()));
     }
 
+    // "Not found" is the answer for a type that exists, not for a typo.
+    if let Some(unknown) = unknown_types.first() {
+        bail!(
+            "invalid {} value '{}'; valid types: {}",
+            unknown.option,
+            sanitize_line(unknown.name),
+            unknown.valid
+        );
+    }
+
     if let (Some(ecosystems), Some(name)) = (&ecosystems, &filter.ecosystem)
         && let Some(notice) = ecosystems.notice("--ecosystem", name)
     {
@@ -808,7 +867,7 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
     };
 
     let output = match format {
-        ReportFormat::Json => serde_json::to_string_pretty(&result)?,
+        ReportFormat::Json => to_json_with_tool(&result)?,
         ReportFormat::Csv => format_csv_output(&result),
         _ => {
             if config.group_by_sbom {
@@ -1107,7 +1166,7 @@ fn csv_escape(s: &str) -> String {
 ///
 /// Operates on `char` boundaries, never byte offsets: slicing at a byte
 /// offset panics when it lands inside a multi-byte UTF-8 character.
-fn truncate(s: &str, max: usize) -> String {
+pub(super) fn truncate(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         s.to_string()
     } else if max > 3 {

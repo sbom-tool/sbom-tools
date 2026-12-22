@@ -4,7 +4,7 @@
 
 use crate::diff::DiffResult;
 use crate::model::NormalizedSbom;
-use crate::reports::{ReportConfig, ReportFormat, ReportType, create_reporter};
+use crate::reports::{ReportConfig, ReportFormat, ReportType, create_reporter, to_json_with_tool};
 use crate::tui::ViewTab;
 use crate::tui::app::TabKind;
 use std::fs::File;
@@ -681,7 +681,7 @@ fn export_serde_json_only<T: serde::Serialize>(
             message: format!("{command} export supports JSON only — press j"),
         };
     }
-    let content = serde_json::to_string_pretty(result).unwrap_or_default();
+    let content = to_json_with_tool(result).unwrap_or_default();
     match write_to_file(&path, &content) {
         Ok(actual_path) => ExportResult {
             message: format!("Exported to {}", display_path(&actual_path)),
@@ -732,7 +732,7 @@ pub fn export_matrix(
 }
 
 fn matrix_to_json(result: &crate::diff::MatrixResult) -> String {
-    serde_json::to_string_pretty(result).unwrap_or_default()
+    to_json_with_tool(result).unwrap_or_default()
 }
 
 fn matrix_to_csv(result: &crate::diff::MatrixResult) -> String {

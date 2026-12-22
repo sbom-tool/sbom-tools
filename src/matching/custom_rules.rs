@@ -3,10 +3,14 @@
 //! This module provides data structures for user-defined matching rules
 //! that can be loaded from YAML configuration files.
 
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
+use std::marker::PhantomData;
 
 /// Root configuration for custom matching rules
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct MatchingRulesConfig {
     /// Rule precedence strategy
     #[serde(default)]
@@ -28,7 +32,8 @@ pub enum RulePrecedence {
     /// First matching rule wins
     #[default]
     FirstMatch,
-    /// Most specific rule wins (longer patterns, exact matches)
+    /// Most specific rule wins (longer patterns, exact matches). Not
+    /// implemented: the first matching rule wins under it too
     MostSpecific,
 }
 
@@ -41,8 +46,43 @@ impl std::fmt::Display for RulePrecedence {
     }
 }
 
+/// A rule in a rules file: a package URL, or a map of conditions.
+///
+/// An untagged enum reads the same two and passes over a condition it does
+/// not know: `patern: …` left a rule without a condition, which matches
+/// nothing, and nobody was told. This one names the key.
+enum PurlOr<C> {
+    Purl(String),
+    Conditions(C),
+}
+
+impl<'de, C: Deserialize<'de>> Deserialize<'de> for PurlOr<C> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Rule<C>(PhantomData<C>);
+
+        impl<'de, C: Deserialize<'de>> Visitor<'de> for Rule<C> {
+            type Value = PurlOr<C>;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a package URL or a map of conditions")
+            }
+
+            fn visit_str<E: de::Error>(self, purl: &str) -> Result<Self::Value, E> {
+                Ok(PurlOr::Purl(purl.to_string()))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+                C::deserialize(MapAccessDeserializer::new(map)).map(PurlOr::Conditions)
+            }
+        }
+
+        deserializer.deserialize_any(Rule(PhantomData))
+    }
+}
+
 /// Defines a group of components that should be treated as equivalent
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct EquivalenceGroup {
     /// Optional name for this rule (for logging/debugging)
     #[serde(default)]
@@ -62,7 +102,7 @@ pub struct EquivalenceGroup {
 
 /// Pattern for matching component aliases
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(untagged)]
+#[serde(untagged, from = "PurlOr<AliasConditions>")]
 pub enum AliasPattern {
     /// Exact PURL match
     Exact(String),
@@ -85,6 +125,30 @@ pub enum AliasPattern {
         #[serde(default)]
         name: Option<String>,
     },
+}
+
+/// The conditions of an [`AliasPattern::Pattern`], as a rules file has them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AliasConditions {
+    pattern: Option<String>,
+    regex: Option<String>,
+    ecosystem: Option<String>,
+    name: Option<String>,
+}
+
+impl From<PurlOr<AliasConditions>> for AliasPattern {
+    fn from(alias: PurlOr<AliasConditions>) -> Self {
+        match alias {
+            PurlOr::Purl(purl) => Self::Exact(purl),
+            PurlOr::Conditions(all) => Self::Pattern {
+                pattern: all.pattern,
+                regex: all.regex,
+                ecosystem: all.ecosystem,
+                name: all.name,
+            },
+        }
+    }
 }
 
 impl AliasPattern {
@@ -145,7 +209,7 @@ impl AliasPattern {
 
 /// Rule for excluding components from diff analysis
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(untagged)]
+#[serde(untagged, from = "PurlOr<ExclusionConditions>")]
 pub enum ExclusionRule {
     /// Exact PURL match
     Exact(String),
@@ -168,14 +232,45 @@ pub enum ExclusionRule {
         #[serde(default)]
         name: Option<String>,
 
-        /// Match by dependency scope (dev, test, build, runtime)
-        #[serde(default)]
+        /// Match by dependency scope (dev, test, build, runtime). Not
+        /// implemented: a rules file does not have it, and
+        /// [`RuleEngine::new`](super::RuleEngine::new) refuses a rule that
+        /// does, since it would exclude the packages of every scope
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         scope: Option<String>,
 
         /// Reason for exclusion (for reporting)
         #[serde(default)]
         reason: Option<String>,
     },
+}
+
+/// The conditions of an [`ExclusionRule::Conditional`], as a rules file has
+/// them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExclusionConditions {
+    pattern: Option<String>,
+    regex: Option<String>,
+    ecosystem: Option<String>,
+    name: Option<String>,
+    reason: Option<String>,
+}
+
+impl From<PurlOr<ExclusionConditions>> for ExclusionRule {
+    fn from(rule: PurlOr<ExclusionConditions>) -> Self {
+        match rule {
+            PurlOr::Purl(purl) => Self::Exact(purl),
+            PurlOr::Conditions(all) => Self::Conditional {
+                pattern: all.pattern,
+                regex: all.regex,
+                ecosystem: all.ecosystem,
+                name: all.name,
+                scope: None,
+                reason: all.reason,
+            },
+        }
+    }
 }
 
 impl ExclusionRule {
@@ -322,8 +417,8 @@ equivalences:
 exclusions:
   - "pkg:maven/junit/junit"
   - ecosystem: "npm"
-    scope: "dev"
-    reason: "Excluding npm dev dependencies"
+    name: "jest"
+    reason: "Not shipped"
 "#;
 
         let config = MatchingRulesConfig::from_yaml(yaml).expect("Failed to parse YAML");
@@ -331,6 +426,33 @@ exclusions:
         assert_eq!(config.equivalences.len(), 1);
         assert_eq!(config.equivalences[0].aliases.len(), 2);
         assert_eq!(config.exclusions.len(), 2);
+        assert_eq!(config.exclusions[1].get_reason(), Some("Not shipped"));
+
+        // What is written is read back.
+        let written = serde_yaml_ng::to_string(&config).expect("Failed to write YAML");
+        let read = MatchingRulesConfig::from_yaml(&written).expect("Failed to parse YAML");
+        assert_eq!(format!("{read:?}"), format!("{config:?}"));
+    }
+
+    /// A key with a typo is an error that names it, and not a rule without
+    /// that condition.
+    #[test]
+    fn an_unknown_key_is_named() {
+        for (yaml, key) in [
+            ("exclusion: []", "exclusion"),
+            ("exclusions: [{patern: 'pkg:npm/*'}]", "patern"),
+            ("exclusions: [{ecosystem: npm, scope: dev}]", "scope"),
+            ("equivalences: [{canonical: a, alias: [b]}]", "alias"),
+            ("equivalences: [{canonical: a, aliases: [{nam: b}]}]", "nam"),
+        ] {
+            let error = MatchingRulesConfig::from_yaml(yaml)
+                .expect_err(yaml)
+                .to_string();
+            let named = format!("unknown field `{key}`");
+            assert!(error.contains(&named), "{yaml}: {error}");
+        }
+        let error = MatchingRulesConfig::from_yaml("exclusions: [7]").expect_err("a number");
+        assert!(error.to_string().contains("a package URL"), "{error}");
     }
 
     #[test]

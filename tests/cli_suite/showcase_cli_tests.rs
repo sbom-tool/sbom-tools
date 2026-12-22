@@ -315,7 +315,7 @@ fn cli_validate_summary_outputs_multi_standard_json() {
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     let json = json_stdout(&output);
-    let summaries = json.as_array().expect("multi-standard summary array");
+    let summaries = json["results"].as_array().expect("an entry per standard");
     assert_eq!(summaries.len(), 2);
     assert!(
         summaries

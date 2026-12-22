@@ -12,7 +12,7 @@ use crate::quality::{
 };
 use crate::reports::escape::sanitize_line;
 use crate::reports::{
-    AssessedSbom, ReportFormat, SarifOptions, generate_compliance_json_at,
+    AssessedSbom, ReportFormat, SarifOptions, Tool, generate_compliance_json_at,
     generate_compliance_sarif_with,
 };
 use anyhow::Result;
@@ -158,20 +158,13 @@ pub fn run_validate(
         sarif,
     };
 
-    if results.len() == 1 {
-        let result = &results[0];
-        if summary {
-            write_compliance_summary(result, output_file)?;
-        } else {
-            write_compliance_output(result, output, output_file, &provenance, json_schema)?;
-        }
+    if summary {
+        write_compliance_summary(&results, output_file)?;
+    } else if let [result] = &results[..] {
+        write_compliance_output(result, output, output_file, &provenance, json_schema)?;
     } else {
         // Multi-standard: merge results for output
-        if summary {
-            write_multi_compliance_summary(&results, output_file)?;
-        } else {
-            write_multi_compliance_output(&results, output, output_file, &provenance, json_schema)?;
-        }
+        write_multi_compliance_output(&results, output, output_file, &provenance, json_schema)?;
     }
 
     // Every reason for exit 1 is given, each on its own line: the errors, a
@@ -346,6 +339,18 @@ fn write_compliance_output(
     Ok(())
 }
 
+/// What `--summary` writes: an entry for each standard, as `-o json` has a
+/// result for each. It was an object for one standard and a list for two.
+#[derive(serde::Serialize)]
+struct SummaryDocument<'a> {
+    tool: Tool,
+    /// The only entry, when there is one: its fields are at the top level
+    /// too, where a script for a badge reads them.
+    #[serde(flatten)]
+    only: Option<&'a ComplianceSummary>,
+    results: &'a [ComplianceSummary],
+}
+
 /// Compact summary for CI badge generation
 #[derive(serde::Serialize)]
 struct ComplianceSummary {
@@ -394,11 +399,21 @@ fn compliance_summary(result: &ComplianceResult) -> ComplianceSummary {
     }
 }
 
-fn write_compliance_summary(result: &ComplianceResult, output_file: Option<PathBuf>) -> Result<()> {
+fn write_compliance_summary(
+    results: &[ComplianceResult],
+    output_file: Option<PathBuf>,
+) -> Result<()> {
     let target = OutputTarget::from_option(output_file);
-    let summary = compliance_summary(result);
-    let content = serde_json::to_string(&summary)
-        .map_err(|e| anyhow::anyhow!("Failed to serialize summary: {e}"))?;
+    let results: Vec<ComplianceSummary> = results.iter().map(compliance_summary).collect();
+    let content = serde_json::to_string(&SummaryDocument {
+        tool: Tool::THIS,
+        only: match &results[..] {
+            [only] => Some(only),
+            _ => None,
+        },
+        results: &results,
+    })
+    .map_err(|e| anyhow::anyhow!("Failed to serialize summary: {e}"))?;
     write_output(&content, &target, false)?;
     Ok(())
 }
@@ -435,19 +450,6 @@ fn write_multi_compliance_output(
         }
     };
 
-    write_output(&content, &target, false)?;
-    Ok(())
-}
-
-fn write_multi_compliance_summary(
-    results: &[ComplianceResult],
-    output_file: Option<PathBuf>,
-) -> Result<()> {
-    let target = OutputTarget::from_option(output_file);
-    let summaries: Vec<ComplianceSummary> = results.iter().map(compliance_summary).collect();
-
-    let content = serde_json::to_string(&summaries)
-        .map_err(|e| anyhow::anyhow!("Failed to serialize multi-standard summary: {e}"))?;
     write_output(&content, &target, false)?;
     Ok(())
 }

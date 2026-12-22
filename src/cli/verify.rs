@@ -2,6 +2,7 @@
 //!
 //! Provides file hash verification and component hash auditing.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -9,8 +10,10 @@ use anyhow::{Context, Result};
 use super::gates;
 use crate::pipeline::{OutputTarget, exit_codes, parse_sbom_with_context, write_output};
 use crate::reports::escape::{sanitize_line, sanitize_path};
+use crate::reports::to_json_with_tool;
 use crate::verification::{
-    ModelVerifyResult, audit_component_hashes, verify_file_hash, verify_model_dir,
+    HashAuditReport, HashAuditResult, ModelVerifyReport, ModelVerifyResult, audit_component_hashes,
+    verify_file_hash, verify_model_dir,
 };
 
 /// Verify action to perform
@@ -33,12 +36,16 @@ pub enum VerifyAction {
         file: PathBuf,
         /// Output format (table or json)
         #[arg(
-            short = 'f',
+            short = 'o',
             long = "output",
+            short_alias = 'f',
             alias = "format",
             default_value = "table"
         )]
         format: String,
+        /// Output file path (stdout if not specified)
+        #[arg(short = 'O', long)]
+        output_file: Option<PathBuf>,
     },
     /// Verify ML-model weight files against the hashes recorded in an SBOM
     ///
@@ -53,12 +60,16 @@ pub enum VerifyAction {
         model_dir: PathBuf,
         /// Output format (table or json)
         #[arg(
-            short = 'f',
+            short = 'o',
             long = "output",
+            short_alias = 'f',
             alias = "format",
             default_value = "table"
         )]
         format: String,
+        /// Output file path (stdout if not specified)
+        #[arg(short = 'O', long)]
+        output_file: Option<PathBuf>,
     },
     /// Validate a versioned pipeline shard receipt
     Receipt {
@@ -66,12 +77,16 @@ pub enum VerifyAction {
         file: PathBuf,
         /// Output format (table or json)
         #[arg(
-            short = 'f',
+            short = 'o',
             long = "output",
+            short_alias = 'f',
             alias = "format",
             default_value = "table"
         )]
         format: String,
+        /// Output file path (stdout if not specified)
+        #[arg(short = 'O', long)]
+        output_file: Option<PathBuf>,
     },
     /// Aggregate receipts from a JSON file or directory using a strict policy JSON file.
     ReceiptAggregate {
@@ -82,12 +97,16 @@ pub enum VerifyAction {
         policy: PathBuf,
         /// Output format (table or json)
         #[arg(
-            short = 'f',
+            short = 'o',
             long = "output",
+            short_alias = 'f',
             alias = "format",
             default_value = "table"
         )]
         format: String,
+        /// Output file path (stdout if not specified)
+        #[arg(short = 'O', long)]
+        output_file: Option<PathBuf>,
     },
     /// Generate an unsigned receipt from a strict, digest-free JSON descriptor.
     ReceiptGenerate {
@@ -96,8 +115,8 @@ pub enum VerifyAction {
         #[arg(long)]
         input: PathBuf,
         /// Path for the new receipt; an existing file is never overwritten
-        #[arg(long)]
-        output: PathBuf,
+        #[arg(short = 'O', long)]
+        output_file: PathBuf,
     },
 }
 
@@ -156,48 +175,20 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
                 Ok(exit_codes::CHANGES_DETECTED)
             }
         }
-        VerifyAction::AuditHashes { file, format } => {
+        VerifyAction::AuditHashes {
+            file,
+            format,
+            output_file,
+        } => {
             let sbom = parse_sbom_with_context(&file, true)?.into_sbom();
             let report = audit_component_hashes(&sbom);
 
-            if format == "json" {
-                print_json(&report)?;
+            let output = if format == "json" {
+                to_json_with_tool(&report)?
             } else {
-                println!("Component Hash Audit");
-                println!("====================");
-                println!(
-                    "Total: {}  Strong: {}  Weak-only: {}  Missing: {}",
-                    report.total_components,
-                    report.strong_count,
-                    report.weak_only_count,
-                    report.missing_count
-                );
-                println!("Pass rate: {:.1}%\n", report.pass_rate());
-
-                if report.weak_only_count > 0 || report.missing_count > 0 {
-                    println!("Issues:");
-                    for comp in &report.components {
-                        match comp.result {
-                            crate::verification::HashAuditResult::WeakOnly => {
-                                println!(
-                                    "  WEAK   {} {} ({})",
-                                    sanitize_line(&comp.name),
-                                    sanitize_line(comp.version.as_deref().unwrap_or("")),
-                                    sanitize_line(&comp.algorithms.join(", "))
-                                );
-                            }
-                            crate::verification::HashAuditResult::Missing => {
-                                println!(
-                                    "  MISSING {} {}",
-                                    sanitize_line(&comp.name),
-                                    sanitize_line(comp.version.as_deref().unwrap_or(""))
-                                );
-                            }
-                            crate::verification::HashAuditResult::Strong => {}
-                        }
-                    }
-                }
-            }
+                hash_audit_text(&report)?
+            };
+            write_output(&output, &OutputTarget::from_option(output_file), quiet)?;
 
             let failing = report.missing_count + report.weak_only_count;
             if failing > 0 {
@@ -219,6 +210,7 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
             file,
             model_dir,
             format,
+            output_file,
         } => {
             let sbom = parse_sbom_with_context(&file, true)?.into_sbom();
             if !model_dir.is_dir() {
@@ -232,49 +224,12 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
                 anyhow::bail!("SBOM contains no model components; nothing to verify");
             }
 
-            if format == "json" {
-                print_json(&report)?;
+            let output = if format == "json" {
+                to_json_with_tool(&report)?
             } else {
-                println!("Model Weight Verification");
-                println!("=========================");
-                println!("Model dir: {}", sanitize_line(&report.model_dir));
-                println!(
-                    "Models: {}  Verified: {}  Mismatch: {}  Missing: {}  No-hash: {}",
-                    report.total_models,
-                    report.verified_count,
-                    report.mismatch_count,
-                    report.missing_count,
-                    report.no_hash_count,
-                );
-
-                for comp in &report.components {
-                    // A verified component is reported succinctly; everything
-                    // else (the actionable cases) gets its located file/hash.
-                    match comp.result {
-                        ModelVerifyResult::Verified => {
-                            println!(
-                                "  {} {} {} -> {}",
-                                comp.result.label(),
-                                sanitize_line(&comp.name),
-                                sanitize_line(comp.version.as_deref().unwrap_or("")),
-                                sanitize_line(comp.file.as_deref().unwrap_or("?")),
-                            );
-                        }
-                        _ => {
-                            println!(
-                                "  {} {} {}{}",
-                                comp.result.label(),
-                                sanitize_line(&comp.name),
-                                sanitize_line(comp.version.as_deref().unwrap_or("")),
-                                comp.hash
-                                    .as_deref()
-                                    .map(|h| format!(" ({})", sanitize_line(h)))
-                                    .unwrap_or_default(),
-                            );
-                        }
-                    }
-                }
-            }
+                model_weights_text(&report)?
+            };
+            write_output(&output, &OutputTarget::from_option(output_file), quiet)?;
 
             // The same for models without a hash to compare: with no other,
             // no file was read, and that is no pass.
@@ -310,79 +265,62 @@ pub fn run_verify(action: VerifyAction, quiet: bool) -> Result<i32> {
                 Ok(exit_codes::SUCCESS)
             }
         }
-        VerifyAction::Receipt { file, format } => {
-            let json = format == "json";
+        VerifyAction::Receipt {
+            file,
+            format,
+            output_file,
+        } => {
             let verdict = contract_verdict(crate::verification::check_receipt(&file))?;
-            if json {
-                let value = serde_json::json!({
+            let json = (format == "json").then(|| {
+                serde_json::json!({
                     "file": file.display().to_string(),
                     "valid": verdict.is_ok(),
                     "error": verdict.as_ref().err(),
-                });
-                print_json(&value)?;
-            }
-            match verdict {
-                Ok(()) => {
-                    if !quiet && !json {
-                        println!("Receipt valid: {}", sanitize_path(&file));
-                    }
-                    Ok(exit_codes::SUCCESS)
-                }
-                Err(message) => {
-                    eprintln!("receipt verification failed: {}", sanitize_line(&message));
-                    Ok(exit_codes::CHANGES_DETECTED)
-                }
-            }
+                })
+            });
+            let verdict = verdict
+                .map(|()| format!("Receipt valid: {}", sanitize_path(&file)))
+                .map_err(|error| format!("receipt verification failed: {}", sanitize_line(&error)));
+            report_verdict(verdict, json, output_file, quiet)
         }
         VerifyAction::ReceiptAggregate {
             receipts,
             policy,
             format,
+            output_file,
         } => {
-            let json = format == "json";
             let verdict = aggregate_receipt_files(&receipts, &policy)?;
-            if json {
-                let value = match &verdict {
-                    Ok(summary) => serde_json::json!({
-                        "valid": true,
-                        "receipt_count": summary.receipt_count,
-                        "artifact_count": summary.artifact_count,
-                        "error": null,
-                    }),
-                    Err(message) => serde_json::json!({
-                        "valid": false,
-                        "receipt_count": null,
-                        "artifact_count": null,
-                        "error": message,
-                    }),
-                };
-                print_json(&value)?;
-            }
-            match verdict {
-                Ok(_) => {
-                    if !quiet && !json {
-                        println!("Receipts valid");
-                    }
-                    Ok(exit_codes::SUCCESS)
-                }
-                Err(message) => {
-                    eprintln!("receipt aggregation failed: {}", sanitize_line(&message));
-                    Ok(exit_codes::CHANGES_DETECTED)
-                }
-            }
+            let json = (format == "json").then(|| match &verdict {
+                Ok(summary) => serde_json::json!({
+                    "valid": true,
+                    "receipt_count": summary.receipt_count,
+                    "artifact_count": summary.artifact_count,
+                    "error": null,
+                }),
+                Err(message) => serde_json::json!({
+                    "valid": false,
+                    "receipt_count": null,
+                    "artifact_count": null,
+                    "error": message,
+                }),
+            });
+            let verdict = verdict
+                .map(|_| "Receipts valid".to_string())
+                .map_err(|error| format!("receipt aggregation failed: {}", sanitize_line(&error)));
+            report_verdict(verdict, json, output_file, quiet)
         }
-        VerifyAction::ReceiptGenerate { input, output } => {
+        VerifyAction::ReceiptGenerate { input, output_file } => {
             let verdict = contract_verdict(
                 crate::verification::read_contract_json::<
                     crate::verification::ReceiptGenerationInput,
                 >(&input)
                 .and_then(crate::verification::generate_receipt_from_descriptor)
-                .and_then(|receipt| crate::verification::write_receipt(&output, &receipt)),
+                .and_then(|receipt| crate::verification::write_receipt(&output_file, &receipt)),
             )?;
             match verdict {
                 Ok(()) => {
                     if !quiet {
-                        println!("Receipt generated: {}", sanitize_path(&output));
+                        println!("Receipt generated: {}", sanitize_path(&output_file));
                     }
                     Ok(exit_codes::SUCCESS)
                 }
@@ -401,13 +339,104 @@ fn read_hash(path: &std::path::Path) -> Result<String> {
         .with_context(|| format!("cannot read the hash file {}", path.display()))
 }
 
-/// Print a JSON document to stdout.
-fn print_json(value: &impl serde::Serialize) -> Result<()> {
-    write_output(
-        &serde_json::to_string_pretty(value)?,
-        &OutputTarget::Stdout,
-        true,
-    )
+/// Give the `verdict` on a receipt, a sentence either way, and the exit code
+/// for it.
+///
+/// `json`, when it was asked for, is the report. Without it the report is the
+/// sentence. On the screen that is the good one alone, and nothing in a quiet
+/// run; a file gets either, so that one from the last run does not go on
+/// saying that the receipt is valid.
+fn report_verdict(
+    verdict: std::result::Result<String, String>,
+    json: Option<serde_json::Value>,
+    output_file: Option<PathBuf>,
+    quiet: bool,
+) -> Result<i32> {
+    let target = OutputTarget::from_option(output_file);
+    match (&json, &verdict, &target) {
+        (Some(document), ..) => write_output(&to_json_with_tool(document)?, &target, quiet)?,
+        (None, Ok(sentence) | Err(sentence), OutputTarget::File(_)) => {
+            write_output(&format!("{sentence}\n"), &target, quiet)?;
+        }
+        (None, Ok(sentence), OutputTarget::Stdout) if !quiet => println!("{sentence}"),
+        (None, ..) => {}
+    }
+    Ok(match verdict {
+        Ok(_) => exit_codes::SUCCESS,
+        Err(sentence) => {
+            eprintln!("{sentence}");
+            exit_codes::CHANGES_DETECTED
+        }
+    })
+}
+
+/// The hash audit for a person: the counts, and the components without a
+/// strong hash.
+fn hash_audit_text(report: &HashAuditReport) -> Result<String> {
+    let mut out = String::from("Component Hash Audit\n====================\n");
+    writeln!(
+        out,
+        "Total: {}  Strong: {}  Weak-only: {}  Missing: {}",
+        report.total_components, report.strong_count, report.weak_only_count, report.missing_count
+    )?;
+    writeln!(out, "Pass rate: {:.1}%\n", report.pass_rate())?;
+
+    if report.weak_only_count > 0 || report.missing_count > 0 {
+        writeln!(out, "Issues:")?;
+        for comp in &report.components {
+            let name = sanitize_line(&comp.name);
+            let version = sanitize_line(comp.version.as_deref().unwrap_or(""));
+            match comp.result {
+                HashAuditResult::WeakOnly => writeln!(
+                    out,
+                    "  WEAK   {name} {version} ({})",
+                    sanitize_line(&comp.algorithms.join(", "))
+                )?,
+                HashAuditResult::Missing => writeln!(out, "  MISSING {name} {version}")?,
+                HashAuditResult::Strong => {}
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The model weight check for a person: the counts, and every model.
+fn model_weights_text(report: &ModelVerifyReport) -> Result<String> {
+    let mut out = String::from("Model Weight Verification\n=========================\n");
+    writeln!(out, "Model dir: {}", sanitize_line(&report.model_dir))?;
+    writeln!(
+        out,
+        "Models: {}  Verified: {}  Mismatch: {}  Missing: {}  No-hash: {}",
+        report.total_models,
+        report.verified_count,
+        report.mismatch_count,
+        report.missing_count,
+        report.no_hash_count,
+    )?;
+
+    for comp in &report.components {
+        let label = comp.result.label();
+        let name = sanitize_line(&comp.name);
+        let version = sanitize_line(comp.version.as_deref().unwrap_or(""));
+        // A verified component is reported succinctly; everything else (the
+        // actionable cases) gets its located file/hash.
+        match comp.result {
+            ModelVerifyResult::Verified => writeln!(
+                out,
+                "  {label} {name} {version} -> {}",
+                sanitize_line(comp.file.as_deref().unwrap_or("?")),
+            )?,
+            _ => writeln!(
+                out,
+                "  {label} {name} {version}{}",
+                comp.hash
+                    .as_deref()
+                    .map(|h| format!(" ({})", sanitize_line(h)))
+                    .unwrap_or_default(),
+            )?,
+        }
+    }
+    Ok(out)
 }
 
 /// Split a receipt result into the exit contract: a `Contract` violation is a

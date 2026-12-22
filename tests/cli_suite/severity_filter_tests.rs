@@ -181,3 +181,133 @@ fn view_lists_a_component_whose_vulnerability_nobody_rated() {
     assert!(view(&low).is_empty(), "rated low");
     assert!(view(&info).is_empty(), "rated info");
 }
+
+/// `--severity` is the floor of `--fail-on-vuln` in `view`, as it is in
+/// `diff`. `view` judged every vulnerability, so one rated low failed
+/// `--severity critical --fail-on-vuln` there and passed it in `diff`.
+#[test]
+fn view_judges_the_severities_that_diff_judges() {
+    let dir = tempfile::tempdir().expect("dir");
+    let none = document(dir.path(), "none.cdx.json", &[]);
+    let low = document(
+        dir.path(),
+        "low.cdx.json",
+        &[("CVE-2024-0001", Some("low"))],
+    );
+    let mixed = document(
+        dir.path(),
+        "mixed.cdx.json",
+        &[
+            ("CVE-2024-0001", Some("low")),
+            ("CVE-2024-0002", Some("info")),
+            ("CVE-2024-0004", Some("critical")),
+        ],
+    );
+    let unrated = document(
+        dir.path(),
+        "unrated.cdx.json",
+        &[("RUSTSEC-2021-0139", None)],
+    );
+    let gate = |command: &str, sbom: &Path, severity: Option<&str>| {
+        let mut run = sbom_tools(dir.path());
+        run.args([command, "-o", "json", "--fail-on-vuln"]);
+        if command == "diff" {
+            run.arg(&none);
+        }
+        if let Some(severity) = severity {
+            run.args(["--severity", severity]);
+        }
+        run.arg(sbom).output().expect("run sbom-tools")
+    };
+
+    for (sbom, severity, code) in [
+        (&none, None, 0),
+        (&low, None, 2),
+        (&low, Some("low"), 2),
+        (&low, Some("critical"), 0),
+        (&mixed, Some("critical"), 2),
+        (&unrated, Some("critical"), 2),
+    ] {
+        for command in ["diff", "view"] {
+            let output = gate(command, sbom, severity);
+            assert_eq!(
+                output.status.code(),
+                Some(code),
+                "{command} {} {severity:?}: {}",
+                sbom.display(),
+                stderr(&output)
+            );
+        }
+    }
+
+    // The reason counts what the gate counts, and names the floor.
+    let reason = stderr(&gate("view", &mixed, None));
+    assert!(reason.contains("lists 3 vulnerabilities"), "{reason}");
+    let reason = stderr(&gate("view", &mixed, Some("critical")));
+    assert!(reason.contains("CVE-2024-0004"), "{reason}");
+    assert!(
+        !reason.contains("CVE-2024-0001"),
+        "below the floor: {reason}"
+    );
+    assert!(reason.contains("critical"), "the floor: {reason}");
+}
+
+/// The floor of the config file is one too.
+#[test]
+fn the_severity_of_the_config_file_is_the_floor_of_both_gates() {
+    let dir = tempfile::tempdir().expect("dir");
+    let none = document(dir.path(), "none.cdx.json", &[]);
+    let low = document(
+        dir.path(),
+        "low.cdx.json",
+        &[("CVE-2024-0001", Some("low"))],
+    );
+    let config = dir.path().join("config.yaml");
+    for (floor, code) in [("low", 2), ("high", 0)] {
+        std::fs::write(&config, format!("filtering:\n  min_severity: {floor}\n"))
+            .expect("write the config");
+        for args in [vec!["view"], vec!["diff", none.to_str().expect("utf-8")]] {
+            let output = Command::new(env!("CARGO_BIN_EXE_sbom-tools"))
+                .env("HOME", dir.path())
+                .env("RUST_LOG", "error")
+                .arg("--config")
+                .arg(&config)
+                .args(&args)
+                .arg(&low)
+                .args(["-o", "json", "--fail-on-vuln"])
+                .output()
+                .expect("run sbom-tools");
+            assert_eq!(
+                output.status.code(),
+                Some(code),
+                "{args:?} {floor}: {}",
+                stderr(&output)
+            );
+        }
+    }
+}
+
+/// What only narrows the list changes no verdict.
+#[test]
+fn the_other_filters_of_view_do_not_change_the_gate() {
+    let dir = tempfile::tempdir().expect("dir");
+    let sbom = document(
+        dir.path(),
+        "sbom.cdx.json",
+        &[("CVE-2024-0004", Some("critical"))],
+    );
+    for filter in [&["--ecosystem", "npm"][..], &["--vulnerable-only"]] {
+        let output = sbom_tools(dir.path())
+            .args(["view", "-o", "json", "--fail-on-vuln"])
+            .args(filter)
+            .arg(&sbom)
+            .output()
+            .expect("run sbom-tools");
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{filter:?}: {}",
+            stderr(&output)
+        );
+    }
+}

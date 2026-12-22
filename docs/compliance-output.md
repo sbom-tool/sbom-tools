@@ -937,11 +937,13 @@ object for one standard and an array of them for several, each with
 | — (Info violations before v0.4.0) | `passed[]`, `counts.passed` |
 | — | `as_of`, `subject` |
 
-`--summary` is a separate compact format (the verdict and counts per standard,
-with `standard` holding the display name) and keeps its shape. Its `info`
-count, like `counts.info`, counts Info violations only, so passed checks are
-not in it. It adds `suppressed` and `excluded_components` only when they are
-not zero.
+`--summary` is a separate compact format, one line of JSON: `tool`, and
+`results[]` with the verdict and counts of each standard (`standard` holds the
+display name). With one standard its fields are at the top level too, so
+`.compliant` and `.score` work there. Until v0.5.0 several standards gave a
+bare list: read `.results[]` where a script reads `.[]`. The `info` count, like
+`counts.info`, counts Info violations only, so passed checks are not in it.
+`suppressed` and `excluded_components` are there only when they are not zero.
 
 ## OSCAL assessment results
 

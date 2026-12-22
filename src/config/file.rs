@@ -458,6 +458,7 @@ filtering:
   # Only show items with changes
   only_changes: false
   # Minimum severity filter: critical, high, medium, low
+  # (`fail_on_vuln` judges the vulnerabilities that pass it)
   # min_severity: high
 
 # Behavior flags
@@ -478,11 +479,14 @@ graph_diff:
   enabled: false
   detect_reparenting: true
   detect_depth_changes: true
+  # Compare only these relationships (default: all)
+  # relation_filter: [depends-on, dev-depends-on]
 
 # Custom matching rules
 rules:
   # Path to matching rules YAML file
   # rules_file: ./matching-rules.yaml
+  # Read and check the rules without applying them
   dry_run: false
 
 # Ecosystem-specific rules

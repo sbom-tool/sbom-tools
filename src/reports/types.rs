@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum ReportFormat {
-    /// Auto-detect: TUI if TTY, summary otherwise
+    /// The default of each command: for most, the TUI on a terminal and text
+    /// otherwise
     #[default]
     #[serde(alias = "Auto")]
     Auto,
@@ -46,7 +47,7 @@ pub enum ReportFormat {
     /// Brief summary output
     #[serde(alias = "Summary")]
     Summary,
-    /// Compact table for terminal (colored)
+    /// Compact table for a terminal
     #[serde(alias = "Table")]
     Table,
     /// CSV for spreadsheet import

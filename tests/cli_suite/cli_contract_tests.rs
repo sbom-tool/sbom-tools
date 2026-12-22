@@ -860,9 +860,9 @@ fn validate_standard_cra_phase1_is_reachable_and_cra_means_phase2() {
     // wiring is asserted here.
     let json: serde_json::Value =
         serde_json::from_str(stdout(&output).trim()).expect("summary should be JSON");
-    let standards: Vec<String> = json
+    let standards: Vec<String> = json["results"]
         .as_array()
-        .expect("multi-standard summary array")
+        .expect("an entry per standard")
         .iter()
         .map(|s| s["standard"].as_str().unwrap_or_default().to_string())
         .collect();
@@ -889,7 +889,7 @@ fn validate_standard_aliases_parse_through_clap() {
     let json: serde_json::Value =
         serde_json::from_str(stdout(&output).trim()).expect("summary should be JSON");
     assert_eq!(
-        json.as_array().map(Vec::len),
+        json["results"].as_array().map(Vec::len),
         Some(3),
         "three aliased standards must produce three results: {json}"
     );
@@ -915,9 +915,9 @@ fn validate_standard_list_with_spaces_after_commas_parses() {
     );
     let json: serde_json::Value =
         serde_json::from_str(stdout(&output).trim()).expect("summary should be JSON");
-    let standards: Vec<String> = json
+    let standards: Vec<String> = json["results"]
         .as_array()
-        .expect("multi-standard summary array")
+        .expect("an entry per standard")
         .iter()
         .map(|s| s["standard"].as_str().unwrap_or_default().to_string())
         .collect();
@@ -1125,7 +1125,7 @@ fn every_compliance_command_parses_as_of_like_validate() {
         &["validate", &new, "--standard", "cra", "--summary"],
         &["view", &new, "-o", "json"],
         &["diff", &old, &new, "-o", "json"],
-        &["cra-docs", &new, "--output", dossier, "--force"],
+        &["cra-docs", &new, "--output-dir", dossier, "--force"],
     ];
     for args in commands {
         let ok = base_command()
@@ -1169,9 +1169,10 @@ fn validate_checks_a_twice_selected_standard_once() {
 
     let json: serde_json::Value =
         serde_json::from_str(stdout(&output).trim()).expect("summary should be JSON");
-    assert!(
-        json.is_object(),
-        "one standard checked, one summary object: {json}"
+    assert_eq!(
+        json["results"].as_array().map(Vec::len),
+        Some(1),
+        "one standard checked, one entry: {json}"
     );
     let err = stderr(&output);
     assert!(
@@ -1846,6 +1847,18 @@ fn every_text_output_neutralizes_sbom_text() {
     ]);
     runs.push(vec!["vex", "status", new]);
     runs.push(vec!["vex", "filter", new]);
+    runs.push(vec!["vex", "apply", new, "-o", "table"]);
+    runs.push(vec!["vex", "filter", new, "-o", "table"]);
+    // The reason of the gate names what is at or above the severity.
+    runs.push(vec![
+        "view",
+        new,
+        "-o",
+        "summary",
+        "--fail-on-vuln",
+        "--severity",
+        "low",
+    ]);
     runs.push(vec!["verify", "audit-hashes", new]);
     runs.push(vec!["verify", "audit-hashes", new_model]);
     runs.push(vec![
@@ -1951,10 +1964,14 @@ fn json_outputs_hide_no_ci_command() {
         (vec!["validate", new, "-o", "oscal-json"], true),
         (vec!["quality", new, "-o", "json"], true),
         (vec!["query", "FORGED", old, new, "-o", "json"], true),
+        (vec!["timeline", old, new, "-o", "json"], false),
+        (vec!["matrix", old, new, "-o", "json"], false),
+        (vec!["vex", "apply", new, "-o", "json"], true),
+        (vec!["vex", "status", new, "-o", "json"], true),
         (vec!["vex", "filter", new, "-o", "json"], true),
         (vec!["vex", "export", new], true),
-        (vec!["license-check", new, "--strict", "-f", "json"], false),
-        (vec!["verify", "audit-hashes", new, "-f", "json"], false),
+        (vec!["license-check", new, "--strict", "-o", "json"], true),
+        (vec!["verify", "audit-hashes", new, "-o", "json"], true),
         (vec!["convert", new, "--to", "cyclonedx"], true),
         (vec!["convert", new, "--to", "spdx"], true),
         (vec!["convert", new, "--to", "normalized"], true),
@@ -2486,6 +2503,16 @@ fn run_with_unreachable_osv(args: &[&str]) -> Output {
         .expect("run sbom-tools")
 }
 
+/// [`run_with_unreachable_osv`] for several runs at the same time: each one
+/// waits seconds for its retries, and does nothing else.
+#[cfg(feature = "enrichment")]
+fn all_with_unreachable_osv<const N: usize>(runs: [&[&str]; N]) -> [Output; N] {
+    std::thread::scope(|scope| {
+        runs.map(|args| scope.spawn(move || run_with_unreachable_osv(args)))
+            .map(|run| run.join().expect("a run"))
+    })
+}
+
 /// An OSV endpoint that answers the availability probe and then fails every
 /// query: enrichment "runs" and finds nothing.
 #[cfg(feature = "enrichment")]
@@ -2554,11 +2581,13 @@ fn diff_fail_on_vuln_does_not_pass_when_osv_is_unreachable() {
     let new = fixture_path("demo-new.cdx.json");
     let (old, new) = (old.to_str().unwrap(), new.to_str().unwrap());
 
-    let gated = run_with_unreachable_osv(&["diff", old, new, "--fail-on-vuln", "-o", "json"]);
+    let [gated, ungated] = all_with_unreachable_osv([
+        &["diff", old, new, "--fail-on-vuln", "-o", "json"],
+        &["diff", old, new, "-o", "json"],
+    ]);
     assert_vuln_gate_refused(&gated);
 
     // Without the gate a failed enrichment stays a warning.
-    let ungated = run_with_unreachable_osv(&["diff", old, new, "-o", "json"]);
     assert_ne!(
         ungated.status.code(),
         Some(3),
@@ -2596,16 +2625,16 @@ fn an_enrichment_flag_keeps_the_enrichment_the_config_file_enabled() {
         &["--api-timeout", "5"],
         &["--cache-ttl", "1"],
     ];
-    for extra in cases {
-        let mut args = vec!["diff", old, new, "--fail-on-vuln", "-o", "json"];
-        args.extend_from_slice(extra);
+    let runs =
+        cases.map(|extra| [&["diff", old, new, "--fail-on-vuln", "-o", "json"], extra].concat());
+    let runs = all_with_unreachable_osv(runs.each_ref().map(Vec::as_slice));
+    for (extra, gated) in cases.iter().zip(&runs) {
         // OSV is unreachable: exit 3 shows it was still asked.
-        let gated = run_with_unreachable_osv(&args);
         assert_eq!(
             gated.status.code(),
             Some(3),
             "{extra:?} must not turn off the enrichment the config file enabled\nstderr: {}",
-            stderr(&gated)
+            stderr(gated)
         );
     }
 }
@@ -2661,11 +2690,11 @@ fn diff_kev_and_vex_gap_gates_do_not_pass_when_osv_is_unreachable() {
         }));
     });
 
-    for gate in ["--fail-on-kev", "--fail-on-vex-gap"] {
+    let run = |gate: &str| {
         let dir = tempfile::tempdir().expect("temp dir");
         let (old, new) = write_pair_without_vulnerabilities(dir.path());
         let config = unreachable_osv_config(dir.path());
-        let output = base_command()
+        base_command()
             .env_remove("SBOM_TOOLS_OFFLINE")
             .env("NO_PROXY", "127.0.0.1")
             .env("no_proxy", "127.0.0.1")
@@ -2679,7 +2708,15 @@ fn diff_kev_and_vex_gap_gates_do_not_pass_when_osv_is_unreachable() {
             .arg("--cache-dir")
             .arg(dir.path().join("cache"))
             .output()
-            .expect("run sbom-tools");
+            .expect("run sbom-tools")
+    };
+    let gates = ["--fail-on-kev", "--fail-on-vex-gap"];
+    let runs = std::thread::scope(|scope| {
+        gates
+            .map(|gate| scope.spawn(move || run(gate)))
+            .map(|run| run.join().expect("a run"))
+    });
+    for (gate, output) in gates.iter().zip(runs) {
         assert_eq!(
             output.status.code(),
             Some(3),
@@ -2719,8 +2756,15 @@ fn vex_and_query_verdicts_do_not_pass_when_osv_is_unreachable() {
             "--affected-by",
         ),
     ];
-    for (args, flag) in cases {
-        let output = run_with_unreachable_osv(args);
+    // Without a verdict that depends on the list, a failed enrichment stays
+    // a warning.
+    let ungated: [&[&str]; 2] = [&["vex", "status", sbom], &["query", "lodash", sbom]];
+    let (gated_runs, ungated_runs) = std::thread::scope(|scope| {
+        let gated = scope.spawn(|| all_with_unreachable_osv(cases.map(|(args, _)| args)));
+        let ungated = all_with_unreachable_osv(ungated);
+        (gated.join().expect("the runs"), ungated)
+    });
+    for ((args, flag), output) in cases.iter().zip(gated_runs) {
         assert_eq!(
             output.status.code(),
             Some(3),
@@ -2734,11 +2778,7 @@ fn vex_and_query_verdicts_do_not_pass_when_osv_is_unreachable() {
         );
     }
 
-    // Without a verdict that depends on the list, a failed enrichment stays
-    // a warning.
-    let ungated: [&[&str]; 2] = [&["vex", "status", sbom], &["query", "lodash", sbom]];
-    for args in ungated {
-        let output = run_with_unreachable_osv(args);
+    for (args, output) in ungated.iter().zip(ungated_runs) {
         assert_ne!(
             output.status.code(),
             Some(3),
@@ -2754,8 +2794,10 @@ fn multi_sbom_fail_on_vuln_does_not_pass_when_osv_is_unreachable() {
     let old = fixture_path("demo-old.cdx.json");
     let new = fixture_path("demo-new.cdx.json");
     let (old, new) = (old.to_str().unwrap(), new.to_str().unwrap());
-    for command in ["diff-multi", "timeline"] {
-        let gated = run_with_unreachable_osv(&[command, old, new, "--fail-on-vuln", "-o", "json"]);
+    for gated in all_with_unreachable_osv([
+        &["diff-multi", old, new, "--fail-on-vuln", "-o", "json"],
+        &["timeline", old, new, "--fail-on-vuln", "-o", "json"],
+    ]) {
         assert_vuln_gate_refused(&gated);
     }
 }

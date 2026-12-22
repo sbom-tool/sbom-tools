@@ -52,7 +52,7 @@ pub use rules::{RulesOutputFormat, parse_rule_id, run_rules, run_rules_explain};
 pub use tailor::run_tailor;
 pub use validate::{VALIDATE_OUTPUT_FORMATS, ValidateJsonSchema, run_validate};
 pub use verify::{VerifyAction, run_verify};
-pub use vex::{VexAction, VexExportFormat, run_vex};
+pub use vex::{VEX_OUTPUT_FORMATS, VexAction, VexExportFormat, run_vex};
 pub use view::run_view;
 pub use watch::{WATCH_OUTPUT_FORMATS, run_watch};
 
@@ -91,12 +91,19 @@ pub(crate) fn ensure_output_format_supported(
     requested: crate::reports::ReportFormat,
     supported: &[crate::reports::ReportFormat],
 ) -> anyhow::Result<()> {
+    use crate::reports::ReportFormat as F;
     if supported.contains(&requested) {
         return Ok(());
     }
+    // The two that one command alone has.
+    let elsewhere = match requested {
+        F::OscalJson => ". `sbom-tools validate -o oscal-json` writes the assessment results",
+        F::SbomqsJson => ". `sbom-tools quality -o sbomqs-json` writes the sbomqs scores",
+        _ => "",
+    };
     anyhow::bail!(
         "output format '{requested}' is not supported by `sbom-tools {command}`; \
-         supported formats: {}",
+         supported formats: {}{elsewhere}",
         supported
             .iter()
             .map(std::string::ToString::to_string)

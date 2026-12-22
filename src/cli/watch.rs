@@ -27,6 +27,7 @@ pub const WATCH_OUTPUT_FORMATS: &[ReportFormat] = &[
 /// [`exit_codes::CHANGES_DETECTED`]: crate::pipeline::exit_codes::CHANGES_DETECTED
 /// [`exit_codes::SUCCESS`]: crate::pipeline::exit_codes::SUCCESS
 pub fn run_watch(config: WatchConfig) -> Result<i32> {
+    super::ensure_output_format_supported("watch", config.output.format, WATCH_OUTPUT_FORMATS)?;
     // Validate that all watch directories exist
     for dir in &config.watch_dirs {
         if !dir.is_dir() {

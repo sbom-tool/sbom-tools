@@ -8,13 +8,13 @@ use crate::config::{
     GraphAwareDiffConfig, MatchingRulesPathConfig, MatrixConfig, MultiDiffConfig, TimelineConfig,
 };
 use crate::diff::MultiDiffEngine;
-use crate::matching::{FuzzyMatchConfig, MatchingRulesConfig};
+use crate::matching::FuzzyMatchConfig;
 use crate::model::NormalizedSbom;
 use crate::pipeline::{
     OutputTarget, apply_post_diff_filters, auto_detect_format, enrich_sbom_full, enrich_sboms,
     graph_diff_config_from, parse_sbom_with_context, validate_post_diff_filters, write_output,
 };
-use crate::reports::ReportFormat;
+use crate::reports::{ReportFormat, to_json_with_tool};
 use crate::tui::{App, run_tui};
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
@@ -31,52 +31,25 @@ enum MultiOutput {
     Json(OutputTarget),
 }
 
-/// Resolve and validate the output mode for a multi-SBOM command.
+/// Resolve and validate the output mode for the multi-SBOM command `command`.
 ///
 /// Multi-SBOM results only have two real renderers: the interactive TUI and
 /// pretty JSON. `auto` resolves to TUI on a terminal and JSON when piped/redirected.
 /// Any other explicitly requested format (summary, table, markdown, sarif, …) has
 /// no multi-SBOM renderer, so it is rejected with a clear error rather than
 /// silently emitting JSON.
-fn resolve_multi_output(output: &crate::config::OutputConfig) -> Result<MultiOutput> {
+fn resolve_multi_output(
+    command: &str,
+    output: &crate::config::OutputConfig,
+) -> Result<MultiOutput> {
+    super::ensure_output_format_supported(command, output.format, MULTI_OUTPUT_FORMATS)?;
     let target = OutputTarget::from_option(output.file.clone());
-    match output.format {
-        ReportFormat::Tui => Ok(MultiOutput::Tui),
-        ReportFormat::Json => Ok(MultiOutput::Json(target)),
-        ReportFormat::Auto => match auto_detect_format(ReportFormat::Auto, &target) {
-            ReportFormat::Tui => Ok(MultiOutput::Tui),
-            // Off-TTY `auto` resolves to summary in single-diff; multi has no
-            // summary renderer, so default the piped case to JSON.
-            _ => Ok(MultiOutput::Json(target)),
-        },
-        other => bail!(
-            "output format '{other}' is not supported for multi-SBOM commands \
-             (diff-multi/timeline/matrix); supported formats: tui, json"
-        ),
-    }
-}
-
-/// Load custom matching rules from a path config, mirroring the single-diff
-/// pipeline: a missing or invalid file stops the run, and dry-run mode
-/// parses the rules without applying them.
-fn load_multi_rules(rules: &MatchingRulesPathConfig) -> Result<Option<MatchingRulesConfig>> {
-    let Some(path) = rules.rules_file.as_ref() else {
-        return Ok(None);
-    };
-    // A rules file that cannot be loaded stops the run, as in `diff`:
-    // comparing without the rules, behind a warning, gives a different
-    // result under the same exit code.
-    let loaded = MatchingRulesConfig::from_file(path).map_err(|e| {
-        anyhow::anyhow!(
-            "failed to load the --matching-rules file {}: {e}",
-            path.display()
-        )
-    })?;
-    if rules.dry_run {
-        tracing::info!("Dry-run mode: matching rules parsed but not applied");
-        return Ok(None);
-    }
-    Ok(Some(loaded))
+    // Off a terminal, `auto` is the summary of a single diff. There is none
+    // of several, so it is JSON here.
+    Ok(match auto_detect_format(output.format, &target) {
+        ReportFormat::Tui => MultiOutput::Tui,
+        _ => MultiOutput::Json(target),
+    })
 }
 
 /// Build a `MultiDiffEngine` with graph diffing and matching rules wired in
@@ -94,8 +67,8 @@ fn build_multi_engine(
     if graph.enabled {
         engine = engine.with_graph_diff(graph_diff_config_from(graph));
     }
-    if let Some(loaded) = load_multi_rules(rules)? {
-        engine = engine.with_matching_rules(loaded);
+    if let Some(loaded) = crate::pipeline::load_matching_rules(rules)? {
+        engine = engine.with_matching_rules(loaded.into_config());
     }
     if let Some(loaded) = crate::pipeline::load_ecosystem_rules(ecosystem_rules)? {
         engine = engine.with_ecosystem_rules(loaded);
@@ -111,7 +84,7 @@ pub fn run_diff_multi(config: MultiDiffConfig) -> Result<i32> {
     // Validate output mode and filter values before doing work (parsing,
     // enrichment) so unsupported formats and unknown filter labels fail fast,
     // matching timeline/matrix.
-    let output_mode = resolve_multi_output(&config.output)?;
+    let output_mode = resolve_multi_output("diff-multi", &config.output)?;
     validate_post_diff_filters(&config.filtering, &config.graph_diff)?;
 
     let gates = super::VulnGates::of(&config.behavior, &config.filtering);
@@ -192,7 +165,7 @@ pub fn run_diff_multi(config: MultiDiffConfig) -> Result<i32> {
     };
 
     if let MultiOutput::Json(ref output_target) = output_mode {
-        let json = serde_json::to_string_pretty(&result)?;
+        let json = to_json_with_tool(&result)?;
         write_output(&json, output_target, quiet)?;
         Ok(judge(&result))
     } else {
@@ -234,7 +207,7 @@ pub fn run_timeline(config: TimelineConfig) -> Result<i32> {
 
     // Validate output mode and filter values before doing work so unsupported
     // formats and unknown filter labels fail fast.
-    let output_mode = resolve_multi_output(&config.output)?;
+    let output_mode = resolve_multi_output("timeline", &config.output)?;
     validate_post_diff_filters(&config.filtering, &config.graph_diff)?;
     // The compliance trend checks every standard.
     config
@@ -330,7 +303,7 @@ pub fn run_timeline(config: TimelineConfig) -> Result<i32> {
     };
 
     if let MultiOutput::Json(ref output_target) = output_mode {
-        let json = serde_json::to_string_pretty(&result)?;
+        let json = to_json_with_tool(&result)?;
         write_output(&json, output_target, quiet)?;
         Ok(judge(&result))
     } else {
@@ -352,7 +325,7 @@ pub fn run_matrix(config: MatrixConfig) -> Result<i32> {
 
     // Validate output mode and filter values before doing work so unsupported
     // formats and unknown filter labels fail fast.
-    let output_mode = resolve_multi_output(&config.output)?;
+    let output_mode = resolve_multi_output("matrix", &config.output)?;
     validate_post_diff_filters(&config.filtering, &config.graph_diff)?;
 
     let gates = super::VulnGates::of(&config.behavior, &config.filtering);
@@ -413,7 +386,7 @@ pub fn run_matrix(config: MatrixConfig) -> Result<i32> {
     };
 
     if let MultiOutput::Json(ref output_target) = output_mode {
-        let json = serde_json::to_string_pretty(&result)?;
+        let json = to_json_with_tool(&result)?;
         write_output(&json, output_target, quiet)?;
         Ok(judge(&result))
     } else {
@@ -611,11 +584,11 @@ mod tests {
     #[test]
     fn resolve_multi_output_accepts_tui_and_json() {
         assert!(matches!(
-            resolve_multi_output(&output_config(ReportFormat::Tui, None)).unwrap(),
+            resolve_multi_output("matrix", &output_config(ReportFormat::Tui, None)).unwrap(),
             MultiOutput::Tui
         ));
         assert!(matches!(
-            resolve_multi_output(&output_config(ReportFormat::Json, None)).unwrap(),
+            resolve_multi_output("matrix", &output_config(ReportFormat::Json, None)).unwrap(),
             MultiOutput::Json(_)
         ));
     }
@@ -625,7 +598,7 @@ mod tests {
         // Writing to a file is never a TTY, so `auto` must resolve to JSON.
         let cfg = output_config(ReportFormat::Auto, Some(PathBuf::from("/tmp/out.json")));
         assert!(matches!(
-            resolve_multi_output(&cfg).unwrap(),
+            resolve_multi_output("matrix", &cfg).unwrap(),
             MultiOutput::Json(_)
         ));
     }
@@ -641,16 +614,16 @@ mod tests {
             ReportFormat::Csv,
             ReportFormat::SideBySide,
         ] {
-            let result = resolve_multi_output(&output_config(fmt, None));
+            let result = resolve_multi_output("matrix", &output_config(fmt, None));
             let msg = match result {
                 Ok(_) => panic!("format {fmt} must be rejected"),
                 Err(e) => e.to_string(),
             };
             assert!(
-                msg.contains("not supported for multi-SBOM commands"),
+                msg.contains("not supported by `sbom-tools matrix`"),
                 "{msg}"
             );
-            assert!(msg.contains("tui, json"), "{msg}");
+            assert!(msg.contains("auto, tui, json"), "{msg}");
         }
     }
 }

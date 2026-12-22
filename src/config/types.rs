@@ -857,7 +857,8 @@ pub struct GraphAwareDiffConfig {
     pub max_depth: u32,
     /// Minimum impact level to include in output ("low", "medium", "high", "critical")
     pub impact_threshold: Option<String>,
-    /// Relationship type filter — only include edges matching these types (empty = all)
+    /// Relationship type filter — only include edges matching these types
+    /// (empty = all), in any spelling: `depends-on`, `DependsOn`, `DEPENDS_ON`
     pub relation_filter: Vec<String>,
 }
 
