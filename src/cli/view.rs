@@ -5,8 +5,7 @@
 use crate::config::ViewConfig;
 use crate::model::{BomProfile, CanonicalId, Ecosystem, NormalizedSbom, Severity};
 use crate::pipeline::{
-    OutputTarget, ParsedSbom, auto_detect_format, parse_sbom_with_context, should_use_color,
-    write_output,
+    OutputTarget, ParsedSbom, auto_detect_format, parse_sbom_with_context, write_output,
 };
 use crate::quality::{ComplianceLevel, ComplianceRunConfig};
 use crate::reports::{ReportConfig, ReportFormat, create_reporter_with_options};
@@ -74,16 +73,15 @@ pub fn run_view(config: ViewConfig) -> Result<i32> {
         [parsed.sbom()],
     );
 
-    // Count vulnerabilities BEFORE display filters are applied: the
+    // Judge the vulnerabilities BEFORE display filters are applied: the
     // --fail-on-vuln gate is documented as "if any vulnerabilities are
     // present in the SBOM", so display filters (--severity / --ecosystem /
     // --vulnerable-only) must not mask the exit code.
-    let vuln_count: usize = parsed
-        .sbom()
-        .components
-        .values()
-        .map(|c| c.vulnerabilities.len())
-        .sum();
+    let vuln_reason = if config.fail_on_vuln {
+        vulnerabilities_listed(parsed.sbom())
+    } else {
+        None
+    };
 
     // The display filters narrow the component list only. What judges the
     // SBOM (--validate-ntia, the compliance tab and its exports, the
@@ -158,7 +156,8 @@ pub fn run_view(config: ViewConfig) -> Result<i32> {
         )?;
     }
 
-    if config.fail_on_vuln && vuln_count > 0 {
+    if let Some(reason) = vuln_reason {
+        super::gates::say("Vulnerability gate", &reason);
         return Ok(crate::pipeline::exit_codes::VULNS_INTRODUCED);
     }
     // The verdict `validate --standard ntia` gives with the same code
@@ -167,6 +166,32 @@ pub fn run_view(config: ViewConfig) -> Result<i32> {
     }
 
     Ok(crate::pipeline::exit_codes::SUCCESS)
+}
+
+/// Why `--fail-on-vuln` fails on `sbom`: the vulnerabilities it lists, the
+/// most severe named first. `None` when it lists none.
+fn vulnerabilities_listed(sbom: &NormalizedSbom) -> Option<String> {
+    let mut listed: Vec<_> = sbom
+        .components
+        .values()
+        .flat_map(|component| {
+            component
+                .vulnerabilities
+                .iter()
+                .map(move |v| (component, v))
+        })
+        .collect();
+    if listed.is_empty() {
+        return None;
+    }
+    listed.sort_by_key(|(_, v)| v.severity.as_ref().unwrap_or(&Severity::Unknown).priority());
+    Some(format!(
+        "the SBOM lists {}{}",
+        super::gates::plural(listed.len(), "vulnerability", "vulnerabilities"),
+        super::gates::named(listed.iter().map(|(component, v)| {
+            super::gates::finding(&v.id, &component.name, component.version.as_deref())
+        })),
+    ))
 }
 
 /// Whether `format` is a document that other text on the same stream would
@@ -364,7 +389,7 @@ fn output_view_report(
         ..Default::default()
     };
 
-    let use_color = should_use_color(config.output.no_color);
+    let use_color = output_target.use_color(config.output.no_color);
     let reporter = create_reporter_with_options(effective_output, use_color);
     let report = reporter.generate_view_report(sbom, &report_config)?;
 

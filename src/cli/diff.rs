@@ -98,14 +98,14 @@ pub fn run_diff(config: DiffConfig) -> Result<i32> {
     // Compute the diff (DiffEngine::diff populates `ml_regressions` automatically)
     let result = compute_diff(&config, &old_parsed.sbom, &new_parsed.sbom)?;
 
-    // Determine exit code before potentially moving result into TUI
-    let exit_code = determine_exit_code(&config, &result);
-
     // Route output
     let output_target = OutputTarget::from_option(config.output.file.clone());
     let effective_output = auto_detect_format(config.output.format, &output_target);
 
-    if effective_output == ReportFormat::Tui {
+    let exit_code = if effective_output == ReportFormat::Tui {
+        // The TUI takes the result, so its gates are judged first.
+        let exit_code = determine_exit_code(&config, &result);
+
         // Each side's compliance run: the shared `--as-of` and
         // `--cra-product-class` plus the CRA sidecar auto-discovered next to
         // that SBOM (unless it reads from stdin), identically to the report
@@ -146,6 +146,7 @@ pub fn run_diff(config: DiffConfig) -> Result<i32> {
         }
 
         run_tui(&mut app, config.output.no_color)?;
+        exit_code
     } else {
         // SARIF reports into the new SBOM only: its results point at the
         // lines of the new file, found in the text before it is dropped.
@@ -162,7 +163,10 @@ pub fn run_diff(config: DiffConfig) -> Result<i32> {
         old_parsed.drop_raw_content();
         new_parsed.drop_raw_content();
         output_report_with_sarif(&config, &result, &old_parsed.sbom, &new_parsed.sbom, sarif)?;
-    }
+        // After the report, so that the reason a gate failed is the last
+        // thing the run says.
+        determine_exit_code(&config, &result)
+    };
 
     Ok(exit_code)
 }
@@ -188,30 +192,12 @@ fn determine_exit_code(config: &DiffConfig, result: &crate::diff::DiffResult) ->
         return exit_codes::ML_REGRESSION;
     }
     // Check for VEX gaps first (most specific gate)
-    if config.filtering.fail_on_vex_gap {
-        let vex_summary = result.vulnerabilities.vex_summary();
-        let total_gaps = vex_summary.introduced_without_vex + vex_summary.persistent_without_vex;
-        if total_gaps > 0 {
-            eprintln!(
-                "VEX gap: {} vulnerability(ies) lack VEX statements ({} introduced, {} persistent)",
-                total_gaps, vex_summary.introduced_without_vex, vex_summary.persistent_without_vex,
-            );
-            return exit_codes::VEX_GAPS_FOUND;
-        }
-    }
-    // KEV gate is more specific than the generic vuln gate: an actively
-    // exploited (KEV) finding is the highest-priority signal for CRA Art.14
-    // reporting, so it outranks --fail-on-vuln.
-    if config.behavior.fail_on_kev && super::kev_gate_fails(&result.vulnerabilities.introduced) {
-        return exit_codes::KEV_INTRODUCED;
-    }
-    if config.behavior.fail_on_vuln && result.summary.vulnerabilities_introduced > 0 {
-        return exit_codes::VULNS_INTRODUCED;
-    }
-    if config.behavior.fail_on_change && result.summary.total_changes > 0 {
-        return exit_codes::CHANGES_DETECTED;
-    }
-    exit_codes::SUCCESS
+    super::gates::judge_diffs(
+        &config.behavior,
+        &config.filtering,
+        [result],
+        super::gates::PairDirection::Ordered,
+    )
 }
 
 #[cfg(test)]

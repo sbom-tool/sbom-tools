@@ -229,10 +229,12 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
         && !ai_not_applicable
         && report.overall_score < threshold
     {
-        tracing::error!(
-            "Quality score {:.1} is below minimum threshold {:.1}",
-            report.overall_score,
-            threshold
+        super::gates::say(
+            "Quality gate",
+            &format!(
+                "the score {:.1} is below the minimum of {threshold:.1}",
+                report.overall_score
+            ),
         );
         return Ok(exit_codes::QUALITY_BELOW_THRESHOLD);
     }
@@ -248,10 +250,13 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
         && report.compliance.is_applicable()
         && !report.compliance.is_compliant
     {
-        tracing::error!(
-            "SBOM is non-compliant with {} ({} error(s))",
-            report.compliance.level.name(),
-            report.compliance.error_count
+        super::gates::say(
+            "Compliance gate",
+            &format!(
+                "{} in {}",
+                super::gates::plural(report.compliance.error_count, "error", "errors"),
+                report.compliance.level.name()
+            ),
         );
         return Ok(exit_codes::COMPLIANCE_ERRORS);
     }
@@ -320,7 +325,10 @@ fn format_quality_report(
     sbomqs_table: Option<&str>,
 ) -> String {
     let mut lines = Vec::new();
-    let use_color = !config.no_color && std::env::var("NO_COLOR").is_err();
+    // Only on a terminal, like every other report: the escape codes went into
+    // pipes and files too.
+    let use_color =
+        OutputTarget::from_option(config.output_file.clone()).use_color(config.no_color);
 
     // AI-readiness uses a dedicated report layout (per-check pass/fail, not the
     // standard 8 category scores).

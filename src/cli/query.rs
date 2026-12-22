@@ -3,6 +3,7 @@
 //! Searches for components across multiple SBOMs by name, PURL, version,
 //! license, ecosystem, supplier, or vulnerability ID.
 
+use super::gates::plural;
 use super::version_range::VersionRange;
 use crate::config::QueryConfig;
 use crate::model::{
@@ -395,14 +396,81 @@ pub(crate) struct SbomSummary {
     pub matches: usize,
 }
 
-/// Full query result.
+/// An SBOM that could not be read, and so was not searched.
 #[derive(Debug, Clone, Serialize)]
+pub(crate) struct UnreadableSbom {
+    pub path: String,
+    pub error: String,
+}
+
+/// Full query result.
+#[derive(Debug, Clone, Default, Serialize)]
 pub(crate) struct QueryResult {
     pub filter: String,
     pub sboms_searched: usize,
     pub total_components: usize,
+    /// How many components match. `matches` has fewer when `--limit` cut it.
+    pub total_matches: usize,
     pub matches: Vec<QueryMatch>,
     pub sbom_summaries: Vec<SbomSummary>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unreadable: Vec<UnreadableSbom>,
+}
+
+impl QueryResult {
+    /// The last line of a table: `8 components found across 2 SBOMs, showing
+    /// the first 3 (--limit)`. A limited run said "3 components found".
+    fn footer(&self) -> String {
+        let found = plural(self.total_matches, "component", "components");
+        let sboms = plural(self.sboms_searched, "SBOM", "SBOMs");
+        let shown = match self.matches.len() {
+            all if all == self.total_matches => String::new(),
+            0 => ", showing none (--limit)".to_string(),
+            some => format!(", showing the first {some} (--limit)"),
+        };
+        format!("{found} found across {sboms}{shown}\n")
+    }
+
+    /// The first line of a table.
+    fn heading(&self) -> String {
+        format!(
+            "Query: {} across {} ({} in total)\n\n",
+            self.filter,
+            plural(self.sboms_searched, "SBOM", "SBOMs"),
+            plural(self.total_components, "component", "components"),
+        )
+    }
+}
+
+/// The error of a run that could not read all of its SBOMs.
+///
+/// One broken file in a fleet ended the run before it had searched any
+/// other. The others are searched now and their result is printed, and the
+/// run is still an error: "not found" would be a guess for the missing files.
+fn unreadable_error(unreadable: &[UnreadableSbom], sboms: usize) -> anyhow::Error {
+    let mut message = if unreadable.len() == sboms {
+        format!("none of the {sboms} SBOMs could be read:")
+    } else {
+        format!(
+            "{} of {sboms} SBOMs could not be read, and the result is without {}:",
+            unreadable.len(),
+            if unreadable.len() == 1 { "it" } else { "them" }
+        )
+    };
+    for sbom in unreadable.iter().take(NAMED_IN_A_NOTICE) {
+        message.push_str(&format!(
+            "\n  {}: {}",
+            sanitize_line(&sbom.path),
+            sanitize_line(&sbom.error)
+        ));
+    }
+    if unreadable.len() > NAMED_IN_A_NOTICE {
+        message.push_str(&format!(
+            "\n  and {} more",
+            unreadable.len() - NAMED_IN_A_NOTICE
+        ));
+    }
+    anyhow::anyhow!(message)
 }
 
 // ============================================================================
@@ -411,9 +479,17 @@ pub(crate) struct QueryResult {
 
 /// Run the query command, returning the desired exit code.
 ///
+/// The SBOMs are read one after the other, and only one is in memory at a
+/// time: a fleet of them needed all of its memory at once.
+///
 /// # Exit codes
 /// - [`exit_codes::SUCCESS`] (0): at least one component matched the filter
 /// - [`exit_codes::NO_MATCHES`] (1): no components matched the filter
+///
+/// # Errors
+///
+/// Among others, an SBOM that cannot be read. The rest is searched and the
+/// result written before the error comes back.
 ///
 /// The caller is responsible for calling `std::process::exit()` with the
 /// returned code when it is non-zero.
@@ -461,18 +537,14 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
         bail!("Cannot read more than one SBOM from stdin ('-')");
     }
 
-    let sboms = super::multi::parse_multiple_sboms(&config.sbom_paths)?;
-
-    // Optionally enrich with vulnerability data
-    let sboms = enrich_if_needed(sboms, &config.enrichment, &filter)?;
-
-    if let Some(ref ecosystem) = filter.ecosystem {
-        super::warn_unmatched_ecosystem("--ecosystem", ecosystem, &sboms);
-    }
-
+    let mut ecosystems = filter
+        .ecosystem
+        .as_deref()
+        .map(super::SeenEcosystems::looking_for);
     let mut total_components = 0;
     let mut uncompared = BTreeSet::new();
-    let mut sbom_summaries = Vec::with_capacity(sboms.len());
+    let mut sbom_summaries: Vec<SbomSummary> = Vec::with_capacity(config.sbom_paths.len());
+    let mut unreadable = Vec::new();
 
     // Deduplicate matches by (name_lower, version, identity), where identity
     // is the PURL (or the ecosystem when no PURL is present). Two components
@@ -481,9 +553,31 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
     // into one row carrying the first one's purl/license.
     let mut dedup_map: HashMap<(String, String, String), QueryMatch> = HashMap::new();
 
-    for (sbom, path) in sboms.iter().zip(config.sbom_paths.iter()) {
-        let sbom_name = super::multi::get_sbom_name(path);
-        let index = NormalizedSbomIndex::build(sbom);
+    // `a/sbom.json` and `b/sbom.json` are "a/sbom" and "b/sbom", as in the
+    // multi-SBOM commands. Both were "sbom", in a column that is there to
+    // tell them apart, and `--group-by-sbom` listed each one's components
+    // under the other too.
+    let names = super::multi::unique_sbom_names(&config.sbom_paths);
+    for (path, sbom_name) in config.sbom_paths.iter().zip(names) {
+        let mut sbom = match crate::pipeline::parse_sbom_with_context(path, false) {
+            Ok(parsed) => parsed.into_sbom(),
+            // The only SBOM: nothing to go on with.
+            Err(err) if config.sbom_paths.len() == 1 => return Err(err),
+            Err(err) => {
+                unreadable.push(UnreadableSbom {
+                    path: path.to_string_lossy().to_string(),
+                    error: err.root_cause().to_string(),
+                });
+                continue;
+            }
+        };
+        let is_first = sbom_summaries.is_empty();
+        enrich_for_query(&mut sbom, &config.enrichment, &filter, is_first)?;
+        if let Some(ecosystems) = &mut ecosystems {
+            ecosystems.add(&sbom);
+        }
+
+        let index = NormalizedSbomIndex::build(&sbom);
         let component_count = sbom.component_count();
         total_components += component_count;
 
@@ -522,8 +616,11 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
             dedup_map
                 .entry(dedup_key)
                 .and_modify(|existing| {
-                    // Merge: add source, union vuln IDs
-                    existing.found_in.push(source.clone());
+                    // Merge: add source, union vuln IDs. An SBOM that lists
+                    // the component twice is one source.
+                    if existing.found_in.last().map(|last| &last.name) != Some(&source.name) {
+                        existing.found_in.push(source.clone());
+                    }
                     for vid in &component.vulnerabilities {
                         let id_upper = vid.id.to_uppercase();
                         if !existing
@@ -547,6 +644,16 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
         });
     }
 
+    if sbom_summaries.is_empty() {
+        return Err(unreadable_error(&unreadable, config.sbom_paths.len()));
+    }
+
+    if let (Some(ecosystems), Some(name)) = (&ecosystems, &filter.ecosystem)
+        && let Some(notice) = ecosystems.notice("--ecosystem", name)
+    {
+        eprintln!("{notice}");
+    }
+
     if let Some(ref range) = filter.version
         && let Some(notice) = uncompared_notice(range, &uncompared)
     {
@@ -568,7 +675,9 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
             .then_with(|| a.license.cmp(&b.license))
     });
 
-    // Apply limit
+    // The limit is on what is shown, not on what was found: the count, and
+    // the exit code, are those of the whole result.
+    let total_matches = matches.len();
     if let Some(limit) = config.limit {
         matches.truncate(limit);
     }
@@ -577,8 +686,10 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
         filter: filter.description(),
         sboms_searched: sbom_summaries.len(),
         total_components,
+        total_matches,
         matches,
         sbom_summaries,
+        unreadable,
     };
 
     let output = match format {
@@ -595,7 +706,13 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
 
     write_output(&output, &target, false)?;
 
-    if result.matches.is_empty() {
+    if !result.unreadable.is_empty() {
+        return Err(unreadable_error(
+            &result.unreadable,
+            config.sbom_paths.len(),
+        ));
+    }
+    if result.total_matches == 0 {
         return Ok(exit_codes::NO_MATCHES);
     }
 
@@ -671,34 +788,34 @@ fn build_query_match(component: &Component, source: SbomSource) -> QueryMatch {
 // Enrichment
 // ============================================================================
 
-fn enrich_if_needed(
-    mut sboms: Vec<NormalizedSbom>,
+/// Look up what `config` asks for. `is_first` is the first SBOM of the run.
+fn enrich_for_query(
+    sbom: &mut NormalizedSbom,
     config: &crate::config::EnrichmentConfig,
     filter: &QueryFilter,
-) -> Result<Vec<NormalizedSbom>> {
+    is_first: bool,
+) -> Result<()> {
     // Delegate to the central pipeline so OSV / KEV / EOL / staleness / VEX are
     // all sequenced consistently with the other commands. A build without
     // the `enrichment` feature runs no source: it says so once, and the
     // check below then holds for it as for a lookup that failed.
-    for (position, sbom) in sboms.iter_mut().enumerate() {
-        let stats = crate::pipeline::enrich_sbom_full(sbom, config, false);
-        if position == 0 {
-            super::warn_enrichment_unavailable(&stats);
-        }
-        // `--affected-by` answers from the vulnerabilities OSV adds. When
-        // OSV could not be queried, or a lookup failed, "no component is
-        // affected" would be reported for an SBOM nobody looked up: an
-        // operational error (exit 3), not a result. The pipeline has already
-        // printed the cause.
-        if filter.affected_by.is_some() && stats.osv_missing(config) {
-            bail!(
-                "--affected-by requires vulnerability data: --enrich-vulns was requested but \
-                 OSV data is missing or incomplete (see the warning above for the cause; if \
-                 running offline, pre-populate the cache first)"
-            );
-        }
+    let stats = crate::pipeline::enrich_sbom_full(sbom, config, false);
+    if is_first {
+        super::warn_enrichment_unavailable(&stats);
     }
-    Ok(sboms)
+    // `--affected-by` answers from the vulnerabilities OSV adds. When
+    // OSV could not be queried, or a lookup failed, "no component is
+    // affected" would be reported for an SBOM nobody looked up: an
+    // operational error (exit 3), not a result. The pipeline has already
+    // printed the cause.
+    if filter.affected_by.is_some() && stats.osv_missing(config) {
+        bail!(
+            "--affected-by requires vulnerability data: --enrich-vulns was requested but \
+             OSV data is missing or incomplete (see the warning above for the cause; if \
+             running offline, pre-populate the cache first)"
+        );
+    }
+    Ok(())
 }
 
 // ============================================================================
@@ -707,15 +824,10 @@ fn enrich_if_needed(
 
 /// Format results as a table for terminal output.
 fn format_table_output(result: &QueryResult) -> String {
-    let mut out = String::new();
-
-    out.push_str(&format!(
-        "Query: {} across {} SBOMs ({} total components)\n\n",
-        result.filter, result.sboms_searched, result.total_components
-    ));
+    let mut out = result.heading();
 
     if result.matches.is_empty() {
-        out.push_str("0 components found\n");
+        out.push_str(&result.footer());
         return out;
     }
 
@@ -771,26 +883,18 @@ fn format_table_output(result: &QueryResult) -> String {
         ));
     }
 
-    out.push_str(&format!(
-        "\n{} components found across {} SBOMs\n",
-        result.matches.len(),
-        result.sboms_searched
-    ));
+    out.push('\n');
+    out.push_str(&result.footer());
 
     out
 }
 
 /// Format results grouped by SBOM source.
 fn format_table_grouped(result: &QueryResult) -> String {
-    let mut out = String::new();
-
-    out.push_str(&format!(
-        "Query: {} across {} SBOMs ({} total components)\n\n",
-        result.filter, result.sboms_searched, result.total_components
-    ));
+    let mut out = result.heading();
 
     if result.matches.is_empty() {
-        out.push_str("0 components found\n");
+        out.push_str(&result.footer());
         return out;
     }
 
@@ -801,10 +905,10 @@ fn format_table_grouped(result: &QueryResult) -> String {
         }
 
         out.push_str(&format!(
-            "── {} ({} matches / {} components) ──\n",
+            "── {} ({} / {}) ──\n",
             sanitize_line(&summary.name),
-            summary.matches,
-            summary.component_count
+            plural(summary.matches, "match", "matches"),
+            plural(summary.component_count, "component", "components"),
         ));
 
         for m in &result.matches {
@@ -826,11 +930,7 @@ fn format_table_grouped(result: &QueryResult) -> String {
         out.push('\n');
     }
 
-    out.push_str(&format!(
-        "{} components found across {} SBOMs\n",
-        result.matches.len(),
-        result.sboms_searched
-    ));
+    out.push_str(&result.footer());
 
     out
 }
@@ -1272,8 +1372,7 @@ mod tests {
             filter: "\"nonexistent\"".to_string(),
             sboms_searched: 1,
             total_components: 100,
-            matches: vec![],
-            sbom_summaries: vec![],
+            ..Default::default()
         };
         let output = format_table_output(&result);
         assert!(output.contains("0 components found"));
@@ -1285,6 +1384,8 @@ mod tests {
             filter: "test".to_string(),
             sboms_searched: 1,
             total_components: 10,
+            total_matches: 1,
+            unreadable: vec![],
             matches: vec![QueryMatch {
                 name: "lodash".to_string(),
                 version: "4.17.21".to_string(),

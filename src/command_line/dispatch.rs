@@ -38,9 +38,66 @@ fn report_clap_error(err: &clap::Error) -> i32 {
     }
 }
 
+/// Say on stderr what was done, unless the run is quiet: `--quiet` leaves
+/// warnings, errors and the reason a gate failed.
+fn confirm(quiet: bool, message: &str) {
+    if !quiet {
+        eprintln!("{}", cli::clean_lines(message));
+    }
+}
+
 /// A command that has no verdict to give: it succeeded, or it is an error.
 fn done(result: Result<()>) -> Result<i32> {
     result.map(|()| exit_codes::SUCCESS)
+}
+
+/// Where the settings that `config show` and `config check` print come from.
+/// Only `--quiet` itself hides this line, not the file's `behavior.quiet`: a
+/// file must not hide that it is the one in use.
+fn config_source(loaded_from: Option<&std::path::Path>, no_config: bool) -> String {
+    match loaded_from {
+        Some(path) => format!("Loaded from: {}", path.display()),
+        None if no_config => {
+            "Config discovery disabled (--no-config); showing defaults".to_string()
+        }
+        None => "No config file found; showing defaults".to_string(),
+    }
+}
+
+/// Start the log on stderr.
+///
+/// The level is what the flags ask for: `debug` with `--verbose`, `warn` in a
+/// quiet run, else `info`. `RUST_LOG`, when it is set, decides instead. Every
+/// line of progress is a line of this log, so `--quiet` needs no help from
+/// the commands: `view`, `quality`, `validate`, `query` and the multi-SBOM
+/// commands went on logging under `-q`, each because it did not pass the flag
+/// on.
+fn start_logging(verbose: bool, quiet: bool, no_color: bool) {
+    let level = match (verbose, quiet) {
+        (true, _) => "debug",
+        (false, true) => "warn",
+        (false, false) => "info",
+    };
+    // ANSI escapes only when stderr is a live terminal and neither --no-color
+    // nor the NO_COLOR convention (set to a non-empty value) asked for
+    // monochrome — piped/redirected stderr stays clean.
+    let ansi = std::io::stderr().is_terminal()
+        && !no_color
+        && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::EnvFilter::new(
+            std::env::var("RUST_LOG").unwrap_or_else(|_| level.to_string()),
+        ))
+        // Logs go to stderr so machine-readable report output on stdout
+        // (`-o json`/`sarif`/`ndjson`) stays parseable when piped or redirected.
+        .with(
+            tracing_subscriber::fmt::layer()
+                .fmt_fields(sbom_tools::cli::LogFields)
+                .with_target(false)
+                .with_ansi(ansi)
+                .with_writer(std::io::stderr),
+        )
+        .init();
 }
 
 /// Run the command the arguments ask for, and give back its exit code.
@@ -58,38 +115,36 @@ pub(crate) fn run() -> Result<i32> {
         Err(err) => return Ok(report_clap_error(&err)),
     };
 
-    // Initialize logging. ANSI escapes only when stderr is a live terminal
-    // and neither --no-color nor the NO_COLOR convention (set to a non-empty
-    // value) asked for monochrome — piped/redirected stderr stays clean.
-    let ansi = std::io::stderr().is_terminal()
-        && !cli.no_color
-        && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
-    let log_level = if cli.verbose { "debug" } else { "info" };
-    tracing_subscriber::registry()
-        .with(tracing_subscriber::EnvFilter::new(
-            std::env::var("RUST_LOG").unwrap_or_else(|_| log_level.to_string()),
-        ))
-        // Logs go to stderr so machine-readable report output on stdout
-        // (`-o json`/`sarif`/`ndjson`) stays parseable when piped or redirected.
-        .with(
-            tracing_subscriber::fmt::layer()
-                .fmt_fields(sbom_tools::cli::LogFields)
-                .with_target(false)
-                .with_ansi(ansi)
-                .with_writer(std::io::stderr),
-        )
-        .init();
-
     // Load the file-based config once, up front, so every command can use it
     // as the base layer that explicit CLI flags override. Consuming commands
     // get a strict (validated) load so a broken file fails loudly; meta
     // commands (config management, completions, man, schema) get a lenient load
     // so they are never blocked by an unrelated invalid config.
-    let effective = if cli.command.consumes_config() {
+    //
+    // The log starts after this: `behavior.quiet` in the file decides what it
+    // shows. What the loading has to say is kept until then.
+    let uses_config = cli.command.consumes_config();
+    let effective = if uses_config {
         EffectiveConfig::load(cli.config.as_deref(), cli.no_config)?
     } else {
         EffectiveConfig::load_lenient(cli.config.as_deref(), cli.no_config)
     };
+
+    // One answer for the whole run, for every command and for the log.
+    // `--verbose` asks for more than the default, so it wins over a `quiet`
+    // from either place.
+    let quiet = !cli.verbose && resolve_bool(cli.quiet, effective.config().behavior.quiet);
+    start_logging(cli.verbose, quiet, cli.no_color);
+    // `config show` and `config check` load the file themselves, and say what
+    // they find.
+    if !matches!(
+        cli.command,
+        Commands::Config {
+            action: ConfigAction::Show | ConfigAction::Check
+        }
+    ) {
+        effective.log_source(uses_config);
+    }
     let app = effective.into_app_config();
 
     // Resolve offline mode once: the global --offline flag (or
@@ -190,10 +245,12 @@ pub(crate) fn run() -> Result<i32> {
                     new: args.new,
                 },
                 output: OutputConfig {
-                    format: resolve(
+                    format: output_format(
+                        "diff",
                         args.output,
-                        arg_was_set_sub(sm, "output"),
-                        Some(app.output.format),
+                        sm,
+                        &app,
+                        cli::REPORT_OUTPUT_FORMATS,
                     ),
                     file: args.output_file,
                     report_types: args.reports,
@@ -232,7 +289,7 @@ pub(crate) fn run() -> Result<i32> {
                         app.behavior.recommend_threshold,
                     ),
                     warn_lookalikes: args.warn_lookalikes || args.detect_typosquats,
-                    ..args.comparison.behavior(cli.quiet, &app)
+                    ..args.comparison.behavior(quiet, &app)
                 },
                 graph_diff: args.graph.config(sm, &app.graph_diff),
                 rules: MatchingRulesPathConfig {
@@ -265,10 +322,12 @@ pub(crate) fn run() -> Result<i32> {
             let config = ViewConfig {
                 sbom_path: args.sbom,
                 output: OutputConfig {
-                    format: resolve(
+                    format: output_format(
+                        "view",
                         args.output,
-                        arg_was_set_sub(sm, "output"),
-                        Some(app.output.format),
+                        sm,
+                        &app,
+                        cli::REPORT_OUTPUT_FORMATS,
                     ),
                     file: args.output_file,
                     report_types: ReportType::All,
@@ -325,16 +384,12 @@ pub(crate) fn run() -> Result<i32> {
                         })
                         .collect::<Result<_>>()?
                 };
-            let output_was_set = arg_was_set_sub(sm, "output");
-            let output = resolve(
+            let output = output_format(
+                "validate",
                 args.output,
-                output_was_set,
-                supported_config_format(
-                    "validate",
-                    output_was_set,
-                    app.output.format,
-                    cli::VALIDATE_OUTPUT_FORMATS,
-                ),
+                sm,
+                &app,
+                cli::VALIDATE_OUTPUT_FORMATS,
             );
             let pqc = args.compliance.pqc(&app)?;
             let rules = args.compliance.rules(&app)?;
@@ -391,10 +446,12 @@ pub(crate) fn run() -> Result<i32> {
                 baseline: args.baseline,
                 targets: args.targets,
                 output: OutputConfig {
-                    format: resolve(
+                    format: output_format(
+                        "diff-multi",
                         args.output.into(),
-                        arg_was_set_sub(sm, "output"),
-                        Some(app.output.format),
+                        sm,
+                        &app,
+                        cli::MULTI_OUTPUT_FORMATS,
                     ),
                     file: args.output_file,
                     no_color: resolve_bool(cli.no_color, app.output.no_color),
@@ -414,7 +471,7 @@ pub(crate) fn run() -> Result<i32> {
                     threshold: app.matching.threshold,
                 },
                 filtering: args.comparison.filtering(&app),
-                behavior: args.comparison.behavior(cli.quiet, &app),
+                behavior: args.comparison.behavior(quiet, &app),
                 graph_diff: args.graph.config(sm, &app.graph_diff),
                 rules: MatchingRulesPathConfig {
                     rules_file: args
@@ -440,10 +497,12 @@ pub(crate) fn run() -> Result<i32> {
             let config = TimelineConfig {
                 sbom_paths: args.sboms,
                 output: OutputConfig {
-                    format: resolve(
+                    format: output_format(
+                        "timeline",
                         args.output.into(),
-                        arg_was_set_sub(sm, "output"),
-                        Some(app.output.format),
+                        sm,
+                        &app,
+                        cli::MULTI_OUTPUT_FORMATS,
                     ),
                     file: args.output_file,
                     no_color: resolve_bool(cli.no_color, app.output.no_color),
@@ -460,7 +519,7 @@ pub(crate) fn run() -> Result<i32> {
                     ..Default::default()
                 },
                 filtering: args.comparison.filtering(&app),
-                behavior: args.comparison.behavior(cli.quiet, &app),
+                behavior: args.comparison.behavior(quiet, &app),
                 graph_diff: args.graph.config(sm, &app.graph_diff),
                 rules: MatchingRulesPathConfig {
                     rules_file: args
@@ -484,10 +543,12 @@ pub(crate) fn run() -> Result<i32> {
             let config = MatrixConfig {
                 sbom_paths: args.sboms,
                 output: OutputConfig {
-                    format: resolve(
+                    format: output_format(
+                        "matrix",
                         args.output.into(),
-                        arg_was_set_sub(sm, "output"),
-                        Some(app.output.format),
+                        sm,
+                        &app,
+                        cli::MULTI_OUTPUT_FORMATS,
                     ),
                     file: args.output_file,
                     no_color: resolve_bool(cli.no_color, app.output.no_color),
@@ -505,7 +566,7 @@ pub(crate) fn run() -> Result<i32> {
                 },
                 cluster_threshold: args.cluster_threshold,
                 filtering: args.comparison.filtering(&app),
-                behavior: args.comparison.behavior(cli.quiet, &app),
+                behavior: args.comparison.behavior(quiet, &app),
                 graph_diff: args.graph.config(sm, &app.graph_diff),
                 rules: MatchingRulesPathConfig {
                     rules_file: args
@@ -522,16 +583,12 @@ pub(crate) fn run() -> Result<i32> {
 
         Commands::Quality(args) => {
             let sm = sub_matches;
-            let output_was_set = arg_was_set_sub(sm, "output");
-            let output = resolve(
+            let output = output_format(
+                "quality",
                 args.output,
-                output_was_set,
-                supported_config_format(
-                    "quality",
-                    output_was_set,
-                    app.output.format,
-                    cli::QUALITY_OUTPUT_FORMATS,
-                ),
+                sm,
+                &app,
+                cli::QUALITY_OUTPUT_FORMATS,
             );
             // Profile: explicit --profile > config `compliance.profile` >
             // built-in default (standard). Config values go through the same
@@ -580,9 +637,9 @@ pub(crate) fn run() -> Result<i32> {
 
         Commands::Query(args) => {
             let sm = sub_matches;
-            // Split positional args: first arg is pattern if it doesn't look like a file,
-            // otherwise all args are file paths
-            let (pattern, sbom_paths) = split_query_args(&args.args);
+            let (pattern, sbom_paths) = query_args::split(&args.args)?;
+            let searched_as_text = pattern.as_deref().and_then(query_args::searched_as_text);
+            let missing_first_file = query_args::missing_first_file(&args.args);
 
             if sbom_paths.is_empty() {
                 anyhow::bail!("No SBOM files specified. Usage: sbom-tools query [PATTERN] FILE...");
@@ -619,10 +676,12 @@ pub(crate) fn run() -> Result<i32> {
             let config = QueryConfig {
                 sbom_paths,
                 output: OutputConfig {
-                    format: resolve(
+                    format: output_format(
+                        "query",
                         args.output,
-                        arg_was_set_sub(sm, "output"),
-                        Some(app.output.format),
+                        sm,
+                        &app,
+                        cli::QUERY_OUTPUT_FORMATS,
                     ),
                     file: args.output_file,
                     report_types: ReportType::All,
@@ -640,7 +699,18 @@ pub(crate) fn run() -> Result<i32> {
                 group_by_sbom: args.group_by_sbom,
             };
 
-            cli::run_query(config, filter)
+            if filter.is_empty()
+                && let Some(reason) = missing_first_file
+            {
+                anyhow::bail!(reason);
+            }
+            let code = cli::run_query(config, filter)?;
+            if code == exit_codes::NO_MATCHES
+                && let Some(hint) = searched_as_text
+            {
+                eprintln!("{}", cli::clean_lines(&hint));
+            }
+            Ok(code)
         }
 
         Commands::Vex { action } => {
@@ -700,7 +770,7 @@ pub(crate) fn run() -> Result<i32> {
                 vex_paths: args.vex,
                 output_format: args.output,
                 output_file: args.output_file,
-                quiet: cli.quiet,
+                quiet,
                 actionable_only: args.actionable_only,
                 filter_state: args.state,
                 enrichment,
@@ -719,10 +789,12 @@ pub(crate) fn run() -> Result<i32> {
                 enrich_interval: parse_duration(&args.enrich_interval)?,
                 debounce: parse_duration(&args.debounce)?,
                 output: OutputConfig {
-                    format: resolve(
+                    format: output_format(
+                        "watch",
                         args.output,
-                        arg_was_set_sub(sm, "output"),
-                        Some(app.output.format),
+                        sm,
+                        &app,
+                        cli::WATCH_OUTPUT_FORMATS,
                     ),
                     file: args.output_file,
                     report_types: ReportType::All,
@@ -739,7 +811,7 @@ pub(crate) fn run() -> Result<i32> {
                 webhook_url: args.webhook,
                 exit_on_change: args.exit_on_change,
                 max_snapshots: args.max_snapshots,
-                quiet: resolve_bool(cli.quiet, app.behavior.quiet),
+                quiet,
                 dry_run: args.dry_run,
                 cra_standards_enabled: args.cra_standards,
                 cra_standards_interval: parse_duration(&args.cra_standards_interval)?,
@@ -758,8 +830,8 @@ pub(crate) fn run() -> Result<i32> {
             let schema = sbom_tools::config::generate_json_schema();
             match output {
                 Some(path) => {
-                    std::fs::write(&path, &schema)?;
-                    eprintln!("Schema written to {}", path.display());
+                    sbom_tools::pipeline::write_file(&path, &schema)?;
+                    confirm(quiet, &format!("Schema written to {}", path.display()));
                 }
                 None => {
                     println!("{schema}");
@@ -773,56 +845,53 @@ pub(crate) fn run() -> Result<i32> {
                 // Strict like every consuming command: an explicit --config
                 // that is missing or unparseable is an error, never a silent
                 // fallback to a different discovered file or defaults.
-                let (config, loaded_from) = if cli.no_config {
-                    (AppConfig::default(), None)
+                let loaded_from = if cli.no_config {
+                    None
                 } else {
-                    sbom_tools::config::load_strict(cli.config.as_deref())
-                        .context("failed to load config")?
+                    sbom_tools::config::discover_config_file(cli.config.as_deref())
                 };
-                if let Some(path) = &loaded_from {
-                    eprintln!("# Loaded from: {}", path.display());
-                } else if cli.no_config {
-                    eprintln!("# Config discovery disabled (--no-config); showing defaults");
-                } else {
-                    eprintln!("# No config file found; showing defaults");
-                }
+                let config = match &loaded_from {
+                    Some(path) => {
+                        sbom_tools::config::load_config_file(path).with_context(|| {
+                            format!("failed to load config file {}", path.display())
+                        })?
+                    }
+                    None => AppConfig::default(),
+                };
+                confirm(
+                    cli.quiet,
+                    &format!("# {}", config_source(loaded_from.as_deref(), cli.no_config)),
+                );
                 let yaml =
                     serde_yaml_ng::to_string(&config).context("failed to serialize config")?;
                 print!("{yaml}");
                 Ok(exit_codes::SUCCESS)
             }
             ConfigAction::Path => {
-                let search_paths: [Option<String>; 3] = [
-                    std::env::current_dir()
-                        .ok()
-                        .map(|p| p.display().to_string()),
-                    ::dirs::config_dir().map(|p| p.join("sbom-tools").display().to_string()),
-                    ::dirs::home_dir().map(|p| p.display().to_string()),
-                ];
-                eprintln!("Config file search paths (in order):");
-                for path in search_paths.into_iter().flatten() {
-                    eprintln!("  {path}");
+                // The answer, so `--quiet` does not hide it.
+                let answer = |line: &str| confirm(false, line);
+                answer("Config file search paths (in order):");
+                for dir in sbom_tools::config::config_search_dirs() {
+                    answer(&format!("  {}", dir.display()));
                 }
-                eprintln!();
-                eprintln!("Recognized file names:");
-                for name in &[
-                    ".sbom-tools.yaml",
-                    ".sbom-tools.yml",
-                    "sbom-tools.yaml",
-                    "sbom-tools.yml",
-                    ".sbom-toolsrc",
-                ] {
-                    eprintln!("  {name}");
+                answer("");
+                answer("Recognized file names:");
+                for name in sbom_tools::config::CONFIG_FILE_NAMES {
+                    answer(&format!("  {name}"));
                 }
-                eprintln!();
+                answer("");
+                if cli.no_config {
+                    answer("No config file is used: discovery is disabled (--no-config).");
+                    return Ok(exit_codes::SUCCESS);
+                }
                 match sbom_tools::config::discover_config_file(cli.config.as_deref()) {
                     Some(path) => {
                         if cli.config.is_some() && !path.exists() {
                             anyhow::bail!("config file not found: {}", path.display());
                         }
-                        eprintln!("Active config file: {}", path.display());
+                        answer(&format!("Active config file: {}", path.display()));
                     }
-                    None => eprintln!("No config file found."),
+                    None => answer("No config file found."),
                 }
                 Ok(exit_codes::SUCCESS)
             }
@@ -837,22 +906,21 @@ pub(crate) fn run() -> Result<i32> {
                     );
                 }
                 let content = sbom_tools::config::generate_full_example_config();
-                std::fs::write(&target, content)
-                    .with_context(|| format!("failed to write {}", target.display()))?;
-                eprintln!("Created {}", target.display());
+                sbom_tools::pipeline::write_file(&target, content)?;
+                confirm(quiet, &format!("Created {}", target.display()));
                 Ok(exit_codes::SUCCESS)
             }
             ConfigAction::Check => {
                 // Strict load: surfaces a hard error (with field-level detail)
                 // when the discovered config fails validation.
                 let checked = EffectiveConfig::load(cli.config.as_deref(), cli.no_config)?;
-                match checked.loaded_from() {
-                    Some(path) => eprintln!("# Valid. Loaded from: {}", path.display()),
-                    None if cli.no_config => eprintln!(
-                        "# Valid. Config discovery disabled (--no-config); showing defaults"
+                confirm(
+                    cli.quiet,
+                    &format!(
+                        "# Valid. {}",
+                        config_source(checked.loaded_from(), cli.no_config)
                     ),
-                    None => eprintln!("# Valid. No config file found; showing defaults"),
-                }
+                );
                 let config = checked.into_app_config();
                 let yaml =
                     serde_yaml_ng::to_string(&config).context("failed to serialize config")?;
@@ -903,11 +971,11 @@ pub(crate) fn run() -> Result<i32> {
                 }
             };
 
-            cli::run_verify(cli_action, cli.quiet)
+            cli::run_verify(cli_action, quiet)
         }
 
         #[cfg(feature = "enrichment")]
-        Commands::Cache { action } => cli::run_cache(action, cli.quiet),
+        Commands::Cache { action } => cli::run_cache(action, quiet),
 
         Commands::LicenseCheck(args) => cli::run_license_check(
             &args.file,
@@ -915,7 +983,7 @@ pub(crate) fn run() -> Result<i32> {
             args.check_propagation,
             args.strict,
             args.output_format.as_str(),
-            cli.quiet,
+            quiet,
         ),
 
         #[cfg(feature = "enrichment")]
@@ -924,7 +992,7 @@ pub(crate) fn run() -> Result<i32> {
             // block is the base and explicit CLI flags win.
             let enrichment = seed_enrichment(&args.enrichment, sub_matches, &app, offline);
 
-            cli::run_enrich(&args.file, args.output_file.as_ref(), enrichment, cli.quiet)
+            cli::run_enrich(&args.file, args.output_file.as_ref(), enrichment, quiet)
         }
 
         Commands::Tailor(args) => {
@@ -943,7 +1011,7 @@ pub(crate) fn run() -> Result<i32> {
                 ..Default::default()
             };
 
-            cli::run_tailor(&args.file, args.output_file.as_ref(), config, cli.quiet)
+            cli::run_tailor(&args.file, args.output_file.as_ref(), config, quiet)
         }
 
         Commands::Merge(args) => {
@@ -956,7 +1024,7 @@ pub(crate) fn run() -> Result<i32> {
                 &args.secondary,
                 args.output_file.as_ref(),
                 config,
-                cli.quiet,
+                quiet,
             )
         }
 
@@ -965,7 +1033,7 @@ pub(crate) fn run() -> Result<i32> {
             &args.to,
             args.output_file.as_ref(),
             args.preserve,
-            cli.quiet,
+            quiet,
         ),
 
         // Same config fallback as validate/quality/view: the `compliance:`
@@ -1014,44 +1082,4 @@ pub(crate) fn run() -> Result<i32> {
             Ok(exit_codes::SUCCESS)
         }
     }
-}
-
-/// Split positional args into (optional pattern, file paths).
-///
-/// The first argument is treated as a search pattern unless it clearly looks
-/// like a file path: contains a path separator, has a known SBOM file extension,
-/// or is an existing file on disk.
-fn split_query_args(args: &[String]) -> (Option<String>, Vec<PathBuf>) {
-    if args.is_empty() {
-        return (None, Vec::new());
-    }
-
-    let first = &args[0];
-    let looks_like_file = first == sbom_tools::pipeline::STDIN_PATH
-        || first.contains(std::path::MAIN_SEPARATOR)
-        || first.contains('/')
-        || has_sbom_extension(first)
-        || Path::new(first).is_file();
-
-    if looks_like_file {
-        // All args are file paths
-        (None, args.iter().map(PathBuf::from).collect())
-    } else {
-        // First arg is pattern, rest are file paths
-        let pattern = Some(first.clone());
-        let paths = args[1..].iter().map(PathBuf::from).collect();
-        (pattern, paths)
-    }
-}
-
-/// Check if a string has a known SBOM file extension.
-fn has_sbom_extension(s: &str) -> bool {
-    let lower = s.to_lowercase();
-    lower.ends_with(".json")
-        || lower.ends_with(".xml")
-        || lower.ends_with(".spdx")
-        || lower.ends_with(".cdx")
-        || lower.ends_with(".yaml")
-        || lower.ends_with(".yml")
-        || lower.ends_with(".rdf")
 }

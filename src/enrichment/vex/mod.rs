@@ -53,13 +53,18 @@ impl VexEnricher {
     /// components) → OpenVEX (catch-all). Files are processed in order;
     /// later files override earlier entries for the same `(vuln_id, purl)`
     /// key.
+    ///
+    /// # Errors
+    ///
+    /// The first file that cannot be read or parsed, by name
+    /// ([`VexParseError::InFile`]).
     pub fn from_files(paths: &[PathBuf]) -> Result<Self, VexParseError> {
         let mut lookup = HashMap::new();
         let mut vuln_only = HashMap::new();
         let mut documents_loaded = 0;
         let mut statements_parsed = 0;
 
-        for path in paths {
+        let mut load = |path: &PathBuf| -> Result<(), VexParseError> {
             // Auto-detect format by peeking at file content
             let content = std::fs::read_to_string(path)?;
 
@@ -136,6 +141,13 @@ impl VexEnricher {
                     }
                 }
             }
+            Ok(())
+        };
+        for path in paths {
+            load(path).map_err(|source| VexParseError::InFile {
+                path: path.clone(),
+                source: Box::new(source),
+            })?;
         }
 
         Ok(Self {

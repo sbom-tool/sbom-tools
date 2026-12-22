@@ -4,7 +4,7 @@
 //! producing an enriched SBOM in its original format.
 
 use crate::model::{NormalizedSbom, VexJustification, VexState, VexStatus, VulnerabilityRef};
-use crate::parsers::cyclonedx_analysis;
+use crate::parsers::{cyclonedx_analysis, strip_bom};
 use crate::utils::time::TimestampExt as _;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -20,7 +20,7 @@ use super::ValueExt;
 ///
 /// Returns error if JSON parsing or injection fails.
 pub fn enrich_sbom_json(raw_json: &str, sbom: &NormalizedSbom) -> anyhow::Result<String> {
-    let mut doc: Value = serde_json::from_str(raw_json)?;
+    let mut doc: Value = serde_json::from_str(strip_bom(raw_json))?;
 
     // Detect format
     let is_cyclonedx = doc.get("bomFormat").is_some();

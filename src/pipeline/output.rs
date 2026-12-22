@@ -29,6 +29,18 @@ impl OutputTarget {
     pub fn is_terminal(&self) -> bool {
         matches!(self, Self::Stdout) && std::io::stdout().is_terminal()
     }
+
+    /// Whether a report written here may be colored: it goes to a terminal,
+    /// and neither `no_color` nor the environment asks for plain text
+    /// ([`should_use_color`]).
+    ///
+    /// Never for a file. The commands asked about standard output alone, so
+    /// `-O report.txt` typed at a terminal wrote the escape codes into the
+    /// file.
+    #[must_use]
+    pub fn use_color(&self, no_color: bool) -> bool {
+        self.is_terminal() && should_use_color(no_color)
+    }
 }
 
 /// Auto-detect the output format based on TTY and output target
@@ -56,9 +68,10 @@ const fn auto_format(output_is_terminal: bool, input_is_terminal: bool) -> Repor
     }
 }
 
-/// Determine if color should be used based on flags, environment, and
-/// whether stdout is actually a terminal — piped/redirected output must not
-/// receive ANSI escapes.
+/// Determine if color should be used on stdout based on flags, environment,
+/// and whether stdout is actually a terminal — piped/redirected output must
+/// not receive ANSI escapes. For a report that may go to a file, ask its
+/// target: [`OutputTarget::use_color`].
 #[must_use]
 pub fn should_use_color(no_color_flag: bool) -> bool {
     use std::io::IsTerminal;
@@ -68,6 +81,16 @@ pub fn should_use_color(no_color_flag: bool) -> bool {
     // reports while the same invocation kept it in logs and the TUI.
     let no_color_env = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
     !no_color_flag && !no_color_env && std::io::stdout().is_terminal()
+}
+
+/// Write a whole file. An error names it: "No such file or directory" alone
+/// does not say which of a command's files is meant.
+pub fn write_file(path: &Path, content: impl AsRef<[u8]>) -> Result<()> {
+    std::fs::write(path, content).with_context(|| cannot_write(path))
+}
+
+fn cannot_write(path: &Path) -> String {
+    format!("Failed to write output to {}", path.display())
 }
 
 /// Write output to the target (stdout or file).
@@ -90,8 +113,7 @@ pub fn write_output(content: &str, target: &OutputTarget, quiet: bool) -> Result
             Ok(())
         }
         OutputTarget::File(path) => {
-            std::fs::write(path, content)
-                .with_context(|| format!("Failed to write output to {}", path.display()))?;
+            write_file(path, content)?;
             if !quiet {
                 tracing::info!("Report written to {:?}", path);
             }
@@ -127,8 +149,7 @@ where
         OutputTarget::File(path) => {
             let mut out = LazyFile::new(path);
             write(&mut out)?;
-            out.finish()
-                .with_context(|| format!("Failed to write output to {}", path.display()))?;
+            out.finish().with_context(|| cannot_write(path))?;
             if !quiet {
                 tracing::info!("Report written to {:?}", path);
             }
@@ -281,6 +302,36 @@ mod tests {
             auto_detect_format(ReportFormat::Auto, &target),
             ReportFormat::Summary
         );
+    }
+
+    /// Escape codes are for a terminal. A file is never one, wherever the
+    /// command was typed.
+    #[test]
+    fn a_file_never_gets_color() {
+        let file = OutputTarget::File(PathBuf::from("report.txt"));
+        assert!(!file.use_color(false));
+        assert!(!file.use_color(true));
+        assert!(!OutputTarget::Stdout.use_color(true));
+        // The tests' standard output is captured, or a terminal.
+        assert_eq!(
+            OutputTarget::Stdout.use_color(false),
+            should_use_color(false)
+        );
+    }
+
+    #[test]
+    fn a_failed_write_names_the_file() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("missing").join("out.json");
+        let written = [
+            write_file(&path, "{}"),
+            write_output("{}", &OutputTarget::File(path.clone()), true),
+            write_output_with(&OutputTarget::File(path.clone()), true, |_| Ok(())),
+        ];
+        for result in written {
+            let message = result.expect_err("no such folder").to_string();
+            assert!(message.contains("out.json"), "{message}");
+        }
     }
 
     #[test]

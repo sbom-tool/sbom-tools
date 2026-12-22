@@ -10,6 +10,7 @@
 //! runs the command.
 
 mod dispatch;
+mod query_args;
 
 pub(crate) use dispatch::run;
 
@@ -31,7 +32,7 @@ use sbom_tools::{
     watch::parse_duration,
 };
 use std::io::{self, IsTerminal as _, Write as _};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 /// Build long version string with format support info
@@ -68,6 +69,8 @@ const fn build_long_version() -> &'static str {
     5  License policy violations found (license-check)
     6  Actively exploited (KEV) vulnerability introduced (--fail-on-kev)
     7  ML performance metric regressed (diff --fail-on-ml-regression)
+
+    A gate that fails says why in one line on stderr, with --quiet too.
 
 EXAMPLES:
   Comparing SBOMs:
@@ -118,11 +121,12 @@ EXAMPLES:
 
 For more details on any command: sbom-tools <command> --help")]
 struct Cli {
-    /// Enable verbose output
+    /// Enable verbose output (wins over --quiet)
     #[arg(short, long, global = true)]
     verbose: bool,
 
-    /// Suppress non-essential output
+    /// Print no progress on stderr: only warnings, errors, and the reason a
+    /// gate failed
     #[arg(short, long, global = true)]
     quiet: bool,
 
@@ -136,7 +140,8 @@ struct Cli {
     #[arg(long, global = true)]
     export_template: Option<String>,
 
-    /// Path to configuration file
+    /// Path to configuration file (without it, the folders that
+    /// `sbom-tools config path` lists are searched)
     #[arg(long, global = true)]
     config: Option<PathBuf>,
 
@@ -486,15 +491,15 @@ impl ComparisonArgs {
         }
     }
 
-    /// The gates on changes and on vulnerabilities, and `--quiet`, each over
-    /// the config file's setting. The settings only `diff` has are left at
-    /// their defaults.
+    /// The gates on changes and on vulnerabilities, each over the config
+    /// file's setting, and whether the run is `quiet`. The settings only
+    /// `diff` has are left at their defaults.
     fn behavior(&self, quiet: bool, app: &AppConfig) -> BehaviorConfig {
         BehaviorConfig {
             fail_on_vuln: resolve_bool(self.fail_on_vuln, app.behavior.fail_on_vuln),
             fail_on_kev: resolve_bool(self.fail_on_kev, app.behavior.fail_on_kev),
             fail_on_change: resolve_bool(self.fail_on_change, app.behavior.fail_on_change),
-            quiet: resolve_bool(quiet, app.behavior.quiet),
+            quiet,
             ..Default::default()
         }
     }
@@ -1323,7 +1328,8 @@ struct QualityArgs {
 #[command(after_help = "EXIT CODES:
     0  At least one component matched the filter
     1  No components matched the filter
-    3  Usage or operational error
+    3  Usage or operational error. An SBOM that cannot be read is one: the
+       others are searched and their result is printed first
 
 EXAMPLES:
     sbom-tools query log4j fleet/*.json                            # Search by name
@@ -1332,8 +1338,10 @@ EXAMPLES:
     sbom-tools query --version \"<2.0.0\" --enrich-vulns *.json      # With enrichment")]
 struct QueryArgs {
     /// Positional arguments: [PATTERN] SBOM_FILES...
-    /// First argument is treated as search pattern if it doesn't look like a file path.
-    /// All remaining arguments are SBOM file paths.
+    /// The first argument is a file if there is one of that name, or if it
+    /// ends like an SBOM (missing.json) or starts in a folder that exists.
+    /// Otherwise it is the pattern, found in names, purls and versions; to
+    /// search for a name that reads as a file, use --name
     #[arg(required = true)]
     args: Vec<String>,
 
@@ -1395,7 +1403,8 @@ struct QueryArgs {
     #[command(flatten)]
     enrichment: SharedEnrichmentArgs,
 
-    /// Maximum number of results to return
+    /// Show at most this many results. The count and the exit code are those
+    /// of all matches
     #[arg(long)]
     limit: Option<usize>,
 
@@ -1406,16 +1415,25 @@ struct QueryArgs {
 
 /// Arguments for the `watch` subcommand
 #[derive(Parser)]
-#[command(after_help = "EXAMPLES:
+#[command(after_help = "EXIT CODES:
+    0    Stopped with Ctrl-C, once the SBOM in work was done; or --dry-run
+    1    An SBOM was added or changed (--exit-on-change)
+    3    Usage or operational error
+    130  Stopped at once with a second Ctrl-C
+
+EXAMPLES:
     sbom-tools watch --dir ./sboms                                 # Monitor directory
     sbom-tools watch --dir ./sboms --enrich-vulns --exit-on-change # CI mode
     sbom-tools watch --dir ./sboms -i 30s --enrich-vulns -o json   # Streaming JSON")]
 struct WatchArgs {
-    /// Directories to watch for SBOM file changes
+    /// Directories to watch for SBOM file changes, with the folders below
+    /// them. An SBOM is known by its name: app.cdx.json, app.spdx.json,
+    /// app.spdx, and .json or .xml names that end in a word such as sbom, bom
+    /// or spdx3 (sbom.json, app-bom.xml)
     #[arg(long = "dir", short = 'd', required = true)]
     dirs: Vec<PathBuf>,
 
-    /// Polling interval for file changes (e.g., 30s, 5m, 1h)
+    /// Polling interval for file changes (e.g., 30s, 5m, 1h); not zero
     #[arg(long, short = 'i', default_value = "5m")]
     interval: String,
 
@@ -2079,33 +2097,41 @@ impl clap::builder::TypedValueParser for StandardSelectorParser {
     }
 }
 
-/// The config-file `output.format` only participates in a command's format
-/// resolution when that command actually supports it.
+/// The output format of a run: `-o` when it was typed, else the config file's
+/// `output.format`, else the command's default (`typed` is the default when
+/// nothing was typed).
 ///
-/// A global default aimed at `diff`/`view` (e.g. `format: tui` or `html`)
-/// must not hard-fail a bare `validate`/`quality` invocation the user never
-/// asked to render in that format — it silently degrades to the command
-/// default instead (with a debug note). An **explicit** `-o` flag is
-/// unaffected: it wins resolution here and is still hard-gated in the
-/// command handler.
-fn supported_config_format(
+/// The file has one format for all commands, and only `json` works for every
+/// one. A command without a renderer for it falls back to its own default,
+/// with a debug note: nobody asked *this* command for that format. `validate`
+/// and `quality` did this from the start; `format: html`, set for `diff`,
+/// ended `query`, `watch` and the multi-SBOM commands with an error. A format
+/// typed with `-o` is not judged here: the command refuses one it lacks.
+fn output_format(
     command: &str,
-    cli_format_was_set: bool,
-    config_format: ReportFormat,
+    typed: ReportFormat,
+    matches: Option<&ArgMatches>,
+    app: &AppConfig,
     supported: &[ReportFormat],
-) -> Option<ReportFormat> {
-    if cli_format_was_set {
-        // Explicit -o wins; the config value is never consulted.
-        return None;
+) -> ReportFormat {
+    let configured = app.output.format;
+    if arg_was_set_sub(matches, "output") {
+        return typed;
     }
-    if supported.contains(&config_format) {
-        return Some(config_format);
+    // `auto` is the default of every command. A configured `tui` means the
+    // same: the TUI where it can open, and not an error in a pipe or a run
+    // that writes a file.
+    if matches!(configured, ReportFormat::Auto | ReportFormat::Tui) {
+        return typed;
+    }
+    if supported.contains(&configured) {
+        return configured;
     }
     tracing::debug!(
-        "config output.format '{config_format}' is not supported by `sbom-tools {command}`; \
+        "config output.format '{configured}' is not supported by `sbom-tools {command}`; \
          falling back to the command default"
     );
-    None
+    typed
 }
 
 /// Parse a boolean environment/flag value leniently.

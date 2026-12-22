@@ -23,7 +23,7 @@ pub use enrich::{
     enrich_sboms,
 };
 pub use output::{
-    OutputTarget, auto_detect_format, should_use_color, write_output, write_output_with,
+    OutputTarget, auto_detect_format, should_use_color, write_file, write_output, write_output_with,
 };
 pub use parse::{ParsedSbom, STDIN_PATH, is_stdin_path, parse_sbom_with_context, read_input};
 // The diff TUI (`cli/diff.rs`) resolves each side's run like the report stage.

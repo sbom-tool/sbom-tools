@@ -647,7 +647,7 @@ Documented quirks live in [`docs/STANDARDS_VERSIONS.md`](docs/STANDARDS_VERSIONS
 sbom-tools query "log4j" sbom1.json sbom2.json sbom3.json
 ```
 
-Search for components across multiple SBOMs by name, version, ecosystem, license, supplier, or vulnerability ID. Answers the "where is Log4j?" question across your entire SBOM fleet.
+Search for components across multiple SBOMs by name, version, ecosystem, license, supplier, or vulnerability ID. Answers the "where is Log4j?" question across your entire SBOM fleet. The SBOMs are read one at a time, so a fleet needs no more memory than its largest SBOM and the matches.
 
 <details>
 <summary>Query options</summary>
@@ -663,8 +663,20 @@ Search for components across multiple SBOMs by name, version, ecosystem, license
 | `--affected-by <id>` | Filter by vulnerability ID (e.g., `CVE-2021-44228`) |
 | `--enrich-vulns` | Query OSV databases for vulnerability data |
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |
-| `--limit <n>` | Maximum number of results |
+| `--limit <n>` | Show at most this many results; the count (`total_matches` in JSON) and the exit code are those of all matches |
 | `--group-by-sbom` | Group output by SBOM source |
+
+The first argument is a file if there is one of that name, or if it ends like
+an SBOM (`missing.json`) or starts in a folder that exists. Otherwise it is the
+pattern: `log4j`, `@angular/core`, `pkg:npm/lodash`, `Newtonsoft.Json`. A name
+that is nearly the name of an SBOM in the folder (`app.jsn` beside `app.json`)
+is an error that says so. To search for a name that reads as a file, use
+`--name`.
+
+SBOMs that share a file name are told apart by their folder: `a/sbom.json` and
+`b/sbom.json` are `a/sbom` and `b/sbom`. An SBOM that cannot be read does not
+stop the run: the others are searched and their result is printed, then the run
+exits `3` and names the file on stderr (and in `unreadable` in JSON).
 
 A range compares the numbers of a version, however many it has, so
 `<2.17.0` finds `2.14`, `v2.14.1` and `2.14.1.redhat-00001`. A pre-release is
@@ -681,7 +693,7 @@ stderr names it, since it may still be one you are looking for.
 ```
 $ sbom-tools query "log4j" --version "<2.17.0" fleet/*.cdx.json
 
-Query: "log4j" AND version=<2.17.0 across 5 SBOMs (1247 total components)
+Query: "log4j" AND version=<2.17.0 across 5 SBOMs (1247 components in total)
 
 COMPONENT  VERSION  ECOSYSTEM  LICENSE     VULNS  FOUND IN
 log4j      2.14.0   maven      Apache-2.0      1  firmware-v1, device-a
@@ -691,7 +703,7 @@ log4j      2.14.1   maven      Apache-2.0      1  gateway
 
 $ sbom-tools query --ecosystem pypi *.json --group-by-sbom
 
-Query: ecosystem=pypi across 2 SBOMs (33 total components)
+Query: ecosystem=pypi across 2 SBOMs (33 components in total)
 
 ── backend-v3 (4 matches / 18 components) ──
   django 4.2.11 (pypi)
@@ -753,6 +765,27 @@ fractions in `0.0`–`1.0`. `timeline` JSON carries `incremental_pairs` and
 `cumulative_pairs`, index-aligned with the diff arrays, so consumers never
 have to infer which SBOMs a diff came from.
 
+### Watch
+
+```sh
+# Report every change to the SBOMs in a folder and the folders below it
+sbom-tools watch --dir ./sboms --interval 1m
+
+# Print the SBOMs it would watch, and exit
+sbom-tools watch --dir ./sboms --dry-run
+```
+
+An SBOM is known by its name: `app.cdx.json`, `app.cdx.xml`, `app.spdx.json`,
+`app.spdx`, and a `.json` or `.xml` file whose name ends in a word such as
+`sbom`, `bom`, `cbom`, `cyclonedx` or `spdx3` (`sbom.json`, `app-bom.xml`,
+`app.spdx3.json`). Files that lie beside an SBOM, such as its CRA sidecar
+`sbom.cra.json`, are left alone. Links to other folders are followed, and a
+folder is read once however many ways lead to it.
+
+Ctrl-C ends the watch when the SBOM it is working on is done (exit `0`); a
+second Ctrl-C ends it at once (exit `130`). With `--exit-on-change`, the first
+SBOM that is added or changed ends it with exit `1`.
+
 ### Shell completions
 
 ```sh
@@ -766,8 +799,9 @@ sbom-tools completions fish > ~/.config/fish/completions/sbom-tools.fish
 | Flag | Description |
 |------|-------------|
 | `-o, --output <fmt>` | Output format, accepted per command (see [Output Formats](#output-formats)) |
-| `-v, --verbose` | Enable debug output |
-| `-q, --quiet` | Suppress non-essential output |
+| `-v, --verbose` | Enable debug output (wins over `--quiet`) |
+| `-q, --quiet` | Print no progress on stderr: only warnings, errors, and the reason a gate failed. Reports are printed as always, except the text of `license-check` and `verify hash`: they answer with the exit code, and with the reason when it is not `0`. `behavior.quiet: true` in the config file does the same, and `RUST_LOG`, when it is set, decides what the log shows |
+| `--config <path>`, `--no-config` | Read this config file, or none; see [Config file](#config-file) |
 | `--no-color` | Disable colored output, including the TUI and side-by-side reports (also respects a non-empty `NO_COLOR`; an empty `NO_COLOR=` counts as unset) |
 | `--offline` | Never make network calls; serve enrichment purely from cache, and refuse the options that exist to use the network (`watch --webhook`, `watch --cra-standards`, `cra-standards-watch --check-online`, `cache warm`). Fill the cache before, while online, with `sbom-tools cache warm sbom.json --all-sources`. Also settable via `SBOM_TOOLS_OFFLINE` |
 
@@ -1215,16 +1249,23 @@ jobs:
 | `6` | Actively exploited (KEV) vulnerability introduced (`--fail-on-kev`) |
 | `7` | Supported ML performance metric regressed (`--fail-on-ml-regression`) |
 
+A gate that fails says why in one line on stderr, whatever the report format is
+and with `--quiet` too:
+
+```
+Vulnerability gate: 1 vulnerability introduced: CVE-2021-44228 in log4j-core 2.14.1
+```
+
 Gate codes only apply to runs that completed successfully and produced their
 report. Every usage error (an unknown flag or standard, an invalid flag value,
 a missing argument) and every operational error — I/O, parse failures, an
 unsupported `-o` format for the command, an invalid `--as-of`/
 `--cra-product-class` value, `--pqc-profile` or `--cnsa-category` without
 `--pqc-mode deadline`, an unknown `--rule` or `--fail-on` rule id, a broken
-explicit `--cra-sidecar`, an invalid config file, or a file that changed under
-`watch --exit-on-change` and cannot be read as an SBOM — exits `3`, in every
-command. `--help` and `--version` exit `0`. The compliance gates read the
-severities `--rule` sets.
+explicit `--cra-sidecar`, an invalid config file, a file that changed under
+`watch --exit-on-change` and cannot be read as an SBOM, or one of several SBOMs
+that `query` cannot read — exits `3`, in every command. `--help` and `--version`
+exit `0`. The compliance gates read the severities `--rule` sets.
 
 Data that was asked for and is missing is an operational error too, so a run that
 could check nothing does not pass: a vulnerability gate with `--enrich-vulns` or
@@ -1245,6 +1286,32 @@ gate. JSON output includes each trigger in `ml_regressions` with the component,
 metric, previous value, and new value.
 
 ## Configuration
+
+### Config file
+
+Options you always pass can go into a YAML file. `sbom-tools config init`
+writes one that lists every option with its default, and `sbom-tools config
+check` validates the file in use and prints the settings that result. An option
+on the command line wins over the file.
+
+The first file found is used, from these folders:
+
+1. the current folder
+2. the root of the git repository
+3. `sbom-tools` in the user's config folder: `~/.config` on Linux (or
+   `$XDG_CONFIG_HOME`), `~/Library/Application Support` on macOS, `%APPDATA%` on
+   Windows
+4. the home folder
+5. `~/.config/sbom-tools`, on every platform
+
+It is called `.sbom-tools.yaml`, `.sbom-tools.yml`, `sbom-tools.yaml`,
+`sbom-tools.yml` or `.sbom-toolsrc`. A command that uses a file names it in its
+log, and `sbom-tools config path` lists the folders and names the file in use.
+`--config <path>` reads that file and searches nowhere, and `--no-config` reads
+none.
+
+`output.format` is the default format of every command. A command that does not
+have it uses its own default, and `tui` is a report where there is no terminal.
 
 ### Ecosystem rules
 

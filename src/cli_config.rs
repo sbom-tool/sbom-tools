@@ -14,15 +14,16 @@
 use anyhow::{Context, Result};
 use clap::ArgMatches;
 use clap::parser::ValueSource;
-use sbom_tools::config::{
-    AppConfig, Validatable, discover_config_file, load_config_file, load_or_default,
-};
+use sbom_tools::config::{AppConfig, Validatable, discover_config_file, load_config_file};
 use std::path::Path;
 
 /// Loaded config plus the discovered source path (for diagnostics).
+#[derive(Default)]
 pub struct EffectiveConfig {
     config: AppConfig,
     loaded_from: Option<std::path::PathBuf>,
+    /// Why a lenient load fell back to the built-in defaults.
+    fallback: Option<String>,
 }
 
 impl EffectiveConfig {
@@ -36,10 +37,7 @@ impl EffectiveConfig {
     /// back to defaults — a broken file must never quietly change behaviour.
     pub fn load(explicit_path: Option<&Path>, no_config: bool) -> Result<Self> {
         if no_config {
-            return Ok(Self {
-                config: AppConfig::default(),
-                loaded_from: None,
-            });
+            return Ok(Self::default());
         }
 
         // An explicit --config path that doesn't exist is a user error, not a
@@ -51,10 +49,7 @@ impl EffectiveConfig {
         }
 
         let Some(path) = discover_config_file(explicit_path) else {
-            return Ok(Self {
-                config: AppConfig::default(),
-                loaded_from: None,
-            });
+            return Ok(Self::default());
         };
 
         let config = load_config_file(&path)
@@ -63,25 +58,56 @@ impl EffectiveConfig {
         Ok(Self {
             config,
             loaded_from: Some(path),
+            fallback: None,
         })
     }
 
     /// Like [`load`](Self::load) but skips validation. Used by meta commands
     /// (config management, completions, man, schema) that must run even when a
     /// discovered config file is invalid. A missing explicit `--config` path is
-    /// tolerated here rather than erroring.
+    /// tolerated here rather than erroring. [`log_source`](Self::log_source)
+    /// warns about a file that did not load.
     #[must_use]
     pub fn load_lenient(explicit_path: Option<&Path>, no_config: bool) -> Self {
         if no_config {
-            return Self {
-                config: AppConfig::default(),
-                loaded_from: None,
-            };
+            return Self::default();
         }
-        let (config, loaded_from) = load_or_default(explicit_path);
-        Self {
-            config,
-            loaded_from,
+        let Some(path) = discover_config_file(explicit_path) else {
+            return Self::default();
+        };
+        match load_config_file(&path) {
+            Ok(config) => Self {
+                config,
+                loaded_from: Some(path),
+                fallback: None,
+            },
+            Err(e) => Self {
+                fallback: Some(format!(
+                    "Failed to load config from {}: {e}",
+                    path.display()
+                )),
+                ..Self::default()
+            },
+        }
+    }
+
+    /// Say in the log which file the settings came from, once the log has
+    /// started (what it shows is one of the settings).
+    ///
+    /// A file found by discovery can change a run's verdict from three
+    /// folders up, so a command that uses it (`in_use`) names it at `info`.
+    /// Not even `--verbose` did.
+    pub fn log_source(&self, in_use: bool) {
+        if let Some(reason) = &self.fallback {
+            tracing::warn!("{reason}");
+        } else if let Some(path) = &self.loaded_from {
+            if in_use {
+                tracing::info!("Config file: {}", path.display());
+            } else {
+                tracing::debug!("Config file: {}", path.display());
+            }
+        } else {
+            tracing::debug!("Config file: none, the built-in defaults apply");
         }
     }
 
@@ -100,6 +126,11 @@ impl EffectiveConfig {
             .collect::<Vec<_>>()
             .join("\n");
         anyhow::bail!("invalid {where_}:\n{detail}");
+    }
+
+    /// The effective config (defaults + file).
+    pub const fn config(&self) -> &AppConfig {
+        &self.config
     }
 
     /// The path the config was loaded from, if any.
