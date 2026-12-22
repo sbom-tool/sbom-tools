@@ -99,6 +99,14 @@ impl TerminalGuard {
                 "TUI requires an interactive terminal (use --output summary or --output json when piped)",
             ));
         }
+        if std::env::var("TERM")
+            .ok()
+            .is_some_and(|t| t.trim().eq_ignore_ascii_case("dumb"))
+        {
+            return Err(std::io::Error::other(
+                "TUI is unsupported on TERM=dumb (use --output summary or --output json)",
+            ));
+        }
         crossterm::terminal::enable_raw_mode()?;
         // Construct the guard right after enabling raw mode so Drop still
         // restores the terminal if entering alternate screen fails.

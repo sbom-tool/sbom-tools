@@ -3,26 +3,26 @@ source: src/tui/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
-
-[1] S┌──────────────────── Keyboard Shortcuts (Diff) ─────────────────────┐
-     │This Tab — Summary                                                  │
-─────│                                                                    │─────
-┌ Sum│j/k  scroll                                                         │────┐
-│ Cri│Home/End  Jump to start/end                                         │    │
-│Comp│                                                                    │    │
-└────│Global                                                              │────┘
+[1] Summary  │ [2] Components  │ [3] Dependencies  │ [4] Licenses  »
+─────┌──────────────────── Keyboard Shortcuts (Diff) ─────────────────────┐─────
+┌ Sum│This Tab — Summary                                                  │────┐
+│ Cri│                                                                    │    │
+│Comp│j/k  scroll                                                         │    │
+└────│Home/End  Jump to start/end                                         │────┘
 ┌ All│                                                                    │────┐
-│── M│q  Quit application                                                 │    ▲
-│ ~ M│?  Toggle help                                                      │    █
-│ ~ M│e  Export dialog                                                    │    █
-│ ~ M│l  Color legend                                                     │    █
-│ ⚠ C│T  Toggle theme                                                     │er..║
-│ ~ a│K  Keyboard shortcuts                                               │    ║
-│ ~ a│D  Component deep dive                                              │    ║
-│ ~ r│y/Ctrl+C  Copy selected to clipboard                                │    ║
-│ ⚠ H│Shift+drag  Select text with mouse                                  │    ║
-│ - j│b/Backspace  Navigate back                                          │    ║
-│ - m│                                                                    │    ▼
+│ ⚠ C│Global                                                              │er..▲
+│ ~ a│                                                                    │    █
+│ ~ a│q  Quit application                                                 │    █
+│ ~ r│?  Toggle help                                                      │    █
+│ ⚠ H│e  Export dialog                                                    │    █
+│ - j│l  Color legend                                                     │    █
+│ - m│T  Toggle theme                                                     │    ║
+│ - r│K  Keyboard shortcuts                                               │    ║
+│ - u│D  Component deep dive                                              │    ║
+│ + d│y/Ctrl+C  Copy selected to clipboard                                │    ║
+│ + t│Shift+drag  Select text with mouse                                  │    ║
+│ + z│b/Backspace  Navigate back                                          │    ║
+│ + p│                                                                    │    ▼
 └────└───────────────────────────────────────── ↓ 26 more — ↑↓/j/k scroll ┘────┘
  Components: 9→9 │ Changes: 18 │ New vulns: 2 (1 Critical) │ Similarity: 58%
            j/k scroll │  Tab switch  / search  e export  ? help  q quit

@@ -338,17 +338,19 @@ fn handle_global_fallback(app: &mut super::App, key: KeyEvent) {
         }
         KeyCode::Char('T') => {
             // Toggle theme (dark -> light -> high-contrast) and save preference.
-            // Monochrome is sticky (NO_COLOR): the toggle is a no-op there, and
-            // skipping the save keeps the user's colored preference intact for
-            // sessions without NO_COLOR.
+            // Monochrome is sticky (NO_COLOR): explain why it didn't change
+            // instead of silently ignoring the keypress.
             let before = crate::tui::theme::current_theme_name();
             let theme_name = toggle_theme();
-            if theme_name != before
-                && let Ok(parsed) = theme_name.parse()
-            {
-                let mut prefs = TuiPreferences::load();
-                prefs.theme = parsed;
-                let _ = prefs.save();
+            if theme_name != before {
+                if let Ok(parsed) = theme_name.parse() {
+                    let mut prefs = TuiPreferences::load();
+                    prefs.theme = parsed;
+                    let _ = prefs.save();
+                }
+                app.set_status_message(format!("Theme: {theme_name}"));
+            } else {
+                app.set_status_message("Theme locked to monochrome (NO_COLOR)");
             }
         }
         // View switcher (V key in multi-comparison modes)

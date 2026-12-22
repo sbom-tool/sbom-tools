@@ -3,13 +3,12 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ SBOM │ CycloneDX  │ [SBOM]
-
 « [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] Source
-
 ────────────────────────────────────────────────────────────────────────────────
 ┌──────────────────────────┐┌ Top Affected ────────────────────────────────────┐
 │ Critical  6 vulns        ││crit-0           3 ██████████████████████████████ │
 │                          ││crit-1           2 ████████████████████░░░░░░░░░░ │
+│3 affected components  (al││crit-2           1 ██████████░░░░░░░░░░░░░░░░░░░░ │
 └──────────────────────────┘└──────────────────────────────────────────────────┘
 ⚡  KEV 1 [K] · Fixable 1 · EPSS≥10% 1
 Filter:  All  KEV:  Off  Sort:  Severity  Dedupe:  On  Group:  Component
@@ -22,6 +21,7 @@ Filter:  All  KEV:  Off  Sort:  Severity  Dedupe:  On  Group:  Component
 │                                          ││ C   9.8 CVE-2024-2000 KEV        │
 │                                          ││ C   9.7 CVE-2024-2001            │
 │                                          ││ C   9.6 CVE-2024-2002            │
+│                                          ││                                  │
 │                                          ││                                  │
 └──────────────────────────────────────────┘└──────────────────────────────────┘
  Components: 3 │ Vulns: 6 (6C/0H) │ Licenses: 0

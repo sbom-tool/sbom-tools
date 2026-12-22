@@ -79,12 +79,13 @@ fn render(frame: &mut Frame, app: &mut ViewApp) {
         return;
     }
 
-    // Main layout: header, tabs, content, status bar, footer
+    // Main layout: compact 1-line header + 2-line tab bar (text + bottom rule),
+    // reclaiming 2 rows of vertical breathing room on every terminal size.
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(2), // Header
-            Constraint::Length(3), // Tabs
+            Constraint::Length(1), // Header
+            Constraint::Length(2), // Tabs + bottom rule
             Constraint::Min(10),   // Content
             Constraint::Length(1), // Status bar
             Constraint::Length(1), // Footer
@@ -390,32 +391,8 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &ViewApp) {
         s
     };
 
-    // Add grouping/filter info for tree tab
-    if app.active_tab == ViewTab::Tree {
-        spans.push(Span::styled(" │ ", Style::default().fg(colors().muted)));
-        spans.push(Span::styled(
-            "Group: ",
-            Style::default().fg(colors().text_muted),
-        ));
-        spans.push(Span::styled(
-            format!(" {} ", app.tree_group_by.label()),
-            Style::default()
-                .fg(colors().badge_fg_dark)
-                .bg(colors().accent)
-                .bold(),
-        ));
-        spans.push(Span::styled(
-            " Filter: ",
-            Style::default().fg(colors().text_muted),
-        ));
-        spans.push(Span::styled(
-            format!(" {} ", app.tree_filter.label()),
-            Style::default()
-                .fg(colors().badge_fg_dark)
-                .bg(colors().accent)
-                .bold(),
-        ));
-    }
+    // Tree tab renders its Group/Filter bar right above the split panels;
+    // omit duplicating it in the status bar.
 
     // Add breadcrumb trail if there's navigation history
     if app.navigation_ctx.has_history() {
@@ -651,18 +628,17 @@ fn render_search_overlay(frame: &mut Frame, area: Rect, app: &ViewApp) {
 }
 
 fn render_legend_overlay(frame: &mut Frame, area: Rect) {
-    // 90% height: the legend now documents tree symbols and the Unknown
-    // license bucket too, and the old 60% box clipped its own content.
-    let popup_area = widgets::centered_rect(50, 90, area);
-    frame.render_widget(Clear, popup_area);
+    let compact = area.height <= 26;
 
     // Legend with accessibility patterns (symbols + colors)
-    let legend_text = vec![
-        Line::styled(
-            "━━━ Color & Symbol Legend ━━━",
-            Style::default().fg(colors().accent).bold(),
-        ),
-        Line::from(""),
+    let mut legend_text = vec![Line::styled(
+        "━━━ Color & Symbol Legend ━━━",
+        Style::default().fg(colors().accent).bold(),
+    )];
+    if !compact {
+        legend_text.push(Line::from(""));
+    }
+    legend_text.extend([
         Line::from(vec![Span::styled(
             "Vulnerability Severity",
             Style::default().fg(colors().primary).bold(),
@@ -687,7 +663,11 @@ fn render_legend_overlay(frame: &mut Frame, area: Rect) {
             Span::styled("Low      ", Style::default().fg(colors().text)),
             Span::styled("(CVSS 0.1-3.9)", Style::default().fg(colors().text_muted)),
         ]),
-        Line::from(""),
+    ]);
+    if !compact {
+        legend_text.push(Line::from(""));
+    }
+    legend_text.extend([
         Line::from(vec![Span::styled(
             "License Categories",
             Style::default().fg(colors().primary).bold(),
@@ -747,7 +727,11 @@ fn render_legend_overlay(frame: &mut Frame, area: Rect) {
                 Style::default().fg(colors().text_muted),
             ),
         ]),
-        Line::from(""),
+    ]);
+    if !compact {
+        legend_text.push(Line::from(""));
+    }
+    legend_text.extend([
         Line::from(vec![Span::styled(
             "Tree Symbols",
             Style::default().fg(colors().primary).bold(),
@@ -774,12 +758,24 @@ fn render_legend_overlay(frame: &mut Frame, area: Rect) {
                 Style::default().fg(colors().text),
             ),
         ]),
-        Line::from(""),
-        Line::styled(
-            "Press any key to close",
-            Style::default().fg(colors().text_muted),
-        ),
-    ];
+    ]);
+    if !compact {
+        legend_text.push(Line::from(""));
+    }
+    legend_text.push(Line::styled(
+        "Press any key to close",
+        Style::default().fg(colors().text_muted),
+    ));
+
+    let popup_h = (legend_text.len() as u16 + 2).min(area.height.saturating_sub(2));
+    let popup_w = 52u16.min(area.width.saturating_sub(4));
+    let popup_area = Rect {
+        x: area.x + area.width.saturating_sub(popup_w) / 2,
+        y: area.y + area.height.saturating_sub(popup_h) / 2,
+        width: popup_w,
+        height: popup_h,
+    };
+    frame.render_widget(Clear, popup_area);
 
     let legend = Paragraph::new(legend_text).block(
         Block::default()

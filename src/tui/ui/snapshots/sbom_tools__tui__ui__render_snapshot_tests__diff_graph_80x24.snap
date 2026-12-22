@@ -3,9 +3,7 @@ source: src/tui/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
-
 [1] Summary  │ [2] Components  │ [3] Dependencies  │ [4] Licenses  »
-
 ────────────────────────────────────────────────────────────────────────────────
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │                                                                              │
@@ -16,6 +14,8 @@ sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
 │              Graph diff analysis not included in this comparison             │
 │                                                                              │
 │           Run with --graph-diff flag to enable structural analysis           │
+│                                                                              │
+│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │

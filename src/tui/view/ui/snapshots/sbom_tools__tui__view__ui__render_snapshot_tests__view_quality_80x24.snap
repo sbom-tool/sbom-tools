@@ -3,9 +3,7 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
-
 « [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] Source
-
 ────────────────────────────────────────────────────────────────────────────────
 ┌ SBOM Quality Score ──────────────────────────────────────────────────────────┐
 │ F Failing ██████████░░░░░░░░░░ 51/100  Profile: Standard  Engine v2.1        │
@@ -22,6 +20,8 @@ sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
 │       9 affected  |  +5.0pts                                                 │
 │  [P4] [Dependencies] Review orphan components that have no dependency rela...│
 │       5 affected  |  +5.0pts                                                 │
+│  [P5] [Completeness] Add supplier information to components                  │
+│       9 affected  |  +8.0pts                                                 │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
  Components: 9 │ Vulns: 2 (1C/1H) │ Licenses: 2

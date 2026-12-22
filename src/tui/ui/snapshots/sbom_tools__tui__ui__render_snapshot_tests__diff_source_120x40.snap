@@ -3,9 +3,7 @@ source: src/tui/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
-
 « [3] Dependencies  │ [4] Licenses  │ [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] SxS  │ [9] Source
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ┌ Old SBOM [sync] -4 ~7 [Tree] (135 nodes) 'v':Raw ────────┐┌ New SBOM [sync] +4 ~7 [Tree] (126 nodes) 'v':Raw ────────┐
 │[▴░░░░██░█░█░░█░█░██░░░░░░░░░░░░░░░█░█░░█░░░] 11 changes  ││[▴░░░░██░░░░░██░░░░█░█░█░█░░░░░░░░░█░█░░█░░░] 11 changes  │
@@ -35,6 +33,8 @@ sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
 │   ├─ specVersion: "1.5"                                  ││   ├─ specVersion: "1.5"                                  │
 │~  ├─ version: 1                                          ││~  ├─ version: 2                                          │
 │   └─ ▶ vulnerabilities: [] (3 items)                     ││   └─ ▶ vulnerabilities: [] (2 items)                     │
+│                                                          ││                                                          │
+│                                                          ││                                                          │
 │                                                          ││                                                          │
 │                                                          ││                                                          │
 │                                                          ││                                                          │

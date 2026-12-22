@@ -3,29 +3,29 @@ source: src/tui/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
-
 « [2] Components  │ [3] Dependencies  │ [4] Licenses  │ [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  »
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Filter:  All   Sort: Name┌──────────────────── Keyboard Shortcuts (Diff) ─────────────────────┐
-                         │This Tab — Components                                               │
-─────────────────────────│                                                                    │─────────────────────────
-┌ Components (13) ───────│f  filter                                                           │────────────────────────┐
-│               Name     │s  sort                                                             │7                       │
-│▶  ~ MODIFIED  acme-weba│F  flag                                                             │                        │
-│   ~ MODIFIED  axios    │o  CVE                                                              │                        │
-│   + ADDED     dayjs    │n  note                                                             │                        │
-│   ~ MODIFIED  express  │j/k  Navigate                                                       │                        │
-│   - REMOVED   jquery   │Enter  Component deep dive                                          │                        │
-│   ~ MODIFIED  lodash   │d  Dependencies                                                     │                        │
-│   - REMOVED   moment   │v  Multi-select                                                     │                        │
-│   + ADDED     prisma   │Q  Quick filters                                                    │                        │
-│   ~ MODIFIED  react    │y  Copy                                                             │names: 'acme-webapp'    │
-│   - REMOVED   request  │                                                                    │_name                   │
-│   + ADDED     typescrip│Global                                                              │                        │
+Filter:  All   Sort: Name  │  [f] filter  [s] sort  [Q] quick filters  [v] multi-select
+
+─────────────────────────┌──────────────────── Keyboard Shortcuts (Diff) ─────────────────────┐─────────────────────────
+┌ Components (13) ───────│This Tab — Components                                               │────────────────────────┐
+│               Name     │                                                                    │7                       │
+│▶  ~ MODIFIED  acme-weba│f  filter                                                           │                        │
+│   ~ MODIFIED  axios    │s  sort                                                             │                        │
+│   + ADDED     dayjs    │F  flag                                                             │                        │
+│   ~ MODIFIED  express  │o  CVE                                                              │                        │
+│   - REMOVED   jquery   │n  note                                                             │                        │
+│   ~ MODIFIED  lodash   │j/k  Navigate                                                       │                        │
+│   - REMOVED   moment   │Enter  Component deep dive                                          │                        │
+│   + ADDED     prisma   │d  Dependencies                                                     │                        │
+│   ~ MODIFIED  react    │v  Multi-select                                                     │names: 'acme-webapp'    │
+│   - REMOVED   request  │Q  Quick filters                                                    │_name                   │
+│   + ADDED     typescrip│y  Copy                                                             │                        │
 │   - REMOVED   underscor│                                                                    │                        │
-│   + ADDED     zod      │q  Quit application                                                 │                        │
-│                        │?  Toggle help                                                      │dents)                  │
+│   + ADDED     zod      │Global                                                              │                        │
+│                        │                                                                    │dents)                  │
+│                        │q  Quit application                                                 │                        │
+│                        │?  Toggle help                                                      │                        │
 │                        │e  Export dialog                                                    │                        │
 │                        │l  Color legend                                                     │                        │
 │                        │T  Toggle theme                                                     │                        │

@@ -3,11 +3,9 @@ source: src/tui/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
-
 « [3] Dependencies  │ [4] Licenses  │ [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] SxS  │ [9] Source
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Filter:  All   [s] Sort: Severity  │  C  +1  H  -1  M  -1  L  0 │ + 2  - 3  = 0
+Filter:  All   Sort: Severity  │  C  +1  H  -1  M  -1  L  0 │ + 2  - 3  = 0
 View:  List   │  [f] filter  [s] sort  [g] group
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ┌ Vulnerabilities ───────────────────────────────────────────────┐┌ Vulnerability Details ─────────────────────────────┐
@@ -21,6 +19,8 @@ View:  List   │  [f] filter  [s] sort  [g] group
 │                                                                ││request forgery                                     │
 │                                                                ││                                                    │
 │                                                                ││[o] open CVE  [Enter] go to component               │
+│                                                                ││                                                    │
+│                                                                ││                                                    │
 │                                                                ││                                                    │
 │                                                                ││                                                    │
 │                                                                ││                                                    │

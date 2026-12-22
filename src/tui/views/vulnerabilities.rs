@@ -190,8 +190,7 @@ fn render_filter_bar(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     }
     spans.extend(vec![
         Span::raw("  "),
-        Span::styled("[s]", Style::default().fg(colors().accent)),
-        Span::styled(" Sort: ", Style::default().fg(colors().text_muted)),
+        Span::styled("Sort: ", Style::default().fg(colors().text_muted)),
         Span::styled(sort_label, Style::default().fg(colors().accent).bold()),
         Span::raw("  "),
     ]);
@@ -430,8 +429,16 @@ fn render_vuln_table(
     grouped_items: Option<&[VulnRenderItem]>,
 ) {
     let is_diff = ctx.mode == AppMode::Diff;
+    let compact_cols = is_diff && area.width < 56;
     let header_style = Style::default().fg(colors().accent).bold();
-    let header = if is_diff {
+    let header = if compact_cols {
+        Row::new(vec![
+            Cell::from("St").style(header_style),
+            Cell::from("Sev").style(header_style),
+            Cell::from("ID").style(header_style),
+            Cell::from("Component").style(header_style),
+        ])
+    } else if is_diff {
         Row::new(vec![
             Cell::from("Status").style(header_style),
             Cell::from("Sev").style(header_style),
@@ -468,10 +475,19 @@ fn render_vuln_table(
 
     // Build rows (flat or grouped)
     let rows: Vec<Row> = if let Some(items) = grouped_items {
-        build_grouped_rows(ctx, vuln_data, cached_depths, items, &vex_changed)
+        build_grouped_rows(
+            ctx,
+            vuln_data,
+            cached_depths,
+            items,
+            &vex_changed,
+            compact_cols,
+        )
     } else {
         match vuln_data {
-            VulnListData::Diff(items) => get_diff_vuln_rows(items, &vex_changed, &ctx.sla_policy),
+            VulnListData::Diff(items) => {
+                get_diff_vuln_rows(items, &vex_changed, &ctx.sla_policy, compact_cols)
+            }
             VulnListData::Empty => vec![],
         }
     };
@@ -528,7 +544,18 @@ fn render_vuln_table(
         return;
     }
 
-    let table = if is_diff {
+    let table = if compact_cols {
+        // Narrow master pane (e.g. 80x24 left 55% = 44 cols): drop CVSS & SLA
+        // (both shown in the detail panel beside it) so CVE IDs and component
+        // names remain legible instead of crushing to "TRN" / "ax".
+        let widths = [
+            Constraint::Length(5),
+            Constraint::Length(3),
+            Constraint::Min(15),
+            Constraint::Min(8),
+        ];
+        Table::new(rows, widths)
+    } else if is_diff {
         let widths = [
             Constraint::Length(12),
             Constraint::Length(3),
@@ -633,6 +660,7 @@ fn build_grouped_rows(
     _cached_depths: &std::collections::HashMap<String, usize>,
     render_items: &[VulnRenderItem],
     vex_changed: &std::collections::HashSet<&str>,
+    compact_cols: bool,
 ) -> Vec<Row<'static>> {
     let scheme = colors();
 
@@ -668,8 +696,9 @@ fn build_grouped_rows(
                     Style::default().fg(scheme.text_muted),
                 ));
 
-                // Diff mode has 6 columns (extra Sev column), view mode has 5
-                let cells: Vec<Cell<'static>> = if ctx.mode == AppMode::Diff {
+                let cells: Vec<Cell<'static>> = if compact_cols {
+                    vec![Cell::from(""), sev_badge, name_cell, count_cell]
+                } else if ctx.mode == AppMode::Diff {
                     vec![
                         Cell::from(""),
                         sev_badge,
@@ -698,6 +727,7 @@ fn build_grouped_rows(
                             &scheme,
                             vex_changed.contains(row.vuln.id.as_str()),
                             &ctx.sla_policy,
+                            compact_cols,
                         )
                     },
                 ),
@@ -713,6 +743,7 @@ fn build_single_diff_row(
     scheme: &crate::tui::theme::ColorScheme,
     vex_changed: bool,
     policy: &crate::diff::SlaPolicy,
+    compact_cols: bool,
 ) -> Row<'static> {
     use crate::tui::shared::vulnerabilities::{
         render_depth_badge_spans, render_kev_badge_spans, render_vex_badge_spans,
@@ -720,19 +751,19 @@ fn build_single_diff_row(
 
     let (status_label, status_bg, status_fg, row_style) = match item.status {
         DiffVulnStatus::Introduced => (
-            " + NEW ",
+            if compact_cols { " +NEW" } else { " + NEW " },
             scheme.removed,
             scheme.badge_fg_light,
             Style::default().fg(scheme.text),
         ),
         DiffVulnStatus::Resolved => (
-            " - FIXED ",
+            if compact_cols { " -FIX" } else { " - FIXED " },
             scheme.added,
             scheme.badge_fg_dark,
             Style::default().fg(scheme.added),
         ),
         DiffVulnStatus::Persistent => (
-            " = PERSIST ",
+            if compact_cols { " =PER" } else { " = PERSIST " },
             scheme.modified,
             scheme.badge_fg_dark,
             Style::default().fg(scheme.text),
@@ -741,14 +772,17 @@ fn build_single_diff_row(
 
     let vuln = item.vuln;
 
-    // Build ID cell with KEV, DIR/TRN, and VEX badges
+    // Build ID cell: in compact mode keep the CVE ID legible by omitting the
+    // DIR/TRN depth prefix (depth/CVSS/SLA live in the adjacent detail pane).
     let mut id_spans: Vec<Span<'_>> = Vec::new();
     id_spans.extend(render_kev_badge_spans(vuln.is_kev, scheme));
-    id_spans.extend(render_depth_badge_spans(
-        vuln.component_depth.map(|d| d as usize),
-        scheme,
-    ));
-    id_spans.extend(render_vex_badge_spans(vuln.vex_state.as_ref(), scheme));
+    if !compact_cols {
+        id_spans.extend(render_depth_badge_spans(
+            vuln.component_depth.map(|d| d as usize),
+            scheme,
+        ));
+        id_spans.extend(render_vex_badge_spans(vuln.vex_state.as_ref(), scheme));
+    }
     if vex_changed {
         // VEX status transitioned between the two SBOMs (summarized in the
         // filter bar); mark the row so the transition is scannable.
@@ -759,45 +793,52 @@ fn build_single_diff_row(
     }
     id_spans.push(Span::raw(vuln.id.clone()));
 
-    let sla_cell = format_sla_cell(vuln.sla_status(policy), vuln.days_since_published, scheme);
-
     let bg_tint = if item.status == DiffVulnStatus::Resolved {
         Color::Reset
     } else {
         scheme.severity_bg_tint(&vuln.severity)
     };
 
-    use crate::tui::shared::vulnerabilities::cvss_score_color;
-
     let sev_color = scheme.severity_color(&vuln.severity);
-    let cvss_cell = vuln.cvss_score.map_or_else(
-        || Cell::from("-".to_string()),
-        |s| {
-            Cell::from(Span::styled(
-                format!("{s:.1}"),
-                Style::default().fg(cvss_score_color(s, scheme)).bold(),
-            ))
-        },
-    );
+    let status_cell = Cell::from(Span::styled(
+        status_label,
+        Style::default().fg(status_fg).bg(status_bg).bold(),
+    ));
+    let sev_cell = Cell::from(Span::styled(
+        format!(" {} ", vuln.severity.chars().next().unwrap_or('?')),
+        Style::default()
+            .fg(scheme.severity_badge_fg(&vuln.severity))
+            .bg(sev_color)
+            .bold(),
+    ));
+    let id_cell = Cell::from(Line::from(id_spans));
+    let comp_cell = Cell::from(widgets::truncate_str(&vuln.component_name, 30));
 
-    Row::new(vec![
-        Cell::from(Span::styled(
-            status_label,
-            Style::default().fg(status_fg).bg(status_bg).bold(),
-        )),
-        Cell::from(Span::styled(
-            format!(" {} ", vuln.severity.chars().next().unwrap_or('?')),
-            Style::default()
-                .fg(scheme.severity_badge_fg(&vuln.severity))
-                .bg(sev_color)
-                .bold(),
-        )),
-        Cell::from(Line::from(id_spans)),
-        cvss_cell,
-        sla_cell,
-        Cell::from(widgets::truncate_str(&vuln.component_name, 30)),
-    ])
-    .style(row_style.bg(bg_tint))
+    let cells = if compact_cols {
+        vec![status_cell, sev_cell, id_cell, comp_cell]
+    } else {
+        use crate::tui::shared::vulnerabilities::cvss_score_color;
+        let sla_cell = format_sla_cell(vuln.sla_status(policy), vuln.days_since_published, scheme);
+        let cvss_cell = vuln.cvss_score.map_or_else(
+            || Cell::from("-".to_string()),
+            |s| {
+                Cell::from(Span::styled(
+                    format!("{s:.1}"),
+                    Style::default().fg(cvss_score_color(s, scheme)).bold(),
+                ))
+            },
+        );
+        vec![
+            status_cell,
+            sev_cell,
+            id_cell,
+            cvss_cell,
+            sla_cell,
+            comp_cell,
+        ]
+    };
+
+    Row::new(cells).style(row_style.bg(bg_tint))
 }
 
 fn render_detail_panel(
@@ -1295,6 +1336,7 @@ fn get_diff_vuln_rows(
     items: &[crate::tui::app::DiffVulnItem<'_>],
     vex_changed: &std::collections::HashSet<&str>,
     policy: &crate::diff::SlaPolicy,
+    compact_cols: bool,
 ) -> Vec<Row<'static>> {
     let scheme = colors();
     items
@@ -1305,6 +1347,7 @@ fn get_diff_vuln_rows(
                 &scheme,
                 vex_changed.contains(item.vuln.id.as_str()),
                 policy,
+                compact_cols,
             )
         })
         .collect()

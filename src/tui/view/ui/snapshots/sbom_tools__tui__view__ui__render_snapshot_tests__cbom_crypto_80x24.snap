@@ -3,9 +3,7 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ quantum-ready-app │ CycloneDX 1.7 │ [CBOM]
-
 [1] Overview  │ [2] Algorithms  │ [3] Certificates  │ [4] Keys  »
-
 ────────────────────────────────────────────────────────────────────────────────
 ┌ Crypto Summary ──────────────────────────────────────────────────────────────┐
 │ QVuln:2 WeakKeys:1 HybridPQC:1                                               │
@@ -23,6 +21,8 @@ sbom-tools  VIEW  │ quantum-ready-app │ CycloneDX 1.7 │ [CBOM]
 │[ALG] Q X25519-ML-KEM-768             ││Params:    1024                       │
 │[ALG] V ECDSA-P521                    ││Security:  256 bits                   │
 │[ALG] Q XMSS                          ││Quantum:   Level 5 SAFE               │
+│[CRT] ? quantum-ready-app.example.com ││Functions: keygen, encapsulate,       │
+│[KEY] ? ml-kem-1024-public-key        ││decapsulate                           │
 └ ! weak  Q safe  V vuln  ? unk ───────┘└──────────────────────────────────────┘
  Algo: 11 │ Certs: 1 │ Keys: 2 │ Quantum: 82%
        Tab switch  / search  e export  ? help  q quit [y] copy ML-KEM-1024

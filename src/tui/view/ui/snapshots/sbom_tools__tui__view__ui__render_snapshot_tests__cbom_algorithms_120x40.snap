@@ -3,9 +3,7 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ quantum-ready-app │ CycloneDX 1.7 │ [CBOM]
-
 « [2] Algorithms  │ [3] Certificates  │ [4] Keys  │ [5] Protocols  │ [6] Quality  │ [7] PQC Compliance  │ [8] Source
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ┌ Algorithms (11) [Name] ────────────────────────────┐┌ Algorithm Detail ──────────────────────────────────────────────┐
 │Q AES-256-GCM  [AES]                                ││Name: AES-256-GCM                                               │
@@ -21,6 +19,8 @@ sbom-tools  VIEW  │ quantum-ready-app │ CycloneDX 1.7 │ [CBOM]
 │Q XMSS  [XMSS]                                      ││Certified: fips140-3-l1                                         │
 │                                                    ││Exec Env:  software-plain-ram                                   │
 │                                                    ││Platform:  x86_64                                               │
+│                                                    ││                                                                │
+│                                                    ││                                                                │
 │                                                    ││                                                                │
 │                                                    ││                                                                │
 │                                                    ││                                                                │

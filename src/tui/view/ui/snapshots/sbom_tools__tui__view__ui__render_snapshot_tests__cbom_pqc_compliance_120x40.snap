@@ -3,9 +3,7 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ quantum-ready-app │ CycloneDX 1.7 │ [CBOM]
-
 « [2] Algorithms  │ [3] Certificates  │ [4] Keys  │ [5] Protocols  │ [6] Quality  │ [7] PQC Compliance  │ [8] Source
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ┌ PQC Compliance ──────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ CNSA 2.0: NON-COMPLIANT (8 errors: 6 algo + 2 other)   │   NIST PQC: NON-COMPLIANT (3 errors: 2 algo + 1 other)      │
@@ -26,6 +24,8 @@ sbom-tools  VIEW  │ quantum-ready-app │ CycloneDX 1.7 │ [CBOM]
 │ X25519-ML-KEM-768         Hybrid-KEM               3           FAIL                     PASS                         │
 │ ECDSA-P521                ECDSA                    0           FAIL                     FAIL                         │
 │ XMSS                      XMSS                     5           PASS                     PASS                         │
+│                                                                                                                      │
+│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

@@ -3,9 +3,7 @@ source: src/tui/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
-
 « [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] SxS  │ [9] Source
-
 ────────────────────────────────────────────────────────────────────────────────
 ┌ Old SBOM [sync] -4 ~7 [Tree]─────────┐┌ New SBOM [sync] +4 ~7 [Tree]─────────┐
 │[▴░████░████░░░░░░░██░█░] 11 changes  ││[▴░██░░██░░███░░░░░██░█░] 11 changes  │
@@ -15,13 +13,15 @@ sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
 │   ├─ ▼ components: [] (8 items)     ║││   ├─ ▼ components: [] (8 items)     ║│
 │~  │  ├─ ▶ [0]: lodash 4.17.20 → 4.1…║││~  │  ├─ ▶ [0]: lodash 4.17.20 → 4.1…║│
 │~  │  ├─ ▶ [1]: express 4.17.1 → 4.1…║││~  │  ├─ ▶ [1]: express 4.17.1 → 4.1…║│
-│-  │  ├─ ▶ [2]: moment@2.29.1 (lib...▼││      ·····                          ▼│
+│-  │  ├─ ▶ [2]: moment@2.29.1 (lib...║││      ·····                          ║│
+│-  │  ├─ ▶ [3]: request@2.88.2 (li...▼││      ·····                          ▼│
 └──────────────────────── Ln 1/25 (4%) ┘└──────────────────────── Ln 1/25 (4%) ┘
 ┌ Detail ──────────────────────────────────────────────────────────────────────┐
 │Path: root                                                                    │
 │Key: root                                                                     │
 │Children: {} (7 keys)                                                         │
 │Depth: 0                                                                      │
+│                                                                              │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
  Components: 9→9 │ Changes: 18 │ New vulns: 2 (1 Critical) │ Similarity: 58%

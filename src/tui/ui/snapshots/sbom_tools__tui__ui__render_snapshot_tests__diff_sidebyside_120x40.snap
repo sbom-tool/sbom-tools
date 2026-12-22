@@ -3,9 +3,7 @@ source: src/tui/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
-
 « [3] Dependencies  │ [4] Licenses  │ [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] SxS  │ [9] Source
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Mode: Aligned │ Focus:  ◄ Old │ New  │ Sync: Independent │ Change: -/13 │ [a]lign [/]search [A/r/m]filter [n/N]ext/prev
 
@@ -23,6 +21,8 @@ Mode: Aligned │ Focus:  ◄ Old │ New  │ Sync: Independent │ Change: -/1
 │  ...                                                    │ ►│+ typescript 5.0.4                                       │
 │  ...                                                    │ ►│+ zod 3.21.4                                             │
 │  ...                                                    │ ►│+ prisma 4.15.0                                          │
+│                                                         │ ││                                                         │
+│                                                         │ ││                                                         │
 │                                                         │ ││                                                         │
 │                                                         │ ││                                                         │
 │                                                         │ ││                                                         │

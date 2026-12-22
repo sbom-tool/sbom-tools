@@ -3,13 +3,12 @@ source: src/tui/view/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
-
 « [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] Source
-
 ────────────────────────────────────────────────────────────────────────────────
 ┌──────────────────┐┌──────────────────┐┌──────────────────┐┌──────────────────┐
 │     CRITICAL     ││       HIGH       ││      MEDIUM      ││        LOW       │
 │         1        ││         1        ││         0        ││         0        │
+│ ████████░░░░░░░░ ││ ████████░░░░░░░░ ││ ░░░░░░░░░░░░░░░░ ││ ░░░░░░░░░░░░░░░░ │
 └──────────────────┘└──────────────────┘└──────────────────┘└──────────────────┘
 ⚡  KEV 0 [K] · Fixable 0 · EPSS≥10% 0
 Filter:  All  KEV:  Off  Sort:  Severity  Dedupe:  On  Group:  Component
@@ -21,6 +20,7 @@ Filter:  All  KEV:  Off  Sort:  Severity  Dedupe:  On  Group:  Component
 │                                          ││CVEs (1):                         │
 │                                          ││ C   9.8 CVE-2023-45857           │
 │                                          ││    Axios SSRF vulnerability ...  │
+│                                          ││                                  │
 │                                          ││                                  │
 │                                          ││                                  │
 └──────────────────────────────────────────┘└──────────────────────────────────┘

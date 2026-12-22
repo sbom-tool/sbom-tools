@@ -381,17 +381,19 @@ pub fn handle_key_event(app: &mut ViewApp, key: KeyEvent) {
         }
         KeyCode::Char('T') => {
             // Toggle theme (dark -> light -> high-contrast) and save preference.
-            // Monochrome is sticky (NO_COLOR): the toggle is a no-op there, and
-            // skipping the save keeps the user's colored preference intact for
-            // sessions without NO_COLOR.
+            // Monochrome is sticky (NO_COLOR): explain why it didn't change
+            // instead of silently ignoring the keypress.
             let before = crate::tui::theme::current_theme_name();
             let theme_name = toggle_theme();
-            if theme_name != before
-                && let Ok(parsed) = theme_name.parse()
-            {
-                let mut prefs = TuiPreferences::load();
-                prefs.theme = parsed;
-                let _ = prefs.save();
+            if theme_name != before {
+                if let Ok(parsed) = theme_name.parse() {
+                    let mut prefs = TuiPreferences::load();
+                    prefs.theme = parsed;
+                    let _ = prefs.save();
+                }
+                app.set_status_message(format!("Theme: {theme_name}"));
+            } else {
+                app.set_status_message("Theme locked to monochrome (NO_COLOR)");
             }
         }
         KeyCode::Char('P') => {
@@ -1283,8 +1285,9 @@ pub fn handle_mouse_event(app: &mut ViewApp, mouse: event::MouseEvent) {
             let y = mouse.row;
             let x = mouse.column;
 
-            // Check if click is in tab bar area (typically row 1-2)
-            if y <= 2 {
+            // Tab bar lives on row 1 (with its bottom border on row 2); row 0
+            // is the application header and must not trigger tab switches.
+            if y == 1 || y == 2 {
                 handle_tab_click(app, x);
                 return;
             }
@@ -1362,18 +1365,15 @@ fn handle_tab_click(app: &mut ViewApp, x: u16) {
 /// is fixed *and* whose scroll offset is persisted render-exact. Returns `None` for
 /// tabs where mouse selection is intentionally gated as a no-op.
 ///
-/// Content starts at row 5 (header `Length(2)` + tabs `Length(3)`, see `view/ui.rs`);
+/// Content starts at row 3 (header `Length(1)` + tabs `Length(2)`, see `view/ui.rs`);
 /// each value below adds that tab's fixed chrome (verified against the `view_*`
 /// render snapshots). Source is handled before this (through the rows its last
-/// frame drew). Gated tabs:
-/// Quality (line-scrolled `Paragraph`, no 1:1 row→item), Vulnerabilities/Compliance
-/// and the crypto/AI list tabs (offset not persisted render-exact / flat-filter index
-/// mismatch) — tracked as follow-ups; a no-op beats selecting the wrong row.
+/// frame drew).
 fn view_list_body_start(tab: ViewTab) -> Option<u16> {
     match tab {
-        ViewTab::Tree => Some(8),         // + filter bar (2) + block top border (1)
-        ViewTab::Licenses => Some(10),    // + filter/stats (3) + border (1) + table header (1)
-        ViewTab::Dependencies => Some(8), // + toolbar (2) + block top border (1)
+        ViewTab::Tree => Some(5),         // + filter bar (1) + block top border (1)
+        ViewTab::Licenses => Some(8),     // + filter/stats (3) + border (1) + table header (1)
+        ViewTab::Dependencies => Some(6), // + toolbar (2) + block top border (1)
         ViewTab::Overview
         | ViewTab::Vulnerabilities
         | ViewTab::Quality

@@ -48,13 +48,24 @@ fn render_diff_quality(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
 
     match ctx.quality.view_mode {
         QualityViewMode::Summary => {
-            let chunks = Layout::default()
-                .direction(Direction::Vertical)
-                .constraints([
+            // Compact terminals (80x24 -> 19 content rows) need balanced
+            // heights so Category Scores show real rows instead of "+7 more".
+            let constraints = if area.height >= 25 {
+                [
                     Constraint::Length(5),  // Compact header (2 gauges + separator + 2 border)
                     Constraint::Length(12), // Category bar chart
                     Constraint::Min(8),     // Linked recommendations
-                ])
+                ]
+            } else {
+                [
+                    Constraint::Length(5), // Compact header
+                    Constraint::Length(9), // Category bar chart (5-6 categories visible)
+                    Constraint::Min(5),    // Linked recommendations
+                ]
+            };
+            let chunks = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints(constraints)
                 .split(area);
 
             render_quality_header(frame, chunks[0], old_report, new_report, quality_delta);
@@ -203,7 +214,7 @@ fn render_text_gauge(
 ) {
     let label_prefix = format!(" {label}: ");
     let prefix_len = label_prefix.len();
-    let bar_width = (width as usize).saturating_sub(prefix_len + 10); // Reserve for "Old: " + " XX%"
+    let bar_width = (width as usize).saturating_sub(prefix_len + 6); // Reserve for " XXX% "
     let filled = ((score / 100.0) * bar_width as f32) as usize;
     let filled = filled.min(bar_width);
     let bar_color = if score >= 80.0 {
@@ -221,10 +232,7 @@ fn render_text_gauge(
             "\u{2591}".repeat(bar_width.saturating_sub(filled)),
             Style::default().fg(scheme.muted),
         ),
-        Span::styled(
-            format!(" {score:>3.0}%  {label}"),
-            Style::default().fg(scheme.text),
-        ),
+        Span::styled(format!(" {score:>3.0}%"), Style::default().fg(scheme.text)),
     ];
     frame.buffer_mut().set_line(x, y, &Line::from(spans), width);
 }

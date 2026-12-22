@@ -3,9 +3,7 @@ source: src/tui/ui/render_snapshot_tests.rs
 expression: text
 ---
 sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
-
 « [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] SxS  │ [9] Source
-
 ────────────────────────────────────────────────────────────────────────────────
 Mode: Aligned │ Change: -/13 │ [a]lign [/]search [A/r/m]filter [n/N]ext/prev
 
@@ -23,6 +21,8 @@ Mode: Aligned │ Change: -/13 │ [a]lign [/]search [A/r/m]filter [n/N]ext/prev
 │  ...                                │ ►│+ typescript 5.0.4                   │
 │  ...                                │ ►│+ zod 3.21.4                         │
 │  ...                                │ ►│+ prisma 4.15.0                      │
+│                                     │ ││                                     │
+│                                     │ ││                                     │
 └─────────────────────────────────────┘ ┴└─────────────────────────────────────┘
  Components: 9→9 │ Changes: 18 │ New vulns: 2 (1 Critical) │ Similarity: 58%
     …  Tab switch  / search  e export  ? help  q quit [y] copy - jquery 3.5.1
