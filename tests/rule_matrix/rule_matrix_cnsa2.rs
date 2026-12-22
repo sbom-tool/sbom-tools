@@ -49,7 +49,8 @@ fn ecdsa_p384() -> CryptoAssetFixture {
 /// A CBOM of CNSA 2.0 allowlisted assets only: AES-256, SHA-384,
 /// ML-KEM-1024 and ML-DSA-87 (both declaring quantum level 5), a
 /// certificate signed with the ML-DSA-87 asset, and a TLS 1.3 protocol
-/// whose cipher suite resolves to the AES-256 and SHA-384 assets.
+/// whose cipher suite resolves to the AES-256 and SHA-384 assets and whose
+/// key exchange is the ML-KEM-1024 asset.
 fn base() -> SbomFixture {
     SbomFixture {
         spec_version: "1.6".to_string(),
@@ -73,10 +74,18 @@ fn base() -> SbomFixture {
                 .quantum_level(5),
             CryptoAssetFixture::certificate("leaf-cert", "algo-mldsa87"),
             CryptoAssetFixture::protocol("tls13", "tls", Some("1.3"))
-                .cipher_suite("TLS_AES_256_GCM_SHA384", &["algo-aes256", "algo-sha384"]),
+                .cipher_suite("TLS_AES_256_GCM_SHA384", &["algo-aes256", "algo-sha384"])
+                .crypto_ref("algo-mlkem1024"),
         ],
         ..SbomFixture::default()
     }
+}
+
+/// An RSA-3072 algorithm asset.
+fn rsa_3072() -> CryptoAssetFixture {
+    CryptoAssetFixture::algorithm("algo-rsa", "RSA")
+        .primitive("signature")
+        .parameter_set("3072")
 }
 
 fn broken(mutate: impl FnOnce(&mut SbomFixture)) -> SbomFixture {
@@ -677,6 +686,212 @@ fn cnsa2_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
                 s.crypto_mut("leaf-cert").signature_algorithm_ref = Some("sig-algo-42".to_string());
             }),
             base(),
+        )
+        // New in 0.5.0, so a Warning: it was passed over in silence.
+        .with_departing_firing(
+            "a certificate that names no signature algorithm",
+            Sev::Warning,
+            broken(|s| {
+                *s.crypto_mut("leaf-cert") = CryptoAssetFixture::unsigned_certificate("leaf-cert");
+            }),
+        ),
+        // The key a certificate certifies is judged as its signature is.
+        // New in 0.5.0, so at most a Warning.
+        RuleEntry::tested(
+            "SBOM-CNSA2-CERT-002",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_mut("leaf-cert").subject_public_key_ref = Some("rsa-2048".to_string());
+            }),
+            base(),
+        )
+        .with_firing(
+            "the subject key is key material of an RSA asset",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(rsa_3072());
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("subject-key", "public-key", Some(3072))
+                        .algorithm_ref("algo-rsa"),
+                );
+                s.crypto_mut("leaf-cert").subject_public_key_ref = Some("subject-key".to_string());
+            }),
+        )
+        .with_firing(
+            "a subject key reference that names nothing",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_mut("leaf-cert").subject_public_key_ref = Some("key-42".to_string());
+            }),
+        )
+        .with_departing_firing(
+            "deadline mode, niche equipment: a P-384 subject key before 2030",
+            Sev::Info,
+            broken(|s| {
+                s.crypto_assets.push(ecdsa_p384());
+                s.crypto_mut("leaf-cert").subject_public_key_ref = Some("algo-ecdsa".to_string());
+                s.deadline = Some(DeadlineFixture::cnsa(CnsaCategory::Niche, BEFORE_2031));
+            }),
+        )
+        .with_firing(
+            "deadline mode, strictest category: a P-384 subject key in 2031 stays a warning",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(ecdsa_p384());
+                s.crypto_mut("leaf-cert").subject_public_key_ref = Some("algo-ecdsa".to_string());
+                s.deadline = Some(DeadlineFixture::nist(IN_2031));
+            }),
+        )
+        .with_silent(
+            "the subject key is key material of the ML-KEM-1024 asset",
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("subject-key", "public-key", None)
+                        .algorithm_ref("algo-mlkem1024"),
+                );
+                s.crypto_mut("leaf-cert").subject_public_key_ref = Some("subject-key".to_string());
+            }),
+        )
+        .with_silent(
+            "the subject key is the ML-DSA-87 asset itself",
+            broken(|s| {
+                s.crypto_mut("leaf-cert").subject_public_key_ref = Some("algo-mldsa87".to_string());
+            }),
+        ),
+        // Key material: a symmetric key below 256 bits, a key of an
+        // algorithm that is no asset of its own, a size that contradicts
+        // the algorithm. New in 0.5.0, so Warnings.
+        RuleEntry::tested(
+            "SBOM-CNSA2-KEY-001",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(CryptoAssetFixture::material(
+                    "session-key",
+                    "symmetric-key",
+                    Some(128),
+                ));
+            }),
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("session-key", "symmetric-key", Some(256))
+                        .algorithm_ref("algo-aes256"),
+                );
+            }),
+        )
+        .with_firing(
+            "a 128-bit key that names the AES-256 asset",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("session-key", "secret-key", Some(128))
+                        .algorithm_ref("algo-aes256"),
+                );
+            }),
+        )
+        .with_firing(
+            "a key of RSA-3072, named by a reference that is no asset",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("host-key", "private-key", Some(3072))
+                        .algorithm_ref("rsa-3072"),
+                );
+            }),
+        )
+        .with_firing(
+            "a 1024-bit key that names the RSA-3072 asset",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(rsa_3072());
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("host-key", "private-key", Some(1024))
+                        .algorithm_ref("algo-rsa"),
+                );
+            }),
+        )
+        .with_silent(
+            "a key of the RSA-3072 asset, which is judged as its own asset",
+            broken(|s| {
+                s.crypto_assets.push(rsa_3072());
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("host-key", "private-key", Some(3072))
+                        .algorithm_ref("algo-rsa"),
+                );
+            }),
+        )
+        .with_firing(
+            "deadline mode: a 128-bit symmetric key, which no transition dates",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(CryptoAssetFixture::material(
+                    "session-key",
+                    "symmetric-key",
+                    Some(128),
+                ));
+                s.deadline = Some(DeadlineFixture::nist(BEFORE_2031));
+            }),
+        )
+        .with_departing_firing(
+            "deadline mode, niche equipment: a key of ECDSA over P-384 before 2030",
+            Sev::Info,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("host-key", "private-key", None)
+                        .algorithm_ref("ecdsa-p384"),
+                );
+                s.deadline = Some(DeadlineFixture::cnsa(CnsaCategory::Niche, BEFORE_2031));
+            }),
+        )
+        // CNSA 2.0 states no key size for a MAC: the key is left to its
+        // algorithm.
+        .with_silent(
+            "a 128-bit key of HMAC-SHA-384",
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::algorithm("algo-hmac", "HMAC")
+                        .named("HMAC-SHA-384")
+                        .primitive("mac")
+                        .parameter_set("SHA-384"),
+                );
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("mac-key", "secret-key", Some(128))
+                        .algorithm_ref("algo-hmac"),
+                );
+            }),
+        )
+        .with_silent(
+            "a private key of the ML-DSA-87 asset",
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("signing-key", "private-key", None)
+                        .algorithm_ref("algo-mldsa87"),
+                );
+            }),
+        )
+        .with_silent(
+            "a 128-bit nonce is no key",
+            broken(|s| {
+                s.crypto_assets
+                    .push(CryptoAssetFixture::material("nonce", "nonce", Some(128)));
+            }),
+        ),
+        RuleEntry::tested(
+            "SBOM-CNSA2-KEY-UNKNOWN",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("host-key", "private-key", None)
+                        .algorithm_ref("alg-42"),
+                );
+            }),
+            // A key that states no algorithm reference is left alone.
+            broken(|s| {
+                s.crypto_assets.push(CryptoAssetFixture::material(
+                    "host-key",
+                    "private-key",
+                    Some(2048),
+                ));
+            }),
         ),
         // TLS 1.3 only: an older TLS, SSL, or an unstated version fails.
         RuleEntry::tested(
@@ -852,6 +1067,33 @@ fn cnsa2_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
                 );
             }),
             base(),
+        )
+        // A TLS 1.3 suite names the cipher and the hash only. New in
+        // 0.5.0, so a Warning.
+        .with_departing_firing(
+            "TLS 1.3 that names no key exchange",
+            Sev::Warning,
+            broken(|s| {
+                replace(
+                    s,
+                    "tls13",
+                    CryptoAssetFixture::protocol("tls13", "tls", Some("1.3"))
+                        .cipher_suite("TLS_AES_256_GCM_SHA384", &["algo-aes256", "algo-sha384"]),
+                );
+            }),
+        )
+        .with_silent(
+            "TLS 1.3 whose key exchange is a group it offers",
+            broken(|s| {
+                s.spec_version = "1.7".to_string();
+                replace(
+                    s,
+                    "tls13",
+                    CryptoAssetFixture::protocol("tls13", "tls", Some("1.3"))
+                        .cipher_suite("TLS_AES_256_GCM_SHA384", &["algo-aes256", "algo-sha384"])
+                        .tls_groups(&["MLKEM1024"]),
+                );
+            }),
         )
         .with_firing(
             "SSH protocol declaring nothing evaluable",

@@ -44,11 +44,12 @@ use super::*;
 use crate::model::{
     AlgorithmClass, AlgorithmClassification, AlgorithmIdentity, AlgorithmProperties,
     AlgorithmVariant, CertificateProperties, CipherSuite, Component, CryptoAssetType,
-    CryptoPrimitive, CryptoProperties, HybridParts, Ikev2Transform, Ikev2TransformKind,
-    Ikev2TransformTypes, ParameterSetStatus, PqcKind, ProtocolProperties, ProtocolType,
-    TlsRegistryEntry, classify_algorithm, classify_algorithm_identity, classify_algorithm_names,
-    classify_algorithm_names_guarded, ikev2_key_exchange_group, is_tls_grease, tls_named_group,
-    tls_signature_scheme, worst_classification,
+    CryptoMaterialType, CryptoPrimitive, CryptoProperties, HybridParts, Ikev2Transform,
+    Ikev2TransformKind, Ikev2TransformTypes, ParameterSetStatus, PqcKind, ProtocolProperties,
+    ProtocolType, RelatedCryptoMaterialProperties, TlsRegistryEntry, classify_algorithm,
+    classify_algorithm_identity, classify_algorithm_names, classify_algorithm_names_guarded,
+    ikev2_key_exchange_group, is_tls_grease, tls_named_group, tls_signature_scheme,
+    worst_classification,
 };
 
 /// Outcome of checking one classified algorithm against the CNSA 2.0
@@ -1512,9 +1513,9 @@ fn identity_contradictions(
     found
 }
 
-/// A finding on one algorithm asset, with the fields every such finding
-/// shares.
-fn algorithm_finding(
+/// A finding on one cryptographic asset, with the fields every such
+/// finding shares.
+fn asset_finding(
     comp: &ComponentView<'_, '_>,
     severity: ViolationSeverity,
     rule_id: &'static str,
@@ -1541,11 +1542,126 @@ fn algorithm_finding(
     }
 }
 
+// ════════════════════════════════════════════════════════════════════
+// Keys: a certificate's subject key, key material, the TLS 1.3 key exchange
+// ════════════════════════════════════════════════════════════════════
+
+/// The severity of a finding of a check that is new in this release: at
+/// most a Warning, so that a CBOM that passed a gate still passes it.
+/// `--rule` raises it for a gate that wants it.
+fn at_most_warning(severity: ViolationSeverity) -> ViolationSeverity {
+    match severity {
+        ViolationSeverity::Error => ViolationSeverity::Warning,
+        other => other,
+    }
+}
+
+/// The reference that names the algorithm of the key `bom_ref` points at:
+/// the `algorithmRef` of key material, else the reference itself (an
+/// algorithm asset, or a name to read).
+fn key_algorithm_ref<'r>(bom_ref: &'r str, ev: &'r SbomEvidence<'_>) -> &'r str {
+    ev.resolve_bom_ref(bom_ref)
+        .and_then(|target| target.crypto_properties())
+        .and_then(|cp| cp.related_crypto_material_properties.as_ref())
+        .and_then(|material| material.algorithm_ref.as_deref())
+        .unwrap_or(bom_ref)
+}
+
+/// Whether `bom_ref` resolves to an algorithm asset of the inventory, which
+/// the algorithm checks judge themselves.
+fn is_inventory_algorithm(bom_ref: &str, ev: &SbomEvidence<'_>) -> bool {
+    ev.resolve_bom_ref(bom_ref).is_some_and(|target| {
+        target
+            .crypto_properties()
+            .is_some_and(|cp| cp.asset_type == CryptoAssetType::Algorithm)
+    })
+}
+
+/// Whether related crypto material is a key, as opposed to a digest, a
+/// nonce, a password and the like.
+fn is_key(material: &CryptoMaterialType) -> bool {
+    use CryptoMaterialType as M;
+    matches!(
+        material,
+        M::PublicKey | M::PrivateKey | M::SymmetricKey | M::SecretKey | M::KeyPair
+    )
+}
+
+/// Whether key material is a symmetric key.
+fn is_symmetric_key(material: &CryptoMaterialType) -> bool {
+    matches!(
+        material,
+        CryptoMaterialType::SymmetricKey | CryptoMaterialType::SecretKey
+    )
+}
+
+/// What a key's declared size contradicts in the algorithm its
+/// `algorithmRef` names, as a phrase that completes "… declares a size of
+/// N bits, but …". Only the families whose parameter is the key size are
+/// compared: RSA, DH and DSA (the modulus) and AES.
+fn key_size_contradiction(cls: &AlgorithmClassification, size: Option<u32>) -> Option<String> {
+    let size = size?;
+    if cls.construction.is_some() || !matches!(cls.family.as_deref()?, "RSA" | "DH" | "DSA" | "AES")
+    {
+        return None;
+    }
+    let stated: u32 = cls.parameter.as_deref()?.trim().parse().ok()?;
+    (stated != size).then(|| format!("its algorithm is {}", cls.label()))
+}
+
+/// Whether an algorithm establishes keys: a KEM, a key agreement, or a
+/// hybrid of the two. `primitive` is what its asset declares, if anything.
+fn establishes_keys(cls: &AlgorithmClassification, primitive: Option<&CryptoPrimitive>) -> bool {
+    if matches!(
+        primitive,
+        Some(CryptoPrimitive::Kem | CryptoPrimitive::KeyAgree)
+    ) {
+        return true;
+    }
+    if cls.hybrid.is_some() {
+        return is_ml_kem_hybrid(cls);
+    }
+    matches!(
+        cls.family.as_deref(),
+        Some("ML-KEM" | "ECDH" | "X25519" | "X448" | "DH" | "MQV" | "ECMQV")
+    )
+}
+
+/// Whether a protocol asset is TLS 1.3 or DTLS 1.3.
+fn is_tls13(proto: &ProtocolProperties) -> bool {
+    matches!(proto.protocol_type, ProtocolType::Tls | ProtocolType::Dtls)
+        && proto.version.as_deref().and_then(parse_tls_version) == Some((1, 3))
+}
+
+/// Whether a TLS 1.3 protocol asset says how it establishes keys. A TLS
+/// 1.3 cipher suite names the cipher and the hash only (RFC 8446 §B.4), so
+/// the key exchange has to come from somewhere else: the groups the suite
+/// offers (CycloneDX 1.7 `tlsGroups`), or a key-establishment algorithm the
+/// suite or the protocol references or names.
+fn tls13_names_key_exchange(proto: &ProtocolProperties, ev: &SbomEvidence<'_>) -> bool {
+    let referenced = |bom_ref: &String| {
+        let (cls, _) = classify_bom_ref(bom_ref, ev);
+        establishes_keys(&cls, Declared::of_ref(bom_ref, ev).primitive.as_ref())
+    };
+    proto.cipher_suites.iter().any(|suite| {
+        suite.tls_groups.iter().any(|group| !is_tls_grease(group))
+            || suite.algorithms.iter().any(referenced)
+            || suite.name.as_deref().is_some_and(|name| {
+                classify_algorithm_names(name)
+                    .iter()
+                    .any(|cls| establishes_keys(cls, None))
+            })
+    }) || proto.crypto_ref_array.iter().any(referenced)
+}
+
 /// Finding details of the PROTO-002 findings that judge a protocol's IKEv2
 /// transforms and its crypto references as a whole (one each per protocol,
 /// beside one per cipher suite).
 const IKEV2_TRANSFORMS_DETAIL: &str = "ikev2-transforms";
 const CRYPTO_REFS_DETAIL: &str = "crypto-refs";
+/// Finding detail of the PROTO-UNKNOWN finding on a TLS 1.3 protocol that
+/// names no key exchange.
+const TLS13_KEY_EXCHANGE_DETAIL: &str = "tls13-key-exchange";
 
 impl ComplianceChecker {
     // ════════════════════════════════════════════════════════════════════
@@ -1591,6 +1707,30 @@ impl ComplianceChecker {
                         .as_ref()
                         .map(CertificateProperties::signature_algorithm_refs)
                         .unwrap_or_default();
+                    // CERT-UNKNOWN: a certificate that names no signature
+                    // algorithm at all was passed over in silence.
+                    if sig_refs.is_empty() {
+                        violations.push(asset_finding(
+                            &comp,
+                            ViolationSeverity::Warning,
+                            "SBOM-CNSA2-CERT-UNKNOWN",
+                            "CNSA 2.0: certificate signature identification",
+                            format!(
+                                "Certificate '{}' names no signature algorithm (no \
+                                 signatureAlgorithmRef and no related algorithm asset), so its \
+                                 signature cannot be shown to be on the CNSA 2.0 allowlist",
+                                comp.name()
+                            ),
+                            None,
+                        ));
+                    }
+                    Self::check_cnsa2_subject_key(
+                        &comp,
+                        cp.certificate_properties.as_ref(),
+                        ctx.ev,
+                        calendar,
+                        violations,
+                    );
                     // Counted only when at least one signing candidate
                     // could be classified.
                     let mut judged = false;
@@ -1682,10 +1822,17 @@ impl ComplianceChecker {
                         crypto_assets_evaluated += 1;
                     }
                 }
-                // Key material and unrecognized asset kinds get no CNSA 2.0
-                // evaluation, so they intentionally do NOT count toward the
-                // inventory gate: an SBOM documenting only keys would
-                // otherwise "pass" a standard that never looked at anything.
+                // Key material is judged by what it states of itself (its
+                // size, the algorithm its reference names), and does NOT
+                // count toward the inventory gate: an SBOM documenting only
+                // keys would otherwise "pass" a standard that looked at no
+                // algorithm in use.
+                CryptoAssetType::RelatedCryptoMaterial => {
+                    if let Some(material) = &cp.related_crypto_material_properties {
+                        Self::check_cnsa2_key(&comp, material, ctx.ev, calendar, violations);
+                    }
+                }
+                // Unrecognized asset kinds get no CNSA 2.0 evaluation.
                 _ => {}
             }
         }
@@ -1713,6 +1860,213 @@ impl ComplianceChecker {
                 field: None,
                 observed: None,
             });
+        }
+    }
+
+    /// CERT-002: the public key a certificate certifies
+    /// (`subjectPublicKeyRef`) is judged as its signature is. NSA's
+    /// certificate profile (draft-jenkins-cnsa2-pkix-profile-05 §4) wants
+    /// an ML-DSA-87 or ML-KEM-1024 subject key; the check applies the
+    /// allowlist, so an LMS or XMSS key passes too. New in this release, so
+    /// at most a Warning.
+    fn check_cnsa2_subject_key(
+        comp: &ComponentView<'_, '_>,
+        cert: Option<&CertificateProperties>,
+        ev: &SbomEvidence<'_>,
+        calendar: Option<&Calendar>,
+        violations: &mut Vec<Violation>,
+    ) {
+        let Some(key_ref) = cert.and_then(|c| c.subject_public_key_ref.as_deref()) else {
+            return;
+        };
+        let algorithm_ref = key_algorithm_ref(key_ref, ev);
+        let (cls, bits) = classify_bom_ref(algorithm_ref, ev);
+        match cnsa2_verdict(&cls, bits) {
+            CnsaVerdict::Approved => {}
+            CnsaVerdict::NotApproved { detail, .. } => {
+                // Deadline mode: as for the signature, on the later of the
+                // evaluation date and the certificate's expiry.
+                let expiry = calendar.and_then(|cal| certificate_expiry_after_today(cal, cert));
+                let calendared = Calendared::of(
+                    calendar.map(|cal| {
+                        let declared = Declared::of_ref(algorithm_ref, ev);
+                        cnsa_not_approved(cal, &cls, &declared, expiry.unwrap_or(cal.today))
+                    }),
+                    expiry,
+                );
+                violations.push(Violation {
+                    finding_detail: Some(key_ref.to_string()),
+                    deadline: calendared.deadline,
+                    ..asset_finding(
+                        comp,
+                        at_most_warning(calendared.severity),
+                        "SBOM-CNSA2-CERT-002",
+                        "CNSA 2.0: certificate subject public key",
+                        format!(
+                            "Certificate '{}' certifies a public key of a non-CNSA 2.0 \
+                             algorithm: {detail}{} (ref: {key_ref})",
+                            comp.name(),
+                            calendared.note
+                        ),
+                        observed(&cls.label()),
+                    )
+                });
+            }
+            CnsaVerdict::Unknown => {
+                violations.push(Violation {
+                    finding_detail: Some(key_ref.to_string()),
+                    ..asset_finding(
+                        comp,
+                        ViolationSeverity::Warning,
+                        "SBOM-CNSA2-CERT-002",
+                        "CNSA 2.0: certificate subject public key",
+                        format!(
+                            "Certificate '{}' subject public key ref '{key_ref}' cannot be \
+                             resolved or classified, so the key cannot be shown to be CNSA 2.0",
+                            comp.name()
+                        ),
+                        observed(key_ref),
+                    )
+                });
+            }
+        }
+    }
+
+    /// KEY-001 and KEY-UNKNOWN: key material under CNSA 2.0, by what it
+    /// states of itself.
+    ///
+    /// - A size that contradicts the algorithm the key names is reported,
+    ///   in both modes alike.
+    /// - The algorithm an `algorithmRef` names is judged here only when it
+    ///   is no algorithm asset of the inventory, which is judged as its own
+    ///   asset; a reference that names nothing readable cannot be verified.
+    /// - A symmetric key below 256 bits cannot be a key of AES-256, the one
+    ///   symmetric cipher of CNSA 2.0. The size speaks only where no
+    ///   algorithm does: CNSA 2.0 states no key size for a MAC, so a key
+    ///   that names HMAC is left to its algorithm.
+    ///
+    /// A key that states no algorithm reference and no telling size is left
+    /// alone: a CBOM may tie a key to its algorithm through `dependencies`
+    /// instead. New in this release, so at most Warnings.
+    fn check_cnsa2_key(
+        comp: &ComponentView<'_, '_>,
+        material: &RelatedCryptoMaterialProperties,
+        ev: &SbomEvidence<'_>,
+        calendar: Option<&Calendar>,
+        violations: &mut Vec<Violation>,
+    ) {
+        if !is_key(&material.material_type) {
+            return;
+        }
+        let requirement = "CNSA 2.0: key material";
+        let algorithm = material.algorithm_ref.as_deref().map(|algorithm_ref| {
+            let (cls, bits) = classify_bom_ref(algorithm_ref, ev);
+            (algorithm_ref, cls, bits)
+        });
+
+        if let Some((algorithm_ref, cls, _)) = &algorithm
+            && let Some(size) = material.size
+            && let Some(but) = key_size_contradiction(cls, material.size)
+        {
+            violations.push(asset_finding(
+                comp,
+                ViolationSeverity::Warning,
+                "SBOM-CNSA2-KEY-001",
+                requirement,
+                format!(
+                    "'{}' declares a size of {size} bits, but {but} (ref: {algorithm_ref}); \
+                     the key cannot be both",
+                    comp.name()
+                ),
+                observed(&format!("{size} bits")),
+            ));
+        }
+
+        // The size speaks where no algorithm does: none named, one that
+        // cannot be read, or AES with no key size of its own.
+        let size_speaks = algorithm.as_ref().is_none_or(|(_, cls, _)| {
+            cls.class == AlgorithmClass::Unknown
+                || (cls.family.as_deref() == Some("AES") && cls.parameter.is_none())
+        });
+        if size_speaks
+            && is_symmetric_key(&material.material_type)
+            && let Some(size) = material.size.filter(|size| *size < 256)
+        {
+            // CNSA 1.0 names AES-256 as well, so no transition dates it.
+            let calendared = Calendared::of(
+                calendar.map(|_| {
+                    CalendarVerdict::Undated(
+                        "no transition applies: CNSA 1.0 names AES-256 as well".to_string(),
+                    )
+                }),
+                None,
+            );
+            violations.push(asset_finding(
+                comp,
+                at_most_warning(calendared.severity),
+                "SBOM-CNSA2-KEY-001",
+                requirement,
+                format!(
+                    "'{}' is a symmetric key of {size} bits, which cannot be a key of \
+                     AES-256, the symmetric cipher of CNSA 2.0{}",
+                    comp.name(),
+                    calendared.note
+                ),
+                observed(&format!("{size} bits")),
+            ));
+        }
+
+        let Some((algorithm_ref, cls, bits)) = algorithm else {
+            return;
+        };
+        match cnsa2_verdict(&cls, bits) {
+            CnsaVerdict::Approved => {}
+            CnsaVerdict::NotApproved { detail, .. } => {
+                if !is_inventory_algorithm(algorithm_ref, ev) {
+                    let calendared = Calendared::of(
+                        calendar.map(|cal| {
+                            let declared = Declared::of_ref(algorithm_ref, ev);
+                            cnsa_not_approved(cal, &cls, &declared, cal.today)
+                        }),
+                        None,
+                    );
+                    violations.push(Violation {
+                        finding_detail: Some(algorithm_ref.to_string()),
+                        deadline: calendared.deadline,
+                        ..asset_finding(
+                            comp,
+                            at_most_warning(calendared.severity),
+                            "SBOM-CNSA2-KEY-001",
+                            requirement,
+                            format!(
+                                "'{}' is a key of a non-CNSA 2.0 algorithm: {detail}{} (ref: \
+                                 {algorithm_ref})",
+                                comp.name(),
+                                calendared.note
+                            ),
+                            observed(&cls.label()),
+                        )
+                    });
+                }
+            }
+            CnsaVerdict::Unknown => {
+                violations.push(Violation {
+                    finding_detail: Some(algorithm_ref.to_string()),
+                    ..asset_finding(
+                        comp,
+                        ViolationSeverity::Warning,
+                        "SBOM-CNSA2-KEY-UNKNOWN",
+                        "CNSA 2.0: key algorithm identification",
+                        format!(
+                            "'{}' names its algorithm by a reference that cannot be resolved \
+                             or classified ('{algorithm_ref}'), so the key cannot be shown to \
+                             be CNSA 2.0",
+                            comp.name()
+                        ),
+                        observed(algorithm_ref),
+                    )
+                });
+            }
         }
     }
 
@@ -1757,7 +2111,7 @@ impl ComplianceChecker {
                 );
                 violations.push(Violation {
                     deadline: calendared.deadline,
-                    ..algorithm_finding(
+                    ..asset_finding(
                         comp,
                         calendared.severity,
                         rule_id,
@@ -1771,7 +2125,7 @@ impl ComplianceChecker {
             // Nothing identifies the algorithm. A declared level 0 judges
             // it: the asset says it is quantum-vulnerable.
             CnsaVerdict::Unknown if declared_vulnerable => {
-                violations.push(algorithm_finding(
+                violations.push(asset_finding(
                     comp,
                     ViolationSeverity::Error,
                     "SBOM-CNSA2-ALG-006",
@@ -1807,7 +2161,7 @@ impl ComplianceChecker {
                     "cannot be classified (no recognizable algorithm family, OID, or name)"
                         .to_string()
                 };
-                violations.push(algorithm_finding(
+                violations.push(asset_finding(
                     comp,
                     ViolationSeverity::Error,
                     "SBOM-CNSA2-ALG-UNKNOWN",
@@ -1834,7 +2188,7 @@ impl ComplianceChecker {
             } else {
                 (ViolationSeverity::Warning, "")
             };
-            violations.push(algorithm_finding(
+            violations.push(asset_finding(
                 comp,
                 severity,
                 "SBOM-CNSA2-ALG-CONFLICT",
@@ -1849,7 +2203,7 @@ impl ComplianceChecker {
         if let Some(ql) = ql
             && let Some(but) = level_contradiction(cls, ql)
         {
-            violations.push(algorithm_finding(
+            violations.push(asset_finding(
                 comp,
                 ViolationSeverity::Warning,
                 "SBOM-CNSA2-ALG-007",
@@ -1868,7 +2222,7 @@ impl ComplianceChecker {
         // the draft of SP 800-131A Rev. 3 (October 2024) retires it as a
         // confidentiality mode.
         if algo.and_then(|a| a.mode.as_ref()) == Some(&crate::model::CryptoMode::Ecb) {
-            violations.push(algorithm_finding(
+            violations.push(asset_finding(
                 comp,
                 ViolationSeverity::Warning,
                 "SBOM-CNSA2-ALG-009",
@@ -2232,6 +2586,28 @@ impl ComplianceChecker {
                 field: None,
                 observed: None,
             });
+        } else if is_tls13(proto) && !tls13_names_key_exchange(proto, ev) {
+            // The suites were judged, and they do not say how keys are
+            // established: the part of TLS 1.3 that CNSA 2.0 changes. New
+            // in this release, so a Warning.
+            violations.push(Violation {
+                finding_detail: Some(TLS13_KEY_EXCHANGE_DETAIL.to_string()),
+                ..asset_finding(
+                    comp,
+                    ViolationSeverity::Warning,
+                    "SBOM-CNSA2-PROTO-UNKNOWN",
+                    "CNSA 2.0: protocol algorithm identification",
+                    format!(
+                        "Protocol '{}' is {} 1.3 and names no key exchange: its cipher suites \
+                         name the cipher and the hash only, so the key exchange cannot be \
+                         shown to be ML-KEM-1024. State the groups it offers (tlsGroups, \
+                         CycloneDX 1.7) or reference the key exchange algorithm",
+                        comp.name(),
+                        proto.protocol_type.to_string().to_uppercase()
+                    ),
+                    observed_protocol(proto),
+                )
+            });
         }
         version_rejected || judged > 0
     }
@@ -2290,6 +2666,30 @@ impl ComplianceChecker {
                         .as_ref()
                         .map(CertificateProperties::signature_algorithm_refs)
                         .unwrap_or_default();
+                    // CERT-UNKNOWN: a certificate that names no signature
+                    // algorithm at all was passed over in silence.
+                    if sig_refs.is_empty() {
+                        violations.push(asset_finding(
+                            &comp,
+                            ViolationSeverity::Warning,
+                            "SBOM-PQC-CERT-UNKNOWN",
+                            "IR 8547: certificate signature identification",
+                            format!(
+                                "Certificate '{}' names no signature algorithm (no \
+                                 signatureAlgorithmRef and no related algorithm asset); unable \
+                                 to verify PQC readiness",
+                                comp.name()
+                            ),
+                            None,
+                        ));
+                    }
+                    Self::check_pqc_subject_key(
+                        &comp,
+                        cp.certificate_properties.as_ref(),
+                        ctx.ev,
+                        calendar,
+                        violations,
+                    );
                     // Counted only when at least one signing candidate
                     // could be classified.
                     let mut judged = false;
@@ -2395,6 +2795,11 @@ impl ComplianceChecker {
                     }
                 }
                 CryptoAssetType::RelatedCryptoMaterial => {
+                    // PQC-KEY-002 and PQC-KEY-UNKNOWN: the algorithm the
+                    // key names.
+                    if let Some(material) = &cp.related_crypto_material_properties {
+                        Self::check_pqc_key(&comp, material, ctx.ev, calendar, violations);
+                    }
                     // PQC-KEY-001: symmetric key < 128 bits. Only material we
                     // actually evaluate (symmetric keys with a declared size)
                     // counts toward the inventory gate.
@@ -2482,6 +2887,182 @@ impl ComplianceChecker {
                 deadline: None,
                 field: None,
                 observed: None,
+            });
+        }
+    }
+
+    /// What makes an algorithm a finding where a key uses it: it is broken,
+    /// or a quantum computer breaks it. A hybrid is read by its
+    /// post-quantum part.
+    fn pqc_key_problem(subject: &AlgorithmClassification) -> Option<&'static str> {
+        match subject.class {
+            AlgorithmClass::Broken => Some("a broken algorithm (SP 800-131A)"),
+            AlgorithmClass::ClassicalQuantumVulnerable => {
+                Some("a quantum-vulnerable algorithm, which must migrate to PQC (IR 8547)")
+            }
+            _ => None,
+        }
+    }
+
+    /// CERT-002: the public key a certificate certifies
+    /// (`subjectPublicKeyRef`) is judged as its signature is: a certificate
+    /// signed with ML-DSA that certifies an RSA key still puts a
+    /// quantum-vulnerable key to use. New in this release, so at most a
+    /// Warning.
+    fn check_pqc_subject_key(
+        comp: &ComponentView<'_, '_>,
+        cert: Option<&CertificateProperties>,
+        ev: &SbomEvidence<'_>,
+        calendar: Option<&Calendar>,
+        violations: &mut Vec<Violation>,
+    ) {
+        let Some(key_ref) = cert.and_then(|c| c.subject_public_key_ref.as_deref()) else {
+            return;
+        };
+        let algorithm_ref = key_algorithm_ref(key_ref, ev);
+        let (cls, _) = classify_bom_ref(algorithm_ref, ev);
+        let subject = pqc_subject(&cls);
+        let requirement = "IR 8547: certificate subject public key";
+        if let Some(problem) = Self::pqc_key_problem(subject) {
+            // Deadline mode: on the later of the evaluation date and the
+            // certificate's expiry, as for the signature.
+            let expiry = calendar.and_then(|cal| certificate_expiry_after_today(cal, cert));
+            let calendared = Calendared::of(
+                calendar.map(|cal| {
+                    let on = expiry.unwrap_or(cal.today);
+                    if subject.class == AlgorithmClass::Broken {
+                        nist_broken(subject, false, on)
+                    } else {
+                        let declared = Declared::of_ref(algorithm_ref, ev);
+                        nist_quantum_vulnerable(cal, subject, &declared, on)
+                    }
+                }),
+                expiry,
+            );
+            violations.push(Violation {
+                finding_detail: Some(key_ref.to_string()),
+                deadline: calendared.deadline,
+                ..asset_finding(
+                    comp,
+                    at_most_warning(calendared.severity),
+                    "SBOM-PQC-CERT-002",
+                    requirement,
+                    format!(
+                        "Certificate '{}' certifies a public key of {}, {problem}{} (ref: \
+                         {key_ref})",
+                        comp.name(),
+                        cls.label(),
+                        calendared.note
+                    ),
+                    observed(&cls.label()),
+                )
+            });
+        } else if subject.class == AlgorithmClass::Unknown {
+            violations.push(Violation {
+                finding_detail: Some(key_ref.to_string()),
+                ..asset_finding(
+                    comp,
+                    ViolationSeverity::Warning,
+                    "SBOM-PQC-CERT-002",
+                    requirement,
+                    format!(
+                        "Certificate '{}' subject public key ref '{key_ref}' cannot be \
+                         resolved or classified; unable to verify PQC readiness",
+                        comp.name()
+                    ),
+                    observed(key_ref),
+                )
+            });
+        }
+    }
+
+    /// KEY-002 and KEY-UNKNOWN: the algorithm key material names. It is
+    /// judged here only when it is no algorithm asset of the inventory,
+    /// which is judged as its own asset; a reference that names nothing
+    /// readable cannot be verified, and a size that contradicts the
+    /// algorithm is reported. A key that states no algorithm reference is
+    /// left alone: a CBOM may tie a key to its algorithm through
+    /// `dependencies` instead. New in this release, so at most Warnings.
+    fn check_pqc_key(
+        comp: &ComponentView<'_, '_>,
+        material: &RelatedCryptoMaterialProperties,
+        ev: &SbomEvidence<'_>,
+        calendar: Option<&Calendar>,
+        violations: &mut Vec<Violation>,
+    ) {
+        if !is_key(&material.material_type) {
+            return;
+        }
+        let Some(algorithm_ref) = material.algorithm_ref.as_deref() else {
+            return;
+        };
+        let (cls, _) = classify_bom_ref(algorithm_ref, ev);
+        let subject = pqc_subject(&cls);
+        let requirement = "IR 8547: key material";
+
+        if let (Some(size), Some(but)) =
+            (material.size, key_size_contradiction(&cls, material.size))
+        {
+            violations.push(asset_finding(
+                comp,
+                ViolationSeverity::Warning,
+                "SBOM-PQC-KEY-002",
+                requirement,
+                format!(
+                    "'{}' declares a size of {size} bits, but {but} (ref: {algorithm_ref}); \
+                     the key cannot be both",
+                    comp.name()
+                ),
+                observed(&format!("{size} bits")),
+            ));
+        }
+
+        if subject.class == AlgorithmClass::Unknown {
+            violations.push(Violation {
+                finding_detail: Some(algorithm_ref.to_string()),
+                ..asset_finding(
+                    comp,
+                    ViolationSeverity::Warning,
+                    "SBOM-PQC-KEY-UNKNOWN",
+                    "IR 8547: key algorithm identification",
+                    format!(
+                        "'{}' names its algorithm by a reference that cannot be resolved or \
+                         classified ('{algorithm_ref}'); unable to verify PQC readiness",
+                        comp.name()
+                    ),
+                    observed(algorithm_ref),
+                )
+            });
+        } else if let Some(problem) = Self::pqc_key_problem(subject)
+            && !is_inventory_algorithm(algorithm_ref, ev)
+        {
+            let calendared = Calendared::of(
+                calendar.map(|cal| {
+                    if subject.class == AlgorithmClass::Broken {
+                        nist_broken(subject, false, cal.today)
+                    } else {
+                        let declared = Declared::of_ref(algorithm_ref, ev);
+                        nist_quantum_vulnerable(cal, subject, &declared, cal.today)
+                    }
+                }),
+                None,
+            );
+            violations.push(Violation {
+                finding_detail: Some(algorithm_ref.to_string()),
+                deadline: calendared.deadline,
+                ..asset_finding(
+                    comp,
+                    at_most_warning(calendared.severity),
+                    "SBOM-PQC-KEY-002",
+                    requirement,
+                    format!(
+                        "'{}' is a key of {}, {problem}{} (ref: {algorithm_ref})",
+                        comp.name(),
+                        cls.label(),
+                        calendared.note
+                    ),
+                    observed(&cls.label()),
+                )
             });
         }
     }
@@ -2621,7 +3202,7 @@ impl ComplianceChecker {
         if let Some(ql) = ql
             && let Some(but) = level_contradiction(cls, ql)
         {
-            violations.push(algorithm_finding(
+            violations.push(asset_finding(
                 comp,
                 ViolationSeverity::Warning,
                 "SBOM-PQC-013",
@@ -2642,7 +3223,7 @@ impl ComplianceChecker {
             ParameterSetStatus::Defined | ParameterSetStatus::Unchecked => None,
         };
         if let Some(defined) = undefined_set {
-            violations.push(algorithm_finding(
+            violations.push(asset_finding(
                 comp,
                 ViolationSeverity::Warning,
                 "SBOM-PQC-ALG-PARAM",
@@ -2678,7 +3259,7 @@ impl ComplianceChecker {
             })
         };
         if let Some(what) = &not_standardized {
-            violations.push(algorithm_finding(
+            violations.push(asset_finding(
                 comp,
                 ViolationSeverity::Warning,
                 "SBOM-PQC-ALG-DRAFT",
@@ -2691,7 +3272,7 @@ impl ComplianceChecker {
         // PQC-ALG-CONFLICT: the asset contradicts itself; it is judged by
         // the most severe reading of its fields.
         for contradiction in identity_contradictions(comp, cp) {
-            violations.push(algorithm_finding(
+            violations.push(asset_finding(
                 comp,
                 ViolationSeverity::Warning,
                 "SBOM-PQC-ALG-CONFLICT",
@@ -3231,6 +3812,28 @@ impl ComplianceChecker {
                 deadline: None,
                 field: None,
                 observed: None,
+            });
+        } else if is_tls13(proto) && !tls13_names_key_exchange(proto, ev) {
+            // The suites were judged, and they do not say how keys are
+            // established: the part of TLS 1.3 a quantum computer breaks.
+            violations.push(Violation {
+                finding_detail: Some(TLS13_KEY_EXCHANGE_DETAIL.to_string()),
+                ..asset_finding(
+                    comp,
+                    ViolationSeverity::Warning,
+                    "SBOM-PQC-PROTO-UNKNOWN",
+                    "IR 8547: protocol algorithm identification",
+                    format!(
+                        "Protocol '{}' is {} 1.3 and names no key exchange: its cipher suites \
+                         name the cipher and the hash only, so the key exchange, which is \
+                         what a quantum computer breaks, cannot be verified for PQC \
+                         readiness. State the groups it offers (tlsGroups, CycloneDX 1.7) or \
+                         reference the key exchange algorithm",
+                        comp.name(),
+                        proto.protocol_type.to_string().to_uppercase()
+                    ),
+                    observed_protocol(proto),
+                )
             });
         }
         version_rejected || judged.get() > 0
