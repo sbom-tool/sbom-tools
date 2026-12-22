@@ -44,6 +44,11 @@ pub(crate) struct CryptoFacts<'a> {
     /// it uses, and not the document's primary component, which uses every
     /// asset of its own CBOM.
     used_by: Box<[Vec<ComponentIx>]>,
+    /// Per cryptographic asset: the cryptographic assets it uses (CycloneDX
+    /// `dependencies[].dependsOn` between two of them), in the order of the
+    /// relationships, each once. This is how cdxgen says which algorithms a
+    /// protocol runs. Empty for every other component.
+    uses: Box<[Vec<ComponentIx>]>,
 }
 
 impl<'a> CryptoFacts<'a> {
@@ -64,6 +69,7 @@ impl<'a> CryptoFacts<'a> {
             .and_then(|id| sbom.components.get_index_of(id));
         let mut implemented_by = vec![Vec::new(); count];
         let mut used_by = vec![Vec::new(); count];
+        let mut uses = vec![Vec::new(); count];
         for edge in &sbom.edges {
             let Some((to, _, asset)) = sbom.components.get_full(&edge.to) else {
                 continue;
@@ -74,18 +80,25 @@ impl<'a> CryptoFacts<'a> {
             let Some((from, _, source)) = sbom.components.get_full(&edge.from) else {
                 continue;
             };
-            let list = match edge.relationship {
-                DependencyType::Provides => &mut implemented_by[to],
+            if from == to {
+                continue;
+            }
+            let (list, other) = match edge.relationship {
+                DependencyType::Provides => (&mut implemented_by[to], from),
                 DependencyType::DependsOn | DependencyType::OptionalDependsOn
-                    if source.component_type != ComponentType::Cryptographic
-                        && Some(from) != primary =>
+                    if source.component_type == ComponentType::Cryptographic =>
                 {
-                    &mut used_by[to]
+                    (&mut uses[from], to)
+                }
+                DependencyType::DependsOn | DependencyType::OptionalDependsOn
+                    if Some(from) != primary =>
+                {
+                    (&mut used_by[to], from)
                 }
                 _ => continue,
             };
-            if from != to && !list.contains(&ComponentIx(from)) {
-                list.push(ComponentIx(from));
+            if !list.contains(&ComponentIx(other)) {
+                list.push(ComponentIx(other));
             }
         }
         Self {
@@ -94,6 +107,7 @@ impl<'a> CryptoFacts<'a> {
             declared: (0..count).map(|_| OnceLock::new()).collect(),
             implemented_by: implemented_by.into_boxed_slice(),
             used_by: used_by.into_boxed_slice(),
+            uses: uses.into_boxed_slice(),
         }
     }
 }
@@ -155,6 +169,20 @@ impl<'e, 'a> ComponentView<'e, 'a> {
         ev.crypto().implemented_by[self.ix.0]
             .iter()
             .map(move |&ix| ev.component(ix))
+    }
+
+    /// The cryptographic assets this cryptographic asset uses: the ones its
+    /// CycloneDX dependency entry lists under `dependsOn`.
+    pub(crate) fn uses(&self) -> impl ExactSizeIterator<Item = Self> + use<'e, 'a> {
+        let ev = self.ev;
+        ev.crypto().uses[self.ix.0]
+            .iter()
+            .map(move |&ix| ev.component(ix))
+    }
+
+    /// Whether `bom_ref` names this component.
+    pub(crate) fn is_named_by(&self, bom_ref: &str) -> bool {
+        self.ev.crypto().bom_refs.get(bom_ref) == Some(&self.ix)
     }
 
     /// The components that use this cryptographic asset: the ones whose
