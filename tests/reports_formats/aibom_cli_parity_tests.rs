@@ -209,6 +209,69 @@ fn diff_fail_on_ml_regression_exits_7_and_surfaces_across_all_diff_formats() {
     );
 }
 
+/// The name of `pass@1` holds an `@`, which otherwise starts the slice of a
+/// metric. The gate used to look for a metric called `pass` and pass.
+#[test]
+fn a_worse_pass_at_k_fails_the_ml_regression_gate() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let write = |file: &str, metric: &str, slice: Option<&str>, value: &str| {
+        let mut entry = serde_json::json!({ "type": metric, "value": value });
+        if let Some(slice) = slice {
+            entry["slice"] = slice.into();
+        }
+        let sbom = serde_json::json!({
+            "bomFormat": "CycloneDX",
+            "specVersion": "1.6",
+            "version": 1,
+            "components": [{
+                "type": "machine-learning-model",
+                "bom-ref": "model",
+                "name": "coder",
+                "version": "1.0",
+                "purl": "pkg:huggingface/acme/coder@1.0",
+                "modelCard": {
+                    "quantitativeAnalysis": { "performanceMetrics": [entry] }
+                }
+            }]
+        });
+        let path = dir.path().join(file);
+        std::fs::write(&path, sbom.to_string()).expect("write SBOM");
+        path.to_str().expect("UTF-8 path").to_string()
+    };
+    let gate =
+        |old: &str, new: &str| run(&["diff", old, new, "--fail-on-ml-regression", "-o", "json"]);
+
+    for (metric, slice, reported) in [
+        ("pass@1", None, "pass@1"),
+        ("pass@10", None, "pass@10"),
+        ("pass@1", Some("python"), "pass@1@python"),
+    ] {
+        let high = write("high.cdx.json", metric, slice, "0.9");
+        let low = write("low.cdx.json", metric, slice, "0.5");
+
+        let worse = gate(&high, &low);
+        assert_eq!(worse.status.code(), Some(7), "{reported} got worse");
+        let report: serde_json::Value =
+            serde_json::from_slice(&worse.stdout).expect("valid diff JSON");
+        assert!(
+            String::from_utf8_lossy(&worse.stderr).contains(&format!("metric={reported} ")),
+            "{reported} is named on stderr"
+        );
+        assert!(
+            report
+                .to_string()
+                .contains(&format!("\"metric\":\"{reported}\"")),
+            "{reported} is in the report"
+        );
+
+        assert_eq!(
+            gate(&low, &high).status.code(),
+            Some(0),
+            "{reported} improved"
+        );
+    }
+}
+
 #[test]
 fn query_aibom_filters_and_json_fields() {
     // Filter CycloneDX AI-BOM by --component-type + --architecture

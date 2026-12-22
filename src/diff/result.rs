@@ -129,6 +129,7 @@ pub struct MlRegression {
 /// Whether a higher value of the named ML metric is better (`Some(true)`),
 /// worse (`Some(false)`), or unknown (`None`). Slice-qualified names
 /// (`"accuracy@validation"`) key on the base metric, matched case-insensitively.
+/// `"pass@1"` is cut at its `@` too, so the table lists it as `"pass"`.
 /// Shared by `DiffEngine`, the CLI regression gate, and the TUI so their
 /// notions of "regressed" cannot drift.
 #[must_use]
@@ -138,8 +139,8 @@ pub fn ml_metric_higher_is_better(metric: &str) -> Option<bool> {
         "accuracy" | "acc" | "f1" | "f1_score" | "f1-score" | "precision" | "recall" | "auc"
         | "roc_auc" | "roc-auc" | "pr_auc" | "pr-auc" | "bleu" | "rouge" | "rouge1" | "rouge2"
         | "rougel" | "rouge-1" | "rouge-2" | "rouge-l" | "rouge_1" | "rouge_2" | "rouge_l"
-        | "map" | "ndcg" | "r2" | "r2_score" | "r2-score" | "pass@1" | "pass@k" | "mmlu"
-        | "exact_match" | "exact-match" | "em" | "throughput" | "tokens_per_sec" => Some(true),
+        | "map" | "ndcg" | "r2" | "r2_score" | "r2-score" | "pass" | "mmlu" | "exact_match"
+        | "exact-match" | "em" | "throughput" | "tokens_per_sec" => Some(true),
         "loss"
         | "error"
         | "error_rate"
@@ -2127,6 +2128,11 @@ mod ml_metric_direction_tests {
         assert_eq!(ml_metric_higher_is_better("RMSE"), Some(false));
         assert_eq!(ml_metric_higher_is_better("wer"), Some(false));
         assert_eq!(ml_metric_higher_is_better("custom_metric"), None);
+        // `pass@k` has an '@' of its own, with or without a slice after it.
+        for name in ["pass@1", "pass@10", "Pass@k", "pass@1@python"] {
+            assert_eq!(ml_metric_higher_is_better(name), Some(true), "{name}");
+        }
+        assert_eq!(ml_metric_higher_is_better("custom_metric@1"), None);
     }
 
     #[test]
