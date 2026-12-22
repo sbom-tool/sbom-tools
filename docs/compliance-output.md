@@ -512,7 +512,10 @@ ends are trimmed. The text report and the TUI clean it where they show it,
 as the text report cleans the rest of the SBOM's text: a line break shows as
 `\n`, other control and bidi characters are removed, and a leading `:` gets
 a backslash (`\::warning`), so it can neither break a terminal nor start a
-CI workflow command.
+CI workflow command. A CI runner finds the older form of a command,
+`##[error]`, anywhere in a line, so its bracket gets one too (`##\[error]`). On
+standard output the JSON formats spell that bracket `\u005b`, which is the same
+value to a JSON reader; a file written with `-O` keeps the bracket.
 
 ## Checks not evaluated
 

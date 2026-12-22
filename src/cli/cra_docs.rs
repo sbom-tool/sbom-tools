@@ -141,7 +141,7 @@ pub fn run_cra_docs_with_force(
 
     println!(
         "CRA dossier written to {} ({} files)",
-        output_dir.display(),
+        crate::reports::escape::sanitize_path(&output_dir),
         3
     );
     Ok(())

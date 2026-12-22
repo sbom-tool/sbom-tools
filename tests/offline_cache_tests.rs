@@ -407,6 +407,153 @@ fn cli_cache_export_import_roundtrip() {
     );
 }
 
+/// A KEV catalog that lists Log4Shell.
+fn kev_catalog() -> serde_json::Value {
+    serde_json::json!({
+        "title": "CISA KEV",
+        "catalogVersion": "2026.06.01",
+        "dateReleased": "2026-06-01T12:00:00.000Z",
+        "count": 1,
+        "vulnerabilities": [{
+            "cveID": "CVE-2021-44228",
+            "vendorProject": "Apache",
+            "product": "Log4j2",
+            "vulnerabilityName": "Log4Shell",
+            "dateAdded": "2021-12-10",
+            "shortDescription": "RCE",
+            "requiredAction": "Patch",
+            "dueDate": "2021-12-24",
+            "knownRansomwareCampaignUse": "Known",
+            "notes": ""
+        }]
+    })
+}
+
+/// `cache warm` keeps the data of each source in a folder of its own, and
+/// `cache status` lists them so. Every other command looked for the data of
+/// all sources in the folder of OSV: after a complete warm-up an offline run
+/// had no KEV, EPSS, end-of-life, staleness or HuggingFace data.
+#[test]
+fn cli_offline_run_reads_the_folders_cache_warm_fills() {
+    use sha2::{Digest, Sha256};
+
+    let server = MockServer::start();
+    let kev = server.mock(|when, then| {
+        when.method(GET).path("/kev.json");
+        then.status(200).json_body(kev_catalog());
+    });
+    let epss = server.mock(|when, then| {
+        when.method(GET).path("/epss.csv");
+        then.status(200).body(
+            "#model_version:v1,score_date:2026-06-01\ncve,epss,percentile\n\
+             CVE-2021-44228,0.97,0.99\n",
+        );
+    });
+    // "There is no such model" is an answer, which the offline run needs too.
+    let hub = server.mock(|when, then| {
+        when.method(GET).path("/api/models/acme/private");
+        then.status(404);
+    });
+
+    let work = tempfile::tempdir().unwrap();
+    let base = tempfile::tempdir().unwrap();
+    let sbom = write_sbom(
+        work.path(),
+        "sbom.cdx.json",
+        r#""components": [
+    { "type": "library", "bom-ref": "log4j", "name": "log4j-core", "version": "2.14.0", "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.0" },
+    { "type": "library", "bom-ref": "internal", "name": "internal", "version": "1.0.0", "purl": "pkg:npm/internal@1.0.0" },
+    { "type": "application", "bom-ref": "nodejs", "name": "nodejs", "version": "20.1.0", "purl": "pkg:generic/nodejs@20.1.0" },
+    { "type": "machine-learning-model", "bom-ref": "model", "name": "private", "version": "1", "purl": "pkg:huggingface/acme/private@1" }
+  ],
+  "vulnerabilities": [
+    { "id": "CVE-2021-44228", "source": { "name": "NVD" }, "affects": [ { "ref": "log4j" } ] }
+  ]"#,
+    );
+    let enrich = |args: &[&str]| {
+        Command::new(bin_path())
+            .arg("--no-color")
+            .envs(cache_env(base.path()))
+            .env("RUST_LOG", "warn")
+            .arg("enrich")
+            .arg(&sbom)
+            .arg("-O")
+            .arg(work.path().join("out.cdx.json"))
+            .args(args)
+            .output()
+            .expect("enrich should run")
+    };
+
+    let online = enrich(&[
+        "--kev",
+        "--kev-url",
+        &server.url("/kev.json"),
+        "--epss",
+        "--epss-url",
+        &server.url("/epss.csv"),
+        "--huggingface",
+        "--huggingface-url",
+        &server.base_url(),
+    ]);
+    let err = String::from_utf8_lossy(&online.stderr);
+    assert_eq!(online.status.code(), Some(0), "{err}");
+
+    // The configuration `cache warm` runs with names no directory, so each
+    // source is in its own folder. `enrich` has to use the same ones.
+    assert_eq!(EnrichmentConfig::osv().cache_dir, None);
+    let root = resolved_root(base.path());
+    for source in ["kev", "epss", "huggingface"] {
+        assert_eq!(
+            std::fs::read_dir(root.join(source)).map_or(0, Iterator::count),
+            1,
+            "{source} data goes into its own folder"
+        );
+    }
+    assert!(!root.join("osv").exists(), "OSV was not asked");
+
+    // These two sources have no URL flag, so their entries are written here.
+    let seed = |source: &str, key: &str, value: serde_json::Value| {
+        let name: String = Sha256::digest(key.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        JsonCache::<serde_json::Value>::new(root.join(source), Duration::from_secs(3600))
+            .and_then(|cache| cache.set_named(&format!("{name}.json"), &value))
+            .expect("seed the cache");
+    };
+    seed("eol", "eol_products", serde_json::json!(["nodejs"]));
+    seed(
+        "eol",
+        "eol_nodejs",
+        serde_json::json!([{"cycle": "20", "eol": "2026-04-30"}]),
+    );
+    // endoflife.date has no such product, and npm no such package.
+    seed("eol", "eol_log4j", serde_json::json!([]));
+    seed("staleness", "npm:internal", serde_json::Value::Null);
+
+    let offline = enrich(&[
+        "--offline",
+        "--kev",
+        "--epss",
+        "--huggingface",
+        "--enrich-eol",
+        "--enrich-staleness",
+    ]);
+    let err = String::from_utf8_lossy(&offline.stderr);
+    assert_eq!(offline.status.code(), Some(0), "{err}");
+    assert!(!err.contains("Warning"), "no source misses data:\n{err}");
+    for found in [
+        "KEV enrichment: 1 matched",
+        "EPSS enrichment: 1 matched",
+        "EOL enrichment: 1 enriched",
+    ] {
+        assert!(err.contains(found), "{found}:\n{err}");
+    }
+    for mock in [kev, epss, hub] {
+        mock.assert_calls(1);
+    }
+}
+
 /// An end-to-end offline run served purely from a warm KEV cache: the KEV mock
 /// is hit once during the online warm-up and ZERO times during the offline run.
 #[test]
@@ -414,24 +561,7 @@ fn cli_offline_kev_served_from_warm_cache() {
     let server = MockServer::start();
     let kev_mock = server.mock(|when, then| {
         when.method(GET).path("/kev.json");
-        then.status(200).json_body(serde_json::json!({
-            "title": "CISA KEV",
-            "catalogVersion": "2026.06.01",
-            "dateReleased": "2026-06-01T12:00:00.000Z",
-            "count": 1,
-            "vulnerabilities": [{
-                "cveID": "CVE-2021-44228",
-                "vendorProject": "Apache",
-                "product": "Log4j2",
-                "vulnerabilityName": "Log4Shell",
-                "dateAdded": "2021-12-10",
-                "shortDescription": "RCE",
-                "requiredAction": "Patch",
-                "dueDate": "2021-12-24",
-                "knownRansomwareCampaignUse": "Known",
-                "notes": ""
-            }]
-        }));
+        then.status(200).json_body(kev_catalog());
     });
     let cache_dir = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();

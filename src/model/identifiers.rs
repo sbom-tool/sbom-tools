@@ -795,6 +795,25 @@ impl Ecosystem {
             other => Self::Unknown(other.to_string()),
         }
     }
+
+    /// The ecosystem that `name` stands for in a filter a person writes, in
+    /// any case: a purl type (`golang`, `gem`), or the name OSV has for the
+    /// ecosystem (`Go`, `RubyGems`, `crates.io`). Any other name is that of a
+    /// purl type without a variant of its own.
+    #[must_use]
+    pub fn from_name(name: &str) -> Self {
+        let name = name.trim().to_lowercase();
+        match name.as_str() {
+            "crates.io" => Self::Cargo,
+            "rubygems" => Self::RubyGems,
+            "packagist" => Self::Composer,
+            "swifturl" => Self::Swift,
+            "conancenter" => Self::Conan,
+            "debian" => Self::Deb,
+            "alpine" => Self::Apk,
+            purl_type => Self::from_purl_type(purl_type),
+        }
+    }
 }
 
 impl fmt::Display for Ecosystem {

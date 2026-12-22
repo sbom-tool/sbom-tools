@@ -250,17 +250,22 @@ impl EolClient {
             .send()
             .map_err(|e| EnrichmentError::ApiError(e.to_string()))?;
 
-        if !response.status().is_success() {
+        let cycles: Vec<EolCycle> = if response.status() == reqwest::StatusCode::NOT_FOUND {
+            // The mapper knows some names without the product list, and the
+            // server does not have them all (`flask`, say). That is an answer
+            // and not a failed lookup.
+            Vec::new()
+        } else if response.status().is_success() {
+            let bytes = crate::enrichment::source::read_bounded(response)
+                .map_err(|e| EnrichmentError::ApiError(e.to_string()))?;
+            serde_json::from_slice(&bytes)
+                .map_err(|e| EnrichmentError::ParseError(e.to_string()))?
+        } else {
             return Err(EnrichmentError::ApiError(format!(
                 "endoflife.date API returned {} for product '{product}'",
                 response.status()
             )));
-        }
-
-        let bytes = crate::enrichment::source::read_bounded(response)
-            .map_err(|e| EnrichmentError::ApiError(e.to_string()))?;
-        let cycles: Vec<EolCycle> = serde_json::from_slice(&bytes)
-            .map_err(|e| EnrichmentError::ParseError(e.to_string()))?;
+        };
 
         cache
             .set_named(&cache_filename(&cache_key), &cycles)
@@ -316,30 +321,30 @@ impl EolEnricher {
     /// Create a new EOL enricher.
     ///
     /// Fetches the product list from the API (or cache) and initializes the
-    /// mapper. In offline mode the product-list fetch is served from cache when
-    /// present; when it is not cached the enricher is still constructed with an
-    /// empty product list so an `--offline` run degrades gracefully (every
-    /// component is skipped) rather than failing outright.
+    /// mapper.
+    ///
+    /// # Errors
+    ///
+    /// The product list could not be fetched, or, in offline mode, is not in
+    /// the cache. No component can be looked up without it: an enricher with
+    /// an empty list skipped every one, and the run read as a complete one.
     pub fn new(config: EolClientConfig) -> Result<Self, EnrichmentError> {
         let client = EolClient::new(config);
         let mut stats = EolEnrichmentStats::default();
-        let product_list = match client.fetch_product_list(&mut stats) {
-            Ok(list) => list,
-            Err(EnrichmentError::Offline(_)) if crate::enrichment::source::is_offline() => {
-                tracing::warn!(
-                    "EOL product list not in cache while offline; EOL enrichment will be skipped"
-                );
-                Vec::new()
-            }
-            Err(e) => return Err(e),
-        };
-        let mapper = ProductMapper::new(product_list);
+        let mapper = ProductMapper::new(client.fetch_product_list(&mut stats)?);
 
         Ok(Self {
             client,
             mapper,
             cycle_cache: HashMap::new(),
         })
+    }
+
+    /// How many products the server or the cache has answered for, "there is
+    /// no such product" included.
+    #[cfg(feature = "enrichment")]
+    pub(crate) fn products_answered(&self) -> usize {
+        self.cycle_cache.len()
     }
 
     /// Enrich components with EOL information.

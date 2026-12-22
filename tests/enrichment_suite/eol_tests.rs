@@ -634,6 +634,57 @@ mod report_tests {
 }
 
 // ============================================================================
+// Answers and failed lookups
+// ============================================================================
+
+/// The mapper knows products by name that endoflife.date does not have, Flask
+/// for one, and the server answers 404. Taken for a failed lookup, that would
+/// stop `enrich --enrich-eol` for an SBOM with Flask in it.
+#[test]
+fn a_product_the_server_does_not_have_is_an_answer() {
+    use httpmock::prelude::*;
+
+    let server = MockServer::start();
+    let cache_dir = tempfile::tempdir().unwrap();
+    server.mock(|when, then| {
+        when.method(GET).path("/api/all.json");
+        then.status(200).json_body(serde_json::json!(["django"]));
+    });
+    let flask = server.mock(|when, then| {
+        when.method(GET).path("/api/flask.json");
+        then.status(404);
+    });
+    server.mock(|when, then| {
+        when.method(GET).path("/api/django.json");
+        then.status(500);
+    });
+
+    let config = EolClientConfig {
+        cache_dir: cache_dir.path().to_path_buf(),
+        base_url: server.base_url(),
+        ..Default::default()
+    };
+    let enrich = |names: &[&str]| {
+        let mut sbom = NormalizedSbom::default();
+        for name in names {
+            let purl = format!("pkg:pypi/{name}@4.2.0");
+            sbom.add_component(make_component(name, "4.2.0", Some(&purl)));
+        }
+        sbom_tools::pipeline::enrich_eol(&mut sbom, &config, true)
+    };
+
+    let stats = enrich(&["flask"]).expect("the server has answered");
+    assert!(stats.errors.is_empty(), "{:?}", stats.errors);
+    assert!(
+        enrich(&["django"]).is_none(),
+        "the only lookup failed, so the source did"
+    );
+    let stats = enrich(&["django", "flask"]).expect("one of two lookups was answered");
+    assert_eq!(stats.errors.len(), 1, "{:?}", stats.errors);
+    flask.assert_calls(1);
+}
+
+// ============================================================================
 // Quality / Compliance Integration Tests
 // ============================================================================
 

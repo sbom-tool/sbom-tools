@@ -3,7 +3,7 @@
 //! Implements the `view` subcommand for viewing a single SBOM.
 
 use crate::config::ViewConfig;
-use crate::model::{BomProfile, CanonicalId, NormalizedSbom, Severity};
+use crate::model::{BomProfile, CanonicalId, Ecosystem, NormalizedSbom, Severity};
 use crate::pipeline::{
     OutputTarget, ParsedSbom, auto_detect_format, parse_sbom_with_context, should_use_color,
     write_output,
@@ -67,6 +67,13 @@ pub fn run_view(config: ViewConfig) -> Result<i32> {
         enrichment.osv_missing(&config.enrichment),
     )?;
 
+    super::warn_no_vuln_data(
+        super::VulnGates::vuln_only(config.fail_on_vuln),
+        &config.enrichment,
+        "the SBOM lists",
+        [parsed.sbom()],
+    );
+
     // Count vulnerabilities BEFORE display filters are applied: the
     // --fail-on-vuln gate is documented as "if any vulnerabilities are
     // present in the SBOM", so display filters (--severity / --ecosystem /
@@ -84,15 +91,25 @@ pub fn run_view(config: ViewConfig) -> Result<i32> {
     // `whole`, so its verdicts are those of `validate`.
     let whole = filter_view(&mut parsed, &config)?;
 
-    // Run NTIA validation if requested
-    if config.validate_ntia {
-        let judged = whole.as_ref().unwrap_or_else(|| parsed.sbom());
-        super::validate::print_ntia_validation(judged, &compliance);
-    }
-
     // Output the result
     let output_target = OutputTarget::from_option(config.output.file.clone());
     let effective_output = auto_detect_format(config.output.format, &output_target);
+
+    // Run NTIA validation if requested. A document on stdout stays the only
+    // thing there: the verdict used to come before it, and `-o json` was no
+    // JSON.
+    let ntia_failed = if config.validate_ntia {
+        let judged = whole.as_ref().unwrap_or_else(|| parsed.sbom());
+        let mut out: Box<dyn std::io::Write> =
+            if matches!(output_target, OutputTarget::Stdout) && is_document(effective_output) {
+                Box::new(std::io::stderr())
+            } else {
+                Box::new(std::io::stdout())
+            };
+        !super::validate::print_ntia_validation(judged, &compliance, &mut out)?
+    } else {
+        false
+    };
 
     // Resolve BOM profile (CLI override or auto-detect), of the whole SBOM
     // like the quality score it picks the scoring profile for.
@@ -144,8 +161,25 @@ pub fn run_view(config: ViewConfig) -> Result<i32> {
     if config.fail_on_vuln && vuln_count > 0 {
         return Ok(crate::pipeline::exit_codes::VULNS_INTRODUCED);
     }
+    // The verdict `validate --standard ntia` gives with the same code
+    if ntia_failed {
+        return Ok(crate::pipeline::exit_codes::CHANGES_DETECTED);
+    }
 
     Ok(crate::pipeline::exit_codes::SUCCESS)
+}
+
+/// Whether `format` is a document that other text on the same stream would
+/// break, rather than text for a terminal.
+const fn is_document(format: ReportFormat) -> bool {
+    !matches!(
+        format,
+        ReportFormat::Auto
+            | ReportFormat::Tui
+            | ReportFormat::Summary
+            | ReportFormat::Table
+            | ReportFormat::SideBySide
+    )
 }
 
 /// The compliance run of `view`: its `--as-of`, `--cra-product-class`, CRA
@@ -184,6 +218,9 @@ pub(crate) fn filter_view(
     parsed: &mut ParsedSbom,
     config: &ViewConfig,
 ) -> Result<Option<NormalizedSbom>> {
+    if let Some(ecosystem) = &config.ecosystem_filter {
+        super::warn_unmatched_ecosystem("--ecosystem", ecosystem, [parsed.sbom()]);
+    }
     let removed = filtered_out(parsed.sbom(), config)?;
     if removed.is_empty() {
         return Ok(None);
@@ -234,7 +271,7 @@ fn filtered_out(sbom: &NormalizedSbom, config: &ViewConfig) -> Result<HashSet<Ca
         .transpose()?;
 
     // Parse ecosystem filter if provided
-    let ecosystem_filter = config.ecosystem_filter.as_ref().map(|e| e.to_lowercase());
+    let ecosystem_filter = config.ecosystem_filter.as_deref().map(Ecosystem::from_name);
 
     // Collect keys to remove
     let keys_to_remove = sbom
@@ -264,15 +301,8 @@ fn filtered_out(sbom: &NormalizedSbom, config: &ViewConfig) -> Result<HashSet<Ca
             }
 
             // Check ecosystem filter
-            if let Some(eco_filter) = &ecosystem_filter {
-                let comp_eco = comp
-                    .ecosystem
-                    .as_ref()
-                    .map(|e| format!("{e:?}").to_lowercase())
-                    .unwrap_or_default();
-                if !comp_eco.contains(eco_filter) {
-                    return Some(key.clone());
-                }
+            if ecosystem_filter.is_some() && comp.ecosystem != ecosystem_filter {
+                return Some(key.clone());
             }
 
             None
@@ -454,6 +484,41 @@ mod tests {
 
         let err = filtered_out(&sbom, &config).expect_err("should reject");
         assert!(err.to_string().contains("invalid --severity"));
+    }
+
+    /// `--ecosystem go` listed the Cargo packages too: the filter looked for
+    /// "go" inside "cargo".
+    #[test]
+    fn the_ecosystem_filter_compares_the_whole_name() {
+        use crate::model::Component;
+        let mut sbom = NormalizedSbom::default();
+        for (name, ecosystem) in [
+            ("cobra", Some(Ecosystem::Golang)),
+            ("serde", Some(Ecosystem::Cargo)),
+            ("rails", Some(Ecosystem::RubyGems)),
+            ("unknown", None),
+        ] {
+            let mut component = Component::new(name.to_string(), name.to_string());
+            component.ecosystem = ecosystem;
+            sbom.add_component(component);
+        }
+        let listed = |filter: &str| {
+            let mut config = test_view_config(None);
+            config.ecosystem_filter = Some(filter.to_string());
+            let removed = filtered_out(&sbom, &config).expect("filters");
+            sbom.components
+                .iter()
+                .filter(|(id, _)| !removed.contains(*id))
+                .map(|(_, component)| component.name.as_str())
+                .collect::<Vec<_>>()
+        };
+        for go in ["go", "Go", "golang"] {
+            assert_eq!(listed(go), ["cobra"], "{go}");
+        }
+        assert_eq!(listed("cargo"), ["serde"]);
+        assert_eq!(listed("rubygems"), ["rails"]);
+        assert_eq!(listed("gem"), ["rails"]);
+        assert!(listed("car").is_empty());
     }
 
     /// A filter that removes components keeps the whole SBOM aside for the

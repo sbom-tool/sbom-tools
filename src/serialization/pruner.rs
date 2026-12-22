@@ -3,7 +3,7 @@
 //! Removes components from an SBOM based on filter criteria,
 //! preserving the original format structure.
 
-use crate::model::{LicenseFamily, NormalizedSbom};
+use crate::model::{Ecosystem, LicenseFamily, NormalizedSbom};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -15,7 +15,8 @@ use super::ValueExt;
 pub struct TailorConfig {
     /// Include only components matching these license families
     pub include_license_families: Vec<LicenseFamily>,
-    /// Exclude components matching these ecosystems
+    /// Exclude components matching these ecosystems, each a purl type or the
+    /// name OSV has for it, in any case ([`Ecosystem::from_name`])
     pub exclude_ecosystems: Vec<String>,
     /// Include only these component types (library, application, etc.)
     pub include_types: Vec<String>,
@@ -68,15 +69,12 @@ pub fn tailor_sbom_json(
         // Filter by ecosystem
         if !config.exclude_ecosystems.is_empty()
             && let Some(eco) = &comp.ecosystem
-        {
-            let eco_str = format!("{eco:?}").to_lowercase();
-            if config
+            && config
                 .exclude_ecosystems
                 .iter()
-                .any(|e| e.to_lowercase() == eco_str)
-            {
-                keep = false;
-            }
+                .any(|name| Ecosystem::from_name(name) == *eco)
+        {
+            keep = false;
         }
 
         // Filter by component type: accept CycloneDX spec values
@@ -442,6 +440,37 @@ mod tests {
             vec!["pkg:pypi/foo@2.0"],
             "foo@pypi must survive excluding npm"
         );
+    }
+
+    /// `gem` and `go` are what the purl and the tools call them; only the
+    /// names `rubygems` and `golang` removed anything.
+    #[test]
+    fn exclude_ecosystem_takes_the_purl_type_and_the_common_name() {
+        let raw = r#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[
+            {"type":"library","bom-ref":"r","name":"rails","purl":"pkg:gem/rails@7.0.0"},
+            {"type":"library","bom-ref":"c","name":"cobra","purl":"pkg:golang/cobra@1.8.0"}
+        ]}"#;
+        let sbom = crate::parsers::parse_sbom_str(raw).unwrap();
+        for (name, kept) in [
+            ("gem", "cobra"),
+            ("RubyGems", "cobra"),
+            ("go", "rails"),
+            ("golang", "rails"),
+        ] {
+            let config = TailorConfig {
+                exclude_ecosystems: vec![name.to_string()],
+                ..Default::default()
+            };
+            let result = tailor_sbom_json(raw, &sbom, &config).unwrap();
+            let doc: Value = serde_json::from_str(&result).unwrap();
+            let names: Vec<&str> = doc["components"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|c| c["name"].as_str())
+                .collect();
+            assert_eq!(names, [kept], "--exclude-ecosystems {name}");
+        }
     }
 
     /// The documented `--include-name "my-org/*"` example must keep matching

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use crate::parsers::parse_sbom_str;
-use crate::pipeline::{exit_codes, read_input};
+use crate::pipeline::{OutputTarget, exit_codes, read_input, write_output};
 use crate::reports::escape::sanitize_path;
 use crate::serialization::emit::{self, EmitError, EmitTarget};
 
@@ -72,7 +72,7 @@ pub fn run_convert(
             }
         }
         None => {
-            println!("{output}");
+            write_output(&output, &OutputTarget::Stdout, quiet)?;
         }
     }
 

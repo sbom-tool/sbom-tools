@@ -127,6 +127,17 @@ impl OsvEnricher {
         None
     }
 
+    /// Whether any of `components` has something to look it up by. When none
+    /// has, a run needs no answer from the API and is complete without one.
+    pub(crate) fn has_queries<'a>(
+        &self,
+        components: impl IntoIterator<Item = &'a Component>,
+    ) -> bool {
+        components
+            .into_iter()
+            .any(|component| self.build_query(component).is_some())
+    }
+
     /// Cache key for an individual vulnerability record.
     fn vuln_cache_key(vuln_id: &str) -> CacheKey {
         CacheKey::new(None, format!("osv-vuln:{vuln_id}"), None, None)

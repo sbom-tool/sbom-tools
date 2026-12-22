@@ -588,25 +588,31 @@ fn suppressed_lines(result: &ComplianceResult) -> Option<Vec<String>> {
     Some(lines)
 }
 
-/// Run the engine's NtiaMinimum check with `compliance`'s inputs and print a
-/// compact PASSED/FAILED summary. Used by `view --validate-ntia`; gating
-/// errors are listed, each with a `fix:` line, and warnings go to the log.
-pub fn print_ntia_validation(sbom: &NormalizedSbom, compliance: &ComplianceRunConfig) {
+/// Run the engine's NtiaMinimum check with `compliance`'s inputs and write a
+/// compact PASSED/FAILED summary to `out`. Used by `view --validate-ntia`;
+/// gating errors are listed, each with a `fix:` line, and warnings go to the
+/// log. Returns whether the SBOM passes.
+pub fn print_ntia_validation(
+    sbom: &NormalizedSbom,
+    compliance: &ComplianceRunConfig,
+    out: &mut dyn std::io::Write,
+) -> std::io::Result<bool> {
     let result = compliance.check(ComplianceLevel::NtiaMinimum, sbom);
     for v in result.violations_by_severity(ViolationSeverity::Warning) {
         tracing::warn!("{}", v.message);
     }
     if result.is_compliant {
         tracing::info!("SBOM passes NTIA minimum elements validation");
-        println!("NTIA Validation: PASSED");
+        writeln!(out, "NTIA Validation: PASSED")?;
     } else {
         tracing::warn!("SBOM has {} NTIA validation errors", result.error_count);
-        println!("NTIA Validation: FAILED");
+        writeln!(out, "NTIA Validation: FAILED")?;
         for v in result.violations_by_severity(ViolationSeverity::Error) {
-            println!("  - {}", sanitize_line(&v.message));
-            println!("    fix: {}", sanitize_line(&v.remediation_guidance()));
+            writeln!(out, "  - {}", sanitize_line(&v.message))?;
+            writeln!(out, "    fix: {}", sanitize_line(&v.remediation_guidance()))?;
         }
     }
+    Ok(result.is_compliant)
 }
 
 #[cfg(test)]
@@ -615,8 +621,18 @@ mod tests {
     use std::borrow::Cow;
 
     #[test]
-    fn print_ntia_validation_does_not_panic_on_empty_sbom() {
-        print_ntia_validation(&NormalizedSbom::default(), &ComplianceRunConfig::default());
+    fn print_ntia_validation_says_and_returns_the_verdict() {
+        let mut out = Vec::new();
+        let passes = print_ntia_validation(
+            &NormalizedSbom::default(),
+            &ComplianceRunConfig::default(),
+            &mut out,
+        )
+        .expect("written");
+        assert!(!passes, "an empty SBOM has no minimum elements");
+        let out = String::from_utf8(out).expect("utf-8");
+        assert!(out.starts_with("NTIA Validation: FAILED\n  - "), "{out}");
+        assert!(out.contains("\n    fix: "), "{out}");
     }
 
     /// The text report counts passed checks under the status and lists none

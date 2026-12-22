@@ -15,7 +15,7 @@ use crate::license::{
     LicenseConflict, LicensePolicyConfig, LicensePolicyResult, PolicyDecision,
     check_license_propagation, evaluate_license_policy,
 };
-use crate::pipeline::exit_codes;
+use crate::pipeline::{OutputTarget, exit_codes, write_output};
 use crate::reports::escape::sanitize_line;
 
 /// Run the license-check command.
@@ -54,7 +54,11 @@ pub fn run_license_check(
 
     if format == "json" {
         let doc = build_json_report(&result, conflicts.as_deref())?;
-        println!("{}", serde_json::to_string_pretty(&doc)?);
+        write_output(
+            &serde_json::to_string_pretty(&doc)?,
+            &OutputTarget::Stdout,
+            quiet,
+        )?;
     } else if !quiet {
         println!("License Policy Check");
         println!("====================");

@@ -3,9 +3,10 @@
 //! Searches for components across multiple SBOMs by name, PURL, version,
 //! license, ecosystem, supplier, or vulnerability ID.
 
+use super::version_range::VersionRange;
 use crate::config::QueryConfig;
 use crate::model::{
-    Component, ComponentType, CryptoAssetType, NormalizedSbom, NormalizedSbomIndex,
+    Component, ComponentType, CryptoAssetType, Ecosystem, NormalizedSbom, NormalizedSbomIndex,
 };
 use crate::pipeline::{OutputTarget, auto_detect_format, exit_codes, write_output};
 use crate::reports::ReportFormat;
@@ -13,7 +14,7 @@ use crate::reports::escape::{sanitize_csv_field, sanitize_line};
 use anyhow::{Result, bail};
 use serde::Serialize;
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// Output formats `query` has a real renderer for.
 ///
@@ -45,11 +46,14 @@ pub struct QueryFilter {
     pub name: Option<String>,
     /// PURL substring filter
     pub purl: Option<String>,
-    /// Version filter: exact match or semver range (e.g., "<2.17.0")
+    /// Version filter: exact match or a range (e.g., "<2.17.0"), which
+    /// compares versions of every form by their numbers and counts a
+    /// pre-release as lower than its release
     pub version: Option<String>,
     /// License substring filter
     pub license: Option<String>,
-    /// Ecosystem filter (case-insensitive exact match)
+    /// Ecosystem filter: a purl type or the name OSV has for it, in any case
+    /// ([`Ecosystem::from_name`])
     pub ecosystem: Option<String>,
     /// Supplier name substring filter
     pub supplier: Option<String>,
@@ -65,7 +69,20 @@ pub struct QueryFilter {
 
 impl QueryFilter {
     /// Check if a component matches all active filters.
+    ///
+    /// A component whose version cannot be compared with a version range
+    /// does not match; `run_query` names those that pass the other filters.
     pub fn matches(
+        &self,
+        component: &Component,
+        sort_key: &crate::model::ComponentSortKey,
+    ) -> bool {
+        self.matches_besides_version(component, sort_key)
+            && self.matches_version(component) == Some(true)
+    }
+
+    /// Check if a component matches all active filters but the version.
+    fn matches_besides_version(
         &self,
         component: &Component,
         sort_key: &crate::model::ComponentSortKey,
@@ -89,12 +106,6 @@ impl QueryFilter {
             if !sort_key.purl_lower.contains(&purl_lower) {
                 return false;
             }
-        }
-
-        if let Some(ref version) = self.version
-            && !self.matches_version(component, version)
-        {
-            return false;
         }
 
         if let Some(ref license) = self.license
@@ -142,33 +153,23 @@ impl QueryFilter {
         true
     }
 
-    fn matches_version(&self, component: &Component, version_filter: &str) -> bool {
-        let comp_version = match &component.version {
-            Some(v) => v,
-            None => return false,
+    /// Whether the component's version passes the version filter. `None` when
+    /// the filter is a range and the component has no version, or one without
+    /// a number, to compare with it.
+    fn matches_version(&self, component: &Component) -> Option<bool> {
+        let Some(filter) = &self.version else {
+            return Some(true);
         };
-
-        // If the filter starts with an operator, treat it as a semver range —
-        // never fall back to comparing the component version against the range
-        // expression itself (that silently exact-matched non-semver versions).
-        let trimmed = version_filter.trim();
-        if version_filter_is_range(trimmed) {
-            let Ok(req) = semver::VersionReq::parse(trimmed) else {
-                // Invalid range expressions are rejected up front in
-                // `run_query`; defensively exclude here.
-                return false;
-            };
-            return match semver::Version::parse(comp_version) {
-                Ok(ver) => req.matches(&ver),
-                Err(_) => {
-                    warn_non_semver_once(comp_version);
-                    false
-                }
-            };
+        let version = component.version.as_deref().unwrap_or_default();
+        match VersionRange::parse(filter) {
+            Ok(Some(range)) => range.contains(version, component.ecosystem.as_ref()),
+            // Exact string match (case-insensitive)
+            Ok(None) => {
+                Some(component.version.is_some() && version.to_lowercase() == filter.to_lowercase())
+            }
+            // `run_query` refuses an invalid range before it reads an SBOM.
+            Err(_) => Some(false),
         }
-
-        // Exact string match (case-insensitive)
-        comp_version.to_lowercase() == version_filter.to_lowercase()
     }
 
     fn matches_license(&self, component: &Component, license_filter: &str) -> bool {
@@ -181,10 +182,7 @@ impl QueryFilter {
     }
 
     fn matches_ecosystem(&self, component: &Component, ecosystem_filter: &str) -> bool {
-        match &component.ecosystem {
-            Some(eco) => eco.to_string().to_lowercase() == ecosystem_filter.to_lowercase(),
-            None => false,
-        }
+        component.ecosystem.as_ref() == Some(&Ecosystem::from_name(ecosystem_filter))
     }
 
     fn matches_supplier(&self, component: &Component, supplier_filter: &str) -> bool {
@@ -322,28 +320,40 @@ impl QueryFilter {
     }
 }
 
-/// Does a `--version` filter look like a semver range expression (as opposed
-/// to an exact version string)?
-fn version_filter_is_range(trimmed: &str) -> bool {
-    trimmed.starts_with('<')
-        || trimmed.starts_with('>')
-        || trimmed.starts_with('=')
-        || trimmed.starts_with('~')
-        || trimmed.starts_with('^')
-        || trimmed.contains(',')
+/// How many components a notice names before it only counts them.
+const NAMED_IN_A_NOTICE: usize = 10;
+
+/// The notice about the components a version range says nothing about: they
+/// pass every other filter, and leaving them out in silence would read as
+/// "not affected".
+fn uncompared_notice(range: &str, uncompared: &BTreeSet<String>) -> Option<String> {
+    let count = uncompared.len();
+    if count == 0 {
+        return None;
+    }
+    let mut names: Vec<&str> = uncompared
+        .iter()
+        .take(NAMED_IN_A_NOTICE)
+        .map(String::as_str)
+        .collect();
+    let rest = format!("and {} more", count - names.len());
+    if count > names.len() {
+        names.push(&rest);
+    }
+    Some(format!(
+        "Warning: --version \"{range}\" cannot be compared with the version of {count} \
+         component(s), which are not in the result: {}",
+        names.join(", ")
+    ))
 }
 
-/// Emit a one-time stderr warning when a component version cannot be parsed
-/// as semver during a range query (such components are excluded from the
-/// match rather than silently string-compared against the range expression).
-fn warn_non_semver_once(version: &str) {
-    static NON_SEMVER_WARNED: std::sync::Once = std::sync::Once::new();
-    NON_SEMVER_WARNED.call_once(|| {
-        eprintln!(
-            "warning: version '{version}' is not semver; excluded from range match \
-             (further non-semver versions suppressed)"
-        );
-    });
+/// A component as [`uncompared_notice`] names it.
+fn uncompared_label(component: &Component) -> String {
+    let name = sanitize_line(&component.name);
+    match component.version.as_deref().map(str::trim) {
+        None | Some("") => format!("{name} (no version)"),
+        Some(version) => format!("{name} ({})", sanitize_line(version)),
+    }
 }
 
 // ============================================================================
@@ -434,13 +444,10 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
         );
     }
 
-    if let Some(ref version_filter) = filter.version {
-        let trimmed = version_filter.trim();
-        if version_filter_is_range(trimmed)
-            && let Err(e) = semver::VersionReq::parse(trimmed)
-        {
-            bail!("invalid semver range '{version_filter}' for --version: {e}");
-        }
+    if let Some(ref version_filter) = filter.version
+        && let Err(e) = VersionRange::parse(version_filter)
+    {
+        bail!("invalid semver range '{version_filter}' for --version: {e}");
     }
 
     // Stdin can only be consumed once, so at most one input may be "-".
@@ -459,7 +466,12 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
     // Optionally enrich with vulnerability data
     let sboms = enrich_if_needed(sboms, &config.enrichment, &filter)?;
 
+    if let Some(ref ecosystem) = filter.ecosystem {
+        super::warn_unmatched_ecosystem("--ecosystem", ecosystem, &sboms);
+    }
+
     let mut total_components = 0;
+    let mut uncompared = BTreeSet::new();
     let mut sbom_summaries = Vec::with_capacity(sboms.len());
 
     // Deduplicate matches by (name_lower, version, identity), where identity
@@ -483,8 +495,16 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
                 .cloned()
                 .unwrap_or_default();
 
-            if !filter.matches(component, &sort_key) {
+            if !filter.matches_besides_version(component, &sort_key) {
                 continue;
+            }
+            match filter.matches_version(component) {
+                Some(true) => {}
+                Some(false) => continue,
+                None => {
+                    uncompared.insert(uncompared_label(component));
+                    continue;
+                }
             }
 
             match_count += 1;
@@ -527,12 +547,25 @@ pub fn run_query(config: QueryConfig, filter: QueryFilter) -> Result<i32> {
         });
     }
 
+    if let Some(ref range) = filter.version
+        && let Some(notice) = uncompared_notice(range, &uncompared)
+    {
+        eprintln!("{notice}");
+    }
+
     let mut matches: Vec<QueryMatch> = dedup_map.into_values().collect();
     matches.sort_by(|a, b| {
         a.name
             .to_lowercase()
             .cmp(&b.name.to_lowercase())
             .then_with(|| a.version.cmp(&b.version))
+            // Two packages can share both: without the rest, their order was
+            // that of a hash map, and `--limit` kept a different one each run.
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.ecosystem.cmp(&b.ecosystem))
+            .then_with(|| a.purl.cmp(&b.purl))
+            .then_with(|| a.supplier.cmp(&b.supplier))
+            .then_with(|| a.license.cmp(&b.license))
     });
 
     // Apply limit
@@ -1136,39 +1169,82 @@ mod tests {
     }
 
     #[test]
-    fn test_version_range_excludes_non_semver() {
+    fn a_version_range_compares_versions_that_are_not_semver() {
         let filter = QueryFilter {
             version: Some("<2.0.0".to_string()),
             ..Default::default()
         };
+        let verdict = |version: &str| {
+            let component = make_component("foo", version, None);
+            let key = ComponentSortKey::from_component(&component);
+            let verdict = filter.matches_version(&component);
+            assert_eq!(
+                filter.matches(&component, &key),
+                verdict == Some(true),
+                "{version}"
+            );
+            verdict
+        };
 
-        // Non-semver version is excluded from a range match (with a one-time
-        // stderr warning), not string-compared.
-        let comp = make_component("foo", "1.5", None);
-        let key = ComponentSortKey::from_component(&comp);
-        assert!(!filter.matches(&comp, &key));
-
-        // Proper semver still matches the range.
-        let comp2 = make_component("foo", "1.5.0", None);
-        let key2 = ComponentSortKey::from_component(&comp2);
-        assert!(filter.matches(&comp2, &key2));
-
+        assert_eq!(verdict("1.5"), Some(true));
+        assert_eq!(verdict("1.5.0"), Some(true));
+        assert_eq!(verdict("2.0.0-rc1"), Some(true));
+        assert_eq!(verdict("2.0"), Some(false));
+        // Nothing to compare: not a match, and not a silent one either.
+        assert_eq!(verdict("latest"), None);
         // A version string literally equal to the range expression must NOT
         // exact-match (the old fallback compared version vs. range text).
-        let comp3 = make_component("foo", "<2.0.0", None);
-        let key3 = ComponentSortKey::from_component(&comp3);
-        assert!(!filter.matches(&comp3, &key3));
+        assert_eq!(verdict("<2.0.0"), None);
+
+        let mut unversioned = make_component("foo", "", None);
+        unversioned.version = None;
+        assert_eq!(filter.matches_version(&unversioned), None);
+        let exact = QueryFilter {
+            version: Some("1.5".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(exact.matches_version(&unversioned), Some(false));
     }
 
     #[test]
-    fn test_version_filter_is_range() {
-        assert!(version_filter_is_range("<2.0.0"));
-        assert!(version_filter_is_range(">=1.0, <2.0"));
-        assert!(version_filter_is_range("^1.2"));
-        assert!(version_filter_is_range("~1.2"));
-        assert!(version_filter_is_range("=1.2.3"));
-        assert!(!version_filter_is_range("1.2.3"));
-        assert!(!version_filter_is_range("2.0.0-beta.1"));
+    fn the_notice_names_ten_components_and_counts_the_rest() {
+        assert_eq!(uncompared_notice("<2", &BTreeSet::new()), None);
+
+        let hostile = make_component("a\n::error::FORGED", "latest", None);
+        let one = BTreeSet::from([uncompared_label(&hostile)]);
+        let notice = uncompared_notice("<2", &one).unwrap();
+        assert!(
+            notice.ends_with("not in the result: a\\n::error::FORGED (latest)"),
+            "{notice}"
+        );
+
+        let many: BTreeSet<String> = (10..25).map(|i| format!("c{i} (latest)")).collect();
+        let notice = uncompared_notice("<2", &many).unwrap();
+        assert!(notice.contains("of 15 component(s)"), "{notice}");
+        assert!(notice.contains("c19 (latest), and 5 more"), "{notice}");
+        assert!(!notice.contains("c20"), "{notice}");
+    }
+
+    /// `golang` is the purl type and `go` the name everyone uses; `query`
+    /// took only the first, and `view` found Cargo packages for the second.
+    #[test]
+    fn an_ecosystem_goes_by_its_purl_type_and_its_common_name() {
+        let mut component = make_component("cobra", "1.8.0", None);
+        component.ecosystem = Some(Ecosystem::Golang);
+        let key = ComponentSortKey::from_component(&component);
+        for (name, expected) in [
+            ("go", true),
+            ("Go", true),
+            ("golang", true),
+            ("cargo", false),
+            ("g", false),
+        ] {
+            let filter = QueryFilter {
+                ecosystem: Some(name.to_string()),
+                ..Default::default()
+            };
+            assert_eq!(filter.matches(&component, &key), expected, "{name}");
+        }
     }
 
     #[test]

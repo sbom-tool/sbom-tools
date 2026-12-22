@@ -149,9 +149,15 @@ impl DiffEngine {
         // Quick check: if content hashes match, SBOMs are identical. With
         // --include-unchanged the caller asked for full inventory output, so
         // the shortcut would contradict the flag (identical SBOMs would be
-        // the one case with NO inventory) — fall through instead.
-        if old.content_hash == new.content_hash && old.content_hash != 0 && !self.include_unchanged
-        {
+        // the one case with NO inventory) — fall through instead. A
+        // vulnerability is inventory too, with or without the flag: it
+        // persists, which the result lists and `--fail-on-vex-gap` judges.
+        let has_inventory = self.include_unchanged
+            || new
+                .components
+                .values()
+                .any(|component| !component.vulnerabilities.is_empty());
+        if old.content_hash == new.content_hash && old.content_hash != 0 && !has_inventory {
             result.semantic_score = PERCENT_MAX;
             return Ok(result);
         }

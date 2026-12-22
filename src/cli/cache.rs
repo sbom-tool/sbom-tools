@@ -23,6 +23,7 @@ use anyhow::{Context, Result};
 
 use crate::enrichment::source::root_cache_dir;
 use crate::pipeline::exit_codes;
+use crate::reports::escape::sanitize_path;
 
 /// Cache management action.
 #[derive(Debug, Clone, clap::Subcommand)]
@@ -30,6 +31,9 @@ pub enum CacheAction {
     /// List cached sources with entry counts, ages, and total size
     Status,
     /// Pre-fetch enrichment data for an SBOM so a later --offline run is served
+    ///
+    /// Exits 3 when a source did not answer or an OSV lookup failed: the
+    /// cache keeps what was fetched, and the offline run would miss the rest.
     Warm {
         /// SBOM file to warm the cache for
         sbom: PathBuf,
@@ -126,7 +130,7 @@ fn cache_status(quiet: bool) -> Result<i32> {
     let root = root_cache_dir();
     if !root.exists() {
         if !quiet {
-            println!("No cache directory yet ({}).", root.display());
+            println!("No cache directory yet ({}).", sanitize_path(&root));
         }
         return Ok(exit_codes::SUCCESS);
     }
@@ -148,7 +152,7 @@ fn cache_status(quiet: bool) -> Result<i32> {
         return Ok(exit_codes::SUCCESS);
     }
 
-    println!("Cache directory: {}", root.display());
+    println!("Cache directory: {}", sanitize_path(&root));
     if rows.is_empty() {
         println!("  (no cached enrichment data)");
         return Ok(exit_codes::SUCCESS);
@@ -180,6 +184,11 @@ fn cache_status(quiet: bool) -> Result<i32> {
 
 /// Warm the cache by enriching the SBOM with all (or just OSV) sources, forcing
 /// fresh fetches so the on-disk cache is fully populated for a later offline run.
+///
+/// # Errors
+///
+/// A source that did not answer, or an OSV lookup that failed: the offline
+/// run would miss what is not in the cache. What was fetched stays there.
 fn cache_warm(sbom_path: &Path, all_sources: bool, quiet: bool) -> Result<i32> {
     use crate::config::EnrichmentConfig;
 
@@ -201,15 +210,13 @@ fn cache_warm(sbom_path: &Path, all_sources: bool, quiet: bool) -> Result<i32> {
     config.offline = false;
 
     let stats = crate::pipeline::enrich_sbom_full(parsed.sbom_mut(), &config, quiet);
+    super::require_enrichment(&config, &stats, "the cache is not complete")?;
 
     if !quiet {
-        for warning in &stats.warnings {
-            eprintln!("Warning: {warning}");
-        }
         let n = parsed.sbom().component_count();
         println!(
             "Warmed cache for {n} component(s) from {} ({}).",
-            sbom_path.display(),
+            sanitize_path(sbom_path),
             if all_sources {
                 "OSV, EOL, KEV, EPSS, staleness, HuggingFace"
             } else {
@@ -225,7 +232,10 @@ fn cache_clear(quiet: bool) -> Result<i32> {
     let root = root_cache_dir();
     if !root.exists() {
         if !quiet {
-            println!("Nothing to clear ({} does not exist).", root.display());
+            println!(
+                "Nothing to clear ({} does not exist).",
+                sanitize_path(&root)
+            );
         }
         return Ok(exit_codes::SUCCESS);
     }
@@ -287,7 +297,7 @@ fn cache_export(dest: &Path, quiet: bool) -> Result<i32> {
     if !quiet {
         println!(
             "Exported {copied} cache file(s) to {} (copy this to the air-gapped host, then `cache import`).",
-            dest.display()
+            sanitize_path(dest)
         );
     }
     Ok(exit_codes::SUCCESS)
@@ -315,7 +325,7 @@ fn cache_import(src: &Path, quiet: bool) -> Result<i32> {
     if !quiet {
         println!(
             "Imported {copied} cache file(s) into {}. Run with --offline to use them.",
-            root.display()
+            sanitize_path(&root)
         );
     }
     Ok(exit_codes::SUCCESS)

@@ -120,6 +120,84 @@ fn test_query_version_range_filter() {
     assert_eq!(matches[0]["version"], "4.17.20");
 }
 
+/// "Which log4j-core is below 2.17.0?" missed `2.14`, `2.0-beta9` and
+/// `2.15.0-rc1`: the first two are no semver, and semver leaves a pre-release
+/// out of a range that names none. The answer read as "not affected".
+#[test]
+fn a_version_range_finds_versions_of_every_form() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let sbom = dir.path().join("fleet.cdx.json");
+    let versions = [
+        "2.0-beta9",
+        "2.14",
+        "2.14.1",
+        "2.15.0-rc1",
+        "2.17.0",
+        "2.17.1.redhat-00001",
+        "latest",
+    ];
+    let components: Vec<serde_json::Value> = versions
+        .iter()
+        .map(|version| {
+            serde_json::json!({"type": "library", "bom-ref": version, "name": "log4j-core",
+                "version": version,
+                "purl": format!("pkg:maven/org.apache.logging.log4j/log4j-core@{version}")})
+        })
+        .collect();
+    std::fs::write(
+        &sbom,
+        serde_json::json!({"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
+            "components": components})
+        .to_string(),
+    )
+    .expect("write the SBOM");
+    let query = |args: &[&str]| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_sbom-tools"))
+            .args(["--no-color", "--no-config", "query"])
+            .args(args)
+            .arg(&sbom)
+            .args(["-o", "json"])
+            .env("RUST_LOG", "error")
+            .output()
+            .expect("run sbom-tools");
+        let result: serde_json::Value =
+            serde_json::from_slice(&output.stdout).expect("query prints JSON");
+        let found: Vec<String> = result["matches"]
+            .as_array()
+            .expect("matches")
+            .iter()
+            .map(|m| m["version"].as_str().expect("version").to_string())
+            .collect();
+        (
+            output.status.code(),
+            found,
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+
+    let (code, found, err) = query(&["--name", "log4j-core", "--version", "<2.17.0"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(found, ["2.0-beta9", "2.14", "2.14.1", "2.15.0-rc1"]);
+    assert!(
+        err.contains("cannot be compared with the version of 1 component(s)")
+            && err.contains("log4j-core (latest)"),
+        "a version that cannot be compared is named: {err}"
+    );
+
+    let (_, found, _) = query(&["--name", "log4j-core", "--version", ">=2.17.0"]);
+    assert_eq!(found, ["2.17.0", "2.17.1.redhat-00001"]);
+
+    // The notice is about components the other filters let through.
+    let (code, found, err) = query(&["--name", "logback", "--version", "<2.17.0"]);
+    assert_eq!((code, found.len()), (Some(1), 0));
+    assert!(!err.contains("cannot be compared"), "{err}");
+
+    // One version is still compared as text.
+    let (_, found, err) = query(&["--name", "log4j-core", "--version", "latest"]);
+    assert_eq!(found, ["latest"]);
+    assert!(!err.contains("cannot be compared"), "{err}");
+}
+
 #[test]
 fn test_query_license_filter() {
     let config = base_config(vec![fixture_path("demo-old.cdx.json")]);

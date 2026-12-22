@@ -1607,13 +1607,16 @@ fn observed_values_are_raw_in_json_and_neutralized_in_text() {
 /// Two SBOMs whose names, versions, suppliers, licenses and vulnerability IDs
 /// try every way SBOM text can break out of its field: a line break followed
 /// by a workflow command, a value that starts with one (a field printed first
-/// on a line needs no line break, since the runner trims blanks), ANSI, BEL
-/// and bidi controls, and a multi-byte name long enough to be truncated.
+/// on a line needs no line break, since the runner trims blanks), a command in
+/// brackets (which counts anywhere in a line), ANSI, BEL and bidi controls,
+/// and a multi-byte name long enough to be truncated. Two different
+/// components share one purl, which the parser logs with their names.
 fn write_hostile_pair(dir: &Path) -> (PathBuf, PathBuf) {
     use serde_json::json;
     let nl = "lib\n::error file=src/main.rs,line=1::FORGED";
     let ls = "::warning::FORGED at line start";
     let cc = "\u{1b}[31mred\u{1b}[0m\u{7}\u{202E}rlo";
+    let br = "lib##[error]FORGED ##vso[task.complete]FORGED";
     let long = "é".repeat(80);
     let doc = |suffix: &str, added: bool| {
         let mut components = vec![
@@ -1628,6 +1631,13 @@ fn write_hostile_pair(dir: &Path) -> (PathBuf, PathBuf) {
                    "licenses": [{"license": {"name": cc}}]}),
             json!({"type": "library", "bom-ref": "c-long", "name": long,
                    "version": format!("3.0{suffix}")}),
+            json!({"type": "library", "bom-ref": "c-br", "name": br,
+                   "version": format!("4.0{suffix}##[error]FORGED"), "supplier": {"name": br},
+                   "licenses": [{"license": {"name": br}}], "description": br,
+                   "externalReferences": [{"type": "website",
+                                           "url": "https://e.example/##[error]FORGED"}]}),
+            json!({"type": "application", "bom-ref": "c-dup", "name": format!("{nl}{cc}{br}"),
+                   "version": "9", "purl": format!("pkg:npm/nl@1.0{suffix}")}),
         ];
         if added {
             components.push(json!({"type": "library", "bom-ref": "c-new",
@@ -1639,14 +1649,17 @@ fn write_hostile_pair(dir: &Path) -> (PathBuf, PathBuf) {
                                           "name": ls, "version": nl},
                             "authors": [{"name": nl}]},
                "components": components,
-               "dependencies": [{"ref": "root", "dependsOn": ["c-nl", "c-ls", "c-cc", "c-long"]}],
+               "dependencies": [{"ref": "root",
+                                 "dependsOn": ["c-nl", "c-ls", "c-cc", "c-long", "c-br"]}],
                "vulnerabilities": [
                    {"id": format!("CVE-2026-0001{suffix}"), "bom-ref": "v1", "description": nl,
                     "ratings": [{"severity": "high"}], "affects": [{"ref": "c-nl"}],
                     "analysis": {"state": "not_affected", "justification": "code_not_reachable",
                                  "detail": nl}},
                    {"id": ls, "bom-ref": "v2", "ratings": [{"severity": "low"}],
-                    "affects": [{"ref": "c-ls"}]}]})
+                    "affects": [{"ref": "c-ls"}]},
+                   {"id": format!("CVE-2026-0002{suffix}##[error]FORGED"), "bom-ref": "v3",
+                    "ratings": [{"severity": "medium"}], "affects": [{"ref": "c-br"}]}]})
     };
     let write = |file: &str, value: serde_json::Value| {
         let path = dir.join(file);
@@ -1659,10 +1672,51 @@ fn write_hostile_pair(dir: &Path) -> (PathBuf, PathBuf) {
     )
 }
 
+/// Two SBOMs of one model that got worse, whose name, version, hash and
+/// metrics are hostile, for the commands about models.
+fn write_hostile_models(dir: &Path) -> (PathBuf, PathBuf) {
+    use serde_json::json;
+    let hostile = "m\n::error file=a.py::FORGED\u{1b}[2J##[error]FORGED";
+    let write = |file: &str, accuracy: &str| {
+        let path = dir.join(file);
+        let model = json!({"type": "machine-learning-model", "bom-ref": "m", "name": hostile,
+            "version": hostile, "hashes": [{"alg": "SHA-256", "content": "ab".repeat(32)}],
+            "modelCard": {"quantitativeAnalysis": {"performanceMetrics": [
+                {"type": "accuracy", "slice": hostile, "value": accuracy}]}}});
+        let no_hash = json!({"type": "machine-learning-model", "bom-ref": "n",
+                             "name": format!("::error::FORGED{hostile}"), "version": hostile});
+        let sbom = json!({"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
+                          "metadata": {"timestamp": "2026-01-01T00:00:00Z"},
+                          "components": [model, no_hash]});
+        std::fs::write(&path, sbom.to_string()).expect("write fixture");
+        path
+    };
+    (
+        write("old-model.cdx.json", "0.9"),
+        write("new-model.cdx.json", "0.1"),
+    )
+}
+
+/// No CI command in brackets (`##[error]`, `##vso[task.complete]`) is left in
+/// `text`: the GitHub runner searches each line for `##[`, so one counts
+/// anywhere.
+fn assert_no_bracket_command(label: &str, stream: &str, text: &str) {
+    for (at, _) in text.match_indices("##") {
+        let after = text[at..].trim_start_matches('#');
+        let after = after.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+        assert!(
+            !after.starts_with('['),
+            "{label} ({stream}): a command in brackets: {:?}",
+            text[at..].chars().take(40).collect::<String>()
+        );
+    }
+}
+
 /// No line of `text` may start a workflow command built from the fixture's
-/// text, and no control or bidi character may survive (a CRLF line ending is
-/// allowed).
+/// text or contain one in brackets, and no control or bidi character may
+/// survive (a CRLF line ending is allowed).
 fn assert_neutralized(label: &str, stream: &str, text: &str) {
+    assert_no_bracket_command(label, stream, text);
     for line in text.split(['\n', '\r']) {
         assert!(
             !(line.trim_start().starts_with("::") && line.contains("FORGED")),
@@ -1684,16 +1738,39 @@ fn assert_neutralized(label: &str, stream: &str, text: &str) {
     );
 }
 
+/// The arguments of a run for a message, with the file names left out.
+fn run_label(args: &[&str]) -> String {
+    args.iter()
+        .map(|a| {
+            if a.ends_with(".cdx.json") {
+                "<sbom>"
+            } else {
+                a
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Every human-readable output neutralizes SBOM text: summary, table,
 /// side-by-side, Markdown, CSV and HTML reports, every `validate` standard,
-/// `quality`, `query`, `license-check` and `vex`. JSON-family formats are
-/// exempt: serde escapes control characters, and a JSON line cannot start
-/// with `::`. `RUST_LOG=info` (the default level) also covers stderr logs.
+/// `quality`, `query`, `license-check`, `vex` and `verify`, and the notices on
+/// stderr. JSON escapes line breaks itself; what is left to check there is in
+/// `json_outputs_hide_no_ci_command`. `RUST_LOG=info` (the default level) also
+/// covers stderr logs.
 #[test]
 fn every_text_output_neutralizes_sbom_text() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (old, new) = write_hostile_pair(dir.path());
     let (old, new) = (old.to_str().expect("utf-8"), new.to_str().expect("utf-8"));
+    let (old_model, new_model) = write_hostile_models(dir.path());
+    let (old_model, new_model) = (
+        old_model.to_str().expect("utf-8"),
+        new_model.to_str().expect("utf-8"),
+    );
+    let model_dir = dir.path().join("weights");
+    std::fs::create_dir(&model_dir).expect("create the model directory");
+    let model_dir = model_dir.to_str().expect("utf-8");
 
     let mut runs: Vec<Vec<&str>> = Vec::new();
     for standard in [
@@ -1733,22 +1810,36 @@ fn every_text_output_neutralizes_sbom_text() {
     for format in ["summary", "table", "csv"] {
         runs.push(vec!["query", "FORGED", old, new, "-o", format]);
     }
+    runs.push(vec!["query", "--version", "<9999", old, new]);
     runs.push(vec!["license-check", new]);
+    runs.push(vec![
+        "license-check",
+        new,
+        "--strict",
+        "--check-propagation",
+    ]);
     runs.push(vec!["vex", "status", new]);
     runs.push(vec!["vex", "filter", new]);
+    runs.push(vec!["verify", "audit-hashes", new]);
+    runs.push(vec!["verify", "audit-hashes", new_model]);
+    runs.push(vec![
+        "verify",
+        "model-weights",
+        new_model,
+        "--model-dir",
+        model_dir,
+    ]);
+    runs.push(vec![
+        "diff",
+        old_model,
+        new_model,
+        "--fail-on-ml-regression",
+        "-o",
+        "summary",
+    ]);
 
     for args in &runs {
-        let label = args
-            .iter()
-            .map(|a| {
-                if a.ends_with(".cdx.json") {
-                    "<sbom>"
-                } else {
-                    a
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" ");
+        let label = run_label(args);
         let output = base_command()
             .env("RUST_LOG", "info")
             .args(args)
@@ -1776,7 +1867,185 @@ fn every_text_output_neutralizes_sbom_text() {
             assert_fix_line_per_finding(&label, &out, &["[ERROR] ", "[WARN] ", "[INFO] "], 2);
         } else if args.contains(&"--validate-ntia") {
             assert_fix_line_per_finding(&label, &out, &["  - "], 1);
+        } else if args.contains(&"--fail-on-ml-regression") {
+            assert_eq!(code, Some(7), "{label}: the gate must name the regression");
         }
+        if args[1] == new {
+            assert!(
+                stderr(&output).contains("distinct components share a canonical ID"),
+                "{label}: the fixture must reach the log:\n{}",
+                stderr(&output)
+            );
+        }
+    }
+}
+
+/// JSON on standard output can be a CI log too. JSON escapes line breaks, but
+/// it copied `##[error]` from a component name as it was, and the runner finds
+/// that anywhere in a line. The `[` is now spelled `\u005b`: the document a
+/// reader parses is the one `-O` writes to a file.
+#[test]
+fn json_outputs_hide_no_ci_command() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (old, new) = write_hostile_pair(dir.path());
+    let (old, new) = (old.to_str().expect("utf-8"), new.to_str().expect("utf-8"));
+
+    let documents = |text: &str| -> Vec<Value> {
+        serde_json::Deserializer::from_str(text)
+            .into_iter()
+            .collect::<Result<_, _>>()
+            .expect("stdout must be JSON")
+    };
+    // Each run, and whether a run with `-O` writes the same report to a file.
+    let runs: Vec<(Vec<&str>, bool)> = vec![
+        (vec!["diff", old, new, "-o", "json"], true),
+        (vec!["diff", old, new, "-o", "ndjson"], true),
+        (vec!["diff", old, new, "-o", "sarif"], true),
+        // The names in its lists have no fixed order, so two runs differ.
+        (vec!["diff-multi", old, new, "-o", "json"], false),
+        (vec!["view", new, "-o", "json"], true),
+        (vec!["view", new, "-o", "sarif"], true),
+        (vec!["validate", new, "-o", "json"], true),
+        (vec!["validate", new, "-o", "sarif"], true),
+        (vec!["validate", new, "-o", "oscal-json"], true),
+        (vec!["quality", new, "-o", "json"], true),
+        (vec!["query", "FORGED", old, new, "-o", "json"], true),
+        (vec!["vex", "filter", new, "-o", "json"], true),
+        (vec!["vex", "export", new], true),
+        (vec!["license-check", new, "--strict", "-f", "json"], false),
+        (vec!["verify", "audit-hashes", new, "-f", "json"], false),
+        (vec!["convert", new, "--to", "cyclonedx"], true),
+        (vec!["convert", new, "--to", "spdx"], true),
+        (vec!["convert", new, "--to", "normalized"], true),
+        (vec!["merge", old, new], true),
+        (vec!["tailor", new], true),
+    ];
+    for (args, has_file) in &runs {
+        let label = run_label(args);
+        let output = base_command()
+            .args(args)
+            .args(["--as-of", AS_OF].iter().filter(|_| args[0] == "validate"))
+            .output()
+            .expect("command should run");
+        let out = stdout(&output);
+        assert_no_bracket_command(&label, "stdout", &out);
+        let printed = documents(&out);
+        assert!(!printed.is_empty(), "{label}: {}", stderr(&output));
+        let text = Value::from(printed.clone()).to_string();
+        assert!(
+            text.contains("##[error]FORGED"),
+            "{label}: a JSON reader must see the text as it is"
+        );
+        if !has_file {
+            continue;
+        }
+
+        let file = dir.path().join("report.out");
+        let status = base_command()
+            .args(args)
+            .args(["--as-of", AS_OF].iter().filter(|_| args[0] == "validate"))
+            .arg("-O")
+            .arg(&file)
+            .output()
+            .expect("command should run")
+            .status;
+        assert_eq!(status.code(), output.status.code(), "{label}");
+        let written = std::fs::read_to_string(&file).expect("read the report");
+        assert_eq!(
+            without_run_ids(documents(&written)),
+            without_run_ids(printed),
+            "{label}: stdout and -O must hold the same document"
+        );
+    }
+}
+
+/// The documents without what differs from run to run: timestamps and random
+/// ids.
+fn without_run_ids(documents: Vec<Value>) -> Vec<Value> {
+    fn strip(value: &mut Value) {
+        match value {
+            Value::Object(map) => {
+                map.retain(|key, _| {
+                    let key = key.to_ascii_lowercase();
+                    ![
+                        "time",
+                        "date",
+                        "uuid",
+                        "generated",
+                        "created",
+                        "started",
+                        "serial",
+                    ]
+                    .iter()
+                    .any(|part| key.contains(part))
+                });
+                map.values_mut().for_each(strip);
+            }
+            Value::Array(items) => items.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    let mut documents = documents;
+    documents.iter_mut().for_each(strip);
+    documents
+}
+
+/// A usage error quotes the argument it is about, and that can be a file name
+/// from a pull request: `validate *.json` with two matches names the second
+/// one. clap printed it raw.
+#[test]
+fn usage_errors_neutralize_the_argument_they_quote() {
+    let sbom = fixture_arg("demo-new.cdx.json");
+    for hostile in [
+        "x\n::error file=main.rs,line=1::FORGED\u{1b}[31m\u{7}\u{202E}.json",
+        "x##[error]FORGED.json",
+    ] {
+        let output = run(&["validate", &sbom, hostile]);
+        let err = stderr(&output);
+        assert_eq!(output.status.code(), Some(3), "{err}");
+        assert!(err.contains("unexpected argument"), "{err}");
+        assert!(err.contains("FORGED"), "the argument must be shown: {err}");
+        assert!(err.contains("Usage: "), "the layout must be kept: {err}");
+        assert_neutralized("validate <sbom> <file>", "stderr", &err);
+    }
+}
+
+/// `verify hash` prints the expected value, which it takes from a sidecar file
+/// next to the SBOM, and `verify receipt` quotes the field it does not know.
+/// Both files can come from a pull request.
+#[test]
+fn verify_neutralizes_what_its_files_say() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sbom = dir.path().join("a.cdx.json");
+    std::fs::copy(fixture_path("demo-new.cdx.json"), &sbom).expect("copy fixture");
+    let sbom = sbom.to_str().expect("utf-8");
+    // Any 64 bytes without a space are taken for a SHA-256 value.
+    let hostile = format!("{:x<64}", "\u{1b}[31m\u{7}##[error]FORGED");
+    assert_eq!(hostile.len(), 64);
+    std::fs::write(format!("{sbom}.sha256"), hostile).expect("write sidecar");
+    let output = run(&["verify", "hash", sbom]);
+    let out = stdout(&output);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        out.contains("forged"),
+        "the expected value must be shown:\n{out}"
+    );
+    assert_neutralized("verify hash", "stdout", &out);
+
+    let receipt = dir.path().join("receipt.json");
+    let field = "x\n::error file=a.rs::FORGED\u{1b}[31m##[error]FORGED";
+    std::fs::write(&receipt, serde_json::json!({ field: 1 }).to_string()).expect("write receipt");
+    let receipt = receipt.to_str().expect("utf-8");
+    for args in [
+        vec!["verify", "receipt", receipt],
+        vec!["verify", "receipt", receipt, "-f", "json"],
+    ] {
+        let output = run(&args);
+        let (out, err) = (stdout(&output), stderr(&output));
+        assert_eq!(output.status.code(), Some(1), "{args:?}\n{out}{err}");
+        assert!(err.contains("FORGED"), "the field must be shown:\n{err}");
+        assert_neutralized("verify receipt", "stdout", &out);
+        assert_neutralized("verify receipt", "stderr", &err);
     }
 }
 

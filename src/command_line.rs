@@ -25,7 +25,7 @@ use sbom_tools::{
         MatrixConfig, MultiDiffConfig, OutputConfig, QueryConfig, TimelineConfig, ViewConfig,
         WatchConfig,
     },
-    pipeline::{dirs, exit_codes},
+    pipeline::exit_codes,
     quality::{ScoringProfile, StandardSelector},
     reports::{ReportFormat, ReportType},
     watch::parse_duration,
@@ -57,12 +57,13 @@ const fn build_long_version() -> &'static str {
     0  Success / gate passed
     1  Gate failed: --fail-on-change, --min-score, --fail-on-noncompliant,
        validate errors or --fail-on findings (or N/A under
-       --require-applicable), query with no matches, vex status/filter
-       --actionable-only, verify audit-hashes gate
+       --require-applicable), view --validate-ntia, query with no matches,
+       vex status/filter --actionable-only, verify audit-hashes gate
     2  Vulnerabilities introduced (diff/view --fail-on-vuln); compliance
        warnings (validate --fail-on-warning)
     3  Usage error (unknown flag or value, missing argument) or operational
-       error (I/O, parse, config, invalid values)
+       error (I/O, parse, config, invalid values, data that was asked for
+       and is missing)
     4  VEX gaps found (--fail-on-vex-gap)
     5  License policy violations found (license-check)
     6  Actively exploited (KEV) vulnerability introduced (--fail-on-kev)
@@ -239,10 +240,9 @@ impl SharedEnrichmentArgs {
     fn to_enrichment_config(&self) -> EnrichmentConfig {
         EnrichmentConfig {
             enabled: self.enrich_vulns,
-            cache_dir: self
-                .vuln_cache_dir
-                .clone()
-                .or_else(|| Some(dirs::osv_cache_dir())),
+            // Without the flag each source has a folder of its own, the one
+            // `cache warm` fills and `cache status` lists.
+            cache_dir: self.vuln_cache_dir.clone(),
             cache_ttl_hours: self.vuln_cache_ttl,
             bypass_cache: self.refresh_vulns,
             timeout_secs: self.api_timeout,
@@ -338,10 +338,7 @@ fn seed_vex_enrichment(
         provider: None,
         cache_ttl_hours: args.vuln_cache_ttl,
         max_concurrent: None,
-        cache_dir: args
-            .vuln_cache_dir
-            .clone()
-            .or_else(|| Some(dirs::osv_cache_dir())),
+        cache_dir: args.vuln_cache_dir.clone(),
         bypass_cache: args.refresh_vulns,
         timeout_secs: args.api_timeout,
         enable_eol: args.enrich_eol,
@@ -450,9 +447,15 @@ struct ComparisonArgs {
     #[arg(long, alias = "exclude-vex-not-affected")]
     exclude_vex_resolved: bool,
 
-    /// Exit with code 4 if introduced vulnerabilities lack VEX statements (CI gate)
+    /// Exit with code 4 if a vulnerability of the new SBOM has no VEX
+    /// statement, whether it was introduced or was there before (CI gate)
     #[arg(long)]
     fail_on_vex_gap: bool,
+
+    /// Exit with code 6 if any introduced vulnerability is in CISA's KEV catalog
+    /// (implies --kev enrichment)
+    #[arg(long)]
+    fail_on_kev: bool,
 }
 
 impl ComparisonArgs {
@@ -489,10 +492,25 @@ impl ComparisonArgs {
     fn behavior(&self, quiet: bool, app: &AppConfig) -> BehaviorConfig {
         BehaviorConfig {
             fail_on_vuln: resolve_bool(self.fail_on_vuln, app.behavior.fail_on_vuln),
+            fail_on_kev: resolve_bool(self.fail_on_kev, app.behavior.fail_on_kev),
             fail_on_change: resolve_bool(self.fail_on_change, app.behavior.fail_on_change),
             quiet: resolve_bool(quiet, app.behavior.quiet),
             ..Default::default()
         }
+    }
+
+    /// The enrichment of a run ([`seed_enrichment`]). `--fail-on-kev` is
+    /// meaningless without KEV data, so it implies `--kev`.
+    fn enrichment(
+        &self,
+        shared: &SharedEnrichmentArgs,
+        sub: Option<&ArgMatches>,
+        app: &AppConfig,
+        offline: bool,
+    ) -> EnrichmentConfig {
+        let mut enrichment = seed_enrichment(shared, sub, app, offline);
+        enrichment.enable_kev |= resolve_bool(self.fail_on_kev, app.behavior.fail_on_kev);
+        enrichment
     }
 }
 
@@ -680,7 +698,8 @@ struct CraSidecarArgs {
     1  Changes detected (--fail-on-change)
     2  Vulnerabilities introduced (--fail-on-vuln)
     3  Usage error (unknown flag or value, missing argument) or operational
-       error (I/O, parse, config, invalid values)
+       error (I/O, parse, config, invalid values, data that was asked for
+       and is missing)
     4  VEX gaps found (--fail-on-vex-gap)
     6  Actively exploited (KEV) vulnerability introduced (--fail-on-kev)
     7  ML performance metric regressed (--fail-on-ml-regression)
@@ -717,11 +736,6 @@ struct DiffArgs {
     /// Include unchanged components in output
     #[arg(long)]
     include_unchanged: bool,
-
-    /// Exit with code 6 if any introduced vulnerability is in CISA's KEV catalog
-    /// (implies --kev enrichment)
-    #[arg(long)]
-    fail_on_kev: bool,
 
     /// Only show items with changes (hide unchanged)
     #[arg(long)]
@@ -822,7 +836,9 @@ struct ViewArgs {
     #[command(flatten)]
     sarif: SarifArgs,
 
-    /// Validate against NTIA minimum elements
+    /// Check the NTIA minimum elements, and exit with code 1 when the SBOM
+    /// does not meet them. The verdict goes to stderr when stdout carries a
+    /// document (json, sarif, csv, markdown, html)
     #[arg(long)]
     validate_ntia: bool,
 
@@ -839,8 +855,8 @@ struct ViewArgs {
     #[arg(long)]
     vulnerable_only: bool,
 
-    /// Filter by ecosystem (e.g., npm, cargo, pypi, maven): the list only;
-    /// the verdicts judge the whole SBOM
+    /// Filter by ecosystem (e.g., npm, cargo, pypi, go or golang): the list
+    /// only; the verdicts judge the whole SBOM
     #[arg(long)]
     ecosystem: Option<String>,
 
@@ -1115,7 +1131,8 @@ impl From<MultiOutputFormat> for ReportFormat {
 #[derive(Parser)]
 #[command(after_help = "EXIT CODES:
     Gates: 1 changes (--fail-on-change), 2 vulnerabilities (--fail-on-vuln),
-    4 VEX gaps (--fail-on-vex-gap). Usage and operational errors exit 3.
+    4 VEX gaps (--fail-on-vex-gap), 6 vulnerabilities in CISA's KEV catalog
+    (--fail-on-kev). Usage and operational errors exit 3.
 
 EXAMPLES:
     sbom-tools diff-multi baseline.json target1.json target2.json
@@ -1155,7 +1172,8 @@ struct DiffMultiArgs {
 #[derive(Parser)]
 #[command(after_help = "EXIT CODES:
     Gates: 1 changes (--fail-on-change), 2 vulnerabilities (--fail-on-vuln),
-    4 VEX gaps (--fail-on-vex-gap). Usage and operational errors exit 3.
+    4 VEX gaps (--fail-on-vex-gap), 6 vulnerabilities in CISA's KEV catalog
+    (--fail-on-kev). Usage and operational errors exit 3.
 
 EXAMPLES:
     sbom-tools timeline v1.0.json v1.1.json v1.2.json             # Version evolution
@@ -1192,7 +1210,8 @@ struct TimelineArgs {
 #[derive(Parser)]
 #[command(after_help = "EXIT CODES:
     Gates: 1 changes (--fail-on-change), 2 vulnerabilities (--fail-on-vuln),
-    4 VEX gaps (--fail-on-vex-gap). Usage and operational errors exit 3.
+    4 VEX gaps (--fail-on-vex-gap), 6 vulnerabilities in CISA's KEV catalog
+    (--fail-on-kev). Usage and operational errors exit 3.
 
 EXAMPLES:
     sbom-tools matrix v1.json v2.json v3.json                     # NxN comparison
@@ -1281,7 +1300,7 @@ struct QualityArgs {
     metrics: bool,
 
     /// Fail if quality score is below threshold (0-100)
-    #[arg(long)]
+    #[arg(long, value_parser = parse_min_score)]
     min_score: Option<f32>,
 
     /// Exit non-zero when the SBOM is non-compliant with the report's
@@ -1326,7 +1345,10 @@ struct QueryArgs {
     #[arg(long)]
     purl: Option<String>,
 
-    /// Filter by version (exact or semver range, e.g., "<2.17.0")
+    /// Filter by version: exact, or a range (e.g., "<2.17.0"). A range
+    /// compares versions of every form by their numbers ("2.14", "v1.8.0"),
+    /// and a pre-release is lower than its release. Components without a
+    /// version to compare are named on stderr
     #[arg(long)]
     version: Option<String>,
 
@@ -1334,7 +1356,7 @@ struct QueryArgs {
     #[arg(long)]
     license: Option<String>,
 
-    /// Filter by ecosystem (e.g., npm, maven, cargo)
+    /// Filter by ecosystem (e.g., npm, maven, cargo, go or golang)
     #[arg(long)]
     ecosystem: Option<String>,
 
@@ -1806,7 +1828,12 @@ struct LicenseCheckArgs {
 /// Arguments for the `enrich` subcommand
 #[cfg(feature = "enrichment")]
 #[derive(Parser)]
-#[command(after_help = "EXAMPLES:
+#[command(after_help = "EXIT CODES:
+    0  Enriched SBOM written
+    3  Usage or operational error. A source that did not answer, or an OSV
+       lookup that failed, is one: nothing is written then
+
+EXAMPLES:
     sbom-tools enrich app.cdx.json --enrich-vulns                  # Add OSV vulns
     sbom-tools enrich app.cdx.json --enrich-vulns --enrich-eol     # Vulns + EOL
     sbom-tools enrich app.cdx.json --enrich-vulns -O enriched.json # Save to file
@@ -1846,7 +1873,7 @@ struct TailorArgs {
     #[arg(long)]
     include_types: Option<String>,
 
-    /// Exclude these ecosystems (comma-separated)
+    /// Exclude these ecosystems (comma-separated; e.g., npm, go or golang)
     #[arg(long)]
     exclude_ecosystems: Option<String>,
 
@@ -2114,6 +2141,20 @@ fn parse_cluster_threshold(s: &str) -> std::result::Result<f64, String> {
     Ok(value)
 }
 
+/// Parse and validate `--min-score`: a finite score in 0..=100, as the config
+/// file's `compliance.min_score` is checked.
+///
+/// `nan` was accepted, and no score is below it, so the gate always passed.
+fn parse_min_score(s: &str) -> std::result::Result<f32, String> {
+    let value: f32 = s
+        .parse()
+        .map_err(|e| format!("invalid number '{s}': {e}"))?;
+    if !(0.0..=100.0).contains(&value) {
+        return Err(format!("min score must be between 0 and 100, got '{s}'"));
+    }
+    Ok(value)
+}
+
 /// Parse and validate `--bom-type` at the CLI boundary.
 ///
 /// An unrecognized value used to be silently dropped (falling back to content
@@ -2180,6 +2221,16 @@ mod tests {
     fn parse_cluster_threshold_rejects_nan_infinite_and_out_of_range() {
         for bad in ["NaN", "nan", "-0.5", "1.5", "inf", "-inf", "1e300", "x"] {
             assert!(parse_cluster_threshold(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn parse_min_score_takes_a_score_from_0_to_100() {
+        for (good, value) in [("0", 0.0), ("72.5", 72.5), ("100", 100.0)] {
+            assert_eq!(parse_min_score(good), Ok(value), "{good}");
+        }
+        for bad in ["nan", "NaN", "inf", "-1", "100.1", "700", "x", ""] {
+            assert!(parse_min_score(bad).is_err(), "{bad}");
         }
     }
 
