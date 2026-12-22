@@ -188,6 +188,41 @@ pub(super) fn declared_rule_meta(rule_id: &str) -> Option<RuleMeta> {
         // Certificate signature-algorithm ref cannot be resolved/classified —
         // CNSA 2.0 compliance cannot be verified (Warning, never a silent
         // pass).
+        // The public key a certificate certifies (subjectPublicKeyRef) is
+        // of an algorithm that is not CNSA 2.0, or cannot be identified.
+        // New in 0.5.0, so a Warning.
+        "SBOM-CNSA2-CERT-002" => RuleMeta {
+            sarif_id: "SBOM-CNSA2-CERT-002",
+            name: "Cnsa2CertificateSubjectKey",
+            short_description: "CNSA 2.0: certificate certifies a public key of an algorithm that is not CNSA 2.0, or of one that cannot be identified",
+            default_severity: ViolationSeverity::Warning,
+            refs: &[(K::Cnsa2, CNSA2_CNSSP15)],
+            remediation: REMEDIATION_CNSA2,
+            advice: None,
+        },
+        // Key material: a key of an algorithm that is not CNSA 2.0 (when
+        // that algorithm is no asset of its own), a symmetric key below
+        // 256 bits that names no algorithm, or a size that contradicts
+        // the algorithm. New in 0.5.0, so a Warning.
+        "SBOM-CNSA2-KEY-001" => RuleMeta {
+            sarif_id: "SBOM-CNSA2-KEY-001",
+            name: "Cnsa2KeyMaterial",
+            short_description: "CNSA 2.0: key material that is not CNSA 2.0 (a key of another algorithm, a symmetric key below 256 bits that names none) or whose size contradicts its algorithm",
+            default_severity: ViolationSeverity::Warning,
+            refs: &[(K::Cnsa2, CNSA2_CNSSP15)],
+            remediation: REMEDIATION_CNSA2,
+            advice: None,
+        },
+        // Key material whose algorithmRef names nothing readable.
+        "SBOM-CNSA2-KEY-UNKNOWN" => RuleMeta {
+            sarif_id: "SBOM-CNSA2-KEY-UNKNOWN",
+            name: "Cnsa2KeyUnidentified",
+            short_description: "CNSA 2.0: key material whose algorithm reference cannot be resolved or classified",
+            default_severity: ViolationSeverity::Warning,
+            refs: &[(K::Cnsa2, CNSA2_CNSSP15)],
+            remediation: REMEDIATION_CNSA2,
+            advice: None,
+        },
         "SBOM-CNSA2-CERT-UNKNOWN" => RuleMeta {
             sarif_id: "SBOM-CNSA2-CERT-UNKNOWN",
             name: "Cnsa2CertificateUnverifiable",
@@ -356,6 +391,40 @@ pub(super) fn declared_rule_meta(rule_id: &str) -> Option<RuleMeta> {
             short_description: "NIST PQC: NIST-approved post-quantum algorithm in use (FIPS 203/204/205, SP 800-208)",
             default_severity: ViolationSeverity::Info,
             refs: &[(K::NistPqc, "FIPS 203/204/205"), (K::NistPqc, "SP 800-208")],
+            remediation: REMEDIATION_PQC,
+            advice: None,
+        },
+        // The public key a certificate certifies (subjectPublicKeyRef) is
+        // of a broken or quantum-vulnerable algorithm, or cannot be
+        // identified. New in 0.5.0, so a Warning.
+        "SBOM-PQC-CERT-002" => RuleMeta {
+            sarif_id: "SBOM-PQC-CERT-002",
+            name: "PqcCertificateSubjectKey",
+            short_description: "NIST PQC: certificate certifies a public key of a broken or quantum-vulnerable algorithm, or of one that cannot be identified",
+            default_severity: ViolationSeverity::Warning,
+            refs: &[(K::NistPqc, "IR 8547")],
+            remediation: REMEDIATION_PQC_CERT,
+            advice: None,
+        },
+        // Key material of a broken or quantum-vulnerable algorithm (when
+        // that algorithm is no asset of its own), or of a size that
+        // contradicts its algorithm. New in 0.5.0, so a Warning.
+        "SBOM-PQC-KEY-002" => RuleMeta {
+            sarif_id: "SBOM-PQC-KEY-002",
+            name: "PqcKeyAlgorithm",
+            short_description: "NIST PQC: key material of a broken or quantum-vulnerable algorithm, or whose size contradicts its algorithm",
+            default_severity: ViolationSeverity::Warning,
+            refs: &[(K::NistPqc, "IR 8547")],
+            remediation: REMEDIATION_PQC,
+            advice: None,
+        },
+        // Key material whose algorithmRef names nothing readable.
+        "SBOM-PQC-KEY-UNKNOWN" => RuleMeta {
+            sarif_id: "SBOM-PQC-KEY-UNKNOWN",
+            name: "PqcKeyUnidentified",
+            short_description: "NIST PQC: key material whose algorithm reference cannot be resolved or classified — readiness cannot be verified",
+            default_severity: ViolationSeverity::Warning,
+            refs: &[(K::NistPqc, "IR 8547")],
             remediation: REMEDIATION_PQC,
             advice: None,
         },

@@ -841,11 +841,16 @@ impl CryptoAssetFixture {
                 .retain(|_, v| !v.is_null());
             crypto.insert("algorithmProperties".into(), props);
         }
-        if let Some(sig_ref) = &self.signature_algorithm_ref {
+        if self.asset_type == "certificate" {
             let mut cert = serde_json::json!({
                 "subjectName": format!("CN={}", self.name),
-                "signatureAlgorithmRef": sig_ref,
             });
+            if let Some(sig_ref) = &self.signature_algorithm_ref {
+                cert["signatureAlgorithmRef"] = serde_json::json!(sig_ref);
+            }
+            if let Some(key_ref) = &self.subject_public_key_ref {
+                cert["subjectPublicKeyRef"] = serde_json::json!(key_ref);
+            }
             if let Some(expiry) = &self.not_valid_after {
                 cert["notValidAfter"] = serde_json::json!(expiry);
             }
@@ -854,6 +859,9 @@ impl CryptoAssetFixture {
         if let Some((material_type, size)) = &self.material {
             let mut mat = serde_json::Map::new();
             mat.insert("type".into(), serde_json::json!(material_type));
+            if let Some(algorithm_ref) = &self.material_algorithm_ref {
+                mat.insert("algorithmRef".into(), serde_json::json!(algorithm_ref));
+            }
             if let Some(size) = size {
                 mat.insert("size".into(), serde_json::json!(size));
             }
@@ -1384,16 +1392,24 @@ impl CryptoAssetFixture {
             }
             x.close("algorithmProperties");
         }
-        if let Some(sig_ref) = &self.signature_algorithm_ref {
+        if self.asset_type == "certificate" {
             x.open("certificateProperties", &[]);
             x.text("subjectName", &format!("CN={}", self.name));
             x.opt("notValidAfter", self.not_valid_after.as_deref());
-            x.text("signatureAlgorithmRef", sig_ref);
+            x.opt(
+                "signatureAlgorithmRef",
+                self.signature_algorithm_ref.as_deref(),
+            );
+            x.opt(
+                "subjectPublicKeyRef",
+                self.subject_public_key_ref.as_deref(),
+            );
             x.close("certificateProperties");
         }
         if let Some((material_type, size)) = &self.material {
             x.open("relatedCryptoMaterialProperties", &[]);
             x.text("type", material_type);
+            x.opt("algorithmRef", self.material_algorithm_ref.as_deref());
             if let Some(size) = size {
                 x.text("size", &size.to_string());
             }

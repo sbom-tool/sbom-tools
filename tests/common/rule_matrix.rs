@@ -413,10 +413,14 @@ pub struct CryptoAssetFixture {
     pub algorithm: Option<AlgorithmFixture>,
     /// `certificateProperties.signatureAlgorithmRef`.
     pub signature_algorithm_ref: Option<String>,
+    /// `certificateProperties.subjectPublicKeyRef`.
+    pub subject_public_key_ref: Option<String>,
     /// `certificateProperties.notValidAfter` (RFC 3339).
     pub not_valid_after: Option<String>,
     /// `relatedCryptoMaterialProperties` as `(type, size in bits)`.
     pub material: Option<(String, Option<u32>)>,
+    /// `relatedCryptoMaterialProperties.algorithmRef`.
+    pub material_algorithm_ref: Option<String>,
     pub protocol: Option<ProtocolFixture>,
 }
 
@@ -429,8 +433,10 @@ impl CryptoAssetFixture {
             oid: None,
             algorithm: None,
             signature_algorithm_ref: None,
+            subject_public_key_ref: None,
             not_valid_after: None,
             material: None,
+            material_algorithm_ref: None,
             protocol: None,
         }
     }
@@ -460,6 +466,26 @@ impl CryptoAssetFixture {
         let mut asset = Self::new(bom_ref, "certificate");
         asset.signature_algorithm_ref = Some(signature_algorithm_ref.to_string());
         asset
+    }
+
+    /// A certificate asset that names no signature algorithm.
+    pub fn unsigned_certificate(bom_ref: &str) -> Self {
+        Self::new(bom_ref, "certificate")
+    }
+
+    /// Set a certificate's `subjectPublicKeyRef`: the key it certifies, as
+    /// a key-material asset, an algorithm asset or a raw reference.
+    #[must_use]
+    pub fn subject_key(mut self, bom_ref: &str) -> Self {
+        self.subject_public_key_ref = Some(bom_ref.to_string());
+        self
+    }
+
+    /// Set key material's `algorithmRef`.
+    #[must_use]
+    pub fn algorithm_ref(mut self, bom_ref: &str) -> Self {
+        self.material_algorithm_ref = Some(bom_ref.to_string());
+        self
     }
 
     /// A key-material asset (`relatedCryptoMaterialProperties`), e.g.

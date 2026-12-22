@@ -367,15 +367,15 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "crypto/key/deactivated-rsa",
-      "name": "rsa-2048-retired-key",
-      "description": "Previously used RSA-2048 key, now deactivated as part of PQC migration",
+      "name": "rsa-3072-retired-key",
+      "description": "Previously used RSA-3072 key, now deactivated as part of PQC migration",
       "cryptoProperties": {
         "assetType": "related-crypto-material",
         "relatedCryptoMaterialProperties": {
           "type": "key-pair",
           "id": "deadbeef-cafe-babe-dead-beefcafebabe",
           "state": "deactivated",
-          "size": 2048,
+          "size": 3072,
           "algorithmRef": "crypto/algorithm/rsa-3072",
           "creationDate": "2020-01-01T00:00:00Z",
           "activationDate": "2020-01-01T00:00:00Z",

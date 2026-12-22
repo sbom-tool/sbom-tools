@@ -223,6 +223,14 @@ pub const INFO_FINDINGS: &[(&str, &str)] = &[
         "advice: a certificate signed with a quantum-vulnerable algorithm; Info only under --pqc-mode deadline while it expires before NIST IR 8547's 2030 deprecation",
     ),
     (
+        "SBOM-PQC-CERT-002",
+        "advice: a certificate that certifies a quantum-vulnerable public key; Info only under --pqc-mode deadline while it expires before NIST IR 8547's 2030 deprecation",
+    ),
+    (
+        "SBOM-PQC-KEY-002",
+        "advice: a key of a quantum-vulnerable algorithm; Info only under --pqc-mode deadline before NIST IR 8547 deprecates it after 2030",
+    ),
+    (
         "SBOM-PQC-PROTO-002",
         "advice: a protocol that negotiates quantum-vulnerable algorithms; Info only under --pqc-mode deadline before NIST IR 8547 deprecates them after 2030",
     ),
@@ -241,6 +249,14 @@ pub const INFO_FINDINGS: &[(&str, &str)] = &[
     (
         "SBOM-CNSA2-CERT-001",
         "advice: a certificate signed with a CNSA 1.0 algorithm; Info only under --pqc-mode deadline before its CNSA 2.0 category is to support and prefer CNSA 2.0",
+    ),
+    (
+        "SBOM-CNSA2-CERT-002",
+        "advice: a certificate that certifies a public key of a CNSA 1.0 algorithm; Info only under --pqc-mode deadline before its CNSA 2.0 category is to support and prefer CNSA 2.0",
+    ),
+    (
+        "SBOM-CNSA2-KEY-001",
+        "advice: a key of a CNSA 1.0 algorithm; Info only under --pqc-mode deadline before its CNSA 2.0 category is to support and prefer CNSA 2.0",
     ),
     (
         "SBOM-CNSA2-PROTO-001",

@@ -439,11 +439,11 @@ fn protocol_tls10_rc4_fails_both_standards() {
     );
 }
 
-/// Silent case: TLS 1.3 with a CNSA 2.0 cipher suite passes both
-/// standards' protocol checks.
+/// Silent case: TLS 1.3 with a CNSA 2.0 cipher suite and an ML-KEM-1024
+/// key exchange passes both standards' protocol checks.
 #[test]
 fn protocol_tls13_cnsa_suite_passes() {
-    let sbom = make_protocol_sbom("1.3", "TLS_AES_256_GCM_SHA384", &[]);
+    let sbom = make_protocol_sbom("1.3", "TLS_AES_256_GCM_SHA384", &["ML-KEM-1024"]);
 
     let cnsa = checker(ComplianceLevel::Cnsa2).check(&sbom);
     assert!(
@@ -465,6 +465,51 @@ fn protocol_tls13_cnsa_suite_passes() {
             .iter()
             .any(|v| v.rule_id.starts_with("SBOM-PQC-PROTO")),
         "TLS 1.3 + CNSA suite must raise no PQC protocol violations"
+    );
+}
+
+/// A TLS 1.3 cipher suite names the cipher and the hash only (RFC 8446
+/// §B.4). A protocol that says nothing more does not say how it
+/// establishes keys, which is the part a quantum computer breaks: both
+/// standards warn, and neither fails on it.
+#[test]
+fn protocol_tls13_without_a_key_exchange_warns() {
+    let sbom = make_protocol_sbom("1.3", "TLS_AES_256_GCM_SHA384", &[]);
+    for (level, rule) in [
+        (ComplianceLevel::Cnsa2, "SBOM-CNSA2-PROTO-UNKNOWN"),
+        (ComplianceLevel::NistPqc, "SBOM-PQC-PROTO-UNKNOWN"),
+    ] {
+        let result = checker(level).check(&sbom);
+        let protocol: Vec<_> = result
+            .violations
+            .iter()
+            .filter(|v| v.rule_id.contains("-PROTO-"))
+            .collect();
+        assert_eq!(protocol.len(), 1, "{level:?}: {protocol:#?}");
+        let finding = protocol[0];
+        assert_eq!(finding.rule_id, rule);
+        assert_eq!(finding.severity, ViolationSeverity::Warning);
+        assert_eq!(
+            finding.finding_detail.as_deref(),
+            Some("tls13-key-exchange")
+        );
+        assert!(
+            finding.message.contains("names no key exchange"),
+            "{}",
+            finding.message
+        );
+        assert!(result.is_compliant, "{level:?}: a warning does not fail");
+    }
+
+    // TLS 1.2 names its key exchange in the suite, so nothing is missing.
+    let tls12 = make_protocol_sbom("1.2", "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384", &[]);
+    let pqc = checker(ComplianceLevel::NistPqc).check(&tls12);
+    assert!(
+        !pqc.violations
+            .iter()
+            .any(|v| v.rule_id == "SBOM-PQC-PROTO-UNKNOWN"),
+        "{:#?}",
+        pqc.violations
     );
 }
 
@@ -850,9 +895,9 @@ fn protocol_without_evidence_is_flagged_by_both_standards() {
         );
     }
 
-    // Silent case: a TLS 1.3 protocol with a classifiable suite raises
-    // no PROTO-UNKNOWN warning.
-    let ok = make_protocol_sbom("1.3", "TLS_AES_256_GCM_SHA384", &[]);
+    // Silent case: a TLS 1.3 protocol with a classifiable suite and key
+    // exchange raises no PROTO-UNKNOWN warning.
+    let ok = make_protocol_sbom("1.3", "TLS_AES_256_GCM_SHA384", &["ML-KEM-1024"]);
     for level in [ComplianceLevel::Cnsa2, ComplianceLevel::NistPqc] {
         let result = checker(level).check(&ok);
         assert!(

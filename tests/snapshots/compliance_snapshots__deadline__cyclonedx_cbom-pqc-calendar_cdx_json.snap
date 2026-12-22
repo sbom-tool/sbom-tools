@@ -109,7 +109,7 @@ fixture: cyclonedx/cbom-pqc-calendar.cdx.json
   E SBOM-PQC-PROTO-002  crypto/protocol/tls12  2031-12-31 EO 14412 §4(b)(iii), OMB M-26-15
   E SBOM-PQC-PROTO-003  crypto/protocol/tls12  2030-01-02 EO 14306, OMB M-26-15
   W SBOM-PQC-012  crypto/algorithm/md5  undated
-[cnsa2 @ 2026-10-12] NON-COMPLIANT · E11 W6 I0 P0
+[cnsa2 @ 2026-10-12] NON-COMPLIANT · E11 W8 I0 P0
   E SBOM-CNSA2-ALG-005  crypto/algorithm/md5  undated
   E SBOM-CNSA2-ALG-005  crypto/algorithm/sha-1  undated
   E SBOM-CNSA2-ALG-006  crypto/algorithm/dsa-2048  undated
@@ -123,9 +123,11 @@ fixture: cyclonedx/cbom-pqc-calendar.cdx.json
   W SBOM-CNSA2-ALG-006  crypto/algorithm/ecdsa-p384  2030-12-31 CNSA 2.0 timeline: strictest category
   W SBOM-CNSA2-ALG-006  crypto/algorithm/rsa-3072  2030-12-31 CNSA 2.0 timeline: strictest category
   W SBOM-CNSA2-CERT-001  crypto/certificate/gateway-rsa  2030-12-31 CNSA 2.0 timeline: strictest category
+  W SBOM-CNSA2-KEY-001  crypto/key/hmac-key-112  undated
+  W SBOM-CNSA2-KEY-001  crypto/key/legacy-key-64  undated
   W SBOM-CNSA2-PROTO-001  crypto/protocol/tls12  2030-12-31 CNSA 2.0 timeline: strictest category
   W SBOM-CNSA2-PROTO-002  crypto/protocol/tls12  2030-12-31 CNSA 2.0 timeline: strictest category ×2
-[cnsa2 @ 2031-06-01] NON-COMPLIANT · E17 W0 I0 P0
+[cnsa2 @ 2031-06-01] NON-COMPLIANT · E17 W2 I0 P0
   E SBOM-CNSA2-ALG-005  crypto/algorithm/md5  undated
   E SBOM-CNSA2-ALG-005  crypto/algorithm/sha-1  undated
   E SBOM-CNSA2-ALG-006  crypto/algorithm/dsa-2048  undated
@@ -141,7 +143,9 @@ fixture: cyclonedx/cbom-pqc-calendar.cdx.json
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls12  2030-12-31 CNSA 2.0 timeline: strictest category ×2
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls12  undated
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls13  undated ×2
-[cnsa2 @ 2036-06-01] NON-COMPLIANT · E17 W0 I0 P0
+  W SBOM-CNSA2-KEY-001  crypto/key/hmac-key-112  undated
+  W SBOM-CNSA2-KEY-001  crypto/key/legacy-key-64  undated
+[cnsa2 @ 2036-06-01] NON-COMPLIANT · E17 W2 I0 P0
   E SBOM-CNSA2-ALG-005  crypto/algorithm/md5  undated
   E SBOM-CNSA2-ALG-005  crypto/algorithm/sha-1  undated
   E SBOM-CNSA2-ALG-006  crypto/algorithm/dsa-2048  undated
@@ -157,7 +161,9 @@ fixture: cyclonedx/cbom-pqc-calendar.cdx.json
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls12  2030-12-31 CNSA 2.0 timeline: strictest category ×2
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls12  undated
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls13  undated ×2
-[cnsa2 --cnsa-category niche @ 2026-10-12] NON-COMPLIANT · E10 W1 I6 P0
+  W SBOM-CNSA2-KEY-001  crypto/key/hmac-key-112  undated
+  W SBOM-CNSA2-KEY-001  crypto/key/legacy-key-64  undated
+[cnsa2 --cnsa-category niche @ 2026-10-12] NON-COMPLIANT · E10 W3 I6 P0
   E SBOM-CNSA2-ALG-005  crypto/algorithm/md5  undated
   E SBOM-CNSA2-ALG-005  crypto/algorithm/sha-1  undated
   E SBOM-CNSA2-ALG-006  crypto/algorithm/dsa-2048  undated
@@ -173,7 +179,9 @@ fixture: cyclonedx/cbom-pqc-calendar.cdx.json
   I SBOM-CNSA2-PROTO-001  crypto/protocol/tls12  2030-12-31 CNSA 2.0 timeline: niche equipment
   I SBOM-CNSA2-PROTO-002  crypto/protocol/tls12  2030-12-31 CNSA 2.0 timeline: niche equipment ×2
   W SBOM-CNSA2-CERT-001  crypto/certificate/gateway-ecdsa  2033-12-31 CNSA 2.0 timeline: niche equipment
-[cnsa2 --cnsa-category niche @ 2031-06-01] NON-COMPLIANT · E10 W7 I0 P0
+  W SBOM-CNSA2-KEY-001  crypto/key/hmac-key-112  undated
+  W SBOM-CNSA2-KEY-001  crypto/key/legacy-key-64  undated
+[cnsa2 --cnsa-category niche @ 2031-06-01] NON-COMPLIANT · E10 W9 I0 P0
   E SBOM-CNSA2-ALG-005  crypto/algorithm/md5  undated
   E SBOM-CNSA2-ALG-005  crypto/algorithm/sha-1  undated
   E SBOM-CNSA2-ALG-006  crypto/algorithm/dsa-2048  undated
@@ -187,9 +195,11 @@ fixture: cyclonedx/cbom-pqc-calendar.cdx.json
   W SBOM-CNSA2-ALG-006  crypto/algorithm/rsa-3072  2033-12-31 CNSA 2.0 timeline: niche equipment
   W SBOM-CNSA2-CERT-001  crypto/certificate/gateway-ecdsa  2033-12-31 CNSA 2.0 timeline: niche equipment
   W SBOM-CNSA2-CERT-001  crypto/certificate/gateway-rsa  2033-12-31 CNSA 2.0 timeline: niche equipment
+  W SBOM-CNSA2-KEY-001  crypto/key/hmac-key-112  undated
+  W SBOM-CNSA2-KEY-001  crypto/key/legacy-key-64  undated
   W SBOM-CNSA2-PROTO-001  crypto/protocol/tls12  2033-12-31 CNSA 2.0 timeline: niche equipment
   W SBOM-CNSA2-PROTO-002  crypto/protocol/tls12  2033-12-31 CNSA 2.0 timeline: niche equipment ×2
-[cnsa2 --cnsa-category niche @ 2036-06-01] NON-COMPLIANT · E17 W0 I0 P0
+[cnsa2 --cnsa-category niche @ 2036-06-01] NON-COMPLIANT · E17 W2 I0 P0
   E SBOM-CNSA2-ALG-005  crypto/algorithm/md5  undated
   E SBOM-CNSA2-ALG-005  crypto/algorithm/sha-1  undated
   E SBOM-CNSA2-ALG-006  crypto/algorithm/dsa-2048  undated
@@ -205,3 +215,5 @@ fixture: cyclonedx/cbom-pqc-calendar.cdx.json
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls12  2033-12-31 CNSA 2.0 timeline: niche equipment ×2
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls12  undated
   E SBOM-CNSA2-PROTO-002  crypto/protocol/tls13  undated ×2
+  W SBOM-CNSA2-KEY-001  crypto/key/hmac-key-112  undated
+  W SBOM-CNSA2-KEY-001  crypto/key/legacy-key-64  undated

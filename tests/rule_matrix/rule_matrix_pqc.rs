@@ -108,10 +108,19 @@ fn base() -> SbomFixture {
             CryptoAssetFixture::material("session-key", "symmetric-key", Some(256)),
             CryptoAssetFixture::certificate("leaf-cert", "ml-dsa-87"),
             CryptoAssetFixture::protocol("tls13", "tls", Some("1.3"))
-                .cipher_suite("TLS_AES_256_GCM_SHA384", &["algo-aes256", "algo-sha384"]),
+                .cipher_suite("TLS_AES_256_GCM_SHA384", &["algo-aes256", "algo-sha384"])
+                .crypto_ref("ml-kem-768"),
         ],
         ..SbomFixture::default()
     }
+}
+
+/// An RSA-3072 algorithm asset.
+fn rsa_3072() -> CryptoAssetFixture {
+    CryptoAssetFixture::algorithm("algo-rsa", "RSA")
+        .primitive("signature")
+        .parameter_set("3072")
+        .quantum_level(0)
 }
 
 /// An ML-KEM asset with the parameter set `set`.
@@ -623,6 +632,85 @@ fn pqc_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
             "ML-KEM-2048 is no FIPS 203 parameter set",
             broken(|s| s.crypto_assets.push(ml_kem("2048").quantum_level(5))),
         ),
+        // The algorithm key material names, when it is no asset of its own,
+        // and a size that contradicts it. New in 0.5.0, so Warnings.
+        RuleEntry::tested(
+            "SBOM-PQC-KEY-002",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("host-key", "private-key", Some(3072))
+                        .algorithm_ref("rsa-3072"),
+                );
+            }),
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("signing-key", "private-key", None)
+                        .algorithm_ref("ml-dsa-87"),
+                );
+            }),
+        )
+        .with_firing(
+            "a 1024-bit key that names the RSA-3072 asset",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(rsa_3072());
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("host-key", "private-key", Some(1024))
+                        .algorithm_ref("algo-rsa"),
+                );
+            }),
+        )
+        .with_departing_firing(
+            "deadline mode before 2031: a key of RSA-3072",
+            Sev::Info,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("host-key", "private-key", Some(3072))
+                        .algorithm_ref("rsa-3072"),
+                );
+                s.deadline = Some(DeadlineFixture::nist(BEFORE_2031));
+            }),
+        )
+        .with_firing(
+            "deadline mode in 2036: a key of RSA-3072 stays a warning",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("host-key", "private-key", Some(3072))
+                        .algorithm_ref("rsa-3072"),
+                );
+                s.deadline = Some(DeadlineFixture::nist(AFTER_2035));
+            }),
+        )
+        .with_silent(
+            "a key of the RSA-3072 asset, which is judged as its own asset",
+            broken(|s| {
+                s.crypto_assets.push(rsa_3072());
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("host-key", "private-key", Some(3072))
+                        .algorithm_ref("algo-rsa"),
+                );
+            }),
+        ),
+        RuleEntry::tested(
+            "SBOM-PQC-KEY-UNKNOWN",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("host-key", "private-key", None)
+                        .algorithm_ref("alg-42"),
+                );
+            }),
+            // A key that states no algorithm reference is left alone.
+            broken(|s| {
+                s.crypto_assets.push(CryptoAssetFixture::material(
+                    "host-key",
+                    "private-key",
+                    Some(2048),
+                ));
+            }),
+        ),
         RuleEntry::tested(
             "SBOM-PQC-KEY-001",
             Sev::Error,
@@ -868,6 +956,56 @@ fn pqc_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
                 s.crypto_mut("leaf-cert").signature_algorithm_ref = Some("sig-algo-42".to_string());
             }),
             base(),
+        )
+        .with_firing(
+            "a certificate that names no signature algorithm",
+            Sev::Warning,
+            broken(|s| {
+                *s.crypto_mut("leaf-cert") = CryptoAssetFixture::unsigned_certificate("leaf-cert");
+            }),
+        ),
+        // The key a certificate certifies is judged as its signature is.
+        // New in 0.5.0, so at most a Warning.
+        RuleEntry::tested(
+            "SBOM-PQC-CERT-002",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_mut("leaf-cert").subject_public_key_ref = Some("rsa-2048".to_string());
+            }),
+            base(),
+        )
+        .with_firing(
+            "the subject key is key material of an RSA asset",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_assets.push(rsa_3072());
+                s.crypto_assets.push(
+                    CryptoAssetFixture::material("subject-key", "public-key", Some(3072))
+                        .algorithm_ref("algo-rsa"),
+                );
+                s.crypto_mut("leaf-cert").subject_public_key_ref = Some("subject-key".to_string());
+            }),
+        )
+        .with_firing(
+            "a subject key reference that names nothing",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_mut("leaf-cert").subject_public_key_ref = Some("key-42".to_string());
+            }),
+        )
+        .with_departing_firing(
+            "deadline mode before 2031: an RSA-2048 subject key",
+            Sev::Info,
+            broken(|s| {
+                s.crypto_mut("leaf-cert").subject_public_key_ref = Some("rsa-2048".to_string());
+                s.deadline = Some(DeadlineFixture::nist(BEFORE_2031));
+            }),
+        )
+        .with_silent(
+            "the subject key is an ML-KEM-768 key",
+            broken(|s| {
+                s.crypto_mut("leaf-cert").subject_public_key_ref = Some("ml-kem-768".to_string());
+            }),
         ),
         // SSL, or TLS below 1.2 (SP 800-52 Rev. 2); TLS 1.2 is allowed.
         RuleEntry::tested(
@@ -1048,6 +1186,45 @@ fn pqc_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
                 );
             }),
             base(),
+        )
+        // A TLS 1.3 suite names the cipher and the hash only.
+        .with_firing(
+            "TLS 1.3 that names no key exchange",
+            Sev::Warning,
+            broken(|s| {
+                replace(
+                    s,
+                    "tls13",
+                    CryptoAssetFixture::protocol("tls13", "tls", Some("1.3"))
+                        .cipher_suite("TLS_AES_256_GCM_SHA384", &["algo-aes256", "algo-sha384"]),
+                );
+            }),
+        )
+        .with_silent(
+            "TLS 1.3 whose key exchange is a group it offers",
+            broken(|s| {
+                s.spec_version = "1.7".to_string();
+                replace(
+                    s,
+                    "tls13",
+                    CryptoAssetFixture::protocol("tls13", "tls", Some("1.3"))
+                        .cipher_suite("TLS_AES_256_GCM_SHA384", &["algo-aes256", "algo-sha384"])
+                        .tls_groups(&["X25519MLKEM768"]),
+                );
+            }),
+        )
+        .with_silent(
+            "TLS 1.2, whose suite names its key exchange",
+            broken(|s| {
+                replace(
+                    s,
+                    "tls13",
+                    CryptoAssetFixture::protocol("tls12", "tls", Some("1.2")).cipher_suite(
+                        "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+                        &["algo-aes256", "algo-sha384"],
+                    ),
+                );
+            }),
         )
         .with_firing(
             "unparseable TLS version",
