@@ -149,7 +149,7 @@ where
         OutputTarget::File(path) => {
             let mut out = LazyFile::new(path);
             write(&mut out)?;
-            out.finish().with_context(|| cannot_write(path))?;
+            out.finish()?;
             if !quiet {
                 tracing::info!("Report written to {:?}", path);
             }
@@ -196,29 +196,37 @@ impl<'a> LazyFile<'a> {
         Self { path, file: None }
     }
 
-    fn file(&mut self) -> std::io::Result<&mut BufWriter<File>> {
-        if self.file.is_none() {
-            self.file = Some(BufWriter::new(File::create(self.path)?));
-        }
-        Ok(self.file.as_mut().expect("opened above"))
+    /// Run `act` on the file. An error names it: the report that is being
+    /// written passes the error on, and does not know where it goes.
+    fn with_file<T>(
+        &mut self,
+        act: impl FnOnce(&mut BufWriter<File>) -> std::io::Result<T>,
+    ) -> std::io::Result<T> {
+        let opened = match self.file.take() {
+            Some(file) => Ok(file),
+            None => File::create(self.path).map(BufWriter::new),
+        };
+        opened
+            .and_then(|file| act(self.file.insert(file)))
+            .map_err(|e| std::io::Error::new(e.kind(), format!("{}: {e}", cannot_write(self.path))))
     }
 
     /// Write out what is buffered. A report with no bytes is an empty file.
     fn finish(mut self) -> std::io::Result<()> {
-        self.file()?.flush()
+        self.with_file(BufWriter::flush)
     }
 }
 
 impl Write for LazyFile<'_> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.file()?.write(buf)
+        self.with_file(|file| file.write(buf))
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        match self.file.as_mut() {
-            Some(file) => file.flush(),
-            None => Ok(()),
+        if self.file.is_none() {
+            return Ok(());
         }
+        self.with_file(BufWriter::flush)
     }
 }
 
@@ -327,6 +335,10 @@ mod tests {
             write_file(&path, "{}"),
             write_output("{}", &OutputTarget::File(path.clone()), true),
             write_output_with(&OutputTarget::File(path.clone()), true, |_| Ok(())),
+            write_output_with(&OutputTarget::File(path.clone()), true, |out| {
+                out.write_all(b"{}")?;
+                Ok(())
+            }),
         ];
         for result in written {
             let message = result.expect_err("no such folder").to_string();

@@ -3,7 +3,7 @@
 //! Removes components from an SBOM based on filter criteria,
 //! preserving the original format structure.
 
-use crate::model::{Ecosystem, LicenseFamily, NormalizedSbom};
+use crate::model::{Component, ComponentType, Ecosystem, LicenseFamily, NormalizedSbom};
 use crate::parsers::strip_bom;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -19,7 +19,8 @@ pub struct TailorConfig {
     /// Exclude components matching these ecosystems, each a purl type or the
     /// name OSV has for it, in any case ([`Ecosystem::from_name`])
     pub exclude_ecosystems: Vec<String>,
-    /// Include only these component types (library, application, etc.)
+    /// Include only these component types (library, application, etc.), in
+    /// any case and with or without `-` and `_`
     pub include_types: Vec<String>,
     /// Include only components matching this name pattern
     pub include_name_pattern: Option<String>,
@@ -29,6 +30,66 @@ pub struct TailorConfig {
     pub strip_vulns: bool,
     /// Strip extension/property data
     pub strip_extensions: bool,
+}
+
+impl TailorConfig {
+    /// Whether `comp` passes every filter.
+    pub(crate) fn keeps(&self, comp: &Component) -> bool {
+        // Filter by license family
+        if !self.include_license_families.is_empty() {
+            let family = comp
+                .licenses
+                .declared
+                .first()
+                .map(|l| l.family())
+                .unwrap_or(LicenseFamily::Other);
+            if !self.include_license_families.contains(&family) {
+                return false;
+            }
+        }
+
+        // Filter by ecosystem
+        if let Some(eco) = &comp.ecosystem
+            && self
+                .exclude_ecosystems
+                .iter()
+                .any(|name| Ecosystem::from_name(name) == *eco)
+        {
+            return false;
+        }
+
+        // Filter by component type: accept CycloneDX spec values
+        // ("cryptographic-asset", "machine-learning-model", ...) as well as
+        // the internal Debug spellings, case-insensitively.
+        if !self.include_types.is_empty() {
+            let comp_type = ComponentType::key(&comp.component_type.to_string());
+            if !self
+                .include_types
+                .iter()
+                .any(|t| ComponentType::key(t) == comp_type)
+            {
+                return false;
+            }
+        }
+
+        // Filter by name pattern (glob when the pattern contains `*`,
+        // substring otherwise)
+        if let Some(pattern) = &self.include_name_pattern
+            && !name_matches_pattern(&comp.name, pattern)
+        {
+            return false;
+        }
+
+        // Filter by crypto asset type. Without crypto properties there is
+        // none, and the component is not one of those asked for.
+        self.include_crypto_types.is_empty()
+            || comp.crypto_properties.as_ref().is_some_and(|crypto| {
+                let asset = crypto.asset_type.to_string().to_lowercase();
+                self.include_crypto_types
+                    .iter()
+                    .any(|t| t.to_lowercase() == asset)
+            })
+    }
 }
 
 /// Tailor (filter) an SBOM by removing components that don't match the criteria.
@@ -52,72 +113,7 @@ pub fn tailor_sbom_json(
     let mut removal = RemovalSet::default();
 
     for comp in sbom.components.values() {
-        let mut keep = true;
-
-        // Filter by license family
-        if !config.include_license_families.is_empty() {
-            let family = comp
-                .licenses
-                .declared
-                .first()
-                .map(|l| l.family())
-                .unwrap_or(LicenseFamily::Other);
-            if !config.include_license_families.contains(&family) {
-                keep = false;
-            }
-        }
-
-        // Filter by ecosystem
-        if !config.exclude_ecosystems.is_empty()
-            && let Some(eco) = &comp.ecosystem
-            && config
-                .exclude_ecosystems
-                .iter()
-                .any(|name| Ecosystem::from_name(name) == *eco)
-        {
-            keep = false;
-        }
-
-        // Filter by component type: accept CycloneDX spec values
-        // ("cryptographic-asset", "machine-learning-model", ...) as well as
-        // the internal Debug spellings, case-insensitively.
-        if !config.include_types.is_empty() {
-            let comp_type = normalize_type_token(&comp.component_type.to_string());
-            if !config
-                .include_types
-                .iter()
-                .any(|t| normalize_type_token(t) == comp_type)
-            {
-                keep = false;
-            }
-        }
-
-        // Filter by name pattern (glob when the pattern contains `*`,
-        // substring otherwise)
-        if let Some(pattern) = &config.include_name_pattern
-            && !name_matches_pattern(&comp.name, pattern)
-        {
-            keep = false;
-        }
-
-        // Filter by crypto asset type
-        if !config.include_crypto_types.is_empty() {
-            if let Some(cp) = &comp.crypto_properties {
-                let asset_str = cp.asset_type.to_string().to_lowercase();
-                if !config
-                    .include_crypto_types
-                    .iter()
-                    .any(|t| t.to_lowercase() == asset_str)
-                {
-                    keep = false;
-                }
-            } else {
-                // No crypto properties — exclude if we're filtering by crypto type
-                keep = false;
-            }
-        }
-
-        if !keep {
+        if !config.keeps(comp) {
             removal.add(comp);
         }
     }
@@ -242,24 +238,6 @@ fn name_matches_pattern(name: &str, pattern: &str) -> bool {
         }
     }
     true
-}
-
-/// Normalize a component-type token so CycloneDX spec values
-/// ("machine-learning-model"), internal Debug spellings
-/// ("MachineLearningModel"), and the model's Display strings all compare
-/// equal. `cryptographic-asset` (the CycloneDX 1.6 spec value) maps to the
-/// internal `cryptographic`.
-fn normalize_type_token(token: &str) -> String {
-    let normalized: String = token
-        .chars()
-        .filter(|c| *c != '-' && *c != '_')
-        .collect::<String>()
-        .to_lowercase();
-    if normalized == "cryptographicasset" {
-        "cryptographic".to_string()
-    } else {
-        normalized
-    }
 }
 
 fn prune_cyclonedx(doc: &mut Value, removal: &RemovalSet, config: &TailorConfig) {
@@ -527,8 +505,8 @@ mod tests {
         }
 
         // cryptographic-asset (spec) maps to the internal cryptographic
-        assert_eq!(normalize_type_token("cryptographic-asset"), "cryptographic");
-        assert_eq!(normalize_type_token("Cryptographic"), "cryptographic");
+        assert_eq!(ComponentType::key("cryptographic-asset"), "cryptographic");
+        assert_eq!(ComponentType::key("Cryptographic"), "cryptographic");
     }
 
     /// `--strip-vulns` on SPDX 2.x must remove only this tool's

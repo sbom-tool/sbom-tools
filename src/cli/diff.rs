@@ -25,25 +25,11 @@ use anyhow::{Result, bail};
 pub fn run_diff(config: DiffConfig) -> Result<i32> {
     let quiet = config.behavior.quiet;
 
-    // `diff` renders every format except OSCAL (which is compliance-
-    // assessment output produced by `validate`); reject it up front instead
-    // of silently emitting plain JSON.
-    if config.output.format == ReportFormat::OscalJson {
-        bail!(
-            "output format 'oscal-json' is not supported by `sbom-tools diff`; \
-             use `sbom-tools validate -o oscal-json` for OSCAL assessment results"
-        );
-    }
-    // Same reasoning for the sbomqs comparison view: it is a `quality`
-    // renderer, and falling through to the JSON reporter emitted ordinary
-    // diff JSON under a format the caller did not ask for.
-    if config.output.format == ReportFormat::SbomqsJson {
-        bail!(
-            "output format 'sbomqs-json' is not supported by `sbom-tools diff`; \
-             use `sbom-tools quality -o sbomqs-json` for sbomqs-comparable scores"
-        );
-    }
-
+    super::ensure_output_format_supported(
+        "diff",
+        config.output.format,
+        super::REPORT_OUTPUT_FORMATS,
+    )?;
     super::check_sarif_flags(
         config.output.format,
         config.output.sarif_base.as_deref(),

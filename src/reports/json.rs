@@ -1,6 +1,6 @@
 //! JSON report generator.
 
-use super::{ReportConfig, ReportError, ReportFormat, ReportGenerator, ReportType};
+use super::{ReportConfig, ReportError, ReportFormat, ReportGenerator, ReportType, Tool};
 use crate::diff::DiffResult;
 use crate::model::{Component, NormalizedSbom, VulnerabilityRef};
 use crate::quality::ComplianceResult;
@@ -83,10 +83,7 @@ impl ReportGenerator for JsonReporter {
 
         let report = JsonDiffReport {
             metadata: JsonReportMetadata {
-                tool: ToolInfo {
-                    name: "sbom-tools".to_string(),
-                    version: env!("CARGO_PKG_VERSION").to_string(),
-                },
+                tool: Tool::THIS,
                 generated_at: Timestamp::now().to_rfc3339(),
                 old_sbom: SbomInfo {
                     format: old_sbom.document.format.to_string(),
@@ -271,10 +268,7 @@ impl ReportGenerator for JsonReporter {
 
         let report = JsonViewReport {
             metadata: JsonViewMetadata {
-                tool: ToolInfo {
-                    name: "sbom-tools".to_string(),
-                    version: env!("CARGO_PKG_VERSION").to_string(),
-                },
+                tool: Tool::THIS,
                 generated_at: Timestamp::now().to_rfc3339(),
                 sbom: SbomInfo {
                     format: sbom.document.format.to_string(),
@@ -491,16 +485,10 @@ impl CraComplianceDetail {
 
 #[derive(Serialize)]
 struct JsonReportMetadata {
-    tool: ToolInfo,
+    tool: Tool,
     generated_at: String,
     old_sbom: SbomInfo,
     new_sbom: SbomInfo,
-}
-
-#[derive(Serialize)]
-struct ToolInfo {
-    name: String,
-    version: String,
 }
 
 #[derive(Serialize)]
@@ -642,7 +630,7 @@ struct JsonViewReport {
 
 #[derive(Serialize)]
 struct JsonViewMetadata {
-    tool: ToolInfo,
+    tool: Tool,
     generated_at: String,
     sbom: SbomInfo,
 }

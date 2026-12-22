@@ -84,7 +84,8 @@ impl MultiDiffEngine {
         self
     }
 
-    /// Apply custom matching rules to every pairwise diff.
+    /// Apply custom matching rules to every pairwise diff. Rules that cannot
+    /// be applied are the error of the first comparison.
     #[must_use]
     pub fn with_matching_rules(mut self, rules: MatchingRulesConfig) -> Self {
         self.matching_rules = Some(rules);
@@ -117,8 +118,9 @@ impl MultiDiffEngine {
         self
     }
 
-    /// Build the configured `DiffEngine` and wrap it in an `IncrementalDiffEngine`.
-    fn ensure_engine(&mut self) {
+    /// The configured `DiffEngine`, wrapped in an `IncrementalDiffEngine`:
+    /// built for the first diff and kept for the others.
+    fn engine(&mut self) -> Result<&IncrementalDiffEngine, SbomDiffError> {
         if self.incremental.is_none() {
             let mut engine = DiffEngine::new();
             if let Some(config) = self.fuzzy_config.clone() {
@@ -131,16 +133,14 @@ impl MultiDiffEngine {
             if let Some(rules) = self.ecosystem_rules.clone() {
                 engine = engine.with_ecosystem_rules(rules);
             }
+            // Rules that cannot be applied stop the comparison. They were a
+            // warning, and the SBOMs were compared without them.
             if let Some(rules) = self.matching_rules.clone() {
-                match crate::matching::RuleEngine::new(rules) {
-                    Ok(rule_engine) => engine = engine.with_rule_engine(rule_engine),
-                    Err(err) => {
-                        tracing::warn!("Failed to initialize matching rule engine: {err}");
-                    }
-                }
+                engine = engine.with_rule_engine(crate::matching::RuleEngine::new(rules)?);
             }
-            self.incremental = Some(IncrementalDiffEngine::new(engine));
+            return Ok(self.incremental.insert(IncrementalDiffEngine::new(engine)));
         }
+        Ok(self.incremental.as_ref().expect("checked above"))
     }
 
     /// Perform a single diff using the cached incremental engine.
@@ -149,13 +149,7 @@ impl MultiDiffEngine {
         old: &NormalizedSbom,
         new: &NormalizedSbom,
     ) -> Result<DiffResult, SbomDiffError> {
-        self.ensure_engine();
-        Ok(self
-            .incremental
-            .as_ref()
-            .expect("engine initialized by ensure_engine")
-            .diff(old, new)?
-            .into_result())
+        Ok(self.engine()?.diff(old, new)?.into_result())
     }
 
     /// Perform 1:N diff-multi comparison (baseline vs multiple targets)

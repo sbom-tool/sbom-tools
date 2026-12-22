@@ -1408,7 +1408,7 @@ fn cli_every_compliance_command_takes_the_pqc_flags() {
         &["quality", &calendar, "--profile", "cbom", "-o", "json"],
         &["view", &calendar, "-o", "json"],
         &["diff", &calendar, &calendar, "-o", "json"],
-        &["cra-docs", &calendar, "--output", dossier, "--force"],
+        &["cra-docs", &calendar, "--output-dir", dossier, "--force"],
     ];
     let run = |command: &[&str], extra: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_sbom-tools"))

@@ -7,7 +7,7 @@
 //! `schemas/rules/v1.schema.json`; docs/compliance-output.md describes every
 //! field.
 
-use super::ReportError;
+use super::{ReportError, Tool};
 use crate::quality::RuleCatalogEntry;
 use serde::Serialize;
 
@@ -21,20 +21,11 @@ struct Document<'a> {
     rules: &'a [RuleCatalogEntry],
 }
 
-#[derive(Serialize)]
-struct Tool {
-    name: &'static str,
-    version: &'static str,
-}
-
 /// Render `rules` as one `sbom-tools/rules/v1` document.
 pub fn generate_rule_catalog_json(rules: &[RuleCatalogEntry]) -> Result<String, ReportError> {
     let document = Document {
         schema: RULE_CATALOG_JSON_SCHEMA,
-        tool: Tool {
-            name: "sbom-tools",
-            version: env!("CARGO_PKG_VERSION"),
-        },
+        tool: Tool::THIS,
         rules,
     };
     serde_json::to_string_pretty(&document)

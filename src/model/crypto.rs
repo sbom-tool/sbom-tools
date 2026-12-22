@@ -92,6 +92,17 @@ pub enum CryptoAssetType {
     Other(String),
 }
 
+#[cfg(feature = "cli")]
+impl CryptoAssetType {
+    /// The names of the types that CycloneDX has.
+    pub(crate) const NAMES: [&'static str; 4] = [
+        "algorithm",
+        "certificate",
+        "protocol",
+        "related-crypto-material",
+    ];
+}
+
 impl std::fmt::Display for CryptoAssetType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

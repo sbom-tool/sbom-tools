@@ -18,8 +18,8 @@
 //! the instant the verdicts were judged at (`as_of`) and the SBOM they judge
 //! (`subject`).
 
-use super::ReportError;
 use super::audit::{AssessedSbom, instant_text};
+use super::{ReportError, Tool};
 use crate::quality::{
     Applicability, ComplianceLevel, ComplianceResult, ConformityAssessmentSummary, FindingIdentity,
     PassedCheck, RuleEvaluation, Violation, finding_id, finding_key, standard_key,
@@ -60,12 +60,6 @@ struct Envelope<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     subject: Option<Subject<'a>>,
     results: Vec<EnvelopeResult<'a>>,
-}
-
-#[derive(Serialize)]
-struct Tool {
-    name: &'static str,
-    version: &'static str,
 }
 
 /// The envelope's `subject`: the SBOM the results judge, and how its
@@ -248,10 +242,7 @@ fn render(
 ) -> Result<String, ReportError> {
     let envelope = Envelope {
         schema: COMPLIANCE_JSON_SCHEMA,
-        tool: Tool {
-            name: "sbom-tools",
-            version: env!("CARGO_PKG_VERSION"),
-        },
+        tool: Tool::THIS,
         as_of,
         subject,
         results: results

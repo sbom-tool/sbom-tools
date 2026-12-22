@@ -137,9 +137,9 @@ fn comma_separated_alias_list_runs_each_selected_standard() {
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let json: serde_json::Value =
         serde_json::from_str(stdout.trim()).expect("multi-standard summary should be JSON");
-    let standards: Vec<&str> = json
+    let standards: Vec<&str> = json["results"]
         .as_array()
-        .expect("multi-standard summary array")
+        .expect("an entry per standard")
         .iter()
         .filter_map(|s| s["standard"].as_str())
         .collect();

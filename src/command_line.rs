@@ -10,6 +10,7 @@
 //! runs the command.
 
 mod dispatch;
+mod output_args;
 mod query_args;
 
 pub(crate) use dispatch::run;
@@ -18,6 +19,7 @@ use crate::cli_config::{EffectiveConfig, arg_was_set_sub, resolve, resolve_bool}
 use anyhow::{Context, Result};
 use clap::{ArgMatches, Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use clap_complete::{Shell, generate};
+use output_args::{FormatParser, TableJsonArgs, output_format, warn_renamed_path_option};
 use sbom_tools::{
     cli,
     config::{
@@ -43,7 +45,8 @@ const fn build_long_version() -> &'static str {
         "\n  CycloneDX: 1.4, 1.5, 1.6, 1.7 (JSON, XML)",
         "\n  SPDX:      2.2, 2.3 (JSON, tag-value), 3.0 (JSON-LD)",
         "\n\nOutput Formats:",
-        "\n  tui, json, ndjson, sarif, markdown, html, summary, table, side-by-side",
+        "\n  tui, json, ndjson, sarif, oscal-json, sbomqs-json, markdown, html, csv,",
+        "\n  summary, table, side-by-side",
         "\n\nFeatures:",
         "\n  Semantic diff, fuzzy matching, vulnerability tracking, license analysis"
     )
@@ -237,10 +240,25 @@ struct SharedEnrichmentArgs {
     /// API timeout in seconds
     #[arg(long, default_value = "30")]
     api_timeout: u64,
+}
 
-    /// Custom matching rules YAML file
-    #[arg(long)]
+/// `--matching-rules` on a command that pairs no components. It was one of
+/// the enrichment options there: accepted, and never read.
+#[derive(Args, Debug)]
+struct UnreadMatchingRules {
+    #[arg(long, value_name = "PATH", hide = true)]
     matching_rules: Option<PathBuf>,
+}
+
+impl UnreadMatchingRules {
+    fn warn(&self, command: &str) {
+        if self.matching_rules.is_some() {
+            tracing::warn!(
+                "--matching-rules has no effect on `{command}`, which compares no SBOMs, and \
+                 will be an error in the next release"
+            );
+        }
+    }
 }
 
 impl SharedEnrichmentArgs {
@@ -463,9 +481,25 @@ struct ComparisonArgs {
     /// (implies --kev enrichment)
     #[arg(long)]
     fail_on_kev: bool,
+
+    /// Matching rules file (YAML): packages that are one component under
+    /// different names, and components to leave out of the comparison
+    #[arg(long, value_name = "PATH")]
+    matching_rules: Option<PathBuf>,
 }
 
 impl ComparisonArgs {
+    /// The matching rules: the file the flag names, else the config file's.
+    fn rules(&self, app: &AppConfig) -> MatchingRulesPathConfig {
+        MatchingRulesPathConfig {
+            rules_file: self
+                .matching_rules
+                .clone()
+                .or_else(|| app.rules.rules_file.clone()),
+            dry_run: app.rules.dry_run,
+        }
+    }
+
     /// The matching preset: the flag when it was given, else the config
     /// file's.
     fn fuzzy_preset(&self, sub: Option<&ArgMatches>, app: &AppConfig) -> FuzzyPreset {
@@ -540,7 +574,8 @@ struct GraphDiffArgs {
     graph_impact_threshold: String,
 
     /// Comma-separated list of relationship types to include in graph diff
-    /// (e.g., "DependsOn,DevDependsOn"). Empty = all types.
+    /// (e.g., depends-on,dev-depends-on; DependsOn and DEPENDS_ON are the
+    /// same). Empty = all types
     #[arg(long)]
     graph_relations: Option<String>,
 }
@@ -573,7 +608,9 @@ impl GraphDiffArgs {
         if let Some(relations) = &self.graph_relations {
             config.relation_filter = relations
                 .split(',')
-                .map(|relation| relation.trim().to_string())
+                .map(str::trim)
+                .filter(|relation| !relation.is_empty())
+                .map(String::from)
                 .collect();
         }
         config
@@ -727,8 +764,8 @@ struct DiffArgs {
     /// Path to the new SBOM
     new: PathBuf,
 
-    /// Output format (auto detects TTY: tui if interactive, summary otherwise)
-    #[arg(short, long, default_value = "auto")]
+    /// Output format
+    #[arg(short, long, default_value = "auto", value_parser = FormatParser::REPORT)]
     output: ReportFormat,
 
     /// Output file path (stdout if not specified)
@@ -759,7 +796,7 @@ struct DiffArgs {
     #[command(flatten)]
     graph: GraphDiffArgs,
 
-    /// Dry-run matching rules (show what would match without applying)
+    /// Read and check the matching rules without applying them
     #[arg(long)]
     dry_run_rules: bool,
 
@@ -845,8 +882,8 @@ struct ViewArgs {
     /// Path to the SBOM file
     sbom: PathBuf,
 
-    /// Output format (auto detects TTY: tui if interactive, summary otherwise)
-    #[arg(short, long, default_value = "auto")]
+    /// Output format
+    #[arg(short, long, default_value = "auto", value_parser = FormatParser::REPORT)]
     output: ReportFormat,
 
     /// Output file path (stdout if not specified)
@@ -863,10 +900,10 @@ struct ViewArgs {
     validate_ntia: bool,
 
     /// Filter by minimum vulnerability severity (critical, high, medium,
-    /// low); a vulnerability with no rating counts as meeting it. Like
-    /// --vulnerable-only and --ecosystem, it filters the component list
-    /// only: compliance, the quality score and --validate-ntia judge the
-    /// whole SBOM, as validate does
+    /// low); a vulnerability with no rating counts as meeting it.
+    /// --fail-on-vuln judges the vulnerabilities that meet it, as in diff.
+    /// Compliance, the quality score and --validate-ntia judge the whole
+    /// SBOM, as validate does
     #[arg(long)]
     severity: Option<String>,
 
@@ -880,7 +917,8 @@ struct ViewArgs {
     #[arg(long)]
     ecosystem: Option<String>,
 
-    /// Exit with code 2 if any vulnerabilities are present in the SBOM
+    /// Exit with code 2 if any vulnerabilities are present in the SBOM; with
+    /// --severity, any at or above it or with no rating
     #[arg(long)]
     fail_on_vuln: bool,
 
@@ -896,6 +934,9 @@ struct ViewArgs {
 
     #[command(flatten)]
     enrichment: SharedEnrichmentArgs,
+
+    #[command(flatten)]
+    unread_rules: UnreadMatchingRules,
 }
 
 /// Arguments for the `validate` subcommand
@@ -964,8 +1005,8 @@ struct ValidateArgs {
     )]
     standard: Vec<StandardSelector>,
 
-    /// Output format (summary, json, sarif, oscal-json; auto = summary)
-    #[arg(short, long, default_value = "auto")]
+    /// Output format
+    #[arg(short, long, default_value = "auto", value_parser = FormatParser::VALIDATE)]
     output: ReportFormat,
 
     /// Output file path (stdout if not specified)
@@ -1062,6 +1103,10 @@ struct RulesArgs {
     /// Output format
     #[arg(short, long, value_enum, default_value_t = RulesFormat::Text)]
     output: RulesFormat,
+
+    /// Output file path (stdout if not specified)
+    #[arg(short = 'O', long)]
+    output_file: Option<PathBuf>,
 }
 
 /// Sub-subcommands for the `rules` command
@@ -1094,6 +1139,10 @@ struct RulesExplainArgs {
     /// Output format
     #[arg(short, long, value_enum, default_value_t = RulesFormat::Text)]
     output: RulesFormat,
+
+    /// Output file path (stdout if not specified)
+    #[arg(short = 'O', long)]
+    output_file: Option<PathBuf>,
 }
 
 /// Output format of `rules` and `rules explain`.
@@ -1118,35 +1167,6 @@ impl From<RulesFormat> for cli::RulesOutputFormat {
     }
 }
 
-/// Output formats the multi-SBOM commands actually render.
-///
-/// `diff-multi`, `timeline` and `matrix` have no summary/markdown/SARIF
-/// renderers — offering the full [`ReportFormat`] list in `--help` advertised
-/// formats that failed at runtime. Restricting the parser here makes `--help`
-/// honest and turns a bad value into a clap usage error listing the real
-/// choices before any SBOM is read, instead of a failure after the SBOMs are
-/// parsed. `cli::multi` still gates at runtime, which also covers a format
-/// arriving from the config file.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
-enum MultiOutputFormat {
-    /// TUI on a TTY, JSON when piped
-    Auto,
-    /// Interactive TUI display
-    Tui,
-    /// Structured JSON output
-    Json,
-}
-
-impl From<MultiOutputFormat> for ReportFormat {
-    fn from(value: MultiOutputFormat) -> Self {
-        match value {
-            MultiOutputFormat::Auto => Self::Auto,
-            MultiOutputFormat::Tui => Self::Tui,
-            MultiOutputFormat::Json => Self::Json,
-        }
-    }
-}
-
 /// Arguments for the `diff-multi` subcommand
 #[derive(Parser)]
 #[command(after_help = "EXIT CODES:
@@ -1166,9 +1186,9 @@ struct DiffMultiArgs {
     #[arg(required = true)]
     targets: Vec<PathBuf>,
 
-    /// Output format: tui (interactive, default on a TTY) or json (default when piped)
-    #[arg(short, long, value_enum, default_value_t = MultiOutputFormat::Auto)]
-    output: MultiOutputFormat,
+    /// Output format
+    #[arg(short, long, default_value = "auto", value_parser = FormatParser::MULTI)]
+    output: ReportFormat,
 
     /// Output file path (stdout if not specified)
     #[arg(short = 'O', long)]
@@ -1205,9 +1225,9 @@ struct TimelineArgs {
     #[arg(required = true)]
     sboms: Vec<PathBuf>,
 
-    /// Output format: tui (interactive, default on a TTY) or json (default when piped)
-    #[arg(short, long, value_enum, default_value_t = MultiOutputFormat::Auto)]
-    output: MultiOutputFormat,
+    /// Output format
+    #[arg(short, long, default_value = "auto", value_parser = FormatParser::MULTI)]
+    output: ReportFormat,
 
     /// Output file path (stdout if not specified)
     #[arg(short = 'O', long)]
@@ -1242,9 +1262,9 @@ struct MatrixArgs {
     #[arg(required = true)]
     sboms: Vec<PathBuf>,
 
-    /// Output format: tui (interactive, default on a TTY) or json (default when piped)
-    #[arg(short, long, value_enum, default_value_t = MultiOutputFormat::Auto)]
-    output: MultiOutputFormat,
+    /// Output format
+    #[arg(short, long, default_value = "auto", value_parser = FormatParser::MULTI)]
+    output: ReportFormat,
 
     /// Output file path (stdout if not specified)
     #[arg(short = 'O', long)]
@@ -1297,11 +1317,8 @@ struct QualityArgs {
     #[arg(long, value_enum, ignore_case = true)]
     profile: Option<ScoringProfile>,
 
-    /// Output format (summary, json, sarif, sbomqs-json; auto = summary).
-    /// sbomqs-json emits 0-10 scores in the shape of interlynk-io/sbomqs
-    /// v2.1.2 `score --legacy --json`, for side-by-side comparison with
-    /// sbomqs output.
-    #[arg(short, long, default_value = "auto")]
+    /// Output format
+    #[arg(short, long, default_value = "auto", value_parser = FormatParser::QUALITY)]
     output: ReportFormat,
 
     /// Output file path (stdout if not specified)
@@ -1336,6 +1353,9 @@ struct QualityArgs {
 
     #[command(flatten)]
     enrichment: SharedEnrichmentArgs,
+
+    #[command(flatten)]
+    unread_rules: UnreadMatchingRules,
 }
 
 /// Arguments for the `query` subcommand
@@ -1430,8 +1450,8 @@ struct QueryArgs {
     #[arg(long)]
     dataset_sensitivity: Option<String>,
 
-    /// Output format (auto, table, json, csv, summary); unsupported formats error
-    #[arg(short, long, default_value = "auto")]
+    /// Output format
+    #[arg(short, long, default_value = "auto", value_parser = FormatParser::QUERY)]
     output: ReportFormat,
 
     /// Output file path (stdout if not specified)
@@ -1440,6 +1460,9 @@ struct QueryArgs {
 
     #[command(flatten)]
     enrichment: SharedEnrichmentArgs,
+
+    #[command(flatten)]
+    unread_rules: UnreadMatchingRules,
 
     /// Show at most this many results. The count and the exit code are those
     /// of all matches
@@ -1479,9 +1502,8 @@ struct WatchArgs {
     #[arg(long, default_value = "6h")]
     enrich_interval: String,
 
-    /// Output format: auto, summary (human), or json (NDJSON streaming);
-    /// other formats error
-    #[arg(short, long, default_value = "auto")]
+    /// Output format; json is one event per line (NDJSON)
+    #[arg(short, long, default_value = "auto", value_parser = FormatParser::WATCH)]
     output: ReportFormat,
 
     /// Output file path (stdout if not specified)
@@ -1494,6 +1516,9 @@ struct WatchArgs {
 
     #[command(flatten)]
     enrichment: SharedEnrichmentArgs,
+
+    #[command(flatten)]
+    unread_rules: UnreadMatchingRules,
 
     /// Debounce duration — wait after detecting a change before processing,
     /// to coalesce rapid writes (e.g., 2s, 500ms). Use 0s to disable.
@@ -1576,9 +1601,19 @@ enum Commands {
 
     /// Generate JSON Schema for the config file format
     ConfigSchema {
-        /// Write schema to file instead of stdout
-        #[arg(short, long)]
-        output: Option<PathBuf>,
+        /// Output file path (stdout if not specified)
+        #[arg(short = 'O', long)]
+        output_file: Option<PathBuf>,
+
+        /// The old name of `-O`, for one more release.
+        #[arg(
+            short = 'o',
+            long = "output",
+            value_name = "OUTPUT_FILE",
+            hide = true,
+            conflicts_with = "output_file"
+        )]
+        old_output: Option<PathBuf>,
     },
 
     /// Show, discover, or initialize configuration
@@ -1671,6 +1706,7 @@ enum VexAction {
     /// Apply external VEX documents to an SBOM and output enriched vulnerability data
     Apply(VexArgs),
     /// Show VEX coverage summary (how many vulns have VEX statements)
+    #[command(mut_arg("output", |arg| arg.value_parser(FormatParser::VEX_STATUS)))]
     Status(VexArgs),
     /// Filter vulnerabilities by VEX state (for CI pipelines)
     Filter(VexArgs),
@@ -1688,9 +1724,17 @@ struct VexExportArgs {
     #[arg(long = "vex", value_name = "PATH")]
     vex: Vec<PathBuf>,
 
-    /// Output advisory format. Currently: csaf (CSAF v2.0).
-    #[arg(short, long, value_enum, default_value = "csaf")]
-    format: VexExportFormatArg,
+    /// Advisory format
+    // `-f` and `--format` were its names here.
+    #[arg(
+        short,
+        long,
+        short_alias = 'f',
+        alias = "format",
+        value_enum,
+        default_value_t
+    )]
+    output: VexExportFormatArg,
 
     /// Output file path (stdout if not specified)
     #[arg(short = 'O', long)]
@@ -1707,8 +1751,8 @@ struct VexArgs {
     #[arg(long = "vex", value_name = "PATH")]
     vex: Vec<PathBuf>,
 
-    /// Output format (json, summary, table)
-    #[arg(short, long, default_value = "auto")]
+    /// Output format
+    #[arg(short, long, default_value = "auto", value_parser = FormatParser::VEX_LIST)]
     output: ReportFormat,
 
     /// Output file path (stdout if not specified)
@@ -1768,15 +1812,8 @@ enum VerifyAction {
     AuditHashes {
         /// SBOM file to audit
         file: PathBuf,
-        /// Output format (table or json)
-        #[arg(
-            short = 'f',
-            long = "output",
-            alias = "format",
-            value_enum,
-            default_value = "table"
-        )]
-        format: TableJsonFormat,
+        #[command(flatten)]
+        output: TableJsonArgs,
     },
     /// Verify ML-model weight files against the hashes recorded in an SBOM
     ModelWeights {
@@ -1786,29 +1823,15 @@ enum VerifyAction {
         /// snapshot layout where blobs are named by their SHA-256)
         #[arg(long = "model-dir")]
         model_dir: PathBuf,
-        /// Output format (table or json)
-        #[arg(
-            short = 'f',
-            long = "output",
-            alias = "format",
-            value_enum,
-            default_value = "table"
-        )]
-        format: TableJsonFormat,
+        #[command(flatten)]
+        output: TableJsonArgs,
     },
     /// Validate a versioned pipeline shard receipt
     Receipt {
         /// Receipt JSON file (pipeline-shard-receipt/v1)
         file: PathBuf,
-        /// Output format (table or json)
-        #[arg(
-            short = 'f',
-            long = "output",
-            alias = "format",
-            value_enum,
-            default_value = "table"
-        )]
-        format: TableJsonFormat,
+        #[command(flatten)]
+        output: TableJsonArgs,
     },
     /// Aggregate receipts from a JSON file or directory using a strict policy JSON file.
     ReceiptAggregate {
@@ -1817,15 +1840,8 @@ enum VerifyAction {
         /// Aggregate policy JSON file (aggregate-policy/v1)
         #[arg(long)]
         policy: PathBuf,
-        /// Output format (table or json)
-        #[arg(
-            short = 'f',
-            long = "output",
-            alias = "format",
-            value_enum,
-            default_value = "table"
-        )]
-        format: TableJsonFormat,
+        #[command(flatten)]
+        output: TableJsonArgs,
     },
     /// Generate an unsigned receipt from a strict, digest-free JSON descriptor.
     ReceiptGenerate {
@@ -1834,8 +1850,16 @@ enum VerifyAction {
         #[arg(long)]
         input: PathBuf,
         /// Path for the new receipt; an existing file is never overwritten
-        #[arg(long)]
-        output: PathBuf,
+        #[arg(short = 'O', long, required_unless_present = "old_output")]
+        output_file: Option<PathBuf>,
+        /// The old name of `--output-file`, for one more release.
+        #[arg(
+            long = "output",
+            value_name = "OUTPUT_FILE",
+            hide = true,
+            conflicts_with = "output_file"
+        )]
+        old_output: Option<PathBuf>,
     },
 }
 
@@ -1870,15 +1894,8 @@ struct LicenseCheckArgs {
     #[arg(long)]
     strict: bool,
 
-    /// Output format (table or json)
-    #[arg(
-        short = 'f',
-        long = "output",
-        alias = "format",
-        value_enum,
-        default_value = "table"
-    )]
-    output_format: TableJsonFormat,
+    #[command(flatten)]
+    output: TableJsonArgs,
 }
 
 /// Arguments for the `enrich` subcommand
@@ -1904,6 +1921,9 @@ struct EnrichArgs {
 
     #[command(flatten)]
     enrichment: SharedEnrichmentArgs,
+
+    #[command(flatten)]
+    unread_rules: UnreadMatchingRules,
 }
 
 /// Arguments for the `tailor` subcommand
@@ -1985,9 +2005,6 @@ struct ConvertArgs {
     to: String,
 
     /// Output file (stdout if not specified)
-    // -O like every sibling; -o here previously meant the output FILE while
-    // meaning output FORMAT everywhere else, so `-o json` silently wrote a
-    // file literally named "json".
     #[arg(short = 'O', long)]
     output_file: Option<PathBuf>,
 
@@ -2002,12 +2019,11 @@ struct ConvertArgs {
 #[derive(Parser)]
 #[command(after_help = "EXAMPLES:
     sbom-tools cra-standards-watch                   # Print the curated catalogue
-    sbom-tools cra-standards-watch --format json     # Machine-readable output
+    sbom-tools cra-standards-watch -o json           # Machine-readable output
     sbom-tools cra-standards-watch --check-online    # HEAD-probe each URL")]
 struct CraStandardsWatchArgs {
-    /// Output format: table (default) or json
-    #[arg(short, long, value_enum, default_value = "table")]
-    format: TableJsonFormat,
+    #[command(flatten)]
+    output: TableJsonArgs,
 
     /// Issue HEAD requests against each tracked URL and report HTTP status
     #[arg(long)]
@@ -2023,16 +2039,26 @@ struct CraStandardsWatchArgs {
 /// optional CRA sidecar metadata.
 #[derive(Parser)]
 #[command(after_help = "EXAMPLES:
-    sbom-tools cra-docs app.cdx.json --output dossier/                # Markdown dossier
-    sbom-tools cra-docs app.cdx.json --output dossier/ --cra-sidecar app.cra.yaml
-    sbom-tools cra-docs app.cdx.json --output dossier/ --cra-product-class important-class-1")]
+    sbom-tools cra-docs app.cdx.json -O dossier/                      # Markdown dossier
+    sbom-tools cra-docs app.cdx.json -O dossier/ --cra-sidecar app.cra.yaml
+    sbom-tools cra-docs app.cdx.json -O dossier/ --cra-product-class important-class-1")]
 struct CraDocsArgs {
     /// Path to the SBOM file
     sbom: PathBuf,
 
     /// Output directory (will be created if it doesn't exist)
-    #[arg(short, long, default_value = "cra-dossier")]
-    output: PathBuf,
+    #[arg(short = 'O', long, default_value = "cra-dossier")]
+    output_dir: PathBuf,
+
+    /// The old name of `-O`, for one more release.
+    #[arg(
+        short = 'o',
+        long = "output",
+        value_name = "OUTPUT_DIR",
+        hide = true,
+        conflicts_with = "output_dir"
+    )]
+    old_output: Option<PathBuf>,
 
     #[command(flatten)]
     cra_sidecar: CraSidecarArgs,
@@ -2044,29 +2070,6 @@ struct CraDocsArgs {
     /// clobber hand-completed documents)
     #[arg(long)]
     force: bool,
-}
-
-/// Dedicated table/json output format for commands that only emit those two
-/// shapes (`license-check`, `verify audit-hashes`, `cra-standards-watch`).
-///
-/// Kept separate from the 10-variant [`ReportFormat`] so that unknown values
-/// fail at parse time with a did-you-mean hint instead of silently degrading.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
-enum TableJsonFormat {
-    /// Human-readable table (default)
-    #[default]
-    Table,
-    /// Machine-readable JSON
-    Json,
-}
-
-impl TableJsonFormat {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Table => "table",
-            Self::Json => "json",
-        }
-    }
 }
 
 /// Advisory export format for `vex export`. Currently only CSAF v2.0.
@@ -2133,43 +2136,6 @@ impl clap::builder::TypedValueParser for StandardSelectorParser {
                 .filter_map(clap::ValueEnum::to_possible_value),
         ))
     }
-}
-
-/// The output format of a run: `-o` when it was typed, else the config file's
-/// `output.format`, else the command's default (`typed` is the default when
-/// nothing was typed).
-///
-/// The file has one format for all commands, and only `json` works for every
-/// one. A command without a renderer for it falls back to its own default,
-/// with a debug note: nobody asked *this* command for that format. `validate`
-/// and `quality` did this from the start; `format: html`, set for `diff`,
-/// ended `query`, `watch` and the multi-SBOM commands with an error. A format
-/// typed with `-o` is not judged here: the command refuses one it lacks.
-fn output_format(
-    command: &str,
-    typed: ReportFormat,
-    matches: Option<&ArgMatches>,
-    app: &AppConfig,
-    supported: &[ReportFormat],
-) -> ReportFormat {
-    let configured = app.output.format;
-    if arg_was_set_sub(matches, "output") {
-        return typed;
-    }
-    // `auto` is the default of every command. A configured `tui` means the
-    // same: the TUI where it can open, and not an error in a pipe or a run
-    // that writes a file.
-    if matches!(configured, ReportFormat::Auto | ReportFormat::Tui) {
-        return typed;
-    }
-    if supported.contains(&configured) {
-        return configured;
-    }
-    tracing::debug!(
-        "config output.format '{configured}' is not supported by `sbom-tools {command}`; \
-         falling back to the command default"
-    );
-    typed
 }
 
 /// Parse a boolean environment/flag value leniently.

@@ -119,10 +119,7 @@ fn diff_multi_rejects_unsupported_output_format() {
         .output()
         .expect("diff-multi should run");
 
-    // Rejected by the parser now, not at runtime: the multi commands declare
-    // a restricted value enum, so `--help` only advertises what they render
-    // and a bad value is a usage error (exit 3) naming the real choices --
-    // it no longer parses every SBOM first.
+    // Refused before any SBOM is read, in the words every command uses.
     assert_eq!(
         output.status.code(),
         Some(3),
@@ -131,13 +128,14 @@ fn diff_multi_rejects_unsupported_output_format() {
     );
     let err = stderr(&output);
     assert!(
-        err.contains("invalid value 'table'"),
+        err.contains("'table' is not supported by `sbom-tools diff-multi`"),
         "error should name the rejected value: {err}"
     );
     assert!(
         err.contains("auto, tui, json"),
         "error should list the supported formats: {err}"
     );
+    assert!(!err.contains("Parsing SBOM"), "refused first: {err}");
 }
 
 #[test]

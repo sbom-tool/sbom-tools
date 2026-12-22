@@ -253,6 +253,8 @@ impl WriterReporter for NdjsonReporter {
         struct ViewMetadata<'a> {
             #[serde(rename = "type")]
             type_: &'a str,
+            tool: &'a str,
+            version: &'a str,
             format: String,
             component_count: usize,
         }
@@ -276,6 +278,8 @@ impl WriterReporter for NdjsonReporter {
         // Write metadata
         let metadata = ViewMetadata {
             type_: "metadata",
+            tool: "sbom-tools",
+            version: env!("CARGO_PKG_VERSION"),
             format: sbom.document.format.to_string(),
             component_count: sbom.component_count(),
         };

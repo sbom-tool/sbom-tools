@@ -6,6 +6,7 @@
 //! here; `-o json` prints the `sbom-tools/rules/v1` document
 //! ([`generate_rule_catalog_json`]), the same one the library returns.
 
+use crate::pipeline::{OutputTarget, write_output};
 use crate::quality::{
     ComplianceLevel, RemediationFormat, RuleCatalogEntry, RuleCatalogFilter, RuleKind,
     StandardSelector, resolve_rule_id, rule_catalog, rule_catalog_entry, standard_key,
@@ -14,6 +15,7 @@ use crate::reports::escape::{escape_markdown_inline, markdown_link_destination};
 use crate::reports::generate_rule_catalog_json;
 use anyhow::Result;
 use std::fmt::Write as _;
+use std::path::PathBuf;
 
 /// Output format of `sbom-tools rules` and `sbom-tools rules explain`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,23 +29,32 @@ pub enum RulesOutputFormat {
     Markdown,
 }
 
-/// Run `sbom-tools rules`: print the rules of `standards`, or every rule
-/// when it is empty.
-pub fn run_rules(standards: &[StandardSelector], format: RulesOutputFormat) -> Result<()> {
+/// Run `sbom-tools rules`: the rules of `standards`, or every rule when it
+/// is empty, to `output_file` or to standard output.
+pub fn run_rules(
+    standards: &[StandardSelector],
+    format: RulesOutputFormat,
+    output_file: Option<PathBuf>,
+) -> Result<()> {
     let filter = RuleCatalogFilter::for_standards(standards.iter().copied());
     let entries = rule_catalog(&filter);
-    print!("{}", render_rules(&filter, &entries, format)?);
-    Ok(())
+    let list = render_rules(&filter, &entries, format)?;
+    write_output(&list, &OutputTarget::from_option(output_file), false)
 }
 
-/// Run `sbom-tools rules explain`: print everything the registry records
-/// about `rule_id`. The CLI resolves the id with [`parse_rule_id`] first, so
-/// an unknown id never reaches this function from the command line.
-pub fn run_rules_explain(rule_id: &str, format: RulesOutputFormat) -> Result<()> {
+/// Run `sbom-tools rules explain`: everything the registry records about
+/// `rule_id`, to `output_file` or to standard output. The CLI resolves the
+/// id with [`parse_rule_id`] first, so an unknown id never reaches this
+/// function from the command line.
+pub fn run_rules_explain(
+    rule_id: &str,
+    format: RulesOutputFormat,
+    output_file: Option<PathBuf>,
+) -> Result<()> {
     let entry = rule_catalog_entry(rule_id)
         .ok_or_else(|| anyhow::anyhow!("unknown rule id '{rule_id}'"))?;
-    print!("{}", render_explain(&entry, format)?);
-    Ok(())
+    let rule = render_explain(&entry, format)?;
+    write_output(&rule, &OutputTarget::from_option(output_file), false)
 }
 
 /// Resolve a rule id typed on the command line to the registry's own

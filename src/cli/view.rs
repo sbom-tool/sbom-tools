@@ -3,7 +3,9 @@
 //! Implements the `view` subcommand for viewing a single SBOM.
 
 use crate::config::ViewConfig;
-use crate::model::{BomProfile, CanonicalId, Ecosystem, NormalizedSbom, Severity};
+use crate::model::{
+    BomProfile, CanonicalId, Ecosystem, NormalizedSbom, Severity, VulnerabilityRef,
+};
 use crate::pipeline::{
     OutputTarget, ParsedSbom, auto_detect_format, parse_sbom_with_context, write_output,
 };
@@ -16,25 +18,11 @@ use std::collections::HashSet;
 /// Run the view command
 #[allow(clippy::needless_pass_by_value)]
 pub fn run_view(config: ViewConfig) -> Result<i32> {
-    // `view` renders every format except OSCAL (which is compliance-
-    // assessment output produced by `validate`); reject it up front instead
-    // of silently emitting plain JSON.
-    if config.output.format == ReportFormat::OscalJson {
-        anyhow::bail!(
-            "output format 'oscal-json' is not supported by `sbom-tools view`; \
-             use `sbom-tools validate -o oscal-json` for OSCAL assessment results"
-        );
-    }
-    // Same reasoning for the sbomqs comparison view: it is a `quality`
-    // renderer, and falling through to the JSON reporter emitted ordinary
-    // view JSON under a format the caller did not ask for.
-    if config.output.format == ReportFormat::SbomqsJson {
-        anyhow::bail!(
-            "output format 'sbomqs-json' is not supported by `sbom-tools view`; \
-             use `sbom-tools quality -o sbomqs-json` for sbomqs-comparable scores"
-        );
-    }
-
+    super::ensure_output_format_supported(
+        "view",
+        config.output.format,
+        super::REPORT_OUTPUT_FORMATS,
+    )?;
     super::check_sarif_flags(
         config.output.format,
         config.output.sarif_base.as_deref(),
@@ -43,9 +31,11 @@ pub fn run_view(config: ViewConfig) -> Result<i32> {
 
     // Validate --severity before any parsing or (network) enrichment work so
     // a typo fails fast instead of after expensive I/O.
-    if let Some(s) = config.min_severity.as_deref() {
-        parse_severity(s)?;
-    }
+    let floor = config
+        .min_severity
+        .as_deref()
+        .map(parse_severity)
+        .transpose()?;
 
     // Resolve the compliance inputs once for the TUI, the reports and
     // `--validate-ntia`, exactly as `validate` does (the TUI used to drop the
@@ -73,12 +63,12 @@ pub fn run_view(config: ViewConfig) -> Result<i32> {
         [parsed.sbom()],
     );
 
-    // Judge the vulnerabilities BEFORE display filters are applied: the
-    // --fail-on-vuln gate is documented as "if any vulnerabilities are
-    // present in the SBOM", so display filters (--severity / --ecosystem /
-    // --vulnerable-only) must not mask the exit code.
+    // Judge the vulnerabilities BEFORE the list is narrowed: --ecosystem and
+    // --vulnerable-only choose what is shown and must not mask the exit code.
+    // --severity is the floor of the gate too, as it is in `diff`: the same
+    // vulnerability used to fail the one command and pass the other.
     let vuln_reason = if config.fail_on_vuln {
-        vulnerabilities_listed(parsed.sbom())
+        vulnerabilities_listed(parsed.sbom(), floor.as_ref())
     } else {
         None
     };
@@ -168,9 +158,12 @@ pub fn run_view(config: ViewConfig) -> Result<i32> {
     Ok(crate::pipeline::exit_codes::SUCCESS)
 }
 
-/// Why `--fail-on-vuln` fails on `sbom`: the vulnerabilities it lists, the
-/// most severe named first. `None` when it lists none.
-fn vulnerabilities_listed(sbom: &NormalizedSbom) -> Option<String> {
+/// Why `--fail-on-vuln` fails on `sbom`: the vulnerabilities it lists at or
+/// above `floor`, the most severe named first. `None` when it lists none.
+///
+/// One nobody rated counts under every floor ([`Severity::meets_minimum`]):
+/// it is not known to be below it.
+fn vulnerabilities_listed(sbom: &NormalizedSbom, floor: Option<&Severity>) -> Option<String> {
     let mut listed: Vec<_> = sbom
         .components
         .values()
@@ -181,12 +174,34 @@ fn vulnerabilities_listed(sbom: &NormalizedSbom) -> Option<String> {
                 .map(move |v| (component, v))
         })
         .collect();
+    let rating = |v: &VulnerabilityRef| v.severity.clone().unwrap_or(Severity::Unknown);
+    let mut judged = String::new();
+    if let Some(floor) = floor {
+        let name = floor.to_string().to_lowercase();
+        let all = listed.len();
+        listed.retain(|(_, v)| severity_meets_minimum(&rating(v), floor));
+        if listed.len() < all {
+            tracing::info!(
+                "--fail-on-vuln does not judge {} below {name}",
+                super::gates::plural(all - listed.len(), "vulnerability", "vulnerabilities"),
+            );
+        }
+        let unrated = listed
+            .iter()
+            .filter(|(_, v)| rating(v) == Severity::Unknown)
+            .count();
+        judged = match unrated {
+            0 => format!(" at or above {name}"),
+            all if all == listed.len() => " with no rating".to_string(),
+            _ => format!(" at or above {name} or with no rating"),
+        };
+    }
     if listed.is_empty() {
         return None;
     }
-    listed.sort_by_key(|(_, v)| v.severity.as_ref().unwrap_or(&Severity::Unknown).priority());
+    listed.sort_by_key(|(_, v)| rating(v).priority());
     Some(format!(
-        "the SBOM lists {}{}",
+        "the SBOM lists {}{judged}{}",
         super::gates::plural(listed.len(), "vulnerability", "vulnerabilities"),
         super::gates::named(listed.iter().map(|(component, v)| {
             super::gates::finding(&v.id, &component.name, component.version.as_deref())

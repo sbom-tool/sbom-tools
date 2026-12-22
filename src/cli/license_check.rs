@@ -7,6 +7,7 @@
 //! `--check-propagation`). Operational errors (unreadable SBOM, invalid
 //! policy file, …) surface as `Err` and are routed to exit code 3 in `main`.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -18,14 +19,17 @@ use crate::license::{
 };
 use crate::pipeline::{OutputTarget, exit_codes, write_output};
 use crate::reports::escape::sanitize_line;
+use crate::reports::to_json_with_tool;
 
-/// Run the license-check command.
+/// Run the license-check command. The report goes to `output_file`, or to
+/// standard output, where a quiet run prints no table.
 pub fn run_license_check(
     file: &Path,
     policy_file: Option<&PathBuf>,
     check_propagation: bool,
     strict: bool,
     format: &str,
+    output_file: Option<PathBuf>,
     quiet: bool,
 ) -> Result<i32> {
     // Same parse path as validate/quality: supports `-` for stdin and adds
@@ -53,65 +57,13 @@ pub fn run_license_check(
         None
     };
 
+    let target = OutputTarget::from_option(output_file);
     if format == "json" {
         let doc = build_json_report(&result, conflicts.as_deref())?;
-        write_output(
-            &serde_json::to_string_pretty(&doc)?,
-            &OutputTarget::Stdout,
-            quiet,
-        )?;
-    } else if !quiet {
-        println!("License Policy Check");
-        println!("====================");
-        println!(
-            "Total: {}  Allowed: {}  Denied: {}  Review: {}  Undeclared: {}",
-            result.total_components,
-            result.allowed_count,
-            result.denied_count,
-            result.review_count,
-            result.undeclared_count,
-        );
-
-        let has_issues =
-            result.denied_count > 0 || result.review_count > 0 || result.undeclared_count > 0;
-
-        if has_issues {
-            println!("\nViolations:");
-            for v in &result.violations {
-                let label = match v.decision {
-                    PolicyDecision::Denied => "DENIED",
-                    PolicyDecision::NeedsReview => "REVIEW",
-                    PolicyDecision::Undeclared => "UNDECLARED",
-                    _ => "INFO",
-                };
-                // SBOM text is sanitized: a line break or a leading `:` must
-                // not let a component name start an output line.
-                println!(
-                    "  {label:>10}  {} {} — {}",
-                    sanitize_line(&v.component),
-                    sanitize_line(v.version.as_deref().unwrap_or("")),
-                    sanitize_line(&v.license),
-                );
-            }
-        }
-
-        if let Some(conflicts) = conflicts.as_deref()
-            && !conflicts.is_empty()
-        {
-            println!("\nLicense Propagation Risks:");
-            for c in conflicts {
-                println!(
-                    "  {} → {} : {}",
-                    sanitize_line(&c.component),
-                    sanitize_line(&c.dependency),
-                    sanitize_line(&c.reason)
-                );
-                if !c.path.is_empty() {
-                    let path: Vec<_> = c.path.iter().map(|p| sanitize_line(p)).collect();
-                    println!("    path: {}", path.join(" → "));
-                }
-            }
-        }
+        write_output(&to_json_with_tool(&doc)?, &target, quiet)?;
+    } else if !quiet || matches!(target, OutputTarget::File(_)) {
+        let table = text_report(&result, conflicts.as_deref().unwrap_or_default())?;
+        write_output(&table, &target, quiet)?;
     }
 
     let reasons = violations(&result, conflicts.as_deref().unwrap_or_default(), strict);
@@ -173,6 +125,60 @@ fn violations(
         ));
     }
     reasons
+}
+
+/// The table: the counts, the licenses the policy does not allow, and the
+/// copyleft that reaches a component through its dependencies.
+fn text_report(result: &LicensePolicyResult, conflicts: &[LicenseConflict]) -> Result<String> {
+    let mut out = String::from("License Policy Check\n====================\n");
+    writeln!(
+        out,
+        "Total: {}  Allowed: {}  Denied: {}  Review: {}  Undeclared: {}",
+        result.total_components,
+        result.allowed_count,
+        result.denied_count,
+        result.review_count,
+        result.undeclared_count,
+    )?;
+
+    if result.denied_count > 0 || result.review_count > 0 || result.undeclared_count > 0 {
+        writeln!(out, "\nViolations:")?;
+        for v in &result.violations {
+            let label = match v.decision {
+                PolicyDecision::Denied => "DENIED",
+                PolicyDecision::NeedsReview => "REVIEW",
+                PolicyDecision::Undeclared => "UNDECLARED",
+                _ => "INFO",
+            };
+            // SBOM text is sanitized: a line break or a leading `:` must
+            // not let a component name start an output line.
+            writeln!(
+                out,
+                "  {label:>10}  {} {} — {}",
+                sanitize_line(&v.component),
+                sanitize_line(v.version.as_deref().unwrap_or("")),
+                sanitize_line(&v.license),
+            )?;
+        }
+    }
+
+    if !conflicts.is_empty() {
+        writeln!(out, "\nLicense Propagation Risks:")?;
+        for c in conflicts {
+            writeln!(
+                out,
+                "  {} → {} : {}",
+                sanitize_line(&c.component),
+                sanitize_line(&c.dependency),
+                sanitize_line(&c.reason)
+            )?;
+            if !c.path.is_empty() {
+                let path: Vec<_> = c.path.iter().map(|p| sanitize_line(p)).collect();
+                writeln!(out, "    path: {}", path.join(" → "))?;
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Build the JSON report document: the policy result, plus a

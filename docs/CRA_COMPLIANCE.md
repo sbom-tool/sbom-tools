@@ -215,7 +215,7 @@ of the deadline.
 | `CRA Annex I Part I (2)(f): Document signature/integrity`   | Annex I Part I (2)(f)    | —                   | a document signature with a value, or an attestation or certification reference on the product that carries a [valid](#hash-values) hash of the referenced document (a serial number does not count) |
 | `CRA Annex I Part I (2)(f): Component integrity information (hash)` | Annex I Part I (2)(f) | —                | a [valid](#hash-values) cryptographic hash (SHA-256+) per component |
 | `CRA Annex IV: EUCC reference (Common Criteria certificate)`| Annex IV                 | —                   | sidecar EUCC evidence fields, a `Certification`/`Attestation` external ref whose URL contains `eucc`, `common-criteria` or `commoncriteria` (any case; the keywords `SBOM-EUCC-CERTREF` and the conformity summary read too), or a [CDXA attestation](#attestation-evidence-cyclonedx-16-declarations) naming EUCC / Common Criteria |
-| `CRA Annex VII: Technical documentation`                    | Annex VII                | —                   | run `sbom-tools cra-docs <sbom> --output dossier/`     |
+| `CRA Annex VII: Technical documentation`                    | Annex VII                | —                   | run `sbom-tools cra-docs <sbom> -O dossier/`           |
 | `CRA Annex V: EU Declaration of Conformity reference`       | Annex V                  | —                   | `Attestation`/`Certification` external ref OR `ceMarkingReference` |
 | `CRA Annex VIII: <Module> certificate reference`            | Annex VIII (Module B+C/H/EUCC) | —             | `Certification` external ref (the notified-body or certification-body certificate; an `Attestation` ref does not count) |
 | `CRA prEN 40000-1-3 [PRE-8-RQ-02]: Hardware component inventory` | Annex I Part II   | PRE-8-RQ-02         | producer + identifier + firmware version on hardware    |
@@ -551,7 +551,7 @@ signature** in any tier.
 
 CSAF advisories ingest into `VexEnricher` alongside OpenVEX and
 CycloneDX VEX. Format auto-detection: `document.csaf_version` starts
-with `2.`. CSAF emit support: `sbom-tools vex export --format csaf`
+with `2.`. CSAF emit support: `sbom-tools vex export -o csaf`
 (see the [CLI cheat sheet](#cli-cheat-sheet)).
 
 | CSAF field                                | Internal mapping                              |
@@ -604,16 +604,16 @@ sbom-tools validate sbom.json --standard cra --fail-on SBOM-CRA-PRE-7-RQ-07-RE
 sbom-tools validate sbom.json --standard cra -o sarif -O compliance.sarif
 
 # Generate CRA conformity dossier (Annex V DoC + Annex VII technical documentation)
-sbom-tools cra-docs sbom.json --output dossier/ --cra-sidecar sbom.cra.yaml
+sbom-tools cra-docs sbom.json -O dossier/ --cra-sidecar sbom.cra.yaml
 
 # Curated standards-watch catalogue (prEN, BSI, CSAF, EUCC, …)
-sbom-tools cra-standards-watch --format json
+sbom-tools cra-standards-watch -o json
 
 # Apply CSAF advisories to enrich SBOM with VEX data
 sbom-tools vex apply sbom.json --vex advisory.csaf.json
 
 # Emit the SBOM's VEX state as a CSAF v2.0 advisory
-sbom-tools vex export sbom.json --format csaf -O advisory.csaf.json
+sbom-tools vex export sbom.json -o csaf -O advisory.csaf.json
 ```
 
 ## Sidecar example

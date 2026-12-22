@@ -5,9 +5,9 @@ unsigned `pipeline-shard-receipt/v1` diagnostics. It adds no workflow producers,
 actions, job manifests, required gates, signing, or release authority.
 
 ```sh
-sbom-tools verify receipt receipt.json [--output json]
-sbom-tools verify receipt-generate --input receipt-input.json --output receipt.json
-sbom-tools verify receipt-aggregate receipts/ --policy aggregate-policy.json [--output json]
+sbom-tools verify receipt receipt.json [-o json]
+sbom-tools verify receipt-generate --input receipt-input.json -O receipt.json
+sbom-tools verify receipt-aggregate receipts/ --policy aggregate-policy.json [-o json]
 ```
 
 ## Inputs and results
@@ -36,7 +36,7 @@ unique, and no component of an artifact or lock path may be a symlink.
 Exit codes are 0 for accepted verification, 1 for readable JSON violating the
 contract (including oversized documents), and 3 for I/O or malformed JSON. CLI
 usage errors also exit 3, as in every command. `--quiet` suppresses success
-output; failure diagnostics remain on stderr. With `--output json`,
+output; failure diagnostics remain on stderr. With `-o json`,
 `verify receipt` and `verify receipt-aggregate` print a JSON verdict (`valid`,
 `error`, and for aggregation `receipt_count`/`artifact_count`) on stdout for
 both outcomes, regardless of `--quiet`.

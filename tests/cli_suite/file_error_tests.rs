@@ -56,7 +56,7 @@ fn a_failed_write_names_the_file() {
             run.stderr
         );
     }
-    let schema = sandbox.run(&["config-schema", "-o", "missing/schema.json"]);
+    let schema = sandbox.run(&["config-schema", "-O", "missing/schema.json"]);
     assert_eq!(schema.code, Some(3));
     assert!(
         schema.stderr.contains("missing/schema.json"),

@@ -297,11 +297,8 @@ pub(crate) fn run() -> Result<i32> {
                 },
                 graph_diff: args.graph.config(sm, &app.graph_diff),
                 rules: MatchingRulesPathConfig {
-                    rules_file: args
-                        .enrichment
-                        .matching_rules
-                        .or_else(|| app.rules.rules_file.clone()),
                     dry_run: resolve_bool(args.dry_run_rules, app.rules.dry_run),
+                    ..args.comparison.rules(&app)
                 },
                 ecosystem_rules: EcosystemRulesConfig {
                     config_file: args
@@ -318,6 +315,7 @@ pub(crate) fn run() -> Result<i32> {
         }
 
         Commands::View(args) => {
+            args.unread_rules.warn("view");
             let sm = sub_matches;
             let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
             let pqc = args.compliance.pqc(&app)?;
@@ -452,7 +450,7 @@ pub(crate) fn run() -> Result<i32> {
                 output: OutputConfig {
                     format: output_format(
                         "diff-multi",
-                        args.output.into(),
+                        args.output,
                         sm,
                         &app,
                         cli::MULTI_OUTPUT_FORMATS,
@@ -477,13 +475,7 @@ pub(crate) fn run() -> Result<i32> {
                 filtering: args.comparison.filtering(&app),
                 behavior: args.comparison.behavior(quiet, &app),
                 graph_diff: args.graph.config(sm, &app.graph_diff),
-                rules: MatchingRulesPathConfig {
-                    rules_file: args
-                        .enrichment
-                        .matching_rules
-                        .or_else(|| app.rules.rules_file.clone()),
-                    ..Default::default()
-                },
+                rules: args.comparison.rules(&app),
                 ecosystem_rules: app.ecosystem_rules.clone(),
                 enrichment,
             };
@@ -503,7 +495,7 @@ pub(crate) fn run() -> Result<i32> {
                 output: OutputConfig {
                     format: output_format(
                         "timeline",
-                        args.output.into(),
+                        args.output,
                         sm,
                         &app,
                         cli::MULTI_OUTPUT_FORMATS,
@@ -525,13 +517,7 @@ pub(crate) fn run() -> Result<i32> {
                 filtering: args.comparison.filtering(&app),
                 behavior: args.comparison.behavior(quiet, &app),
                 graph_diff: args.graph.config(sm, &app.graph_diff),
-                rules: MatchingRulesPathConfig {
-                    rules_file: args
-                        .enrichment
-                        .matching_rules
-                        .or_else(|| app.rules.rules_file.clone()),
-                    ..Default::default()
-                },
+                rules: args.comparison.rules(&app),
                 ecosystem_rules: app.ecosystem_rules.clone(),
                 enrichment,
                 compliance,
@@ -549,7 +535,7 @@ pub(crate) fn run() -> Result<i32> {
                 output: OutputConfig {
                     format: output_format(
                         "matrix",
-                        args.output.into(),
+                        args.output,
                         sm,
                         &app,
                         cli::MULTI_OUTPUT_FORMATS,
@@ -572,13 +558,7 @@ pub(crate) fn run() -> Result<i32> {
                 filtering: args.comparison.filtering(&app),
                 behavior: args.comparison.behavior(quiet, &app),
                 graph_diff: args.graph.config(sm, &app.graph_diff),
-                rules: MatchingRulesPathConfig {
-                    rules_file: args
-                        .enrichment
-                        .matching_rules
-                        .or_else(|| app.rules.rules_file.clone()),
-                    ..Default::default()
-                },
+                rules: args.comparison.rules(&app),
                 ecosystem_rules: app.ecosystem_rules.clone(),
                 enrichment,
             };
@@ -586,6 +566,7 @@ pub(crate) fn run() -> Result<i32> {
         }
 
         Commands::Quality(args) => {
+            args.unread_rules.warn("quality");
             let sm = sub_matches;
             let output = output_format(
                 "quality",
@@ -646,6 +627,7 @@ pub(crate) fn run() -> Result<i32> {
         }
 
         Commands::Query(args) => {
+            args.unread_rules.warn("query");
             let sm = sub_matches;
             let (pattern, sbom_paths) = query_args::split(&args.args)?;
             let searched_as_text = pattern.as_deref().and_then(query_args::searched_as_text);
@@ -736,7 +718,7 @@ pub(crate) fn run() -> Result<i32> {
                 VexAction::Status(args) => (args, cli::VexAction::Status),
                 VexAction::Filter(args) => (args, cli::VexAction::Filter),
                 VexAction::Export(export_args) => {
-                    let fmt = match export_args.format {
+                    let fmt = match export_args.output {
                         VexExportFormatArg::Csaf => cli::VexExportFormat::Csaf,
                     };
                     let synth_args = VexArgs {
@@ -794,6 +776,7 @@ pub(crate) fn run() -> Result<i32> {
         }
 
         Commands::Watch(args) => {
+            args.unread_rules.warn("watch");
             let sm = sub_matches;
             let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
 
@@ -840,9 +823,15 @@ pub(crate) fn run() -> Result<i32> {
             Ok(exit_codes::SUCCESS)
         }
 
-        Commands::ConfigSchema { output } => {
+        Commands::ConfigSchema {
+            output_file,
+            old_output,
+        } => {
+            if old_output.is_some() {
+                warn_renamed_path_option("`config-schema -o FILE`", "-O/--output-file");
+            }
             let schema = sbom_tools::config::generate_json_schema();
-            match output {
+            match output_file.or(old_output) {
                 Some(path) => {
                     sbom_tools::pipeline::write_file(&path, &schema)?;
                     confirm(quiet, &format!("Schema written to {}", path.display()));
@@ -954,34 +943,53 @@ pub(crate) fn run() -> Result<i32> {
                     expected,
                     hash_file,
                 },
-                VerifyAction::AuditHashes { file, format } => cli::VerifyAction::AuditHashes {
+                VerifyAction::AuditHashes { file, output } => cli::VerifyAction::AuditHashes {
                     file,
-                    format: format.as_str().to_string(),
+                    format: output.format().to_string(),
+                    output_file: output.output_file,
                 },
                 VerifyAction::ModelWeights {
                     file,
                     model_dir,
-                    format,
+                    output,
                 } => cli::VerifyAction::ModelWeights {
                     file,
                     model_dir,
-                    format: format.as_str().to_string(),
+                    format: output.format().to_string(),
+                    output_file: output.output_file,
                 },
-                VerifyAction::Receipt { file, format } => cli::VerifyAction::Receipt {
+                VerifyAction::Receipt { file, output } => cli::VerifyAction::Receipt {
                     file,
-                    format: format.as_str().to_string(),
+                    format: output.format().to_string(),
+                    output_file: output.output_file,
                 },
                 VerifyAction::ReceiptAggregate {
                     receipts,
                     policy,
-                    format,
+                    output,
                 } => cli::VerifyAction::ReceiptAggregate {
                     receipts,
                     policy,
-                    format: format.as_str().to_string(),
+                    format: output.format().to_string(),
+                    output_file: output.output_file,
                 },
-                VerifyAction::ReceiptGenerate { input, output } => {
-                    cli::VerifyAction::ReceiptGenerate { input, output }
+                VerifyAction::ReceiptGenerate {
+                    input,
+                    output_file,
+                    old_output,
+                } => {
+                    if old_output.is_some() {
+                        warn_renamed_path_option(
+                            "`verify receipt-generate --output FILE`",
+                            "-O/--output-file",
+                        );
+                    }
+                    cli::VerifyAction::ReceiptGenerate {
+                        input,
+                        output_file: output_file
+                            .or(old_output)
+                            .context("no --output-file for the receipt")?,
+                    }
                 }
             };
 
@@ -996,12 +1004,14 @@ pub(crate) fn run() -> Result<i32> {
             args.policy.as_ref(),
             args.check_propagation,
             args.strict,
-            args.output_format.as_str(),
+            args.output.format(),
+            args.output.output_file,
             quiet,
         ),
 
         #[cfg(feature = "enrichment")]
         Commands::Enrich(args) => {
+            args.unread_rules.warn("enrich");
             // Same layering as diff/view/query: the config file's `enrichment:`
             // block is the base and explicit CLI flags win.
             let enrichment = seed_enrichment(&args.enrichment, sub_matches, &app, offline);
@@ -1055,11 +1065,14 @@ pub(crate) fn run() -> Result<i32> {
         // flags are absent, so the dossier agrees with the validate verdict
         // produced under the same config.
         Commands::CraDocs(args) => {
+            if args.old_output.is_some() {
+                warn_renamed_path_option("`cra-docs -o DIR`", "-O/--output-dir");
+            }
             let pqc = args.compliance.pqc(&app)?;
             let rules = args.compliance.rules(&app)?;
             done(cli::run_cra_docs_with_force(
                 args.sbom,
-                args.output,
+                args.old_output.unwrap_or(args.output_dir),
                 args.cra_sidecar
                     .cra_sidecar
                     .or_else(|| app.compliance.cra_sidecar.clone()),
@@ -1074,17 +1087,23 @@ pub(crate) fn run() -> Result<i32> {
         }
 
         Commands::CraStandardsWatch(args) => done(cli::run_cra_standards_watch(
-            cli::WatchOutputFormat::parse(args.format.as_str())?,
+            cli::WatchOutputFormat::parse(args.output.format())?,
             args.check_online,
             args.timeout,
+            args.output.output_file,
         )),
 
         Commands::Rules(args) => match args.action {
             Some(RulesAction::Explain(explain)) => done(cli::run_rules_explain(
                 explain.rule_id,
                 explain.output.into(),
+                explain.output_file,
             )),
-            None => done(cli::run_rules(&args.standard, args.output.into())),
+            None => done(cli::run_rules(
+                &args.standard,
+                args.output.into(),
+                args.output_file,
+            )),
         },
 
         Commands::Man => {

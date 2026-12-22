@@ -33,6 +33,7 @@ pub mod sbomqs_compat;
 mod sidebyside;
 pub mod streaming;
 mod summary;
+mod tool;
 mod types;
 
 pub use audit::AssessedSbom;
@@ -57,6 +58,9 @@ pub use sarif::{
 pub use sidebyside::SideBySideReporter;
 pub use streaming::{NdjsonReportGenerator, NdjsonReporter, NdjsonWriter};
 pub use summary::{SummaryReporter, TableReporter};
+pub(crate) use tool::Tool;
+#[cfg(feature = "tui")]
+pub(crate) use tool::to_json_with_tool;
 pub use types::{MinSeverity, ReportConfig, ReportFormat, ReportMetadata, ReportType};
 
 // Re-export traits

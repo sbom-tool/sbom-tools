@@ -3,10 +3,11 @@
 //! Encapsulates the core diff logic: building the engine, applying matching
 //! rules, running the diff, and post-processing (severity/VEX filtering).
 
-use crate::config::{DiffConfig, FilterConfig, GraphAwareDiffConfig};
+use crate::config::{DiffConfig, FilterConfig, GraphAwareDiffConfig, MatchingRulesPathConfig};
 use crate::diff::{DiffEngine, DiffResult, GraphDiffConfig};
-use crate::matching::{FuzzyMatchConfig, MatchingRulesConfig};
-use crate::model::NormalizedSbom;
+use crate::matching::{FuzzyMatchConfig, MatchingRulesConfig, RuleEngine, RulePrecedence};
+use crate::model::{DependencyType, NormalizedSbom};
+use crate::reports::escape::sanitize_line;
 use anyhow::{Result, bail};
 
 /// Labels accepted by `--graph-impact-threshold`.
@@ -18,12 +19,14 @@ const VALID_LEVELS: [&str; 4] = ["critical", "high", "medium", "low"];
 /// unrecognized label coerces to rank 0, so every vulnerability passes the
 /// `>=` check) and an unknown `--graph-impact-threshold` silently coerced to
 /// `low`. Both are now hard errors (operational error, exit 3 via `main`)
-/// listing the valid values.
+/// listing the valid values. So is an unknown name in `--graph-relations`,
+/// which compared no relationship at all.
 ///
 /// # Errors
 ///
 /// Returns an error if `filtering.min_severity` or `graph.impact_threshold`
-/// is not one of `critical`, `high`, `medium`, `low`.
+/// is not one of `critical`, `high`, `medium`, `low`, or if
+/// `graph.relation_filter` names a relationship that no SBOM format has.
 pub fn validate_post_diff_filters(
     filtering: &FilterConfig,
     graph: &GraphAwareDiffConfig,
@@ -42,6 +45,18 @@ pub fn validate_post_diff_filters(
         bail!(
             "invalid --graph-impact-threshold value '{threshold}'; \
              valid values: critical, high, medium, low"
+        );
+    }
+    if let Some(name) = graph
+        .relation_filter
+        .iter()
+        .find(|name| !name.trim().is_empty() && !DependencyType::is_name(name))
+    {
+        bail!(
+            "invalid --graph-relations value '{}' (`relation_filter` in a config file); \
+             valid values: {}",
+            sanitize_line(name),
+            DependencyType::valid_names()
         );
     }
     Ok(())
@@ -145,7 +160,7 @@ pub fn compute_diff_with_diagnostics(
     validate_post_diff_filters(&config.filtering, &config.graph_diff)?;
 
     // Load matching rules if specified
-    let matching_rules = load_matching_rules(config)?;
+    let matching_rules = load_matching_rules(&config.rules)?;
     let ecosystem_rules = load_ecosystem_rules(&config.ecosystem_rules)?;
 
     if !quiet {
@@ -171,13 +186,8 @@ pub fn compute_diff_with_diagnostics(
         engine = engine.with_graph_diff(graph_diff_config_from(&config.graph_diff));
     }
 
-    // Apply matching rules if loaded and not in dry-run mode
-    if let Some(rules) = matching_rules
-        && !config.rules.dry_run
-    {
-        let rule_engine = crate::matching::RuleEngine::new(rules)
-            .map_err(|e| anyhow::anyhow!("Failed to initialize matching rule engine: {e}"))?;
-        engine = engine.with_rule_engine(rule_engine);
+    if let Some(rules) = matching_rules {
+        engine = engine.with_rule_engine(rules);
     }
 
     let mut result = engine
@@ -262,37 +272,44 @@ pub fn compute_diff_with_diagnostics(
     Ok((result, diagnostics))
 }
 
-/// Load matching rules from file if specified.
-fn load_matching_rules(config: &DiffConfig) -> Result<Option<MatchingRulesConfig>> {
-    let quiet = config.behavior.quiet;
-
-    config.rules.rules_file.as_ref().map_or_else(
-        || Ok(None),
-        |rules_path| {
-            if !quiet {
-                tracing::info!("Loading matching rules from {:?}", rules_path);
-            }
-            match MatchingRulesConfig::from_file(rules_path) {
-                Ok(rules) => {
-                    let summary = rules.summary();
-                    if !quiet {
-                        tracing::info!("Loaded {}", summary);
-                    }
-                    if config.rules.dry_run {
-                        tracing::info!("Dry-run mode: rules will be shown but not applied");
-                    }
-                    Ok(Some(rules))
-                }
-                // The run that was asked for uses these rules. Diffing
-                // without them, behind a warning, produced a different
-                // result under the same exit code.
-                Err(e) => Err(anyhow::anyhow!(
-                    "failed to load the --matching-rules file {}: {e}",
-                    rules_path.display()
-                )),
-            }
-        },
-    )
+/// The matching rules a run names, ready to apply, if it names a file.
+///
+/// `None` means none: no file is named, or it is a dry run, which reads and
+/// checks the file and applies nothing.
+///
+/// A file that cannot be read, a key it does not have and a rule that cannot
+/// be applied stop the run, for `diff` and for the multi-SBOM commands. The
+/// run that was asked for uses these rules: comparing without them, behind a
+/// warning, gave a different result under the same exit code.
+pub(crate) fn load_matching_rules(config: &MatchingRulesPathConfig) -> Result<Option<RuleEngine>> {
+    let Some(path) = &config.rules_file else {
+        return Ok(None);
+    };
+    tracing::info!("Loading matching rules from {path:?}");
+    let load = || -> Result<RuleEngine, String> {
+        let rules = MatchingRulesConfig::from_file(path).map_err(|e| e.to_string())?;
+        tracing::info!("Loaded {}", rules.summary());
+        if rules.precedence == RulePrecedence::MostSpecific {
+            tracing::warn!(
+                "`precedence: most-specific` in {} has no effect: the first rule that matches \
+                 applies. It will be an error in the next release",
+                path.display()
+            );
+        }
+        // The error itself says that a rule is invalid, its cause says which.
+        RuleEngine::new(rules).map_err(|e| anyhow::Error::from(e).root_cause().to_string())
+    };
+    let engine = load().map_err(|e| {
+        anyhow::anyhow!(
+            "failed to load the --matching-rules file {}: {e}",
+            path.display()
+        )
+    })?;
+    if config.dry_run {
+        tracing::info!("Dry-run mode: matching rules are checked and not applied");
+        return Ok(None);
+    }
+    Ok(Some(engine))
 }
 
 /// Load the ecosystem rules file a run names, if it names one.

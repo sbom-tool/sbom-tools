@@ -445,9 +445,10 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--fail-on-ml-regression` | Exit with code 7 if a supported numeric ML metric regresses |
 | `--fail-on-crypto-regression` | Exit with code 8 if the new CBOM's cryptography is worse than the old one's (see [Cryptographic downgrades between two CBOMs](#cryptographic-downgrades-between-two-cboms)) |
 | `--graph-diff` | Enable dependency graph structure diffing. The changes are in the Graph tab and in every report that lists changes: a section of Markdown, HTML, the table and CSV (`# Graph Changes`), `reports.graph_changes` with the counts under `summary.graph_changes` in `-o json`, one `graph_change` record each in `-o ndjson`, and one `SBOM-TOOLS-009` result each in `-o sarif` |
+| `--graph-max-depth <n>`, `--graph-impact-threshold <level>`, `--graph-relations <list>` | Narrow `--graph-diff`: how deep it looks (`0`, the default, is no limit), the lowest impact it reports (`low`, the default, `medium`, `high`, `critical`), and the relationships it compares, such as `depends-on,dev-depends-on` (all by default). A relationship can be written as CycloneDX or SPDX writes it (`dependsOn`, `DEPENDS_ON`); one that no format has is an error |
 | `--ecosystem-rules <path>` | Change the per-ecosystem name normalization rules (see [Ecosystem rules](#ecosystem-rules)) |
 | `--no-ecosystem-rules` | Compare names as written, without per-ecosystem normalization |
-| `--matching-rules <path>` | Declare equivalent and excluded components (see [Ecosystem rules](#ecosystem-rules)) |
+| `--matching-rules <path>` | Declare equivalent and excluded components (see [Matching rules](#matching-rules)). `--dry-run-rules` checks the file and applies nothing |
 | `--cra-violations` | Write every CRA finding of both SBOMs into `-o json`, where the report otherwise carries the CRA summary (see [JSON output contract](#json-output-contract)) |
 | `--fuzzy-preset <preset>` | Matching preset: `strict` (default), `balanced`, `permissive`; on a score of several fields (name, version, ecosystem, licenses, supplier, group): `strict-multi` (also `security-focused`), `balanced-multi` |
 | `--enrich-vulns` | Query OSV/KEV databases for vulnerability data |
@@ -505,6 +506,7 @@ Launches an interactive TUI with component tree, vulnerability details, license 
 
 | Flag | Description |
 |------|-------------|
+| `--fail-on-vuln` | Exit with code 2 if the SBOM lists a vulnerability; with `--severity`, one at or above that severity or with no rating |
 | `--severity <level>` | Filter by minimum vulnerability severity (`critical`, `high`, `medium`, `low`); a vulnerability with no rating counts as meeting it |
 | `--vulnerable-only` | Only show components with known vulnerabilities |
 | `--ecosystem <name>` | Filter components by ecosystem, in any case: the PURL type or the common name (`npm`, `cargo`, `pypi`, `go` or `golang`, `gem` or `rubygems`) |
@@ -514,10 +516,12 @@ Launches an interactive TUI with component tree, vulnerability details, license 
 | `--as-of <datetime>`, `--cra-product-class <class>`, `--cra-sidecar <path>`, `--pqc-mode`, `--pqc-profile`, `--cnsa-category` | Inputs of the compliance checks (the TUI's compliance tab, `--validate-ntia`, the reports' CRA section), taken as `validate` takes them; see [Inputs of a run](docs/compliance-output.md#inputs-of-a-run) |
 | `--sarif-base <dir>`, `--sarif-category <name>`, `--sarif-max-results <n>` | Where `-o sarif` results point, the code-scanning category they report under, and the most results a run keeps (25,000 by default); see [SARIF and code scanning](#sarif-and-code-scanning) |
 
-`--severity`, `--vulnerable-only` and `--ecosystem` narrow the component list
-only. The compliance tab and its exports, the quality score, `--validate-ntia`
-and a report's CRA section judge the whole SBOM, so they report what
-`validate` reports; the compliance tab says when the list is filtered.
+`--severity`, `--vulnerable-only` and `--ecosystem` narrow the component list.
+`--severity` is also the floor of `--fail-on-vuln`, as it is in `diff`; the
+other two do not change that gate. The compliance tab and its exports, the
+quality score, `--validate-ntia` and a report's CRA section judge the whole
+SBOM, so they report what `validate` reports; the compliance tab says when the
+list is filtered.
 
 </details>
 
@@ -662,6 +666,7 @@ Search for components across multiple SBOMs by name, version, ecosystem, license
 | `--purl <str>` | Filter by PURL (substring) |
 | `--supplier <str>` | Filter by supplier name (substring) |
 | `--affected-by <id>` | Filter by vulnerability ID (e.g., `CVE-2021-44228`) |
+| `--component-type <type>`, `--crypto-type <type>` | Filter by the type of a component (`library`, `machine-learning-model`, `data`, `cryptographic`) or of a crypto asset (`algorithm`, `certificate`, `key`, `protocol`), or by a part of its name. A type that does not exist is an error, and not "no match" |
 | `--enrich-vulns` | Query OSV databases for vulnerability data |
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |
 | `--limit <n>` | Show at most this many results; the count (`total_matches` in JSON) and the exit code are those of all matches |
@@ -753,8 +758,8 @@ vulnerability that only one SBOM of a pair has counts as introduced, whichever
 SBOM was named first.
 
 These three commands accept `-o auto|tui|json` only (`auto` = TUI on a TTY,
-JSON when piped); any other value is rejected as a usage error before any
-SBOM is parsed. `diff-multi` and `timeline` both key components by
+JSON when piped); any other format is refused before an SBOM is read.
+`diff-multi` and `timeline` both key components by
 version-stripped PURL, so a version bump is one entry rather than an
 added/removed pair: in `diff-multi` that covers `summary.universal_components`,
 `summary.variable_components`, `summary.inconsistent_components`, and each
@@ -800,6 +805,7 @@ sbom-tools completions fish > ~/.config/fish/completions/sbom-tools.fish
 | Flag | Description |
 |------|-------------|
 | `-o, --output <fmt>` | Output format, accepted per command (see [Output Formats](#output-formats)) |
+| `-O, --output-file <path>` | Write the report or the SBOM to this file instead of standard output |
 | `-v, --verbose` | Enable debug output (wins over `--quiet`) |
 | `-q, --quiet` | Print no progress on stderr: only warnings, errors, and the reason a gate failed. Reports are printed as always, except the text of `license-check` and `verify hash`: they answer with the exit code, and with the reason when it is not `0`. `behavior.quiet: true` in the config file does the same, and `RUST_LOG`, when it is set, decides what the log shows |
 | `--config <path>`, `--no-config` | Read this config file, or none; see [Config file](#config-file) |
@@ -911,7 +917,7 @@ stays monochrome under the `T` toggle.
 
 ## Output Formats
 
-Select with `-o` / `--output`:
+Select with `-o` / `--output`; `-O` / `--output-file` names a file to write to:
 
 | Format | Flag | Use Case |
 |--------|------|----------|
@@ -929,14 +935,12 @@ Select with `-o` / `--output`:
 | Table | `table` | Aligned, colored terminal output |
 | Side-by-side | `side-by-side` | Terminal diff comparison |
 
-Not every command accepts every format — `--help` lists the ones a command
-supports, and how an out-of-list value is rejected depends on the command.
-`diff-multi`, `timeline`, and `matrix` accept `auto`, `tui`, and `json` only,
-and reject anything else as a command-line usage error. `diff`, `view`,
-`validate`, `quality`, and `query` reject it at run time as an operational
-error, before any SBOM is read, naming the formats they do accept
-(`validate --summary` is the exception — it overrides `-o` outright, so no
-format is gated). Both exit `3`.
+Not every command has every format: `--help` and the shell completions list
+the ones a command has. Any other is refused before an SBOM is read, with exit
+`3` and the formats the command does have (`validate --summary` is the
+exception: it overrides `-o`). `rules`, `vex`, `license-check`, `verify` and
+`cra-standards-watch` take the format with `-o` and the file with `-O` too.
+`cra-docs` writes a folder, which `-O` / `--output-dir` names.
 
 ### JSON output contract
 
@@ -1000,6 +1004,11 @@ Which JSON payloads are a compatibility contract, and how firm it is
   each payload (`tests/fixtures/abi/contract_required_keys.json`) and the
   numeric scales (`semantic_score` 0–100, similarity and deviation 0–1).
   Nested shape is covered by behaviour tests but is not frozen by a schema.
+- **Every JSON report names the version that wrote it.** It is in `tool`
+  (`{"name": "sbom-tools", "version": "0.5.0"}`), which `diff` and `view` have
+  under `metadata`; in `tool` and `version` of `quality` and
+  `cra-standards-watch`; and in the first record of `-o ndjson`. The lists of
+  `vex apply` and `vex filter` and the events of `watch` do not have it.
 - **No separate schema version.** The payload shape follows the crate version.
   Until 1.0 a breaking change may land in a minor release and is always listed
   under **Upgrade notes** in `CHANGELOG.md`; consumers should pin the crate
@@ -1349,7 +1358,8 @@ log, and `sbom-tools config path` lists the folders and names the file in use.
 `--config <path>` reads that file and searches nowhere, and `--no-config` reads
 none.
 
-`output.format` is the default format of every command. A command that does not
+`output.format` is the default format of `diff`, `view`, `validate`, `quality`,
+`query`, `diff-multi`, `timeline`, `matrix` and `watch`. A command that does not
 have it uses its own default, and `tui` is a report where there is no terminal.
 
 ### Ecosystem rules
@@ -1366,7 +1376,11 @@ The rules also put the namespace of a package in one place before two names are 
 
 `--no-ecosystem-rules` (or `ecosystem_rules.disabled: true`) switches the step off: names are then compared as written, by the fuzzy matcher alone.
 
-To declare that two differently named packages are the same one, use a matching rules file (`--matching-rules <path>`) instead:
+To declare that two differently named packages are the same one, use [matching rules](#matching-rules) instead.
+
+### Matching rules
+
+A matching rules file says which packages are one component under different names, and which components to leave out of a comparison. `diff`, `diff-multi`, `timeline` and `matrix` read the file that `--matching-rules <path>` names, or `rules.rules_file` in the config file:
 
 ```yaml
 equivalences:
@@ -1374,11 +1388,26 @@ equivalences:
     canonical: "pkg:maven/org.apache.logging.log4j/log4j-core"
     aliases:
       - "pkg:maven/org.apache.logging.log4j/log4j-api"
+      - pattern: "pkg:maven/org.apache.logging.log4j/log4j-slf4j*"
 exclusions:
   - "pkg:maven/junit/junit"
+  - ecosystem: npm
+    name: eslint
+    reason: "Not shipped"
 ```
 
-A PURL without a version, as above, names the package in every version; with a version (`pkg:maven/junit/junit@4.13.2`) it names that version only.
+An alias and an exclusion are each a PURL or a set of conditions. A PURL without a version, as above, names the package in every version; with a version (`pkg:maven/junit/junit@4.13.2`) it names that version only. The conditions are:
+
+| Key | Holds for |
+|-----|-----------|
+| `pattern` | A PURL that the pattern matches as a whole, version included; `*` stands for any text and `?` for one character |
+| `regex` | A PURL in which the regular expression is found |
+| `ecosystem` | A package of this ecosystem, by the names `--ecosystem` takes |
+| `name` | A name (for an alias, a PURL) that contains this text, in any case |
+
+An exclusion applies when all of its conditions hold, an alias when one of them does. `reason` is a note on an exclusion. `version_sensitive: true` on an equivalence pairs its packages only when their versions are equal. The first rule that matches a component applies, exclusions before equivalences. A rule without a condition matches nothing.
+
+A file with an unknown key, or with a pattern that cannot be read, stops the run with exit `3`, and the error names the file and the key or the pattern.
 
 ### Matching presets
 
