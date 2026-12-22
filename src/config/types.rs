@@ -341,15 +341,41 @@ impl TuiPreferences {
             .unwrap_or_default()
     }
 
-    /// Save preferences to disk.
+    /// Save preferences atomically to disk (write to a same-directory temp file
+    /// and rename into place so crashes or concurrent TUI exits never truncate
+    /// or corrupt `preferences.json`).
     pub fn save(&self) -> std::io::Result<()> {
         if let Some(path) = Self::config_path() {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            let json = serde_json::to_string_pretty(self)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-            std::fs::write(path, json)?;
+            self.save_to_path(&path)?;
+        }
+        Ok(())
+    }
+
+    /// Atomically serialize and write preferences to `path`.
+    fn save_to_path(&self, path: &std::path::Path) -> std::io::Result<()> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+        let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+        std::fs::create_dir_all(parent)?;
+
+        let json = serde_json::to_string_pretty(self)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("preferences.json");
+        let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = parent.join(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
+
+        if let Err(err) = std::fs::write(&tmp_path, json) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(err);
+        }
+        if let Err(err) = std::fs::rename(&tmp_path, path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(err);
         }
         Ok(())
     }
@@ -786,6 +812,9 @@ pub struct FilterConfig {
     pub fail_on_vex_gap: bool,
     /// Exit with code 7 when a supported ML performance metric regresses.
     pub fail_on_ml_regression: bool,
+    /// Exit with code 8 when the new CBOM's cryptography is worse than the
+    /// old one's: the diff lists a cryptographic downgrade.
+    pub fail_on_crypto_regression: bool,
 }
 
 /// Behavior flags for diff operations
@@ -1254,6 +1283,12 @@ impl DiffConfigBuilder {
     }
 
     #[must_use]
+    pub const fn fail_on_crypto_regression(mut self, fail: bool) -> Self {
+        self.filtering.fail_on_crypto_regression = fail;
+        self
+    }
+
+    #[must_use]
     pub fn min_severity(mut self, severity: Option<String>) -> Self {
         self.filtering.min_severity = severity;
         self
@@ -1415,6 +1450,40 @@ mod tests {
         }
         .save()
         .expect("the test file is written");
+    }
+
+    #[test]
+    fn tui_preferences_save_is_atomic_and_leaves_no_temp_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("preferences.json");
+
+        let first = TuiPreferences {
+            theme: ThemeName::Light,
+            last_tab: Some("components".to_string()),
+            last_view_tab: Some("tree".to_string()),
+        };
+        first.save_to_path(&path).expect("first atomic save");
+
+        let second = TuiPreferences {
+            theme: ThemeName::HighContrast,
+            last_tab: Some("compliance".to_string()),
+            last_view_tab: Some("quality".to_string()),
+        };
+        second.save_to_path(&path).expect("second atomic overwrite");
+
+        let loaded: TuiPreferences =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("read saved"))
+                .expect("valid json");
+        assert_eq!(loaded.theme, ThemeName::HighContrast);
+        assert_eq!(loaded.last_tab.as_deref(), Some("compliance"));
+        assert_eq!(loaded.last_view_tab.as_deref(), Some("quality"));
+
+        // Confirm no stray .tmp files remain in the parent directory.
+        let entries: Vec<_> = std::fs::read_dir(dir.path())
+            .expect("read_dir")
+            .filter_map(Result::ok)
+            .collect();
+        assert_eq!(entries.len(), 1, "only preferences.json should remain");
     }
     use super::*;
 

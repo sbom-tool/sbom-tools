@@ -1290,7 +1290,7 @@
       "id": "v8-hybrid-unknown-pq",
       "review_id": "V8",
       "fixture": "v8-hybrid-unknown-pq.cdx.json",
-      "note": "Hybrids whose post-quantum part is not recognized — sntrup761x25519-sha512 (RFC 9941) and an IKEv2 additional key exchange in a private-use group — are judged by that part: NIST PQC warns that it cannot verify them instead of failing X25519 or P-384 as quantum-vulnerable. CNSA 2.0 fails the first on X25519 and cannot verify the second.",
+      "note": "Hybrids whose post-quantum part is no NIST algorithm — sntrup761x25519-sha512 (RFC 9941), whose part is known and not standardized by NIST, and an IKEv2 additional key exchange in a private-use group, whose part is not recognized — are judged by that part: NIST PQC warns on the first as not a NIST standard and that it cannot verify the second, instead of failing X25519 or P-384 as quantum-vulnerable. CNSA 2.0 fails the first on both parts and cannot verify the second.",
       "checks": [
         {
           "standard": "pqc",
@@ -1298,7 +1298,7 @@
             "errors": 0,
             "rules_present": [
               {
-                "rule": "SBOM-PQC-ALG-UNKNOWN",
+                "rule": "SBOM-PQC-ALG-DRAFT",
                 "severity": "warning"
               },
               {

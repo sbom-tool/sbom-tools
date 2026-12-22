@@ -220,6 +220,10 @@ pub(crate) fn run() -> Result<i32> {
                         args.fail_on_ml_regression,
                         app.filtering.fail_on_ml_regression,
                     ),
+                    fail_on_crypto_regression: resolve_bool(
+                        args.fail_on_crypto_regression,
+                        app.filtering.fail_on_crypto_regression,
+                    ),
                     ..args.comparison.filtering(&app)
                 },
                 behavior: BehaviorConfig {

@@ -6,7 +6,7 @@
 use crate::tui::app_states::SummaryState;
 use crate::tui::state::ListNavigation;
 use crate::tui::traits::{EventResult, Shortcut, ViewContext, ViewState};
-use crossterm::event::{KeyCode, KeyEvent, MouseEvent};
+use crossterm::event::{KeyCode, KeyEvent};
 
 /// Summary tab view implementing the `ViewState` trait.
 pub struct SummaryView {
@@ -66,10 +66,6 @@ impl ViewState for SummaryView {
             }
             _ => EventResult::Ignored,
         }
-    }
-
-    fn handle_mouse(&mut self, _mouse: MouseEvent, _ctx: &mut ViewContext) -> EventResult {
-        EventResult::Ignored
     }
 
     fn title(&self) -> &'static str {

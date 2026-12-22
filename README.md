@@ -443,6 +443,7 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--fail-on-vex-gap` | Exit with code 4 if a vulnerability of the new SBOM has no VEX statement, whether it was introduced or was there before |
 | `--fail-on-kev` | Exit with code 6 if an introduced vulnerability is in CISA's KEV catalog (implies `--kev` enrichment) |
 | `--fail-on-ml-regression` | Exit with code 7 if a supported numeric ML metric regresses |
+| `--fail-on-crypto-regression` | Exit with code 8 if the new CBOM's cryptography is worse than the old one's (see [Cryptographic downgrades between two CBOMs](#cryptographic-downgrades-between-two-cboms)) |
 | `--graph-diff` | Enable dependency graph structure diffing. The changes are in the Graph tab and in every report that lists changes: a section of Markdown, HTML, the table and CSV (`# Graph Changes`), `reports.graph_changes` with the counts under `summary.graph_changes` in `-o json`, one `graph_change` record each in `-o ndjson`, and one `SBOM-TOOLS-009` result each in `-o sarif` |
 | `--ecosystem-rules <path>` | Change the per-ecosystem name normalization rules (see [Ecosystem rules](#ecosystem-rules)) |
 | `--no-ecosystem-rules` | Compare names as written, without per-ecosystem normalization |
@@ -922,8 +923,9 @@ Which JSON payloads are a compatibility contract, and how firm it is
   (e.g. `crypto_properties`, `document.supplier`, `ml_model`-adjacent
   extensions) that are omitted when absent.
 - **`diff -o json` has one layout.** The top-level keys are `metadata`,
-  `summary`, `cra_compliance` and `reports` (plus `ml_regressions` when
-  there are any), whether an SBOM comes from a file or from standard input
+  `summary`, `cra_compliance` and `reports` (plus `ml_regressions` and
+  `crypto_regressions` when there are any), whether an SBOM comes from a
+  file or from standard input
   and whatever its size. The report is written to the output as it is
   produced. For one record per line, use `-o ndjson`.
 - **`diff -o json` carries a CRA summary of each SBOM.** `cra_compliance.old`
@@ -1214,6 +1216,7 @@ jobs:
 | `5` | License policy violations found (`license-check`) |
 | `6` | Actively exploited (KEV) vulnerability introduced (`--fail-on-kev`) |
 | `7` | Supported ML performance metric regressed (`--fail-on-ml-regression`) |
+| `8` | Cryptographic downgrade between two CBOMs (`--fail-on-crypto-regression`) |
 
 Gate codes only apply to runs that completed successfully and produced their
 report. Every usage error (an unknown flag or standard, an invalid flag value,
@@ -1243,6 +1246,42 @@ Lower is better for `loss`, `error`, `error_rate`, `perplexity`, `latency`, and
 `latency_ms`. Missing, non-numeric, and unrecognized metrics do not trigger the
 gate. JSON output includes each trigger in `ml_regressions` with the component,
 metric, previous value, and new value.
+
+### Cryptographic downgrades between two CBOMs
+
+`diff` of two CBOMs lists what the new one's cryptography does worse than the
+old one's, by the verdicts of `validate --standard pqc`. The summary, table
+and markdown reports show the list, and JSON carries it as
+`crypto_regressions`, each entry with `kind`, `algorithm`, `previous`,
+`detail` (one sentence) and `components` (the new SBOM's assets that carry
+the algorithm).
+
+| `kind` | Meaning | Example |
+|--------|---------|---------|
+| `post_quantum_removed` | The old SBOM had a post-quantum algorithm for key establishment (or for signatures), the new one has none and still uses a quantum-vulnerable one. A hybrid counts as post-quantum. | `X25519MLKEM768` and `X25519` before, `X25519` alone after |
+| `weakened` | An algorithm below the weakest of its family in the old SBOM, or a TLS or DTLS version below the lowest it had. | AES-128 where the weakest AES was AES-256; ML-KEM-768 after ML-KEM-1024; TLS 1.2 after TLS 1.3 |
+| `introduced` | A broken or quantum-vulnerable algorithm of a family the old SBOM did not have. | MD5, or RSA-2048 in a CBOM that had no RSA |
+
+The two inventories are compared, not matched assets, so the list does not
+depend on asset names or `bom-ref`s. Three things to know when reading it:
+
+- A strength is compared only where both algorithms state one: a key or
+  digest size, a NIST security category, a curve (in the name or in
+  `ellipticCurve`). `ECDSA` with no curve is not below `ECDSA` on P-384.
+- An algorithm `pqc` cannot verify (unknown, a parameter set its standard
+  does not define, not a standard as named) is on neither side.
+- A move between quantum-vulnerable families (ECDSA to RSA) is listed as
+  `introduced`: the tool cannot tell a replacement from an addition. And
+  when the old SBOM lists no cryptography at all, nothing is listed: that
+  does not say it had none.
+
+`--fail-on-crypto-regression` (or `filtering.fail_on_crypto_regression` in
+the config file) turns the list into a gate: with at least one downgrade,
+`diff` writes its report, names each downgrade on stderr and exits 8.
+
+```bash
+sbom-tools diff release.cbom.json build.cbom.json -o summary --fail-on-crypto-regression
+```
 
 ## Configuration
 

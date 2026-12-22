@@ -597,6 +597,7 @@ mod tests {
             exclude_vex_resolved: false,
             fail_on_vex_gap: false,
             fail_on_ml_regression: false,
+            fail_on_crypto_regression: false,
         };
         assert!(config.is_valid());
 
@@ -608,6 +609,7 @@ mod tests {
                 exclude_vex_resolved: false,
                 fail_on_vex_gap: false,
                 fail_on_ml_regression: false,
+                fail_on_crypto_regression: false,
             };
             let errors = invalid.validate();
             assert_eq!(errors.len(), 1, "{refused}");

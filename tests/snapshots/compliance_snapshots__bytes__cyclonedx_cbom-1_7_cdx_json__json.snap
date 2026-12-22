@@ -9,7 +9,7 @@ source: tests/compliance_snapshots.rs
       {
         "severity": "Error",
         "category": "CryptographyInfo",
-        "message": "'ML-KEM-768' uses ML-KEM-768, CNSA 2.0 requires ML-KEM-1024 only",
+        "message": "'ML-KEM-768' uses ML-KEM-768, CNSA 2.0 requires ML-KEM-1024 only; implemented by quantum-crypto-lib 1.5.0",
         "element": "ML-KEM-768",
         "component_id": "crypto/algorithm/ml-kem-768",
         "observed": "ML-KEM-768",
@@ -29,7 +29,7 @@ source: tests/compliance_snapshots.rs
       {
         "severity": "Error",
         "category": "CryptographyInfo",
-        "message": "'ML-DSA-65' uses ML-DSA-65, CNSA 2.0 requires ML-DSA-87 only",
+        "message": "'ML-DSA-65' uses ML-DSA-65, CNSA 2.0 requires ML-DSA-87 only; implemented by quantum-crypto-lib 1.5.0",
         "element": "ML-DSA-65",
         "component_id": "crypto/algorithm/ml-dsa-65",
         "observed": "ML-DSA-65",
@@ -49,7 +49,7 @@ source: tests/compliance_snapshots.rs
       {
         "severity": "Error",
         "category": "CryptographyInfo",
-        "message": "'SLH-DSA-SHAKE-256s' uses SLH-DSA, which is NIST-approved (FIPS 205) but not part of CNSA 2.0",
+        "message": "'SLH-DSA-SHAKE-256s' uses SLH-DSA, which is NIST-approved (FIPS 205) but not part of CNSA 2.0; implemented by quantum-crypto-lib 1.5.0",
         "element": "SLH-DSA-SHAKE-256s",
         "component_id": "crypto/algorithm/slh-dsa-shake-256s",
         "observed": "SLH-DSA-SHAKE-256s",
@@ -69,7 +69,7 @@ source: tests/compliance_snapshots.rs
       {
         "severity": "Error",
         "category": "CryptographyInfo",
-        "message": "'X25519' (ECDH) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm",
+        "message": "'X25519' (ECDH) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm; implemented by quantum-crypto-lib 1.5.0",
         "element": "X25519",
         "component_id": "crypto/algorithm/x25519",
         "observed": "ECDH",
@@ -89,7 +89,7 @@ source: tests/compliance_snapshots.rs
       {
         "severity": "Error",
         "category": "CryptographyInfo",
-        "message": "'X25519-ML-KEM-768' uses the hybrid X25519 + ML-KEM-768, which CNSA 2.0 does not approve: ML-KEM-768 is not ML-KEM-1024, and X25519 is not a CNSA 1.0 algorithm (ECDH or ECDSA over P-384, or RSA or DH of 3072 bits or more)",
+        "message": "'X25519-ML-KEM-768' uses the hybrid X25519 + ML-KEM-768, which CNSA 2.0 does not approve: ML-KEM-768 is not ML-KEM-1024, and X25519 is not a CNSA 1.0 algorithm (ECDH or ECDSA over P-384, or RSA or DH of 3072 bits or more); implemented by quantum-crypto-lib 1.5.0",
         "element": "X25519-ML-KEM-768",
         "component_id": "crypto/algorithm/hybrid-kem",
         "observed": "X25519 + ML-KEM-768",
@@ -109,10 +109,10 @@ source: tests/compliance_snapshots.rs
       {
         "severity": "Error",
         "category": "CryptographyInfo",
-        "message": "'ECDSA-P521' (ECDSA) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm",
+        "message": "'ECDSA-P521' (ECDSA-P-521) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm; implemented by quantum-crypto-lib 1.5.0",
         "element": "ECDSA-P521",
         "component_id": "crypto/algorithm/ecdsa-p521",
-        "observed": "ECDSA",
+        "observed": "ECDSA-P-521",
         "requirement": "CNSA 2.0 PQC Migration",
         "rule_id": "SBOM-CNSA2-ALG-006",
         "sarif_rule_id": "SBOM-CNSA2-ALG-006",
@@ -183,7 +183,7 @@ source: tests/compliance_snapshots.rs
       {
         "severity": "Error",
         "category": "CryptographyInfo",
-        "message": "'X25519' (ECDH) is quantum-vulnerable and must migrate to PQC (IR 8547)",
+        "message": "'X25519' (ECDH) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0",
         "element": "X25519",
         "component_id": "crypto/algorithm/x25519",
         "observed": "ECDH",
@@ -208,10 +208,10 @@ source: tests/compliance_snapshots.rs
       {
         "severity": "Error",
         "category": "CryptographyInfo",
-        "message": "'ECDSA-P521' (ECDSA) is quantum-vulnerable and must migrate to PQC (IR 8547)",
+        "message": "'ECDSA-P521' (ECDSA-P-521) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0",
         "element": "ECDSA-P521",
         "component_id": "crypto/algorithm/ecdsa-p521",
-        "observed": "ECDSA",
+        "observed": "ECDSA-P-521",
         "requirement": "IR 8547: quantum-vulnerable",
         "rule_id": "SBOM-PQC-001",
         "sarif_rule_id": "SBOM-PQC-001",

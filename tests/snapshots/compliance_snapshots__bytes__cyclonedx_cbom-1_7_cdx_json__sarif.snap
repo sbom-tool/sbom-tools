@@ -556,18 +556,18 @@ source: tests/compliance_snapshots.rs
               "id": "SBOM-PQC-ALG-DRAFT",
               "name": "PqcNotStandardized",
               "shortDescription": {
-                "text": "NIST PQC: post-quantum algorithm that is not a NIST standard as named (FN-DSA; round-3 Kyber, Dilithium, SPHINCS+)"
+                "text": "NIST PQC: post-quantum algorithm that is not a NIST standard as named (FN-DSA, HQC; Classic McEliece, FrodoKEM, BIKE, NTRU, NTRU Prime; round-3 Kyber, Dilithium, SPHINCS+)"
               },
               "fullDescription": {
-                "text": "NIST PQC: post-quantum algorithm that is not a NIST standard as named (FN-DSA; round-3 Kyber, Dilithium, SPHINCS+). References: NIST PQC: FIPS 203/204/205; NIST PQC: IR 8547."
+                "text": "NIST PQC: post-quantum algorithm that is not a NIST standard as named (FN-DSA, HQC; Classic McEliece, FrodoKEM, BIKE, NTRU, NTRU Prime; round-3 Kyber, Dilithium, SPHINCS+). References: NIST PQC: FIPS 203/204/205; NIST PQC: IR 8547."
               },
               "defaultConfiguration": {
                 "level": "warning"
               },
               "helpUri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
               "help": {
-                "text": "Move to the standardized algorithm: ML-KEM (FIPS 203) for CRYSTALS-Kyber, ML-DSA (FIPS 204) for CRYSTALS-Dilithium, SLH-DSA (FIPS 205) for SPHINCS+. The standards changed the round-3 submissions, so the two do not interoperate; if the implementation already is the standard, name it so. FN-DSA (Falcon) is selected by NIST, but FIPS 206 is not final: plan for the final standard and do not rely on a draft implementation.\n\nReferences:\n- NIST PQC: FIPS 203/204/205 (https://csrc.nist.gov/projects/post-quantum-cryptography)\n- NIST PQC: IR 8547 (https://csrc.nist.gov/projects/post-quantum-cryptography)",
-                "markdown": "Move to the standardized algorithm: ML-KEM (FIPS 203) for CRYSTALS-Kyber, ML-DSA (FIPS 204) for CRYSTALS-Dilithium, SLH-DSA (FIPS 205) for SPHINCS+. The standards changed the round-3 submissions, so the two do not interoperate; if the implementation already is the standard, name it so. FN-DSA (Falcon) is selected by NIST, but FIPS 206 is not final: plan for the final standard and do not rely on a draft implementation.\n\n**References**\n\n- [NIST PQC: FIPS 203/204/205](<https://csrc.nist.gov/projects/post-quantum-cryptography>)\n- [NIST PQC: IR 8547](<https://csrc.nist.gov/projects/post-quantum-cryptography>)"
+                "text": "Move to the standardized algorithm: ML-KEM (FIPS 203) for CRYSTALS-Kyber, ML-DSA (FIPS 204) for CRYSTALS-Dilithium, SLH-DSA (FIPS 205) for SPHINCS+. The standards changed the round-3 submissions, so the two do not interoperate; if the implementation already is the standard, name it so. FN-DSA (Falcon) and HQC are selected by NIST, but FIPS 206 and FIPS 207 are not final: plan for the final standard and do not rely on a draft implementation. Classic McEliece, FrodoKEM, BIKE, NTRU and NTRU Prime are post-quantum and no NIST standard: where NIST approval is required, use ML-KEM, alone or as the post-quantum part of a hybrid.\n\nReferences:\n- NIST PQC: FIPS 203/204/205 (https://csrc.nist.gov/projects/post-quantum-cryptography)\n- NIST PQC: IR 8547 (https://csrc.nist.gov/projects/post-quantum-cryptography)",
+                "markdown": "Move to the standardized algorithm: ML-KEM (FIPS 203) for CRYSTALS-Kyber, ML-DSA (FIPS 204) for CRYSTALS-Dilithium, SLH-DSA (FIPS 205) for SPHINCS+. The standards changed the round-3 submissions, so the two do not interoperate; if the implementation already is the standard, name it so. FN-DSA (Falcon) and HQC are selected by NIST, but FIPS 206 and FIPS 207 are not final: plan for the final standard and do not rely on a draft implementation. Classic McEliece, FrodoKEM, BIKE, NTRU and NTRU Prime are post-quantum and no NIST standard: where NIST approval is required, use ML-KEM, alone or as the post-quantum part of a hybrid.\n\n**References**\n\n- [NIST PQC: FIPS 203/204/205](<https://csrc.nist.gov/projects/post-quantum-cryptography>)\n- [NIST PQC: IR 8547](<https://csrc.nist.gov/projects/post-quantum-cryptography>)"
               }
             },
             {
@@ -816,7 +816,7 @@ source: tests/compliance_snapshots.rs
           "ruleIndex": 3,
           "level": "error",
           "message": {
-            "text": "CNSA 2.0: 'ML-KEM-768' uses ML-KEM-768, CNSA 2.0 requires ML-KEM-1024 only (Requirement: CNSA 2.0 KEM) [Element: ML-KEM-768]"
+            "text": "CNSA 2.0: 'ML-KEM-768' uses ML-KEM-768, CNSA 2.0 requires ML-KEM-1024 only; implemented by quantum-crypto-lib 1.5.0 (Requirement: CNSA 2.0 KEM) [Element: ML-KEM-768]"
           },
           "locations": [
             {
@@ -864,7 +864,7 @@ source: tests/compliance_snapshots.rs
           "ruleIndex": 4,
           "level": "error",
           "message": {
-            "text": "CNSA 2.0: 'ML-DSA-65' uses ML-DSA-65, CNSA 2.0 requires ML-DSA-87 only (Requirement: CNSA 2.0 Signature) [Element: ML-DSA-65]"
+            "text": "CNSA 2.0: 'ML-DSA-65' uses ML-DSA-65, CNSA 2.0 requires ML-DSA-87 only; implemented by quantum-crypto-lib 1.5.0 (Requirement: CNSA 2.0 Signature) [Element: ML-DSA-65]"
           },
           "locations": [
             {
@@ -912,7 +912,7 @@ source: tests/compliance_snapshots.rs
           "ruleIndex": 8,
           "level": "error",
           "message": {
-            "text": "CNSA 2.0: 'SLH-DSA-SHAKE-256s' uses SLH-DSA, which is NIST-approved (FIPS 205) but not part of CNSA 2.0 (Requirement: CNSA 2.0 Approved Algorithms) [Element: SLH-DSA-SHAKE-256s]"
+            "text": "CNSA 2.0: 'SLH-DSA-SHAKE-256s' uses SLH-DSA, which is NIST-approved (FIPS 205) but not part of CNSA 2.0; implemented by quantum-crypto-lib 1.5.0 (Requirement: CNSA 2.0 Approved Algorithms) [Element: SLH-DSA-SHAKE-256s]"
           },
           "locations": [
             {
@@ -960,7 +960,7 @@ source: tests/compliance_snapshots.rs
           "ruleIndex": 6,
           "level": "error",
           "message": {
-            "text": "CNSA 2.0: 'X25519' (ECDH) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm (Requirement: CNSA 2.0 PQC Migration) [Element: X25519]"
+            "text": "CNSA 2.0: 'X25519' (ECDH) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm; implemented by quantum-crypto-lib 1.5.0 (Requirement: CNSA 2.0 PQC Migration) [Element: X25519]"
           },
           "locations": [
             {
@@ -1008,7 +1008,7 @@ source: tests/compliance_snapshots.rs
           "ruleIndex": 3,
           "level": "error",
           "message": {
-            "text": "CNSA 2.0: 'X25519-ML-KEM-768' uses the hybrid X25519 + ML-KEM-768, which CNSA 2.0 does not approve: ML-KEM-768 is not ML-KEM-1024, and X25519 is not a CNSA 1.0 algorithm (ECDH or ECDSA over P-384, or RSA or DH of 3072 bits or more) (Requirement: CNSA 2.0 KEM) [Element: X25519-ML-KEM-768]"
+            "text": "CNSA 2.0: 'X25519-ML-KEM-768' uses the hybrid X25519 + ML-KEM-768, which CNSA 2.0 does not approve: ML-KEM-768 is not ML-KEM-1024, and X25519 is not a CNSA 1.0 algorithm (ECDH or ECDSA over P-384, or RSA or DH of 3072 bits or more); implemented by quantum-crypto-lib 1.5.0 (Requirement: CNSA 2.0 KEM) [Element: X25519-ML-KEM-768]"
           },
           "locations": [
             {
@@ -1056,7 +1056,7 @@ source: tests/compliance_snapshots.rs
           "ruleIndex": 6,
           "level": "error",
           "message": {
-            "text": "CNSA 2.0: 'ECDSA-P521' (ECDSA) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm (Requirement: CNSA 2.0 PQC Migration) [Element: ECDSA-P521]"
+            "text": "CNSA 2.0: 'ECDSA-P521' (ECDSA-P-521) is quantum-vulnerable, must migrate to CNSA 2.0 approved algorithm; implemented by quantum-crypto-lib 1.5.0 (Requirement: CNSA 2.0 PQC Migration) [Element: ECDSA-P521]"
           },
           "locations": [
             {
@@ -1087,7 +1087,7 @@ source: tests/compliance_snapshots.rs
             "severity": "Error",
             "ruleId": "SBOM-CNSA2-ALG-006",
             "componentId": "crypto/algorithm/ecdsa-p521",
-            "observed": "ECDSA",
+            "observed": "ECDSA-P-521",
             "standardRefs": [
               {
                 "standard": "Cnsa2",
@@ -1200,7 +1200,7 @@ source: tests/compliance_snapshots.rs
           "ruleIndex": 21,
           "level": "error",
           "message": {
-            "text": "NIST PQC Readiness: 'X25519' (ECDH) is quantum-vulnerable and must migrate to PQC (IR 8547) (Requirement: IR 8547: quantum-vulnerable) [Element: X25519]"
+            "text": "NIST PQC Readiness: 'X25519' (ECDH) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0 (Requirement: IR 8547: quantum-vulnerable) [Element: X25519]"
           },
           "locations": [
             {
@@ -1253,7 +1253,7 @@ source: tests/compliance_snapshots.rs
           "ruleIndex": 21,
           "level": "error",
           "message": {
-            "text": "NIST PQC Readiness: 'ECDSA-P521' (ECDSA) is quantum-vulnerable and must migrate to PQC (IR 8547) (Requirement: IR 8547: quantum-vulnerable) [Element: ECDSA-P521]"
+            "text": "NIST PQC Readiness: 'ECDSA-P521' (ECDSA-P-521) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0 (Requirement: IR 8547: quantum-vulnerable) [Element: ECDSA-P521]"
           },
           "locations": [
             {
@@ -1284,7 +1284,7 @@ source: tests/compliance_snapshots.rs
             "severity": "Error",
             "ruleId": "SBOM-PQC-001",
             "componentId": "crypto/algorithm/ecdsa-p521",
-            "observed": "ECDSA",
+            "observed": "ECDSA-P-521",
             "standardRefs": [
               {
                 "standard": "NistPqc",
