@@ -122,6 +122,11 @@ impl ReportGenerator for JsonReporter {
             } else {
                 Some(&result.ml_regressions)
             },
+            crypto_regressions: if result.crypto_regressions.is_empty() {
+                None
+            } else {
+                Some(&result.crypto_regressions)
+            },
             reports: if self.summary_only {
                 None
             } else {
@@ -330,6 +335,10 @@ struct JsonDiffReport<'a> {
     cra_compliance: CraCompliance,
     #[serde(skip_serializing_if = "Option::is_none")]
     ml_regressions: Option<&'a [crate::diff::MlRegression]>,
+    /// The cryptographic downgrades between two CBOMs; absent when there
+    /// are none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crypto_regressions: Option<&'a [crate::diff::CryptoRegression]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reports: Option<JsonReports<'a>>,
 }

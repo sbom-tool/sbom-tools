@@ -656,7 +656,7 @@ one finding per item on a subject sets `finding_detail` to the item:
 | Rule | One finding per | `finding_detail` |
 |---|---|---|
 | `SBOM-CRA-VULN-METADATA`, `SBOM-CRA-VULN-METADATA-REMEDIATION` | vulnerability of a component | the vulnerability id |
-| `SBOM-CNSA2-PROTO-002`, `SBOM-PQC-PROTO-002` | cipher suite of a protocol, the TLS groups and the signature schemes it offers, plus the protocol's IKEv2 transforms and its crypto references | the suite's name, else its IANA identifiers, else its algorithm refs; that detail plus `/tls-groups` or `/tls-signature-schemes`; `ikev2-transforms`; `crypto-refs` |
+| `SBOM-CNSA2-PROTO-002`, `SBOM-PQC-PROTO-002` | cipher suite of a protocol, the TLS groups and the signature schemes it offers, plus the protocol's IKEv2 transforms, its crypto references and the suite its specification fixes | the suite's name, else its IANA identifiers, else its algorithm refs; that detail plus `/tls-groups` or `/tls-signature-schemes`; `ikev2-transforms`; `crypto-refs`; `fixed-suite` |
 | `SBOM-CNSA2-CERT-001`, `SBOM-CNSA2-CERT-UNKNOWN`, `SBOM-PQC-CERT-001`, `SBOM-PQC-CERT-UNKNOWN` | signature-algorithm candidate of a certificate | the candidate's bom-ref; none on the finding for a certificate that names no signature algorithm |
 | `SBOM-CNSA2-CERT-002`, `SBOM-PQC-CERT-002` | certificate, for the key it certifies | the `subjectPublicKeyRef` |
 | `SBOM-CNSA2-KEY-001`, `SBOM-PQC-KEY-002`, `SBOM-CNSA2-KEY-UNKNOWN`, `SBOM-PQC-KEY-UNKNOWN` | key, for the algorithm it names | the `algorithmRef`; none on the finding about the key's size |
@@ -794,6 +794,79 @@ key-establishment algorithm gets `SBOM-CNSA2-PROTO-UNKNOWN` or
 `SBOM-PQC-PROTO-UNKNOWN` as a warning, with the `finding_detail`
 `tls13-key-exchange`. TLS 1.2 is not reported: its suites name the key
 exchange.
+
+**A protocol with a fixed suite.** WireGuard has no cipher agility: every
+tunnel runs `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`, which is X25519,
+ChaCha20-Poly1305 and BLAKE2s. A protocol asset of type `wireguard` that
+names no algorithm is judged by that suite under `SBOM-CNSA2-PROTO-002` and
+`SBOM-PQC-PROTO-002`, with the `finding_detail` `fixed-suite`: `pqc` reports
+its X25519 key exchange as quantum-vulnerable, and `cnsa2` all three as
+outside the suite. The pre-shared key WireGuard can mix into the handshake
+is optional and a CBOM does not show it; the finding is about the key
+exchange, which is X25519 with or without it. A WireGuard asset that
+references its algorithms is judged by those references. Every other
+protocol negotiates its algorithms, so one that names none still cannot be
+verified (`-PROTO-UNKNOWN`).
+
+## Where a cryptographic asset comes from
+
+A finding of `cnsa2` or `pqc` on a cryptographic asset ends with where the
+asset comes from, when the SBOM's relationships say so:
+
+```text
+'RSA-2048' (RSA-2048) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by openssl 3.2.1; used by payments-core 2.4.0
+```
+
+- **implemented by**: the components whose CycloneDX dependency entry lists
+  the asset under `provides`, which is how a CBOM states that a library
+  implements an algorithm.
+- **used by**: the components whose entry lists the asset under
+  `dependsOn`. Not another cryptographic asset (a protocol that depends on
+  an algorithm has its own finding, which names the algorithm), and not the
+  document's primary component, which uses every asset of its own CBOM.
+
+Each list is in the order of the SBOM's relationships, names a component
+once, with its version when it states one, and is cut after three (`a, b, c
+and 4 more`). An asset no relationship names reads as before. The note is on
+every finding about the asset, in `message` only: it is no part of the
+finding's key, so a finding keeps its `finding_id` when an SBOM starts to
+state its relationships, and a baseline written before still matches.
+
+## Post-quantum algorithms outside the NIST standards
+
+A CBOM can name a post-quantum algorithm that NIST has not standardized.
+The checks know these, by the names their specifications, liboqs and the
+OQS provider give them, with or without `algorithmFamily`:
+
+| Algorithm | Status at NIST | Names read |
+|---|---|---|
+| HQC | selected in March 2025 (IR 8545); FIPS 207 in development | `HQC-128`, `hqc192`, `HQC-KEM-256` |
+| FN-DSA (Falcon) | selected; FIPS 206 in development | `FN-DSA-512`, `Falcon-1024` |
+| Classic McEliece | not selected; an ISO/IEC standard since 2026 | `Classic-McEliece-348864`, `mceliece6960119f` |
+| FrodoKEM, eFrodoKEM | not selected | `FrodoKEM-640-AES`, `frodo976shake` |
+| BIKE | not selected | `BIKE-L1`, `bikel3` |
+| NTRU | not selected | `NTRU-HPS-2048-509`, `ntruhrss701` |
+| NTRU Prime | not selected | `sntrup761`, `ntrulpr857` |
+
+Each is judged as what it is, a post-quantum algorithm the standard does
+not name:
+
+- `pqc` reports the warning `SBOM-PQC-ALG-DRAFT`, as it does for a round-3
+  name, and passes no approval. It is not quantum-vulnerable, and it is not
+  counted as quantum-safe by `quality`.
+- `cnsa2` reports an error: `SBOM-CNSA2-ALG-003` for a KEM, since the suite
+  names ML-KEM-1024 alone for key establishment, and `SBOM-CNSA2-ALG-008`
+  for FN-DSA.
+
+A hybrid is judged by its post-quantum part, so `sntrup761x25519-sha512`
+(the OpenSSH key exchange), `x25519_frodo640shake` and `p256_hqc128` get the
+same findings as that part, not the quantum-vulnerable error of X25519 or
+P-256. X-Wing (`X-Wing`, `XWing`, OID `1.3.6.1.4.1.62253.25722`) is X25519
+with ML-KEM-768 and is judged as that hybrid: `pqc` accepts it and `cnsa2`
+does not.
+
+The words `Frodo` and `bike` alone are not read as algorithms in a
+component name. An asset that declares `algorithmFamily: BIKE` is.
 
 ## CBOM quality counts
 

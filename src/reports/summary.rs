@@ -305,6 +305,19 @@ impl ReportGenerator for SummaryReporter {
             }
         }
 
+        // Cryptographic downgrades between two CBOMs
+        if !result.crypto_regressions.is_empty() {
+            lines.push(String::new());
+            lines.push(self.color("Cryptographic downgrades:", "bold"));
+            for regression in &result.crypto_regressions {
+                lines.push(format!(
+                    "  {} {}",
+                    self.color("↓", "red"),
+                    sanitize_line(&regression.detail)
+                ));
+            }
+        }
+
         // Score
         lines.push(String::new());
         let score = result.semantic_score;
@@ -760,6 +773,28 @@ impl ReportGenerator for TableReporter {
                     truncate(&sanitize_line(&reg.metric), 20),
                     reg.previous_value,
                     reg.new_value
+                ));
+            }
+        }
+
+        // Cryptographic downgrades between two CBOMs
+        if !result.crypto_regressions.is_empty() {
+            lines.push(String::new());
+            lines.push(format!(
+                "{:<12} {:<22} {}",
+                self.color("CRYPTO", "bold"),
+                self.color("KIND", "bold"),
+                self.color("DOWNGRADE", "bold")
+            ));
+            lines.push("─".repeat(85));
+            for regression in &result.crypto_regressions {
+                // The sentence is last and is not cut: it names both
+                // algorithms.
+                lines.push(format!(
+                    "{:<12} {:<22} {}",
+                    self.color("↓ Crypto", "red"),
+                    regression.kind.as_str(),
+                    sanitize_line(&regression.detail)
                 ));
             }
         }

@@ -408,6 +408,19 @@ fn a_declaration_decides_no_quality_count() {
             NONE,
             "SBOM-PQC-ALG-PARAM",
         ),
+        ("HQC-256", None, None, Some(5), NONE, "SBOM-PQC-ALG-DRAFT"),
+        // Nor is a hybrid whose post-quantum part is none: it was counted
+        // as quantum-vulnerable, by its classical half.
+        (
+            "x25519_frodo640shake",
+            None,
+            None,
+            Some(1),
+            NONE,
+            "SBOM-PQC-ALG-DRAFT",
+        ),
+        // X-Wing is X25519 with ML-KEM-768.
+        ("X-Wing", None, None, Some(3), SAFE, ""),
     ];
     for (name, family, parameter_set, level, counts, rule) in cases {
         let label = format!("{name} (family {family:?}, level {level:?})");

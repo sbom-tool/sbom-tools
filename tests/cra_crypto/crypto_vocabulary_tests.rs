@@ -816,6 +816,156 @@ fn cnsa2_rejects_constructions_without_a_primitive() {
     }
 }
 
+/// The SP 800-90A DRBGs are constructions over a hash function or a block
+/// cipher, like a MAC: `CTR_DRBG` takes a block cipher, `Hash_DRBG` and
+/// `HMAC_DRBG` a hash function. Each is classified as its primitive, and
+/// one that names none is the construction alone, never unknown.
+#[test]
+fn drbgs_classify_by_their_primitive() {
+    for (cls, label, class) in [
+        (
+            named("CTR-DRBG-AES-256"),
+            "CTR-DRBG-AES-256",
+            AlgorithmClass::Symmetric,
+        ),
+        (
+            named("CTR_DRBG with AES-128"),
+            "CTR-DRBG-AES-128",
+            AlgorithmClass::Symmetric,
+        ),
+        (
+            named("HMAC-DRBG-SHA-384"),
+            "HMAC-DRBG-SHA-384",
+            AlgorithmClass::Sha2,
+        ),
+        (
+            named("Hash_DRBG using SHA-512"),
+            "Hash-DRBG-SHA-512",
+            AlgorithmClass::Sha2,
+        ),
+        // The joining word serves the other constructions too.
+        (
+            named("HMAC with SHA-384"),
+            "HMAC-SHA-384",
+            AlgorithmClass::Sha2,
+        ),
+        (
+            named("HMAC_DRBG_SHA1"),
+            "HMAC-DRBG-SHA-1",
+            AlgorithmClass::Broken,
+        ),
+        (
+            classify_algorithm(Some("CTR_DRBG"), None, None, Some("AES-256"), None),
+            "CTR-DRBG-AES-256",
+            AlgorithmClass::Symmetric,
+        ),
+        (
+            classify_algorithm(Some("Hash_DRBG"), Some("drbg"), None, Some("SHA-256"), None),
+            "Hash-DRBG-SHA-256",
+            AlgorithmClass::Sha2,
+        ),
+        (named("CTR_DRBG"), "CTR-DRBG", AlgorithmClass::Symmetric),
+        (named("Hash_DRBG"), "Hash-DRBG", AlgorithmClass::Symmetric),
+        (family("HMAC_DRBG"), "HMAC-DRBG", AlgorithmClass::Symmetric),
+    ] {
+        assert_eq!(cls.label(), label, "{cls:?}");
+        assert_eq!(cls.class, class, "{label}");
+    }
+    // A DRBG is built on the kind of primitive SP 800-90A gives it: a hash
+    // function named beside CTR_DRBG is not what it runs on.
+    assert_ne!(named("CTR_DRBG SHA-256").label(), "CTR-DRBG-SHA-256");
+}
+
+/// CNSA 2.0 judges a DRBG by its primitive: over SHA-384, SHA-512 or
+/// AES-256 it passes, over anything else it fails on that primitive, and
+/// with none named it fails on the primitive it is missing.
+#[test]
+fn cnsa2_judges_drbgs_by_their_primitive() {
+    let approved = cbom(&[
+        asset("HMAC-DRBG-SHA-384", "drbg"),
+        asset("Hash_DRBG SHA-512", "drbg"),
+        asset("CTR-DRBG-AES-256", "drbg"),
+        Asset {
+            family: Some("CTR_DRBG"),
+            parameter: Some("AES-256"),
+            ..asset("system random", "drbg")
+        },
+    ]);
+    let result = check(&approved, ComplianceLevel::Cnsa2);
+    assert!(result.is_compliant, "{:#?}", findings(&result));
+    assert_eq!(result.error_count, 0, "{:#?}", findings(&result));
+
+    for (name, rule, says) in [
+        ("HMAC-DRBG-SHA-256", "SBOM-CNSA2-ALG-002", "SHA-256"),
+        ("CTR-DRBG-AES-128", "SBOM-CNSA2-ALG-001", "AES-128"),
+        ("CTR_DRBG", "SBOM-CNSA2-ALG-001", "unspecified block cipher"),
+        (
+            "Hash_DRBG",
+            "SBOM-CNSA2-ALG-002",
+            "unspecified hash function",
+        ),
+        (
+            "HMAC_DRBG",
+            "SBOM-CNSA2-ALG-002",
+            "unspecified hash function",
+        ),
+    ] {
+        let result = check(&cbom(&[asset(name, "drbg")]), ComplianceLevel::Cnsa2);
+        assert!(
+            result
+                .violations
+                .iter()
+                .any(|v| v.rule_id == rule && v.message.contains(says)),
+            "{name}: {:#?}",
+            findings(&result)
+        );
+        assert!(
+            !result
+                .violations
+                .iter()
+                .any(|v| v.rule_id.ends_with("UNKNOWN")),
+            "{name}: {:#?}",
+            findings(&result)
+        );
+    }
+}
+
+/// NIST PQC: a DRBG is not quantum-vulnerable and not unknown; one over a
+/// broken hash is reported as that hash.
+#[test]
+fn pqc_judges_drbgs_by_their_primitive() {
+    let sbom = cbom(&[
+        Asset {
+            level: Some(1),
+            ..asset("CTR_DRBG", "drbg")
+        },
+        Asset {
+            level: Some(1),
+            ..asset("Hash_DRBG", "drbg")
+        },
+        Asset {
+            level: Some(3),
+            ..asset("HMAC-DRBG-SHA-384", "drbg")
+        },
+    ]);
+    let result = check(&sbom, ComplianceLevel::NistPqc);
+    assert!(result.violations.is_empty(), "{:#?}", findings(&result));
+
+    let sha1 = cbom(&[Asset {
+        level: Some(1),
+        ..asset("HMAC_DRBG_SHA1", "drbg")
+    }]);
+    let result = check(&sha1, ComplianceLevel::NistPqc);
+    assert!(
+        result
+            .violations
+            .iter()
+            .any(|v| v.rule_id == "SBOM-PQC-005"),
+        "{:#?}",
+        findings(&result)
+    );
+}
+
 /// NIST PQC (IR 8547 §4.1.3): symmetric MACs and KDFs at 128 bits of
 /// security or more are not quantum-vulnerable, so they neither warn nor
 /// fail.
@@ -921,4 +1071,115 @@ fn previously_unknown_names_get_their_real_verdict() {
             findings(result)
         );
     }
+}
+
+/// A curve written in an algorithm's name is the algorithm's curve, as one
+/// declared in its own field is: "ECDSA-P384" is ECDSA over P-384. It was
+/// read as ECDSA of no stated curve beside a curve of no stated use.
+#[test]
+fn a_curve_in_the_name_sizes_the_algorithm() {
+    for (name, label) in [
+        ("ECDSA-P384", "ECDSA-P-384"),
+        ("ECDSA-P-384", "ECDSA-P-384"),
+        ("ECDSA P-256", "ECDSA-P-256"),
+        ("ECDSA_P521", "ECDSA-P-521"),
+        ("ECDSA-secp256r1", "ECDSA-P-256"),
+        ("ECDSA-prime256v1", "ECDSA-P-256"),
+        ("ECDH-P384", "ECDH-P-384"),
+        ("ECDH-secp384r1", "ECDH-P-384"),
+        ("ECDHE-P256", "ECDH-P-256"),
+        ("ECDSA-secp256k1", "ECDSA-secp256k1"),
+    ] {
+        let cls = named(name);
+        assert_eq!(cls.label(), label, "{name}");
+        assert_eq!(
+            cls.class,
+            AlgorithmClass::ClassicalQuantumVulnerable,
+            "{name}"
+        );
+        // One algorithm, not an algorithm and a curve.
+        assert_eq!(
+            sbom_tools::model::classify_algorithm_names(name).len(),
+            1,
+            "{name}"
+        );
+    }
+    // A name with no curve states none, and a digest is no curve. A
+    // Brainpool curve is read as elliptic-curve cryptography and keeps no
+    // name, so it sizes nothing.
+    for (name, label) in [
+        ("ECDSA", "ECDSA"),
+        ("ecdsa-with-SHA384", "ECDSA"),
+        ("ECDH-ES", "ECDH"),
+        ("ECDH-brainpoolP384r1", "ECDH"),
+    ] {
+        assert_eq!(named(name).label(), label, "{name}");
+    }
+    // A hybrid's classical part is sized as before.
+    assert_eq!(
+        named("ECDH P-384 plus ML-KEM-1024").label(),
+        "ECDH-P-384 + ML-KEM-1024"
+    );
+}
+
+/// CNSA 1.0 allows ECDSA and ECDH over P-384, so deadline mode dates them:
+/// the name states the curve as well as the field does.
+#[test]
+fn cnsa_deadline_mode_reads_the_curve_from_the_name() {
+    let cbom = |names: &[&str]| {
+        let assets: Vec<String> = names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                format!(
+                    r#"{{"type": "cryptographic-asset", "bom-ref": "a{i}", "name": "{name}",
+                        "cryptoProperties": {{"assetType": "algorithm",
+                        "algorithmProperties": {{"primitive": "other"}}}}}}"#
+                )
+            })
+            .collect();
+        parse_sbom_str(&format!(
+            r#"{{"bomFormat": "CycloneDX", "specVersion": "1.7", "version": 1,
+                "metadata": {{"timestamp": "2026-10-01T00:00:00Z"}},
+                "components": [{}]}}"#,
+            assets.join(",")
+        ))
+        .expect("the CBOM parses")
+    };
+    let sbom = cbom(&["ECDSA-P384", "ECDH-secp384r1", "ECDSA-P256"]);
+    let result = crate::clock::checker(ComplianceLevel::Cnsa2)
+        .with_pqc_mode(sbom_tools::quality::PqcMode::Deadline)
+        .check(&sbom);
+    let on = |element: &str| {
+        result
+            .violations
+            .iter()
+            .find(|v| v.element.as_deref() == Some(element))
+            .unwrap_or_else(|| panic!("no finding on {element}"))
+    };
+    for p384 in ["ECDSA-P384", "ECDH-secp384r1"] {
+        let finding = on(p384);
+        assert_eq!(finding.rule_id, "SBOM-CNSA2-ALG-006");
+        assert_eq!(
+            finding.severity,
+            ViolationSeverity::Warning,
+            "{}",
+            finding.message
+        );
+        assert!(finding.deadline.is_some(), "{}", finding.message);
+    }
+    // P-256 was never a CNSA algorithm: no transition applies.
+    let finding = on("ECDSA-P256");
+    assert_eq!(
+        finding.severity,
+        ViolationSeverity::Error,
+        "{}",
+        finding.message
+    );
+    assert!(finding.deadline.is_none(), "{}", finding.message);
+    assert!(
+        finding.message.contains("no transition applies"),
+        "{}",
+        finding.message
+    );
 }
