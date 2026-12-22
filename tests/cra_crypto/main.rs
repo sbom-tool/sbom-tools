@@ -20,4 +20,5 @@ mod crypto_hybrid_tests;
 mod crypto_name_limits_tests;
 mod crypto_tls_groups_tests;
 mod crypto_vocabulary_tests;
+mod ecb_mode_tests;
 mod pqc_calendar_tests;

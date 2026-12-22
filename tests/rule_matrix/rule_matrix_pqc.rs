@@ -1,7 +1,7 @@
 //! Registry-driven per-rule matrix for `ComplianceLevel::NistPqc` (NIST PQC
-//! readiness: IR 8547, FIPS 203/204/205, SP 800-131A, SP 800-52). The
-//! Error-level SBOM-PQC-008 (ECB mode) and SBOM-PQC-KEY-001 (symmetric key
-//! below 128 bits) were previously never asserted.
+//! readiness: IR 8547, FIPS 203/204/205, SP 800-131A, SP 800-52).
+//! SBOM-PQC-008 (ECB mode) and SBOM-PQC-KEY-001 (symmetric key below 128
+//! bits) were previously never asserted.
 //!
 //! Every rule id in `PQC_SARIF_RULE_IDS` gets a firing fixture and a silent
 //! fixture (a CycloneDX 1.6 CBOM, in JSON and in XML, through the real
@@ -577,11 +577,21 @@ fn pqc_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
                 DeadlineFixture::nist(BEFORE_2031),
             ),
         ),
+        // ECB rests on a draft (SP 800-131A Rev. 3), so it is a Warning, and
+        // no calendar dates it.
         RuleEntry::tested(
             "SBOM-PQC-008",
-            Sev::Error,
+            Sev::Warning,
             broken(|s| s.crypto_mut("algo-aes256").algorithm_mut().mode = Some("ecb".to_string())),
             base(),
+        )
+        .with_firing(
+            "deadline mode in 2031: ECB stays a warning",
+            Sev::Warning,
+            broken(|s| {
+                s.crypto_mut("algo-aes256").algorithm_mut().mode = Some("ecb".to_string());
+                s.deadline = Some(DeadlineFixture::nist(IN_2031));
+            }),
         ),
         // An approved PQC algorithm asset is a passed check.
         RuleEntry::passing(
