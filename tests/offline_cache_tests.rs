@@ -474,7 +474,8 @@ fn cli_offline_run_reads_the_folders_cache_warm_fills() {
         Command::new(bin_path())
             .arg("--no-color")
             .envs(cache_env(base.path()))
-            .env("RUST_LOG", "warn")
+            // What a source found is a line of the log at `info`.
+            .env("RUST_LOG", "info")
             .arg("enrich")
             .arg(&sbom)
             .arg("-O")

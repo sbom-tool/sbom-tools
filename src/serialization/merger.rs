@@ -3,6 +3,7 @@
 //! Combines multiple SBOMs into a single document, deduplicating
 //! components based on configurable strategies.
 
+use crate::parsers::strip_bom;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -67,8 +68,8 @@ pub fn merge_sbom_json(
     secondary_json: &str,
     config: &MergeConfig,
 ) -> Result<String, MergeError> {
-    let mut primary: Value = serde_json::from_str(primary_json)?;
-    let secondary: Value = serde_json::from_str(secondary_json)?;
+    let mut primary: Value = serde_json::from_str(strip_bom(primary_json))?;
+    let secondary: Value = serde_json::from_str(strip_bom(secondary_json))?;
 
     let primary_is_cdx = primary.get("bomFormat").is_some();
     let secondary_is_cdx = secondary.get("bomFormat").is_some();
