@@ -175,6 +175,7 @@ impl AppConfig {
                 exclude_vex_resolved: false,
                 fail_on_vex_gap: false,
                 fail_on_ml_regression: false,
+                fail_on_crypto_regression: false,
             },
             behavior: BehaviorConfig {
                 fail_on_vuln: true,

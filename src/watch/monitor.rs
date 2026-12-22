@@ -1,9 +1,9 @@
 //! File system monitor using mtime-based polling.
 //!
-//! Scans watched directories for known SBOM file extensions and detects
+//! Scans watched directories for files with the name of an SBOM and detects
 //! additions, modifications, and removals by comparing mtime and file size.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -17,6 +17,28 @@ const SBOM_EXTENSIONS: &[&str] = &[
     ".spdx.xml",
     ".spdx.yml",
     ".spdx.yaml",
+];
+
+/// The words that make a `.json` or `.xml` file an SBOM when its name ends in
+/// one of them: `sbom.json`, `app-bom.xml`, `firmware.spdx3.json`.
+///
+/// Only the last word counts. The files that lie beside an SBOM are named
+/// after it (`sbom.cra.json` is its CRA sidecar, `sbom.vex.json` its VEX
+/// document), and a watch that took them for SBOMs would report an error for
+/// each.
+const SBOM_WORDS: &[&str] = &[
+    "sbom",
+    "bom",
+    "cbom",
+    "aibom",
+    "mlbom",
+    "hbom",
+    "saasbom",
+    "obom",
+    "cdx",
+    "cyclonedx",
+    "spdx",
+    "spdx3",
 ];
 
 /// A detected file change.
@@ -39,7 +61,9 @@ struct FileState {
 /// Polls directories for SBOM file changes by comparing mtime and size.
 #[derive(Debug)]
 pub(crate) struct FileMonitor {
-    tracked: HashMap<PathBuf, FileState>,
+    /// By path, so that the changes of a poll come in the same order every
+    /// time.
+    tracked: BTreeMap<PathBuf, FileState>,
     watch_dirs: Vec<PathBuf>,
 }
 
@@ -47,7 +71,7 @@ impl FileMonitor {
     /// Create a new `FileMonitor` watching the given directories.
     pub(crate) fn new(watch_dirs: Vec<PathBuf>) -> Self {
         Self {
-            tracked: HashMap::new(),
+            tracked: BTreeMap::new(),
             watch_dirs,
         }
     }
@@ -59,11 +83,7 @@ impl FileMonitor {
     /// to confirm real changes (avoids false positives from `touch` or metadata-only updates).
     pub(crate) fn poll(&mut self) -> Vec<FileChange> {
         let mut changes = Vec::new();
-        let mut seen = HashMap::new();
-
-        for dir in &self.watch_dirs {
-            Self::scan_dir_metadata(dir, &mut seen);
-        }
+        let mut seen = Self::scan(&self.watch_dirs);
 
         // Detect additions and modifications
         for (path, state) in &mut seen {
@@ -103,36 +123,58 @@ impl FileMonitor {
         self.tracked.len()
     }
 
-    /// Recursively scan a directory, collecting SBOM files with mtime and size.
+    /// The SBOM files in `dirs` and the folders below them, with mtime and size.
+    ///
+    /// A folder is read once, however many ways lead to it: `--dir` twice, or
+    /// a link. A link back to a folder above it was followed until the path
+    /// was too long, and one file counted 33 times. Links to folders come
+    /// after all real folders, so that a file found both ways keeps its own
+    /// path, whatever order the folder lists its entries in.
     ///
     /// Content hashing is deferred to `poll()` and only performed when mtime/size change.
-    fn scan_dir_metadata(dir: &Path, out: &mut HashMap<PathBuf, FileState>) {
-        let entries = match std::fs::read_dir(dir) {
-            Ok(e) => e,
-            Err(e) => {
-                tracing::warn!("Cannot read directory {}: {}", dir.display(), e);
-                return;
-            }
-        };
+    fn scan(dirs: &[PathBuf]) -> BTreeMap<PathBuf, FileState> {
+        let mut files = BTreeMap::new();
+        let mut read = HashSet::new();
+        let mut folders: VecDeque<PathBuf> = dirs.iter().cloned().collect();
+        let mut links: BTreeSet<PathBuf> = BTreeSet::new();
 
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                Self::scan_dir_metadata(&path, out);
-            } else if is_sbom_file(&path)
-                && let Ok(meta) = std::fs::metadata(&path)
-            {
-                let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-                out.insert(
-                    path,
-                    FileState {
-                        mtime,
-                        size: meta.len(),
-                        content_hash: 0, // filled lazily in poll()
-                    },
-                );
+        while let Some(dir) = folders.pop_front().or_else(|| links.pop_first()) {
+            // A folder that cannot be resolved cannot be read either, which
+            // is reported below.
+            if !read.insert(std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone())) {
+                continue;
+            }
+            let entries = match std::fs::read_dir(&dir) {
+                Ok(e) => e,
+                Err(e) => {
+                    tracing::warn!("Cannot read directory {}: {}", dir.display(), e);
+                    continue;
+                }
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if entry.file_type().is_ok_and(|kind| kind.is_symlink()) {
+                        links.insert(path);
+                    } else {
+                        folders.push_back(path);
+                    }
+                } else if is_sbom_file(&path)
+                    && let Ok(meta) = std::fs::metadata(&path)
+                {
+                    let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+                    files.insert(
+                        path,
+                        FileState {
+                            mtime,
+                            size: meta.len(),
+                            content_hash: 0, // filled lazily in poll()
+                        },
+                    );
+                }
             }
         }
+        files
     }
 }
 
@@ -144,11 +186,22 @@ fn hash_file_content(path: &Path) -> u64 {
     }
 }
 
-/// Check whether a path has a known SBOM file extension.
+/// Whether a file has the name of an SBOM: a known extension, or a `.json` or
+/// `.xml` name that ends in one of [`SBOM_WORDS`].
+///
+/// `sbom.json` and `bom.xml`, the names most tools write, and the
+/// `.spdx3.json` of SPDX 3 were not watched.
 fn is_sbom_file(path: &Path) -> bool {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let lower = name.to_lowercase();
-    SBOM_EXTENSIONS.iter().any(|ext| lower.ends_with(ext))
+    if SBOM_EXTENSIONS.iter().any(|ext| lower.ends_with(ext)) {
+        return true;
+    }
+    lower
+        .strip_suffix(".json")
+        .or_else(|| lower.strip_suffix(".xml"))
+        .and_then(|stem| stem.rsplit(|c: char| !c.is_alphanumeric()).next())
+        .is_some_and(|word| SBOM_WORDS.contains(&word))
 }
 
 #[cfg(test)]
@@ -164,6 +217,118 @@ mod tests {
         assert!(!is_sbom_file(Path::new("readme.md")));
         assert!(!is_sbom_file(Path::new("data.json")));
         assert!(!is_sbom_file(Path::new("config.yaml")));
+    }
+
+    /// The names SBOM tools write by default were not watched: `sbom.json`
+    /// (Trivy, Syft), `bom.json` and `bom.xml` (the CycloneDX plugins), and
+    /// `.spdx3.json`.
+    #[test]
+    fn a_name_that_ends_in_an_sbom_word_is_watched() {
+        for name in [
+            "sbom.json",
+            "bom.json",
+            "bom.xml",
+            "SBOM.JSON",
+            "app-sbom.json",
+            "app_bom.xml",
+            "my app cbom.json",
+            "firmware.spdx3.json",
+            "model.aibom.json",
+            "app-1.2.3-cyclonedx.json",
+        ] {
+            assert!(is_sbom_file(Path::new(name)), "{name}");
+        }
+        for name in [
+            // Files that lie beside an SBOM and are none.
+            "sbom.cra.json",
+            "sbom.vex.json",
+            "sbom-report.json",
+            "sbom-tools.yaml",
+            // The word has to stand by itself.
+            "bombom.json",
+            "carbom.json",
+            "package.json",
+            "pom.xml",
+            // No format that is read has these names.
+            "sbom",
+            "sbom.txt",
+            "sbom.csv",
+        ] {
+            assert!(!is_sbom_file(Path::new(name)), "{name}");
+        }
+    }
+
+    /// The paths a new monitor finds under `dirs`, in the order it reports
+    /// them.
+    fn found(dirs: &[PathBuf]) -> Vec<PathBuf> {
+        FileMonitor::new(dirs.to_vec())
+            .poll()
+            .into_iter()
+            .map(|change| match change {
+                FileChange::Added(path) => path,
+                other => panic!("a first poll only adds: {other:?}"),
+            })
+            .collect()
+    }
+
+    /// One file is one SBOM: a link to a folder above it made it 33, and two
+    /// `--dir`s that overlap made it two.
+    #[test]
+    fn a_folder_is_read_once_however_it_is_reached() {
+        let root = tempfile::tempdir().expect("create temp dir");
+        let dir = root.path().join("sboms");
+        let team = dir.join("team");
+        std::fs::create_dir_all(&team).expect("folders");
+        let own = dir.join("a.cdx.json");
+        let below = team.join("b.cdx.json");
+        std::fs::write(&own, "{}").expect("write");
+        std::fs::write(&below, "{}").expect("write");
+
+        assert_eq!(
+            found(std::slice::from_ref(&dir)),
+            [own.clone(), below.clone()]
+        );
+        let again = dir.join(".").join("team").join("..");
+        assert_eq!(
+            found(&[dir.clone(), again, team.clone(), dir.clone()]),
+            [own.clone(), below.clone()]
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let elsewhere = root.path().join("elsewhere");
+            std::fs::create_dir(&elsewhere).expect("folder");
+            std::fs::write(elsewhere.join("c.cdx.json"), "{}").expect("write");
+            // Back up, beside, and `a-link`, which sorts before `team`.
+            symlink(&dir, team.join("loop")).expect("link");
+            symlink(&team, dir.join("a-link")).expect("link");
+            // A folder that is only here through its link is still watched.
+            symlink(&elsewhere, dir.join("linked")).expect("link");
+            symlink(dir.join("gone"), dir.join("broken")).expect("link");
+            assert_eq!(
+                found(std::slice::from_ref(&dir)),
+                [own, dir.join("linked").join("c.cdx.json"), below]
+            );
+        }
+    }
+
+    /// The order of a poll does not change from run to run: the reason a
+    /// watch gives for its exit names the files in it.
+    #[test]
+    fn changes_come_in_the_order_of_their_paths() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        for name in ["c", "a", "e", "b", "d"] {
+            std::fs::write(dir.path().join(format!("{name}.cdx.json")), "{}").expect("write");
+        }
+        let names: Vec<String> = found(&[dir.path().to_path_buf()])
+            .iter()
+            .filter_map(|path| path.file_name()?.to_str().map(ToString::to_string))
+            .collect();
+        assert_eq!(
+            names,
+            ["a", "b", "c", "d", "e"].map(|name| format!("{name}.cdx.json"))
+        );
     }
 
     #[test]

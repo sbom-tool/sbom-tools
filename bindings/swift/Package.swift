@@ -38,6 +38,7 @@ private func linkerSettings() -> [LinkerSetting] {
 
 let package = Package(
     name: "SbomTools",
+    platforms: [.macOS(.v13)],
     products: [
         .library(name: "SbomTools", targets: ["SbomTools"]),
     ],

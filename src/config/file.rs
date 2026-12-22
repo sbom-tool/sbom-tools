@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 // Configuration File Discovery
 // ============================================================================
 
-/// Standard config file names to search for.
-const CONFIG_FILE_NAMES: &[&str] = &[
+/// The names a config file can have, in the order they are tried.
+pub const CONFIG_FILE_NAMES: &[&str] = &[
     ".sbom-tools.yaml",
     ".sbom-tools.yml",
     "sbom-tools.yaml",
@@ -18,14 +18,40 @@ const CONFIG_FILE_NAMES: &[&str] = &[
     ".sbom-toolsrc",
 ];
 
-/// Discover a config file by searching standard locations.
+/// The folders that are searched for a config file, in order, each once:
 ///
-/// Search order:
-/// 1. Explicit path if provided
-/// 2. Current directory
-/// 3. Git repository root (if in a repo)
-/// 4. User config directory (~/.config/sbom-tools/)
-/// 5. Home directory
+/// 1. Current directory
+/// 2. Git repository root (if in a repo)
+/// 3. `sbom-tools` in the user's config directory: `~/.config` on Linux
+///    (or `$XDG_CONFIG_HOME`), `~/Library/Application Support` on macOS,
+///    `%APPDATA%` on Windows
+/// 4. Home directory
+/// 5. `~/.config/sbom-tools`, on every platform
+///
+/// The last is where the generated config file says a global one goes, and
+/// macOS and Windows did not search it. It comes last, so that a file found
+/// before is still the one in use.
+#[must_use]
+pub fn config_search_dirs() -> Vec<PathBuf> {
+    let home = dirs::home_dir();
+    let candidates = [
+        std::env::current_dir().ok(),
+        find_git_root(),
+        dirs::config_dir().map(|dir| dir.join("sbom-tools")),
+        home.clone(),
+        home.map(|home| home.join(".config").join("sbom-tools")),
+    ];
+    let mut searched: Vec<PathBuf> = Vec::new();
+    for dir in candidates.into_iter().flatten() {
+        if !searched.contains(&dir) {
+            searched.push(dir);
+        }
+    }
+    searched
+}
+
+/// Discover a config file: the explicit path if there is one, else the first
+/// of [`CONFIG_FILE_NAMES`] in the [`config_search_dirs`].
 ///
 /// An explicit path is **authoritative**: it is returned as-is even when the
 /// file does not exist, so callers surface "config file not found" instead of
@@ -33,41 +59,13 @@ const CONFIG_FILE_NAMES: &[&str] = &[
 /// Existence/parse failures are reported by [`load_config_file`].
 #[must_use]
 pub fn discover_config_file(explicit_path: Option<&Path>) -> Option<PathBuf> {
-    // 1. Use explicit path if provided — never fall through to discovery.
+    // Never fall through from an explicit path to discovery.
     if let Some(path) = explicit_path {
         return Some(path.to_path_buf());
     }
-
-    // 2. Search current directory
-    if let Ok(cwd) = std::env::current_dir()
-        && let Some(path) = find_config_in_dir(&cwd)
-    {
-        return Some(path);
-    }
-
-    // 3. Search git root (if in a repo)
-    if let Some(git_root) = find_git_root()
-        && let Some(path) = find_config_in_dir(&git_root)
-    {
-        return Some(path);
-    }
-
-    // 4. Search user config directory
-    if let Some(config_dir) = dirs::config_dir() {
-        let sbom_config_dir = config_dir.join("sbom-tools");
-        if let Some(path) = find_config_in_dir(&sbom_config_dir) {
-            return Some(path);
-        }
-    }
-
-    // 5. Search home directory
-    if let Some(home) = dirs::home_dir()
-        && let Some(path) = find_config_in_dir(&home)
-    {
-        return Some(path);
-    }
-
-    None
+    config_search_dirs()
+        .iter()
+        .find_map(|dir| find_config_in_dir(dir))
 }
 
 /// Find a config file in a specific directory.
@@ -422,6 +420,8 @@ pub fn generate_full_example_config() -> String {
 # This file configures sbom-tools behavior. Place it at:
 #   - .sbom-tools.yaml in your project root
 #   - ~/.config/sbom-tools/sbom-tools.yaml for global config
+# `sbom-tools config path` lists every folder that is searched, and names the
+# file in use.
 #
 # CLI arguments always override file settings.
 
@@ -439,6 +439,7 @@ matching:
 output:
   # Format: auto, tui, side-by-side, json, sarif, oscal-json, markdown,
   # html, summary, table, csv, ndjson
+  # A command that does not have this format uses its own default.
   format: auto
   # Output file path (omit for stdout)
   # file: report.json

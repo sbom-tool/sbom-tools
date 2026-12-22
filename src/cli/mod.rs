@@ -10,8 +10,10 @@ mod convert;
 mod cra_docs;
 mod cra_standards_watch;
 mod diff;
+mod documents;
 #[cfg(feature = "enrichment")]
 mod enrich;
+pub(crate) mod gates;
 mod license_check;
 mod log_fields;
 mod merge;
@@ -43,19 +45,39 @@ pub use enrich::run_enrich;
 pub use license_check::run_license_check;
 pub use log_fields::LogFields;
 pub use merge::run_merge;
-pub use multi::{run_diff_multi, run_matrix, run_timeline};
+pub use multi::{MULTI_OUTPUT_FORMATS, run_diff_multi, run_matrix, run_timeline};
 pub use quality::{QUALITY_OUTPUT_FORMATS, run_quality};
-pub use query::{QueryFilter, run_query};
+pub use query::{QUERY_OUTPUT_FORMATS, QueryFilter, run_query};
 pub use rules::{RulesOutputFormat, parse_rule_id, run_rules, run_rules_explain};
 pub use tailor::run_tailor;
 pub use validate::{VALIDATE_OUTPUT_FORMATS, ValidateJsonSchema, run_validate};
 pub use verify::{VerifyAction, run_verify};
 pub use vex::{VexAction, VexExportFormat, run_vex};
 pub use view::run_view;
-pub use watch::run_watch;
+pub use watch::{WATCH_OUTPUT_FORMATS, run_watch};
 
 // Re-export config types used by handlers
 pub use crate::config::{DiffConfig, ViewConfig};
+
+/// The formats `diff` and `view` render: every one but `oscal-json`, which is
+/// an assessment (`validate`), and `sbomqs-json`, which is a score
+/// (`quality`).
+pub const REPORT_OUTPUT_FORMATS: &[crate::reports::ReportFormat] = {
+    use crate::reports::ReportFormat as F;
+    &[
+        F::Auto,
+        F::Tui,
+        F::SideBySide,
+        F::Json,
+        F::Sarif,
+        F::Markdown,
+        F::Html,
+        F::Summary,
+        F::Table,
+        F::Csv,
+        F::Ndjson,
+    ]
+};
 
 /// Reject an output format the given command has no real renderer for.
 ///
@@ -553,20 +575,6 @@ fn no_vuln_data_notice<'a>(
     ))
 }
 
-/// Whether `--fail-on-kev` fails on `introduced`, saying on stderr how many
-/// of them are in the catalog.
-pub(crate) fn kev_gate_fails<'a>(
-    introduced: impl IntoIterator<Item = &'a crate::diff::VulnerabilityDetail>,
-) -> bool {
-    let listed = introduced.into_iter().filter(|v| v.is_kev).count();
-    if listed > 0 {
-        eprintln!(
-            "KEV gate: {listed} introduced vulnerability(ies) are in CISA's Known Exploited Vulnerabilities catalog",
-        );
-    }
-    listed > 0
-}
-
 /// Stop a command that exists to fetch data, `enrich` and `cache warm`, when
 /// a source it was asked for did not answer, or an OSV lookup failed, so that
 /// vulnerabilities may be missing. Both used to say they were done and exit
@@ -646,30 +654,65 @@ fn unmatched_ecosystem_notice<'a>(
     name: &str,
     sboms: impl IntoIterator<Item = &'a crate::model::NormalizedSbom>,
 ) -> Option<String> {
-    use crate::reports::escape::sanitize_line;
+    let mut seen = SeenEcosystems::looking_for(name);
+    for sbom in sboms {
+        seen.add(sbom);
+    }
+    seen.notice(flag, name)
+}
 
-    let wanted = crate::model::Ecosystem::from_name(name);
-    let mut present = std::collections::BTreeSet::new();
-    for component in sboms.into_iter().flat_map(|sbom| sbom.components.values()) {
-        match &component.ecosystem {
-            Some(ecosystem) if *ecosystem == wanted => return None,
-            Some(ecosystem) => {
-                present.insert(ecosystem.to_string());
-            }
-            None => {}
+/// The ecosystems of the SBOMs of a run, for the notice of
+/// [`warn_unmatched_ecosystem`] when the SBOMs are not in memory together.
+pub(crate) struct SeenEcosystems {
+    wanted: crate::model::Ecosystem,
+    found: bool,
+    others: std::collections::BTreeSet<String>,
+}
+
+impl SeenEcosystems {
+    pub(crate) fn looking_for(name: &str) -> Self {
+        Self {
+            wanted: crate::model::Ecosystem::from_name(name),
+            found: false,
+            others: std::collections::BTreeSet::new(),
         }
     }
-    let present = if present.is_empty() {
-        "none is recorded".to_string()
-    } else {
-        // A purl can name any type, so the list has a limit.
-        let names: Vec<&str> = present.iter().take(20).map(String::as_str).collect();
-        format!("there are {}", sanitize_line(&names.join(", ")))
-    };
-    Some(format!(
-        "Warning: {flag} {}: no component is from this ecosystem ({present})",
-        sanitize_line(name)
-    ))
+
+    pub(crate) fn add(&mut self, sbom: &crate::model::NormalizedSbom) {
+        for ecosystem in sbom
+            .components
+            .values()
+            .filter_map(|c| c.ecosystem.as_ref())
+        {
+            if self.found {
+                return;
+            }
+            if *ecosystem == self.wanted {
+                self.found = true;
+            } else {
+                self.others.insert(ecosystem.to_string());
+            }
+        }
+    }
+
+    pub(crate) fn notice(&self, flag: &str, name: &str) -> Option<String> {
+        use crate::reports::escape::sanitize_line;
+
+        if self.found {
+            return None;
+        }
+        let present = if self.others.is_empty() {
+            "none is recorded".to_string()
+        } else {
+            // A purl can name any type, so the list has a limit.
+            let names: Vec<&str> = self.others.iter().take(20).map(String::as_str).collect();
+            format!("there are {}", sanitize_line(&names.join(", ")))
+        };
+        Some(format!(
+            "Warning: {flag} {}: no component is from this ecosystem ({present})",
+            sanitize_line(name)
+        ))
+    }
 }
 
 /// Parse an `--as-of` evaluation-clock value (shared by every command that
@@ -688,9 +731,40 @@ pub(crate) fn parse_as_of(raw: &str) -> anyhow::Result<jiff::Timestamp> {
 /// text, since an error can quote a file name or a value from the SBOM, and
 /// both can come from a pull request. Multi-line messages keep their breaks,
 /// but no line can start a workflow command or carry a terminal escape.
+///
+/// A cause that the message above it ends with is left out: many errors of
+/// the library quote their cause, and `Parse failed for a.json: Unknown SBOM
+/// format` was followed by "Caused by: Unknown SBOM format".
 #[must_use]
 pub fn error_report(err: &anyhow::Error) -> String {
-    clean_lines(&format!("{err:?}"))
+    let mut messages: Vec<String> = Vec::new();
+    for cause in err.chain().map(ToString::to_string) {
+        if !messages.last().is_some_and(|above| above.ends_with(&cause)) {
+            messages.push(cause);
+        }
+    }
+    let mut report = messages.remove(0);
+    if !messages.is_empty() {
+        report.push_str("\n\nCaused by:");
+    }
+    // The layout of anyhow's own report: causes are numbered when there are
+    // several, and the lines of one are indented alike.
+    let numbered = messages.len() > 1;
+    for (n, cause) in messages.iter().enumerate() {
+        let (first, rest) = if numbered {
+            (format!("{n:>5}: "), "       ")
+        } else {
+            ("    ".to_string(), "    ")
+        };
+        report.push('\n');
+        report.push_str(&first);
+        report.push_str(&cause.replace('\n', &format!("\n{rest}")));
+    }
+    // `RUST_BACKTRACE=1`
+    if err.backtrace().status() == std::backtrace::BacktraceStatus::Captured {
+        report.push_str(&format!("\n\nStack backtrace:\n{}", err.backtrace()));
+    }
+    clean_lines(report.trim_end())
 }
 
 /// A message of more than one line that quotes untrusted text, such as a
@@ -985,8 +1059,36 @@ mod tests {
         assert!(report.starts_with("\\n::warning::FORGED"), "{report}");
         assert!(report.contains("\n\nCaused by:\n    0: x\n"), "{report}");
         assert!(report.contains("\n    1: Unknown SBOM format"), "{report}");
-        // An error without hostile text prints exactly as anyhow prints it.
-        let plain = anyhow::anyhow!("inner").context("outer");
-        assert_eq!(super::error_report(&plain), format!("{plain:?}"));
+        // An error without hostile text prints exactly as anyhow prints it,
+        // with one cause and with several, of more than one line too.
+        for plain in [
+            anyhow::anyhow!("inner").context("outer"),
+            anyhow::anyhow!("one\ntwo")
+                .context("middle")
+                .context("outer"),
+            anyhow::anyhow!("one\ntwo").context("outer"),
+            anyhow::anyhow!("alone"),
+        ] {
+            assert_eq!(super::error_report(&plain), format!("{plain:?}"));
+        }
+    }
+
+    /// Every failed read was reported twice: the error quotes its cause, and
+    /// the chain gave the cause again.
+    #[test]
+    fn error_report_gives_a_quoted_cause_once() {
+        let err = anyhow::Error::from(crate::pipeline::PipelineError::ParseFailed {
+            path: "a.json".to_string(),
+            source: anyhow::anyhow!("No such file").context("Failed to read SBOM file a.json"),
+        });
+        assert_eq!(
+            super::error_report(&err)
+                .split("\n\nStack backtrace:")
+                .next(),
+            Some(
+                "Parse failed for a.json: Failed to read SBOM file a.json\n\n\
+                 Caused by:\n    No such file"
+            )
+        );
     }
 }

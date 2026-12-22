@@ -18,7 +18,7 @@ SBOM/CBOM/AI-BOM files
 
 ## Core Modules
 
-- **binary** (`src/main.rs`, `src/command_line.rs`, `src/command_line/dispatch.rs`, `src/cli_config.rs`): `main` runs the command line and is the only place the process exits. `command_line` defines the arguments; a group of arguments several subcommands take (enrichment, compliance, comparison gates and filters, graph diff, SARIF) is declared once and read by one method, so those subcommands accept it and combine it with the config file identically. `dispatch` builds each command's configuration, each flag over the file's setting, calls the handler and returns its exit code.
+- **binary** (`src/main.rs`, `src/command_line.rs`, `src/command_line/dispatch.rs`, `src/cli_config.rs`): `main` runs the command line and is the only place the process exits, except for a second Ctrl-C in `watch`. `command_line` defines the arguments; a group of arguments several subcommands take (enrichment, compliance, comparison gates and filters, graph diff, SARIF) is declared once and read by one method, so those subcommands accept it and combine it with the config file identically. `dispatch` builds each command's configuration, each flag over the file's setting, calls the handler and returns its exit code.
 - **cli** (`src/cli/`): Clap command handlers for diff, view, validate, quality, query, diff-multi, timeline, matrix, watch, enrich, tailor, merge, convert, license-check, verify, vex, cache, cra-docs, cra-standards-watch, config, completions, config-schema, and man.
 - **config** (`src/config/`): Typed configuration with YAML/JSON support, presets, validation, and schema generation.
 - **parsers** (`src/parsers/`): CycloneDX (1.4–1.7, JSON/XML) and SPDX (2.2/2.3 plus SPDX 3.0 JSON-LD via a separate `spdx3.rs` parser) format detection and parsing into NormalizedSbom. Every entry point reads the whole document and builds the whole model; inputs are capped at 512 MB (`MAX_SBOM_FILE_SIZE`). `StreamingParser` is an event interface over a finished model, not a parser that bounds memory, and is deprecated since 0.5.0. The CycloneDX parser resolves every internal ref (`dependencies[].ref`/`dependsOn`, `vulnerabilities[].affects[].ref`, and the CDXA refLinks below) through one `id_map`: bom-refs are registered during the component walk, and component purls are merged in afterwards as **fallback keys**, so a genuine bom-ref always wins a collision while purl-keyed edges and CVE affects still resolve instead of being dropped. The parser also captures the CycloneDX top-level `version` revision counter into `DocumentMetadata.doc_version`.
@@ -41,7 +41,7 @@ SBOM/CBOM/AI-BOM files
 - **verification** (`src/verification/`): File hash verification (SHA-256/512) and component hash auditing.
 - **license** (`src/license/`): License policy engine (allow/deny/review lists) with dependency propagation analysis.
 - **serialization** (`src/serialization/`): Raw JSON enrichment, SBOM tailoring (filter), merging with deduplication, and format emit/conversion (backing the `convert` command). The CycloneDX emitter writes `DocumentMetadata.doc_version` back out as the document's top-level `version`, defaulting to `1` only when the source carried none, so a document's revision counter survives a `convert` round-trip.
-- **watch** (`src/watch/`): Continuous SBOM monitoring with file watcher, vulnerability alerts, and debounced change detection.
+- **watch** (`src/watch/`): Continuous SBOM monitoring with file watcher, vulnerability alerts, and debounced change detection. `monitor.rs` polls: it knows an SBOM by its name and reads a folder once, however many links lead to it. `stop.rs` is Ctrl-C: the loop waits on it, not in a sleep, so a stop does not wait for the interval.
 
 ## Data Flow
 
@@ -79,22 +79,26 @@ Key differences from single-diff:
 The `query` command searches for components across multiple SBOMs:
 
 ```
+command_line/query_args.rs: is the first argument the pattern or a file?
 cli/query.rs
-  -> parse_multiple_sboms() (reused from multi.rs)
-  -> Optional: pipeline::enrich_sbom_full() per SBOM (feature-gated)
-  -> For each SBOM: NormalizedSbomIndex::build()
-  -> QueryFilter::matches() on each component via ComponentSortKey
-  -> Deduplicate by (name_lower, version), merge found_in sources
+  -> For each SBOM, one at a time:
+       pipeline::parse_sbom_with_context()
+       Optional: pipeline::enrich_sbom_full() (feature-gated)
+       NormalizedSbomIndex::build()
+       QueryFilter::matches() on each component via ComponentSortKey
+       Deduplicate by (name_lower, version, PURL or ecosystem), merge found_in sources
   -> Output: table (default), JSON, or CSV
 ```
 
 Key design:
-- Reuses `parse_multiple_sboms()` and `get_sbom_name()` from `cli/multi.rs`
+- One SBOM is in memory at a time, so a fleet needs the memory of its largest one
+- An SBOM that cannot be read does not stop the run: the result of the others is written, then the run exits 3
+- `unique_sbom_names()` from `cli/multi.rs` tells apart SBOMs that share a file name
 - Supports optional enrichment (every configured source) before searching
-- Version filter tries semver range parsing first (for `<2.17.0`), falls back to exact match
+- The version filter is a range (`<2.17.0`, `cli/version_range.rs`), which compares versions of every form by their numbers, or an exact version
 - All filters are AND-combined; pattern filter uses `ComponentSortKey::contains()` for broad matching
-- Deduplication groups by `(name_lower, version)` and merges `found_in` sources and vulnerability IDs
-- Exit code 1 if no matches (useful for CI gate checks)
+- Deduplication merges `found_in` sources and vulnerability IDs
+- Exit code 1 if no matches (useful for CI gate checks); `--limit` cuts what is shown, not the count or the exit code
 
 ### Enrichment Flow
 
@@ -134,6 +138,20 @@ The `vex` command reads its own `--vex` documents through
 A new source, client setting or gate goes into that module, so every command
 gets it.
 
+### Gates and quiet runs
+
+A gate that fails says so through `cli::gates::say`: one line on stderr with its
+name and what it found, whatever the report format is and under `--quiet` too.
+`gates::judge_diffs` evaluates `--fail-on-vex-gap`, `--fail-on-kev`,
+`--fail-on-vuln` and `--fail-on-change` for `diff`, `diff-multi`, `timeline` and
+`matrix`, so that they agree on what fails and in which order.
+
+Everything else a command says beside its report is either progress, a line of
+the log at `info`, or a warning on stderr. `dispatch` works out once whether the
+run is quiet (`--quiet`, or `behavior.quiet` in the config file) and starts the
+log at `warn` then, so a command does not have to pass the option on to have its
+progress hidden.
+
 ### What the library prints
 
 The stages of the pipeline do not write to the terminal on their own. Where a
@@ -142,8 +160,8 @@ returns or hands over the data, for a program that uses the library, and one
 that prints it, which the commands call.
 
 - Enrichment progress and warnings: `enrich_sbom_full_with()` gives each line
-  to a listener as an `EnrichmentEvent`; `enrich_sbom_full()` prints them to
-  stderr (`EnrichmentEvent::print`).
+  to a listener as an `EnrichmentEvent`; `enrich_sbom_full()` logs the progress
+  and prints the warnings to stderr (`EnrichmentEvent::print`).
 - The diagnostics of `--explain-matches`, `--warn-lookalikes` and
   `--recommend-threshold`: `compute_diff_with_diagnostics()` returns a
   `DiffDiagnostics`; `compute_diff()` prints it to stderr.

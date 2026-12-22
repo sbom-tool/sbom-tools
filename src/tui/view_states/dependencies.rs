@@ -7,7 +7,7 @@
 use crate::tui::app_states::dependencies::DependenciesState;
 use crate::tui::state::ListNavigation;
 use crate::tui::traits::{EventResult, Shortcut, ViewContext, ViewMode, ViewState};
-use crossterm::event::{KeyCode, KeyEvent, MouseEvent};
+use crossterm::event::{KeyCode, KeyEvent};
 
 /// Dependencies tab view implementing the `ViewState` trait.
 pub struct DependenciesView {
@@ -216,10 +216,6 @@ impl ViewState for DependenciesView {
             }
             _ => EventResult::Ignored,
         }
-    }
-
-    fn handle_mouse(&mut self, _mouse: MouseEvent, _ctx: &mut ViewContext) -> EventResult {
-        EventResult::Ignored
     }
 
     fn title(&self) -> &'static str {

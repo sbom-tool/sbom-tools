@@ -33,6 +33,9 @@ mod cycles;
 mod metrics;
 mod scorer;
 
+pub(crate) use compliance::{
+    AlgorithmStanding, QuantumPosture, compose_finding_key, rule_family_help_uri, tls_version_of,
+};
 pub use compliance::{
     Applicability, CISA2026_SARIF_RULE_IDS, CNSA2_SARIF_RULE_IDS, ClassCheck, CnsaCategory,
     ComplianceChecker, ComplianceLevel, ComplianceResult, ComplianceRunConfig,
@@ -53,7 +56,6 @@ pub use compliance::{PqcInputsError, parse_as_of};
 pub use compliance::{
     RuleSetting, RuleSettings, SettingSource, SeverityOverride, SuppressedRule, resolve_rule_id,
 };
-pub(crate) use compliance::{compose_finding_key, rule_family_help_uri};
 // The `cra-docs` dossier names the manufacturer the Art. 13(16) check
 // accepts.
 #[cfg(feature = "cli")]

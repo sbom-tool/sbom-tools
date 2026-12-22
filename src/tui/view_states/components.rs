@@ -7,7 +7,7 @@
 
 use crate::tui::app_states::components::ComponentsState;
 use crate::tui::traits::{EventResult, Shortcut, TabTarget, ViewContext, ViewState};
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// Components tab view implementing the `ViewState` trait.
 pub struct ComponentsView {
@@ -151,10 +151,6 @@ impl ViewState for ComponentsView {
             KeyCode::Char('y' | 'F' | 'o' | 'n') => EventResult::Ignored,
             _ => EventResult::Ignored,
         }
-    }
-
-    fn handle_mouse(&mut self, _mouse: MouseEvent, _ctx: &mut ViewContext) -> EventResult {
-        EventResult::Ignored
     }
 
     fn title(&self) -> &'static str {

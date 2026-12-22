@@ -23,7 +23,7 @@ pub use enrich::{
     enrich_sboms,
 };
 pub use output::{
-    OutputTarget, auto_detect_format, should_use_color, write_output, write_output_with,
+    OutputTarget, auto_detect_format, should_use_color, write_file, write_output, write_output_with,
 };
 pub use parse::{ParsedSbom, STDIN_PATH, is_stdin_path, parse_sbom_with_context, read_input};
 // The diff TUI (`cli/diff.rs`) resolves each side's run like the report stage.
@@ -95,6 +95,9 @@ pub mod exit_codes {
     pub const KEV_INTRODUCED: i32 = 6;
     /// A supported ML performance metric regressed (--fail-on-ml-regression)
     pub const ML_REGRESSION: i32 = 7;
+    /// The new CBOM's cryptography is worse than the old one's
+    /// (--fail-on-crypto-regression)
+    pub const CRYPTO_REGRESSION: i32 = 8;
 
     // --- Per-command meanings (aliases preserving the numeric values above) ---
 

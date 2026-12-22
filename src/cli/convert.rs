@@ -8,9 +8,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
-use crate::parsers::parse_sbom_str;
-use crate::pipeline::{OutputTarget, exit_codes, read_input, write_output};
-use crate::reports::escape::sanitize_path;
+use super::documents::write_sbom;
+use crate::pipeline::{exit_codes, parse_sbom_with_context};
 use crate::serialization::emit::{self, EmitError, EmitTarget};
 
 /// Run the convert command.
@@ -33,10 +32,7 @@ pub fn run_convert(
         return Ok(exit_codes::ERROR);
     };
 
-    // Shared '-'-aware input path (same as view/validate): supports piping an
-    // SBOM via stdin and gives contextful errors instead of a raw ENOENT.
-    let raw_json = read_input(file)?;
-    let mut sbom = parse_sbom_str(&raw_json)?;
+    let (mut sbom, raw_json) = parse_sbom_with_context(file, true)?.into_parts();
 
     if preserve {
         emit::preserve_source_json(&raw_json, &mut sbom);
@@ -64,17 +60,7 @@ pub fn run_convert(
         }
     }
 
-    match output_file {
-        Some(path) => {
-            std::fs::write(path, &output)?;
-            if !quiet {
-                eprintln!("Converted SBOM written to {}", sanitize_path(path));
-            }
-        }
-        None => {
-            write_output(&output, &OutputTarget::Stdout, quiet)?;
-        }
-    }
+    write_sbom(&output, output_file, "Converted SBOM", quiet)?;
 
     Ok(exit_codes::SUCCESS)
 }

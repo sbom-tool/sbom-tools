@@ -31,7 +31,7 @@ const REMEDIATION_PQC_PARAM: &str = "State a parameter set the standard defines:
 
 /// Remediation for a post-quantum algorithm that is not a NIST standard as
 /// named (SBOM-PQC-ALG-DRAFT).
-const REMEDIATION_PQC_DRAFT: &str = "Move to the standardized algorithm: ML-KEM (FIPS 203) for CRYSTALS-Kyber, ML-DSA (FIPS 204) for CRYSTALS-Dilithium, SLH-DSA (FIPS 205) for SPHINCS+. The standards changed the round-3 submissions, so the two do not interoperate; if the implementation already is the standard, name it so. FN-DSA (Falcon) is selected by NIST, but FIPS 206 is not final: plan for the final standard and do not rely on a draft implementation.";
+const REMEDIATION_PQC_DRAFT: &str = "Move to the standardized algorithm: ML-KEM (FIPS 203) for CRYSTALS-Kyber, ML-DSA (FIPS 204) for CRYSTALS-Dilithium, SLH-DSA (FIPS 205) for SPHINCS+. The standards changed the round-3 submissions, so the two do not interoperate; if the implementation already is the standard, name it so. FN-DSA (Falcon) and HQC are selected by NIST, but FIPS 206 and FIPS 207 are not final: plan for the final standard and do not rely on a draft implementation. Classic McEliece, FrodoKEM, BIKE, NTRU and NTRU Prime are post-quantum and no NIST standard: where NIST approval is required, use ML-KEM, alone or as the post-quantum part of a hybrid.";
 
 /// NIST PQC protocol remediation.
 const REMEDIATION_PQC_PROTO: &str = "Disable SSL and TLS versions below 1.2 (SP 800-52 Rev. 2) and remove broken (SP 800-131A) or quantum-vulnerable (IR 8547) algorithms from negotiated cipher suites and IKEv2 transforms.";
@@ -336,7 +336,7 @@ pub(super) fn declared_rule_meta(rule_id: &str) -> Option<RuleMeta> {
         "SBOM-PQC-ALG-DRAFT" => RuleMeta {
             sarif_id: "SBOM-PQC-ALG-DRAFT",
             name: "PqcNotStandardized",
-            short_description: "NIST PQC: post-quantum algorithm that is not a NIST standard as named (FN-DSA; round-3 Kyber, Dilithium, SPHINCS+)",
+            short_description: "NIST PQC: post-quantum algorithm that is not a NIST standard as named (FN-DSA, HQC; Classic McEliece, FrodoKEM, BIKE, NTRU, NTRU Prime; round-3 Kyber, Dilithium, SPHINCS+)",
             default_severity: ViolationSeverity::Warning,
             refs: &[(K::NistPqc, "FIPS 203/204/205"), (K::NistPqc, "IR 8547")],
             remediation: REMEDIATION_PQC_DRAFT,

@@ -18,7 +18,8 @@ use std::sync::OnceLock;
 use super::super::crypto::{Declared, classical_bits_of, crypto_component_identity};
 use super::{ComponentIx, ComponentView, SbomEvidence};
 use crate::model::{
-    AlgorithmClassification, AlgorithmIdentity, CryptoProperties, IdentityConflict, NormalizedSbom,
+    AlgorithmClassification, AlgorithmIdentity, ComponentType, CryptoProperties, DependencyType,
+    IdentityConflict, NormalizedSbom,
 };
 
 /// The crypto facts of an SBOM.
@@ -33,6 +34,16 @@ pub(crate) struct CryptoFacts<'a> {
     /// Per component: what it declares beside that algorithm, derived on
     /// first read.
     declared: Box<[OnceLock<Declared>]>,
+    /// Per cryptographic asset: the components that implement it, which is
+    /// what CycloneDX `dependencies[].provides` states, in the order of the
+    /// relationships, each once. Empty for every other component.
+    implemented_by: Box<[Vec<ComponentIx>]>,
+    /// Per cryptographic asset: the components that use it (CycloneDX
+    /// `dependencies[].dependsOn`), in the order of the relationships, each
+    /// once. Not another cryptographic asset, whose own findings name what
+    /// it uses, and not the document's primary component, which uses every
+    /// asset of its own CBOM.
+    used_by: Box<[Vec<ComponentIx>]>,
 }
 
 impl<'a> CryptoFacts<'a> {
@@ -47,10 +58,42 @@ impl<'a> CryptoFacts<'a> {
             }
         }
         let count = sbom.components.len();
+        let primary = sbom
+            .primary_component_id
+            .as_ref()
+            .and_then(|id| sbom.components.get_index_of(id));
+        let mut implemented_by = vec![Vec::new(); count];
+        let mut used_by = vec![Vec::new(); count];
+        for edge in &sbom.edges {
+            let Some((to, _, asset)) = sbom.components.get_full(&edge.to) else {
+                continue;
+            };
+            if asset.component_type != ComponentType::Cryptographic {
+                continue;
+            }
+            let Some((from, _, source)) = sbom.components.get_full(&edge.from) else {
+                continue;
+            };
+            let list = match edge.relationship {
+                DependencyType::Provides => &mut implemented_by[to],
+                DependencyType::DependsOn | DependencyType::OptionalDependsOn
+                    if source.component_type != ComponentType::Cryptographic
+                        && Some(from) != primary =>
+                {
+                    &mut used_by[to]
+                }
+                _ => continue,
+            };
+            if from != to && !list.contains(&ComponentIx(from)) {
+                list.push(ComponentIx(from));
+            }
+        }
         Self {
             bom_refs,
             algorithms: (0..count).map(|_| OnceLock::new()).collect(),
             declared: (0..count).map(|_| OnceLock::new()).collect(),
+            implemented_by: implemented_by.into_boxed_slice(),
+            used_by: used_by.into_boxed_slice(),
         }
     }
 }
@@ -103,5 +146,24 @@ impl<'e, 'a> ComponentView<'e, 'a> {
     /// The component's declared classical security level, in bits.
     pub(crate) fn classical_bits(&self) -> Option<u32> {
         classical_bits_of(self.component)
+    }
+
+    /// The components that implement this cryptographic asset: the ones
+    /// whose CycloneDX dependency entry lists it under `provides`.
+    pub(crate) fn implemented_by(&self) -> impl ExactSizeIterator<Item = Self> + use<'e, 'a> {
+        let ev = self.ev;
+        ev.crypto().implemented_by[self.ix.0]
+            .iter()
+            .map(move |&ix| ev.component(ix))
+    }
+
+    /// The components that use this cryptographic asset: the ones whose
+    /// CycloneDX dependency entry lists it under `dependsOn`, other than
+    /// cryptographic assets and the document's primary component.
+    pub(crate) fn used_by(&self) -> impl ExactSizeIterator<Item = Self> + use<'e, 'a> {
+        let ev = self.ev;
+        ev.crypto().used_by[self.ix.0]
+            .iter()
+            .map(move |&ix| ev.component(ix))
     }
 }

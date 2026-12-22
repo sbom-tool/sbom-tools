@@ -323,7 +323,6 @@ fn render_diff_licenses(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
         } else {
             None
         },
-        ctx.licenses.scroll_offset_new,
         group,
     );
 
@@ -340,7 +339,6 @@ fn render_diff_licenses(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
         } else {
             Some(ctx.licenses.selected)
         },
-        ctx.licenses.scroll_offset_removed,
         group,
     );
 
@@ -864,7 +862,6 @@ fn render_license_table(
     is_new: bool,
     is_focused: bool,
     selected: Option<usize>,
-    scroll_offset: usize,
     group: LicenseGroupBy,
 ) {
     let scheme = colors();
@@ -988,13 +985,12 @@ fn render_license_table(
         )
         .highlight_symbol(if is_focused { "▶ " } else { "  " });
 
-    let mut state = TableState::default()
-        .with_offset(scroll_offset)
-        .with_selected(selected);
+    let mut state = TableState::default().with_selected(selected);
 
     frame.render_stateful_widget(table, area, &mut state);
 
-    // Render scrollbar
+    // Render scrollbar using the actual viewport offset resolved by TableState.
+    let scroll_offset = state.offset();
     if licenses.len() > area.height.saturating_sub(3) as usize {
         crate::tui::widgets::render_scrollbar(
             frame,

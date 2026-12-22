@@ -57,6 +57,65 @@ pub struct DiffResult {
     /// Supported numeric ML performance metrics that moved in the adverse direction.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ml_regressions: Vec<MlRegression>,
+    /// The cryptographic downgrades between the two SBOMs' crypto assets
+    /// (see [`crypto_regressions`](crate::diff::crypto_regressions)), which
+    /// the engine fills in on every diff. Empty when neither is a CBOM.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub crypto_regressions: Vec<CryptoRegression>,
+}
+
+/// A cryptographic downgrade: something the new SBOM's cryptography does
+/// worse than the old one's, by the verdicts of the NIST PQC check
+/// (`validate --standard pqc`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct CryptoRegression {
+    /// What kind of downgrade it is.
+    pub kind: CryptoRegressionKind,
+    /// What the new SBOM uses: an algorithm as findings name it ("AES-128",
+    /// "X25519"), or a protocol version ("TLS 1.2").
+    pub algorithm: String,
+    /// What the old SBOM had in its place: the weakest algorithm of the
+    /// same family, the lowest version of the protocol, or the post-quantum
+    /// algorithms that are gone. `None` for
+    /// [`CryptoRegressionKind::Introduced`], where it had none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<String>,
+    /// The downgrade in one sentence.
+    pub detail: String,
+    /// The names of the new SBOM's crypto assets that carry `algorithm`.
+    pub components: Vec<String>,
+}
+
+/// The kinds of [`CryptoRegression`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum CryptoRegressionKind {
+    /// The new SBOM has no post-quantum algorithm left for key
+    /// establishment, or none for signatures, where the old one had one,
+    /// and still uses a quantum-vulnerable one.
+    PostQuantumRemoved,
+    /// The new SBOM uses an algorithm weaker than every one of its family
+    /// in the old SBOM (AES-128 where the weakest was AES-256), or a TLS
+    /// version below the lowest the old one had.
+    Weakened,
+    /// The new SBOM uses a broken or quantum-vulnerable algorithm of a
+    /// family the old SBOM did not have.
+    Introduced,
+}
+
+impl CryptoRegressionKind {
+    /// The kind as reports name it: `post_quantum_removed`, `weakened`,
+    /// `introduced`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::PostQuantumRemoved => "post_quantum_removed",
+            Self::Weakened => "weakened",
+            Self::Introduced => "introduced",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -169,6 +228,7 @@ impl DiffResult {
             quality_delta: None,
             match_metrics: None,
             ml_regressions: Vec::new(),
+            crypto_regressions: Vec::new(),
         }
     }
 

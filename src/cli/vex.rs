@@ -5,6 +5,7 @@
 //! - `vex status` — Show VEX coverage summary
 //! - `vex filter` — Filter vulnerabilities by VEX state
 
+use super::gates;
 use crate::config::VexConfig;
 use crate::model::{NormalizedSbom, VexState};
 use crate::pipeline::{OutputTarget, exit_codes, write_output};
@@ -157,11 +158,7 @@ fn run_vex_status(sbom: &NormalizedSbom, config: &VexConfig) -> Result<i32> {
         if let Some(ref state) = v.vex_state {
             *by_state.entry(state.to_string()).or_insert(0) += 1;
         }
-        // Consistent with VulnerabilityDetail::is_vex_actionable — excludes NotAffected/Fixed
-        if !matches!(
-            v.vex_state,
-            Some(VexState::NotAffected) | Some(VexState::Fixed)
-        ) {
+        if is_actionable(v) {
             actionable += 1;
         }
     }
@@ -241,12 +238,39 @@ fn run_vex_status(sbom: &NormalizedSbom, config: &VexConfig) -> Result<i32> {
         write_output(out.trim_end(), &output_target, config.quiet)?;
     }
 
-    // Exit code 1 if actionable-only mode and actionable vulns exist
-    if config.actionable_only && actionable > 0 {
-        return Ok(exit_codes::CHANGES_DETECTED);
-    }
+    Ok(actionable_verdict(
+        config,
+        vulns.iter().filter(|v| is_actionable(v)),
+    ))
+}
 
-    Ok(exit_codes::SUCCESS)
+/// The exit code of `status` and `filter`: 1 under `--actionable-only` when
+/// there are `actionable` vulnerabilities, with the reason on stderr.
+fn actionable_verdict<'a>(
+    config: &VexConfig,
+    actionable: impl Iterator<Item = &'a VulnEntry>,
+) -> i32 {
+    let actionable: Vec<_> = actionable.collect();
+    if !config.actionable_only || actionable.is_empty() {
+        return exit_codes::SUCCESS;
+    }
+    gates::say(
+        "VEX gate",
+        &format!(
+            "{}{}",
+            gates::plural(
+                actionable.len(),
+                "actionable vulnerability",
+                "actionable vulnerabilities"
+            ),
+            gates::named(actionable.iter().map(|v| gates::finding(
+                &v.id,
+                &v.component_name,
+                v.version.as_deref()
+            )))
+        ),
+    );
+    exit_codes::CHANGES_DETECTED
 }
 
 /// Filter vulnerabilities by VEX state.
@@ -269,12 +293,8 @@ fn run_vex_filter(sbom: &NormalizedSbom, config: &VexConfig) -> Result<i32> {
         );
     }
 
-    // Exit code 1 if actionable-only and any remain
-    if config.actionable_only && !filtered.is_empty() {
-        return Ok(exit_codes::CHANGES_DETECTED);
-    }
-
-    Ok(exit_codes::SUCCESS)
+    // Under --actionable-only, what remains is actionable
+    Ok(actionable_verdict(config, filtered.into_iter()))
 }
 
 // ============================================================================

@@ -443,6 +443,7 @@ Compares two SBOMs and reports added, removed, and modified components with vers
 | `--fail-on-vex-gap` | Exit with code 4 if a vulnerability of the new SBOM has no VEX statement, whether it was introduced or was there before |
 | `--fail-on-kev` | Exit with code 6 if an introduced vulnerability is in CISA's KEV catalog (implies `--kev` enrichment) |
 | `--fail-on-ml-regression` | Exit with code 7 if a supported numeric ML metric regresses |
+| `--fail-on-crypto-regression` | Exit with code 8 if the new CBOM's cryptography is worse than the old one's (see [Cryptographic downgrades between two CBOMs](#cryptographic-downgrades-between-two-cboms)) |
 | `--graph-diff` | Enable dependency graph structure diffing. The changes are in the Graph tab and in every report that lists changes: a section of Markdown, HTML, the table and CSV (`# Graph Changes`), `reports.graph_changes` with the counts under `summary.graph_changes` in `-o json`, one `graph_change` record each in `-o ndjson`, and one `SBOM-TOOLS-009` result each in `-o sarif` |
 | `--ecosystem-rules <path>` | Change the per-ecosystem name normalization rules (see [Ecosystem rules](#ecosystem-rules)) |
 | `--no-ecosystem-rules` | Compare names as written, without per-ecosystem normalization |
@@ -630,7 +631,7 @@ Documented quirks live in [`docs/STANDARDS_VERSIONS.md`](docs/STANDARDS_VERSIONS
 
 | Flag | Description |
 |------|-------------|
-| `--profile <name>` | Scoring profile: `minimal`, `standard` (default), `security`, `license-compliance`, `cra`, `bsi`, `comprehensive`, `cbom`, `ai-readiness` |
+| `--profile <name>` | Scoring profile: `minimal`, `standard`, `security`, `license-compliance`, `cra`, `bsi`, `comprehensive`, `cbom`, `ai-readiness`. Default: `cbom` for a CBOM, `standard` otherwise |
 | `-o, --output <fmt>` | Output format: `summary` (default via `auto`), `json`, `sarif`, `sbomqs-json` |
 | `--min-score <n>` | Fail if quality score is below threshold (0–100) |
 | `--fail-on-noncompliant` | Exit with code 1 if the profile's embedded compliance check reports the SBOM as non-compliant |
@@ -647,7 +648,7 @@ Documented quirks live in [`docs/STANDARDS_VERSIONS.md`](docs/STANDARDS_VERSIONS
 sbom-tools query "log4j" sbom1.json sbom2.json sbom3.json
 ```
 
-Search for components across multiple SBOMs by name, version, ecosystem, license, supplier, or vulnerability ID. Answers the "where is Log4j?" question across your entire SBOM fleet.
+Search for components across multiple SBOMs by name, version, ecosystem, license, supplier, or vulnerability ID. Answers the "where is Log4j?" question across your entire SBOM fleet. The SBOMs are read one at a time, so a fleet needs no more memory than its largest SBOM and the matches.
 
 <details>
 <summary>Query options</summary>
@@ -663,8 +664,20 @@ Search for components across multiple SBOMs by name, version, ecosystem, license
 | `--affected-by <id>` | Filter by vulnerability ID (e.g., `CVE-2021-44228`) |
 | `--enrich-vulns` | Query OSV databases for vulnerability data |
 | `--enrich-eol` | Detect end-of-life status via endoflife.date API |
-| `--limit <n>` | Maximum number of results |
+| `--limit <n>` | Show at most this many results; the count (`total_matches` in JSON) and the exit code are those of all matches |
 | `--group-by-sbom` | Group output by SBOM source |
+
+The first argument is a file if there is one of that name, or if it ends like
+an SBOM (`missing.json`) or starts in a folder that exists. Otherwise it is the
+pattern: `log4j`, `@angular/core`, `pkg:npm/lodash`, `Newtonsoft.Json`. A name
+that is nearly the name of an SBOM in the folder (`app.jsn` beside `app.json`)
+is an error that says so. To search for a name that reads as a file, use
+`--name`.
+
+SBOMs that share a file name are told apart by their folder: `a/sbom.json` and
+`b/sbom.json` are `a/sbom` and `b/sbom`. An SBOM that cannot be read does not
+stop the run: the others are searched and their result is printed, then the run
+exits `3` and names the file on stderr (and in `unreadable` in JSON).
 
 A range compares the numbers of a version, however many it has, so
 `<2.17.0` finds `2.14`, `v2.14.1` and `2.14.1.redhat-00001`. A pre-release is
@@ -681,7 +694,7 @@ stderr names it, since it may still be one you are looking for.
 ```
 $ sbom-tools query "log4j" --version "<2.17.0" fleet/*.cdx.json
 
-Query: "log4j" AND version=<2.17.0 across 5 SBOMs (1247 total components)
+Query: "log4j" AND version=<2.17.0 across 5 SBOMs (1247 components in total)
 
 COMPONENT  VERSION  ECOSYSTEM  LICENSE     VULNS  FOUND IN
 log4j      2.14.0   maven      Apache-2.0      1  firmware-v1, device-a
@@ -691,7 +704,7 @@ log4j      2.14.1   maven      Apache-2.0      1  gateway
 
 $ sbom-tools query --ecosystem pypi *.json --group-by-sbom
 
-Query: ecosystem=pypi across 2 SBOMs (33 total components)
+Query: ecosystem=pypi across 2 SBOMs (33 components in total)
 
 ── backend-v3 (4 matches / 18 components) ──
   django 4.2.11 (pypi)
@@ -753,6 +766,27 @@ fractions in `0.0`–`1.0`. `timeline` JSON carries `incremental_pairs` and
 `cumulative_pairs`, index-aligned with the diff arrays, so consumers never
 have to infer which SBOMs a diff came from.
 
+### Watch
+
+```sh
+# Report every change to the SBOMs in a folder and the folders below it
+sbom-tools watch --dir ./sboms --interval 1m
+
+# Print the SBOMs it would watch, and exit
+sbom-tools watch --dir ./sboms --dry-run
+```
+
+An SBOM is known by its name: `app.cdx.json`, `app.cdx.xml`, `app.spdx.json`,
+`app.spdx`, and a `.json` or `.xml` file whose name ends in a word such as
+`sbom`, `bom`, `cbom`, `cyclonedx` or `spdx3` (`sbom.json`, `app-bom.xml`,
+`app.spdx3.json`). Files that lie beside an SBOM, such as its CRA sidecar
+`sbom.cra.json`, are left alone. Links to other folders are followed, and a
+folder is read once however many ways lead to it.
+
+Ctrl-C ends the watch when the SBOM it is working on is done (exit `0`); a
+second Ctrl-C ends it at once (exit `130`). With `--exit-on-change`, the first
+SBOM that is added or changed ends it with exit `1`.
+
 ### Shell completions
 
 ```sh
@@ -766,8 +800,9 @@ sbom-tools completions fish > ~/.config/fish/completions/sbom-tools.fish
 | Flag | Description |
 |------|-------------|
 | `-o, --output <fmt>` | Output format, accepted per command (see [Output Formats](#output-formats)) |
-| `-v, --verbose` | Enable debug output |
-| `-q, --quiet` | Suppress non-essential output |
+| `-v, --verbose` | Enable debug output (wins over `--quiet`) |
+| `-q, --quiet` | Print no progress on stderr: only warnings, errors, and the reason a gate failed. Reports are printed as always, except the text of `license-check` and `verify hash`: they answer with the exit code, and with the reason when it is not `0`. `behavior.quiet: true` in the config file does the same, and `RUST_LOG`, when it is set, decides what the log shows |
+| `--config <path>`, `--no-config` | Read this config file, or none; see [Config file](#config-file) |
 | `--no-color` | Disable colored output, including the TUI and side-by-side reports (also respects a non-empty `NO_COLOR`; an empty `NO_COLOR=` counts as unset) |
 | `--offline` | Never make network calls; serve enrichment purely from cache, and refuse the options that exist to use the network (`watch --webhook`, `watch --cra-standards`, `cra-standards-watch --check-online`, `cache warm`). Fill the cache before, while online, with `sbom-tools cache warm sbom.json --all-sources`. Also settable via `SBOM_TOOLS_OFFLINE` |
 
@@ -922,8 +957,9 @@ Which JSON payloads are a compatibility contract, and how firm it is
   (e.g. `crypto_properties`, `document.supplier`, `ml_model`-adjacent
   extensions) that are omitted when absent.
 - **`diff -o json` has one layout.** The top-level keys are `metadata`,
-  `summary`, `cra_compliance` and `reports` (plus `ml_regressions` when
-  there are any), whether an SBOM comes from a file or from standard input
+  `summary`, `cra_compliance` and `reports` (plus `ml_regressions` and
+  `crypto_regressions` when there are any), whether an SBOM comes from a
+  file or from standard input
   and whatever its size. The report is written to the output as it is
   produced. For one record per line, use `-o ndjson`.
 - **`diff -o json` carries a CRA summary of each SBOM.** `cra_compliance.old`
@@ -1214,6 +1250,14 @@ jobs:
 | `5` | License policy violations found (`license-check`) |
 | `6` | Actively exploited (KEV) vulnerability introduced (`--fail-on-kev`) |
 | `7` | Supported ML performance metric regressed (`--fail-on-ml-regression`) |
+| `8` | Cryptographic downgrade between two CBOMs (`--fail-on-crypto-regression`) |
+
+A gate that fails says why in one line on stderr, whatever the report format is
+and with `--quiet` too:
+
+```
+Vulnerability gate: 1 vulnerability introduced: CVE-2021-44228 in log4j-core 2.14.1
+```
 
 Gate codes only apply to runs that completed successfully and produced their
 report. Every usage error (an unknown flag or standard, an invalid flag value,
@@ -1221,10 +1265,10 @@ a missing argument) and every operational error — I/O, parse failures, an
 unsupported `-o` format for the command, an invalid `--as-of`/
 `--cra-product-class` value, `--pqc-profile` or `--cnsa-category` without
 `--pqc-mode deadline`, an unknown `--rule` or `--fail-on` rule id, a broken
-explicit `--cra-sidecar`, an invalid config file, or a file that changed under
-`watch --exit-on-change` and cannot be read as an SBOM — exits `3`, in every
-command. `--help` and `--version` exit `0`. The compliance gates read the
-severities `--rule` sets.
+explicit `--cra-sidecar`, an invalid config file, a file that changed under
+`watch --exit-on-change` and cannot be read as an SBOM, or one of several SBOMs
+that `query` cannot read — exits `3`, in every command. `--help` and `--version`
+exit `0`. The compliance gates read the severities `--rule` sets.
 
 Data that was asked for and is missing is an operational error too, so a run that
 could check nothing does not pass: a vulnerability gate with `--enrich-vulns` or
@@ -1244,7 +1288,69 @@ Lower is better for `loss`, `error`, `error_rate`, `perplexity`, `latency`, and
 gate. JSON output includes each trigger in `ml_regressions` with the component,
 metric, previous value, and new value.
 
+### Cryptographic downgrades between two CBOMs
+
+`diff` of two CBOMs lists what the new one's cryptography does worse than the
+old one's, by the verdicts of `validate --standard pqc`. The summary, table
+and markdown reports show the list, and JSON carries it as
+`crypto_regressions`, each entry with `kind`, `algorithm`, `previous`,
+`detail` (one sentence) and `components` (the new SBOM's assets that carry
+the algorithm).
+
+| `kind` | Meaning | Example |
+|--------|---------|---------|
+| `post_quantum_removed` | The old SBOM had a post-quantum algorithm for key establishment (or for signatures), the new one has none and still uses a quantum-vulnerable one. A hybrid counts as post-quantum. | `X25519MLKEM768` and `X25519` before, `X25519` alone after |
+| `weakened` | An algorithm below the weakest of its family in the old SBOM, or a TLS or DTLS version below the lowest it had. | AES-128 where the weakest AES was AES-256; ML-KEM-768 after ML-KEM-1024; TLS 1.2 after TLS 1.3 |
+| `introduced` | A broken or quantum-vulnerable algorithm of a family the old SBOM did not have. | MD5, or RSA-2048 in a CBOM that had no RSA |
+
+The two inventories are compared, not matched assets, so the list does not
+depend on asset names or `bom-ref`s. Three things to know when reading it:
+
+- A strength is compared only where both algorithms state one: a key or
+  digest size, a NIST security category, a curve (in the name or in
+  `ellipticCurve`). `ECDSA` with no curve is not below `ECDSA` on P-384.
+- An algorithm `pqc` cannot verify (unknown, a parameter set its standard
+  does not define, not a standard as named) is on neither side.
+- A move between quantum-vulnerable families (ECDSA to RSA) is listed as
+  `introduced`: the tool cannot tell a replacement from an addition. And
+  when the old SBOM lists no cryptography at all, nothing is listed: that
+  does not say it had none.
+
+`--fail-on-crypto-regression` (or `filtering.fail_on_crypto_regression` in
+the config file) turns the list into a gate: with at least one downgrade,
+`diff` writes its report, names each downgrade on stderr and exits 8.
+
+```bash
+sbom-tools diff release.cbom.json build.cbom.json -o summary --fail-on-crypto-regression
+```
+
 ## Configuration
+
+### Config file
+
+Options you always pass can go into a YAML file. `sbom-tools config init`
+writes one that lists every option with its default, and `sbom-tools config
+check` validates the file in use and prints the settings that result. An option
+on the command line wins over the file.
+
+The first file found is used, from these folders:
+
+1. the current folder
+2. the root of the git repository
+3. `sbom-tools` in the user's config folder: `~/.config` on Linux (or
+   `$XDG_CONFIG_HOME`), `~/Library/Application Support` on macOS, `%APPDATA%` on
+   Windows
+4. the home folder
+5. `~/.config/sbom-tools`, on every platform
+
+It is called `.sbom-tools.yaml`, `.sbom-tools.yml`, `sbom-tools.yaml`,
+`sbom-tools.yml` or `.sbom-toolsrc`. A command that uses a file names it in its
+log, and `sbom-tools config path` lists the folders and names the file in use.
+`--config <path>` reads that file and searches nowhere, and `--no-config` reads
+none.
+
+`output.format` is the default format of every command. A command that does not
+have it uses its own default, and `tui` is a report where there is no terminal.
 
 ### Ecosystem rules
 

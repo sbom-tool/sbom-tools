@@ -158,16 +158,13 @@ pub struct DataContext {
     pub(crate) diff_result: Option<DiffResult>,
     pub(crate) old_sbom: Option<NormalizedSbom>,
     pub(crate) new_sbom: Option<NormalizedSbom>,
-    pub(crate) sbom: Option<NormalizedSbom>,
     pub(crate) multi_diff_result: Option<MultiDiffResult>,
     pub(crate) timeline_result: Option<TimelineResult>,
     pub(crate) matrix_result: Option<MatrixResult>,
     pub(crate) old_sbom_index: Option<NormalizedSbomIndex>,
     pub(crate) new_sbom_index: Option<NormalizedSbomIndex>,
-    pub(crate) sbom_index: Option<NormalizedSbomIndex>,
     pub(crate) old_quality: Option<QualityReport>,
     pub(crate) new_quality: Option<QualityReport>,
-    pub(crate) quality_report: Option<QualityReport>,
     pub(crate) old_crypto_metrics: Option<crate::quality::CryptographyMetrics>,
     pub(crate) new_crypto_metrics: Option<crate::quality::CryptographyMetrics>,
     pub(crate) old_cra_compliance: Option<ComplianceResult>,
@@ -650,14 +647,13 @@ impl App {
             return;
         };
 
-        // Find the SBOM to check (prefer new_sbom in diff mode, sbom in the
-        // other modes) together with its compliance run, mirroring
+        // In diff mode check new_sbom with its compliance run, mirroring
         // `ensure_compliance_results` so the policy widget renders the same
-        // verdict as the compliance tab (the other modes carry no run).
+        // verdict as the compliance tab.
         let default_run = crate::quality::ComplianceRunConfig::default();
         let (sbom, compliance) = match self.mode {
             AppMode::Diff => (self.data.new_sbom.as_ref(), &self.data.new_compliance_run),
-            _ => (self.data.sbom.as_ref(), &default_run),
+            _ => (None, &default_run),
         };
         let Some(sbom) = sbom else {
             self.set_status_message("No SBOM loaded to check");
