@@ -261,6 +261,7 @@ jobs:
         run: npm test
 
   # ── Status gate (single required check) ────────────────────────
+  # Only `success` will do: rust.yml says why.
   bindings:
     name: Bindings
     if: always()
@@ -275,7 +276,12 @@ jobs:
       - nodejs-bindings
     runs-on: ubuntu-latest
     steps:
-      - name: Evaluate results
+      - name: Require every job to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          result="${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}"
-          [[ "$result" == "false" ]] || exit 1
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          if ! jq -e 'length > 0 and all(.result == "success")' <<< "$NEEDS" > /dev/null; then
+            echo "::error::Not every job succeeded. An abandoned job never got a runner: re-run the failed jobs."
+            exit 1
+          fi

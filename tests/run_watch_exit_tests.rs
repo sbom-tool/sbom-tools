@@ -10,12 +10,16 @@
 //! SBOM, and had sent no alert, because there was nothing to compare. It is
 //! an error (exit 3) that names the file.
 
+#[path = "common/watching.rs"]
+mod watching;
+
 use std::path::Path;
 use std::time::Duration;
 
 use sbom_tools::cli::run_watch;
 use sbom_tools::config::{EnrichmentConfig, OutputConfig};
 use sbom_tools::watch::WatchConfig;
+use watching::{replace, run_and_change};
 
 const SBOM: &str = "tests/fixtures/demo-old.cdx.json";
 const NEWER_SBOM: &str = "tests/fixtures/demo-new.cdx.json";
@@ -40,29 +44,18 @@ fn exit_on_change(dir: &Path) -> WatchConfig {
     }
 }
 
-/// Replace `watched` with `content` a moment after the watch has started.
-/// In one step: a watch must not read the new content half written.
-fn replace_later(watched: &Path, content: Vec<u8>) -> std::thread::JoinHandle<()> {
-    let watched = watched.to_path_buf();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(600));
-        let incoming = watched.with_file_name("incoming");
-        std::fs::write(&incoming, content).expect("the new content");
-        std::fs::rename(&incoming, &watched).expect("change the watched SBOM");
-    })
-}
-
 #[test]
 fn run_watch_returns_the_verdict_of_a_watch_that_a_change_ended() {
     let dir = tempfile::tempdir().expect("watched directory");
     let watched = dir.path().join("app.cdx.json");
     std::fs::copy(SBOM, &watched).expect("fixture");
-    let change = replace_later(&watched, std::fs::read(NEWER_SBOM).expect("fixture"));
+    let newer = std::fs::read(NEWER_SBOM).expect("fixture");
 
-    let verdict = run_watch(exit_on_change(dir.path()));
+    let verdict = run_and_change(run_watch, exit_on_change(dir.path()), || {
+        replace(&watched, newer);
+    });
 
     // Not reached when `run_watch` ends the process.
-    change.join().expect("the change was made");
     assert_eq!(
         verdict.expect("the watch ran"),
         1,
@@ -77,11 +70,11 @@ fn a_changed_file_that_is_not_an_sbom_is_an_error_and_not_the_change() {
     std::fs::copy(SBOM, &watched).expect("fixture");
     // The start of a document: what a reader sees of a file half written.
     let truncated = std::fs::read(NEWER_SBOM).expect("fixture")[..200].to_vec();
-    let change = replace_later(&watched, truncated);
 
-    let verdict = run_watch(exit_on_change(dir.path()));
+    let verdict = run_and_change(run_watch, exit_on_change(dir.path()), || {
+        replace(&watched, truncated);
+    });
 
-    change.join().expect("the change was made");
     let error = verdict.expect_err("a file that cannot be read is not a change seen");
     let message = format!("{error:#}");
     assert!(message.contains("app.cdx.json"), "{message}");
