@@ -7,10 +7,15 @@
 
 use super::sandbox::{LODASH, LOG4J, LOG4SHELL, Sandbox};
 
+/// `quality` has a tip for an SBOM with a model.
+const MODEL: &str =
+    r#"{"type":"machine-learning-model","bom-ref":"model","name":"model","version":"1.0"}"#;
+
 fn sandbox() -> Sandbox {
     let sandbox = Sandbox::new();
     sandbox.sbom_of("2026-01-01", "a.cdx.json", &[LODASH], "");
     sandbox.sbom_of("2026-02-01", "b.cdx.json", &[LODASH, LOG4J], LOG4SHELL);
+    sandbox.sbom("models/model.cdx.json", &[MODEL], "");
     sandbox
 }
 
@@ -20,6 +25,7 @@ const LOGGING: &[&[&str]] = &[
     &["view", "b.cdx.json", "-o", "summary"],
     &["view", "b.cdx.json", "-o", "json", "-O", "view.json"],
     &["quality", "b.cdx.json"],
+    &["quality", "models/model.cdx.json"],
     &["query", "lodash", "a.cdx.json", "b.cdx.json"],
     &["diff-multi", "a.cdx.json", "b.cdx.json", "-o", "json"],
     &["timeline", "a.cdx.json", "b.cdx.json", "-o", "json"],

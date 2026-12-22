@@ -217,7 +217,8 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
     write_output(&output_text, &output_target, false)?;
 
     // Helpful hint when running the default `standard` profile on a detected
-    // AI-BOM (stderr only so stdout/piped reports remain untouched).
+    // AI-BOM (in the log, so stdout/piped reports remain untouched and a quiet
+    // run does not show it).
     if profile == ScoringProfile::Standard
         && !matches!(
             config.output,
@@ -225,7 +226,7 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
         )
         && crate::model::BomProfile::detect(parsed.sbom()) == crate::model::BomProfile::AiBom
     {
-        eprintln!(
+        tracing::info!(
             "Tip: detected AI-BOM — re-run with '--profile ai-readiness' for ML model-card \
              and weight-hash scoring."
         );
