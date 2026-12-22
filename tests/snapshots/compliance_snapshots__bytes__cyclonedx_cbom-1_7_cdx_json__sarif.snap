@@ -433,15 +433,15 @@ source: tests/compliance_snapshots.rs
                 "text": "NIST SP 800-131A Rev. 3 (draft): ECB mode of operation disallowed for encryption"
               },
               "fullDescription": {
-                "text": "NIST SP 800-131A Rev. 3 (draft): ECB mode of operation disallowed for encryption. References: NIST PQC: SP 800-131A Rev. 2."
+                "text": "NIST SP 800-131A Rev. 3 (draft): ECB mode of operation disallowed for encryption. References: NIST PQC: SP 800-131A Rev. 3 (draft)."
               },
               "defaultConfiguration": {
-                "level": "error"
+                "level": "warning"
               },
               "helpUri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
               "help": {
-                "text": "Migrate quantum-vulnerable algorithms per NIST IR 8547 (Transition to Post-Quantum Cryptography Standards): adopt ML-KEM (FIPS 203), ML-DSA (FIPS 204), SLH-DSA (FIPS 205) or SP 800-208 stateful hash-based signatures, and retire algorithms disallowed by SP 800-131A Rev. 2.\n\nReferences:\n- NIST PQC: SP 800-131A Rev. 2 (https://csrc.nist.gov/projects/post-quantum-cryptography)",
-                "markdown": "Migrate quantum-vulnerable algorithms per NIST IR 8547 (Transition to Post-Quantum Cryptography Standards): adopt ML-KEM (FIPS 203), ML-DSA (FIPS 204), SLH-DSA (FIPS 205) or SP 800-208 stateful hash-based signatures, and retire algorithms disallowed by SP 800-131A Rev. 2.\n\n**References**\n\n- [NIST PQC: SP 800-131A Rev. 2](<https://csrc.nist.gov/projects/post-quantum-cryptography>)"
+                "text": "Use an authenticated mode such as AES-256-GCM. ECB encrypts equal plaintext blocks to equal ciphertext blocks. The document that disallows ECB for encryption, SP 800-131A Rev. 3, is a draft, so this is a warning.\n\nReferences:\n- NIST PQC: SP 800-131A Rev. 3 (draft) (https://csrc.nist.gov/projects/post-quantum-cryptography)",
+                "markdown": "Use an authenticated mode such as AES-256-GCM. ECB encrypts equal plaintext blocks to equal ciphertext blocks. The document that disallows ECB for encryption, SP 800-131A Rev. 3, is a draft, so this is a warning.\n\n**References**\n\n- [NIST PQC: SP 800-131A Rev. 3 (draft)](<https://csrc.nist.gov/projects/post-quantum-cryptography>)"
               }
             },
             {

@@ -327,9 +327,9 @@ either mode unless `--rule` raises them; see
 A finding no schedule dates keeps its readiness severity, carries no
 deadline, and says why in its message: an algorithm already disallowed with
 no transition (MD5, DES, RSA below 2048 bits, SHA-1 signatures), one IR 8547
-does not list (DSA, SM2), one that is not CNSA 1.0 either, ECB mode, and
-every finding about evidence the checks cannot read (an unidentified
-algorithm, a missing `nistQuantumSecurityLevel`, an empty inventory).
+does not list (DSA, SM2), one that is not CNSA 1.0 either, and every
+finding about evidence the checks cannot read (an unidentified algorithm, a
+missing `nistQuantumSecurityLevel`, an empty inventory).
 
 A finding about what the CBOM declares, not about an algorithm's schedule,
 is the same in both modes and carries no deadline: a quantum security level
@@ -337,9 +337,13 @@ that contradicts the algorithm (`SBOM-CNSA2-ALG-007`, `SBOM-PQC-013`),
 fields that name different algorithms (`SBOM-CNSA2-ALG-CONFLICT`,
 `SBOM-PQC-ALG-CONFLICT`), a parameter set its standard does not define
 (`SBOM-PQC-ALG-PARAM`), a post-quantum algorithm that is not a NIST
-standard as named (`SBOM-PQC-ALG-DRAFT`), AES in ECB mode under
-`cnsa2` (`SBOM-CNSA2-ALG-009`), and a key whose size contradicts the
+standard as named (`SBOM-PQC-ALG-DRAFT`), a cipher in ECB mode
+(`SBOM-CNSA2-ALG-009`, `SBOM-PQC-008`), and a key whose size contradicts the
 algorithm it names (`SBOM-CNSA2-KEY-001`, `SBOM-PQC-KEY-002`).
+
+ECB is a warning in both standards because what disallows it for encryption,
+SP 800-131A Rev. 3, is a draft; Rev. 2, which is in force, does not. To gate
+on it, raise it: `--rule SBOM-PQC-008=error`.
 `--pqc-profile` and `--cnsa-category` need `--pqc-mode deadline`; without
 it either is a usage error (exit `3`). Like the other
 [inputs of a run](#inputs-of-a-run), the three flags are taken by every
