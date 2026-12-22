@@ -481,6 +481,8 @@ exclusions:
 fn the_rules_file_of_the_readme_is_read() {
     let readme = concat!(env!("CARGO_MANIFEST_DIR"), "/README.md");
     let readme = std::fs::read_to_string(readme).expect("read the README");
+    // Git checks the file out with "\r\n" on Windows.
+    let readme = readme.replace("\r\n", "\n");
     let (_, section) = readme.split_once("### Matching rules\n").expect("section");
     let (_, rules) = section.split_once("```yaml\n").expect("example");
     let (rules, _) = rules.split_once("```").expect("end of the example");
