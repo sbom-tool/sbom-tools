@@ -53,7 +53,11 @@ fn handle_data_dependent_keys(app: &mut App, key: KeyEvent) -> bool {
                 crate::tui::app_states::SourceSide::Old => "old",
                 crate::tui::app_states::SourceSide::New => "new",
             };
-            let result = crate::tui::export::export_source_content(&content, label);
+            let result = crate::tui::export::export_source_content(
+                &content,
+                label,
+                app.export_template.as_deref(),
+            );
             app.set_status_message(result.message);
         }
         _ => return false,

@@ -48,8 +48,11 @@ pub fn run_view_tui(app: &mut ViewApp, no_color: bool) -> io::Result<()> {
         // Render
         terminal.draw(|frame| render(frame, app))?;
 
-        // Handle events
-        match events.next()? {
+        // Handle events — only poll on a timer while an inline search cursor is
+        // visibly blinking on screen; otherwise block with zero idle wakeups.
+        let blink_active = (app.active_tab == ViewTab::Tree && app.tree_search_active)
+            || (app.active_tab == ViewTab::Dependencies && app.dependency_state.search_active);
+        match events.next(blink_active)? {
             Event::Key(key) => handle_key_event(app, key),
             Event::Mouse(mouse) => {
                 handle_mouse_event(app, mouse);
@@ -72,6 +75,7 @@ pub fn run_view_tui(app: &mut ViewApp, no_color: bool) -> io::Result<()> {
 /// Main render function.
 fn render(frame: &mut Frame, app: &mut ViewApp) {
     let area = frame.area();
+    app.last_frame_width = area.width;
 
     // Check minimum terminal size
     if check_terminal_size(area.width, area.height).is_err() {
@@ -127,13 +131,13 @@ fn render(frame: &mut Frame, app: &mut ViewApp) {
 
     // Render overlays
     if app.show_help {
+        let tab_items = view_tab_shortcuts(app.active_tab);
         let mut shortcuts_state = crate::tui::app::ShortcutsOverlayState {
             visible: true,
             context: crate::tui::app::ShortcutsContext::View,
             profile: Some(app.bom_profile),
-            // ViewApp has no ViewState impls yet (documented partial scope).
-            tab_title: None,
-            tab_items: Vec::new(),
+            tab_title: (!tab_items.is_empty()).then(|| app.active_tab.title().to_string()),
+            tab_items,
             scroll: app.help_scroll,
             max_scroll: 0,
         };
@@ -275,8 +279,8 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &ViewApp) {
     let stats = &app.stats;
 
     let mut spans = if app.bom_profile == crate::model::BomProfile::Cbom {
-        // CBOM status bar: crypto-focused stats
-        let metrics = crate::quality::CryptographyMetrics::from_sbom(&app.sbom);
+        // CBOM status bar: crypto-focused stats (cached on ViewApp)
+        let metrics = &app.crypto_metrics;
         let mut s = vec![
             Span::styled(" Algo: ", Style::default().fg(colors().text_muted)),
             Span::styled(
@@ -393,6 +397,16 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &ViewApp) {
 
     // Tree tab renders its Group/Filter bar right above the split panels;
     // omit duplicating it in the status bar.
+
+    // Surface active CLI display filters (--severity, --ecosystem, --vulnerable-only)
+    // in the status bar so the user never mistakes a filtered view for the full SBOM.
+    if let Some((removed, total)) = app.filtered_out() {
+        spans.push(Span::styled(" │ ", Style::default().fg(colors().muted)));
+        spans.push(Span::styled(
+            format!("Filtered: -{removed}/{total}"),
+            Style::default().fg(colors().warning).bold(),
+        ));
+    }
 
     // Add breadcrumb trail if there's navigation history
     if app.navigation_ctx.has_history() {
@@ -786,4 +800,78 @@ fn render_legend_overlay(frame: &mut Frame, area: Rect) {
     );
 
     frame.render_widget(legend, popup_area);
+}
+
+/// Per-tab shortcuts shown in the `"This Tab"` section of the `ViewApp` `?` overlay.
+fn view_tab_shortcuts(tab: ViewTab) -> Vec<(String, String)> {
+    let pair = |k: &str, d: &str| (k.to_string(), d.to_string());
+    match tab {
+        ViewTab::Overview => vec![pair("P", "Cycle BOM profile (SBOM/CBOM/AI-BOM)")],
+        ViewTab::Tree => vec![
+            pair("/", "Filter components inline"),
+            pair("f", "Cycle filter (All/Vuln/Bookmarked/EOL)"),
+            pair("g", "Cycle grouping (Ecosystem/Type/License)"),
+            pair("m", "Toggle bookmark"),
+            pair("1-4", "Detail sub-tab (when right panel focused)"),
+            pair("J/K", "Scroll detail panel"),
+            pair("p", "Toggle left/right focus"),
+            pair("Enter", "Expand/collapse group or inspect"),
+        ],
+        ViewTab::Dependencies => vec![
+            pair("/", "Filter dependency tree"),
+            pair("x/X", "Expand / collapse all"),
+            pair("c", "Go to selected component"),
+            pair("J/K", "Scroll detail panel"),
+            pair("g/G", "First / last"),
+        ],
+        ViewTab::Licenses => vec![
+            pair("g", "Toggle License / Category grouping"),
+            pair("J/K", "Scroll affected components"),
+            pair("Enter", "Go to component"),
+        ],
+        ViewTab::Vulnerabilities => vec![
+            pair("f", "Cycle severity filter"),
+            pair("K", "Toggle KEV only"),
+            pair("g", "Toggle grouped view"),
+            pair("s", "Cycle sort"),
+            pair("d", "Toggle deduplication"),
+            pair("E/C", "Expand / collapse all groups"),
+            pair("}/{", "Next / previous group"),
+        ],
+        ViewTab::Quality => vec![pair("g/G", "First / last recommendation")],
+        ViewTab::Compliance => vec![
+            pair("←/→", "Switch compliance standard"),
+            pair("f", "Cycle severity filter"),
+            pair("g", "Toggle Grouped / Flat"),
+            pair("J/K", "Scroll affected components"),
+            pair("Enter", "Violation detail"),
+            pair("E", "Export compliance JSON"),
+        ],
+        ViewTab::Algorithms => vec![
+            pair("s", "Cycle sort (Family/Name/Quantum/Strength)"),
+            pair("g/G", "First / last"),
+        ],
+        ViewTab::Certificates | ViewTab::Keys | ViewTab::Protocols => {
+            vec![pair("g/G", "First / last")]
+        }
+        ViewTab::PqcCompliance => vec![
+            pair("e", "Export PQC compliance report"),
+            pair("g/G", "First / last"),
+        ],
+        ViewTab::Models | ViewTab::Datasets => vec![
+            pair("J/K", "Scroll detail panel"),
+            pair("g/G", "First / last"),
+        ],
+        ViewTab::AiReadiness => vec![pair("g/G", "Top / bottom")],
+        ViewTab::Source => vec![
+            pair("/", "Search source tree"),
+            pair("n/N", "Next / previous match"),
+            pair("r", "Toggle Tree / Raw view"),
+            pair("p/w", "Toggle SBOM Map panel"),
+            pair("L/H", "Expand / collapse all"),
+            pair("c", "Copy JSON/XML path"),
+            pair("E", "Export source file"),
+        ],
+        ViewTab::Crypto => vec![],
+    }
 }

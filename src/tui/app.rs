@@ -168,6 +168,8 @@ pub struct DataContext {
     pub(crate) old_quality: Option<QualityReport>,
     pub(crate) new_quality: Option<QualityReport>,
     pub(crate) quality_report: Option<QualityReport>,
+    pub(crate) old_crypto_metrics: Option<crate::quality::CryptographyMetrics>,
+    pub(crate) new_crypto_metrics: Option<crate::quality::CryptographyMetrics>,
     pub(crate) old_cra_compliance: Option<ComplianceResult>,
     pub(crate) new_cra_compliance: Option<ComplianceResult>,
     pub(crate) old_compliance_results: Option<Vec<ComplianceResult>>,
@@ -934,8 +936,12 @@ impl App {
         // 1. Graph cache for dependencies (was inline in render_dependencies)
         super::views::update_graph_cache(self.dependencies_view.inner_mut(), &self.data, self.mode);
 
-        // 2. Compliance results (was inline in render_diff_compliance)
-        self.ensure_compliance_results();
+        // 2. Compliance results (lazy: evaluate all standards only when the
+        //    Compliance tab is active; export/yank/key handlers also call
+        //    `ensure_compliance_results()` on demand).
+        if self.active_tab == TabKind::Compliance {
+            self.ensure_compliance_results();
+        }
 
         // 3. Vulnerability cache (was inline in render_vulnerabilities)
         if self.mode == AppMode::Diff {

@@ -6,6 +6,9 @@ use crate::tui::traits::{EventResult, TabTarget, ViewContext, ViewMode, ViewStat
 use crossterm::event::KeyEvent;
 
 pub(super) fn handle_diff_compliance_keys(app: &mut App, key: KeyEvent) -> bool {
+    // Ensure lazy compliance results are available before computing row bounds.
+    app.ensure_compliance_results();
+
     // Compute max violations before borrowing view mutably
     let max_violations = {
         let ctx = RenderContext::from_app(app);

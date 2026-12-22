@@ -67,9 +67,10 @@ pub enum Event {
 
 /// Event handler.
 ///
-/// Polls synchronously (matching `App`'s `EventHandler`) so input/TTY errors
-/// propagate cleanly instead of spinning in a detached background thread, and
-/// no background reader races against `TerminalGuard::drop()` on exit.
+/// Blocks directly on `crossterm::event::read()` when idle (zero wakeups, zero
+/// redraws) and only polls at `tick_rate` while an inline search cursor is
+/// actively blinking on screen. Synchronous reading also ensures TTY errors
+/// propagate cleanly and no background reader races `TerminalGuard::drop()`.
 pub struct EventHandler {
     tick_rate: Duration,
 }
@@ -83,16 +84,32 @@ impl Default for EventHandler {
 }
 
 impl EventHandler {
-    pub fn next(&self) -> io::Result<Event> {
-        if event::poll(self.tick_rate)? {
-            match event::read()? {
-                CrosstermEvent::Key(key) => Ok(Event::Key(key)),
-                CrosstermEvent::Mouse(mouse) => Ok(Event::Mouse(mouse)),
-                CrosstermEvent::Resize(w, h) => Ok(Event::Resize(w, h)),
-                _ => Ok(Event::Tick),
+    /// Wait for the next terminal event.
+    ///
+    /// When `poll_for_blink` is `true`, wakes every `tick_rate` to emit
+    /// `Event::Tick` for the inline search cursor blink. Otherwise blocks
+    /// indefinitely until an actionable key, mouse, or resize event arrives.
+    pub fn next(&self, poll_for_blink: bool) -> io::Result<Event> {
+        if poll_for_blink {
+            if event::poll(self.tick_rate)? {
+                match event::read()? {
+                    CrosstermEvent::Key(key) => Ok(Event::Key(key)),
+                    CrosstermEvent::Mouse(mouse) => Ok(Event::Mouse(mouse)),
+                    CrosstermEvent::Resize(w, h) => Ok(Event::Resize(w, h)),
+                    _ => Ok(Event::Tick),
+                }
+            } else {
+                Ok(Event::Tick)
             }
         } else {
-            Ok(Event::Tick)
+            loop {
+                match event::read()? {
+                    CrosstermEvent::Key(key) => return Ok(Event::Key(key)),
+                    CrosstermEvent::Mouse(mouse) => return Ok(Event::Mouse(mouse)),
+                    CrosstermEvent::Resize(w, h) => return Ok(Event::Resize(w, h)),
+                    _ => {}
+                }
+            }
         }
     }
 }
@@ -407,6 +424,24 @@ pub fn handle_key_event(app: &mut ViewApp, key: KeyEvent) {
             let scorer = crate::quality::QualityScorer::new(scoring_profile)
                 .with_compliance(app.compliance_run.clone());
             app.quality_report = scorer.score(app.judged_sbom());
+            app.quality_state.total_recommendations = app.quality_report.recommendations.len();
+            app.quality_state.selected_recommendation = 0;
+            app.quality_state.scroll_offset = 0;
+            app.ai_readiness_scroll = 0;
+            // Align default compliance standard with the newly selected profile.
+            let profile_std = match app.bom_profile {
+                crate::model::BomProfile::Cbom => crate::quality::ComplianceLevel::Cnsa2,
+                crate::model::BomProfile::AiBom => crate::quality::ComplianceLevel::EuAiAct,
+                crate::model::BomProfile::Sbom => crate::quality::ComplianceLevel::NtiaMinimum,
+            };
+            if let Some(idx) = crate::quality::ComplianceLevel::all()
+                .iter()
+                .position(|l| *l == profile_std)
+            {
+                app.compliance_state.selected_standard = idx;
+                app.compliance_state.selected_violation = 0;
+                app.compliance_state.scroll_offset = 0;
+            }
             // The active tab may not exist in the new profile's tab set; reset.
             app.active_tab = ViewTab::Overview;
             app.status_message = Some(format!("Switched to {} mode", app.bom_profile.label()));
@@ -594,17 +629,21 @@ fn handle_view_key(app: &mut ViewApp, key: KeyEvent) {
             app.toggle_focus();
         }
 
-        // View-specific
+        // View-specific (`g` toggles grouping on Tree/Vulns/Licenses/Compliance,
+        // and jumps to the first row on every other tab to match `G` / `Home`).
         KeyCode::Char('g') => match app.active_tab {
             ViewTab::Tree => app.toggle_tree_grouping(),
             ViewTab::Vulnerabilities => app.vuln_state.toggle_group(),
             ViewTab::Licenses => app.license_state.toggle_group(),
             ViewTab::Compliance => app.compliance_state.toggle_grouped(),
-            _ => {}
+            _ => app.go_first(),
         },
         // Scroll detail panes (K/J) — plus the Vulnerabilities KEV toggle,
         // which lives on capital 'K' so plain 'k' stays pure navigation.
         KeyCode::Char('K') => match app.active_tab {
+            ViewTab::Tree => {
+                app.component_detail_scroll = app.component_detail_scroll.saturating_sub(1);
+            }
             ViewTab::Licenses => app.license_state.scroll_components_up(),
             ViewTab::Dependencies => {
                 app.dependency_state.detail_scroll =
@@ -622,6 +661,9 @@ fn handle_view_key(app: &mut ViewApp, key: KeyEvent) {
             _ => {}
         },
         KeyCode::Char('J') => match app.active_tab {
+            ViewTab::Tree => {
+                app.component_detail_scroll = app.component_detail_scroll.saturating_add(1);
+            }
             ViewTab::Licenses => {
                 app.license_state
                     .scroll_components_down(crate::tui::constants::PAGE_SIZE);
@@ -828,7 +870,11 @@ fn handle_view_key(app: &mut ViewApp, key: KeyEvent) {
         // Source: Export content
         KeyCode::Char('E') if app.active_tab == ViewTab::Source => {
             let content = app.source_state.get_full_content();
-            let result = crate::tui::export::export_source_content(&content, "source");
+            let result = crate::tui::export::export_source_content(
+                &content,
+                "source",
+                app.export_template.as_deref(),
+            );
             app.set_status_message(result.message);
         }
         // Source: Sort cycle (tree mode only)
@@ -1270,10 +1316,26 @@ pub fn handle_mouse_event(app: &mut ViewApp, mouse: event::MouseEvent) {
     // Clear status message on any mouse interaction
     app.clear_status_message();
 
-    // If overlay is showing, close on click
+    // If overlay is showing, allow wheel scrolling in scrollable overlays and
+    // close on click instead of bleeding behind the modal.
     if app.has_overlay() {
-        if let MouseEventKind::Down(_) = mouse.kind {
-            app.close_overlays();
+        match mouse.kind {
+            MouseEventKind::Down(_) => app.close_overlays(),
+            MouseEventKind::ScrollUp => {
+                if app.show_help {
+                    app.help_scroll = app.help_scroll.saturating_sub(2);
+                } else if app.search_state.active {
+                    app.search_state.select_prev();
+                }
+            }
+            MouseEventKind::ScrollDown => {
+                if app.show_help {
+                    app.help_scroll = app.help_scroll.saturating_add(2).min(app.help_max_scroll);
+                } else if app.search_state.active {
+                    app.search_state.select_next();
+                }
+            }
+            _ => {}
         }
         return;
     }
@@ -1281,7 +1343,6 @@ pub fn handle_mouse_event(app: &mut ViewApp, mouse: event::MouseEvent) {
     match mouse.kind {
         MouseEventKind::Down(_) => {
             // Handle click on list items
-            // The y coordinate after header/tabs is approximately row 3+
             let y = mouse.row;
             let x = mouse.column;
 
@@ -1305,11 +1366,18 @@ pub fn handle_mouse_event(app: &mut ViewApp, mouse: event::MouseEvent) {
                 return;
             }
 
-            // Map the click to a list-item selection using the tab's *actual* list
-            // origin. Tabs with a variable origin or non-render-exact scroll offset
-            // return None and are left as no-ops — a no-op is safer than selecting the
-            // wrong row (which is what the old fixed `list_start_row = 4` did on every
-            // tab, since content starts at row 5 and each list body is lower still).
+            // Respect pane X-bounds so clicking the right detail pane focuses it
+            // rather than mutating selection in the left list.
+            if let Some(left_pct) = view_left_pane_percent(app.active_tab)
+                && app.last_frame_width > 0
+                && x >= app.last_frame_width * left_pct / 100
+            {
+                if app.active_tab == ViewTab::Tree {
+                    app.focus_panel = FocusPanel::Right;
+                }
+                return;
+            }
+
             if let Some(body_start) = view_list_body_start(app.active_tab)
                 && y >= body_start
             {
@@ -1318,6 +1386,9 @@ pub fn handle_mouse_event(app: &mut ViewApp, mouse: event::MouseEvent) {
             }
         }
         MouseEventKind::ScrollDown => {
+            if handle_view_detail_wheel(app, mouse.column, false) {
+                return;
+            }
             if app.active_tab == ViewTab::Source {
                 app.source_state.select_next();
             } else {
@@ -1325,6 +1396,9 @@ pub fn handle_mouse_event(app: &mut ViewApp, mouse: event::MouseEvent) {
             }
         }
         MouseEventKind::ScrollUp => {
+            if handle_view_detail_wheel(app, mouse.column, true) {
+                return;
+            }
             if app.active_tab == ViewTab::Source {
                 app.source_state.select_prev();
             } else {
@@ -1332,6 +1406,72 @@ pub fn handle_mouse_event(app: &mut ViewApp, mouse: event::MouseEvent) {
             }
         }
         _ => {}
+    }
+}
+
+/// Left master-pane width percentage for split ViewApp tabs (for mouse X-bounds).
+const fn view_left_pane_percent(tab: ViewTab) -> Option<u16> {
+    match tab {
+        ViewTab::Tree | ViewTab::Licenses | ViewTab::Dependencies => Some(55),
+        ViewTab::Algorithms | ViewTab::Certificates | ViewTab::Keys | ViewTab::Protocols => {
+            Some(50)
+        }
+        ViewTab::Models | ViewTab::Datasets => Some(40),
+        _ => None,
+    }
+}
+
+/// If the pointer is hovering over a scrollable right-hand detail panel, scroll
+/// that detail pane and return `true`.
+fn handle_view_detail_wheel(app: &mut ViewApp, x: u16, up: bool) -> bool {
+    let Some(left_pct) = view_left_pane_percent(app.active_tab) else {
+        return false;
+    };
+    if app.last_frame_width == 0 || x < app.last_frame_width * left_pct / 100 {
+        return false;
+    }
+    match app.active_tab {
+        ViewTab::Tree => {
+            app.component_detail_scroll = if up {
+                app.component_detail_scroll.saturating_sub(2)
+            } else {
+                app.component_detail_scroll.saturating_add(2)
+            };
+            true
+        }
+        ViewTab::Dependencies => {
+            app.dependency_state.detail_scroll = if up {
+                app.dependency_state.detail_scroll.saturating_sub(2)
+            } else {
+                app.dependency_state.detail_scroll.saturating_add(2)
+            };
+            true
+        }
+        ViewTab::Licenses => {
+            if up {
+                app.license_state.scroll_components_up();
+            } else {
+                app.license_state.scroll_components_down(500);
+            }
+            true
+        }
+        ViewTab::Models => {
+            app.models_detail_scroll = if up {
+                app.models_detail_scroll.saturating_sub(2)
+            } else {
+                app.models_detail_scroll.saturating_add(2)
+            };
+            true
+        }
+        ViewTab::Datasets => {
+            app.datasets_detail_scroll = if up {
+                app.datasets_detail_scroll.saturating_sub(2)
+            } else {
+                app.datasets_detail_scroll.saturating_add(2)
+            };
+            true
+        }
+        _ => false,
     }
 }
 
@@ -1374,18 +1514,19 @@ fn view_list_body_start(tab: ViewTab) -> Option<u16> {
         ViewTab::Tree => Some(5),         // + filter bar (1) + block top border (1)
         ViewTab::Licenses => Some(8),     // + filter/stats (3) + border (1) + table header (1)
         ViewTab::Dependencies => Some(6), // + toolbar (2) + block top border (1)
+        // CBOM & AI-BOM split-pane lists: content row 3 + block top border (1)
+        ViewTab::Algorithms => Some(5), // + sort bar (1) + block border (1)
+        ViewTab::Certificates
+        | ViewTab::Keys
+        | ViewTab::Protocols
+        | ViewTab::Models
+        | ViewTab::Datasets => Some(4),
         ViewTab::Overview
         | ViewTab::Vulnerabilities
         | ViewTab::Quality
         | ViewTab::Compliance
         | ViewTab::Source
         | ViewTab::Crypto
-        | ViewTab::Algorithms
-        | ViewTab::Certificates
-        | ViewTab::Keys
-        | ViewTab::Protocols
-        | ViewTab::Models
-        | ViewTab::Datasets
         | ViewTab::PqcCompliance
         | ViewTab::AiReadiness => None,
     }
@@ -1397,12 +1538,14 @@ fn view_list_body_start(tab: ViewTab) -> Option<u16> {
 fn handle_list_click(app: &mut ViewApp, row: usize, _x: u16) {
     match app.active_tab {
         ViewTab::Tree => {
+            app.focus_panel = FocusPanel::Left;
             let nodes = app.build_tree_nodes();
             let mut flat_count = 0;
             count_visible_tree_nodes(nodes, &app.tree_state, &mut flat_count);
             let idx = app.tree_state.offset + row;
             if idx < flat_count {
                 app.tree_state.selected = idx;
+                app.component_detail_scroll = 0;
             }
         }
         ViewTab::Licenses => {
@@ -1416,6 +1559,44 @@ fn handle_list_click(app: &mut ViewApp, row: usize, _x: u16) {
             let idx = app.dependency_state.scroll_offset + row;
             if idx < app.dependency_state.total {
                 app.dependency_state.selected = idx;
+            }
+        }
+        ViewTab::Algorithms => {
+            let total = app.visible_crypto_components(ViewTab::Algorithms).len();
+            if row < total {
+                app.algorithms_selected = row;
+            }
+        }
+        ViewTab::Certificates => {
+            let total = app.visible_crypto_components(ViewTab::Certificates).len();
+            if row < total {
+                app.certificates_selected = row;
+            }
+        }
+        ViewTab::Keys => {
+            let total = app.visible_crypto_components(ViewTab::Keys).len();
+            if row < total {
+                app.keys_selected = row;
+            }
+        }
+        ViewTab::Protocols => {
+            let total = app.visible_crypto_components(ViewTab::Protocols).len();
+            if row < total {
+                app.protocols_selected = row;
+            }
+        }
+        ViewTab::Models => {
+            let total = app.ml_model_count();
+            if row < total {
+                app.models_selected = row;
+                app.models_detail_scroll = 0;
+            }
+        }
+        ViewTab::Datasets => {
+            let total = app.dataset_count();
+            if row < total {
+                app.datasets_selected = row;
+                app.datasets_detail_scroll = 0;
             }
         }
         // All other tabs are gated at `view_list_body_start` (unreachable here).

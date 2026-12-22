@@ -42,6 +42,9 @@ pub struct ViewApp {
     /// hit-test so render geometry and click geometry cannot drift.
     pub(crate) tab_window: crate::tui::shared::TabWindow,
 
+    /// Last rendered frame width for pane X-bound mouse hit-testing.
+    pub(crate) last_frame_width: u16,
+
     /// Tree search query (inline filter)
     pub(crate) tree_search_query: String,
 
@@ -109,6 +112,9 @@ pub struct ViewApp {
 
     /// Cached statistics
     pub(crate) stats: SbomStats,
+
+    /// Cached cryptography metrics (computed once at load instead of per frame)
+    pub(crate) crypto_metrics: crate::quality::CryptographyMetrics,
 
     /// Quality report for the SBOM
     pub(crate) quality_report: QualityReport,
@@ -235,10 +241,27 @@ impl ViewApp {
         let quality_report = scorer.score(unfiltered_sbom.as_ref().unwrap_or(&sbom));
         let quality_state = QualityViewState::new(quality_report.recommendations.len());
 
-        let compliance_state = StandardComplianceState::new();
+        let mut compliance_state = StandardComplianceState::new();
+        // Default Compliance tab standard to the BOM profile's primary standard.
+        let profile_std = match bom_profile {
+            crate::model::BomProfile::Cbom => Some(crate::quality::ComplianceLevel::Cnsa2),
+            crate::model::BomProfile::AiBom => Some(crate::quality::ComplianceLevel::EuAiAct),
+            crate::model::BomProfile::Sbom => None,
+        };
+        if let Some(level) = profile_std
+            && let Some(idx) = crate::quality::ComplianceLevel::all()
+                .iter()
+                .position(|l| *l == level)
+        {
+            compliance_state.selected_standard = idx;
+        }
 
         // Build index for fast lookups (O(1) instead of O(n))
         let sbom_index = sbom.build_index();
+
+        // Precompute cryptography metrics once so CBOM overview & status bar
+        // never rescan components every frame.
+        let crypto_metrics = crate::quality::CryptographyMetrics::from_sbom(&sbom);
 
         // Build source panel state from raw content
         let source_state = SourcePanelState::new(raw_content);
@@ -267,6 +290,7 @@ impl ViewApp {
             tree_group_by: TreeGroupBy::Ecosystem,
             tree_filter: TreeFilter::All,
             tab_window: crate::tui::shared::TabWindow::default(),
+            last_frame_width: 0,
             tree_search_query: String::new(),
             tree_search_active: false,
             cached_tree_nodes: Vec::new(),
@@ -290,6 +314,7 @@ impl ViewApp {
             should_quit: false,
             tick: 0,
             stats,
+            crypto_metrics,
             quality_report,
             quality_state,
             compliance_results: None,

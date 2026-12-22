@@ -16,26 +16,26 @@ Filter:  All   Sort: Name  │  [f] filter  [s] sort  [Q] quick filters  [v] mul
 │   ~ MODIFIED  express  │o  CVE                                                              │                        │
 │   - REMOVED   jquery   │n  note                                                             │                        │
 │   ~ MODIFIED  lodash   │j/k  Navigate                                                       │                        │
-│   - REMOVED   moment   │Enter  Component deep dive                                          │                        │
-│   + ADDED     prisma   │d  Dependencies                                                     │                        │
-│   ~ MODIFIED  react    │v  Multi-select                                                     │names: 'acme-webapp'    │
-│   - REMOVED   request  │Q  Quick filters                                                    │_name                   │
-│   + ADDED     typescrip│y  Copy                                                             │                        │
-│   - REMOVED   underscor│                                                                    │                        │
-│   + ADDED     zod      │Global                                                              │                        │
+│   - REMOVED   moment   │J/K  Scroll detail                                                  │                        │
+│   + ADDED     prisma   │p  Toggle panel focus                                               │                        │
+│   ~ MODIFIED  react    │Enter  Component deep dive                                          │names: 'acme-webapp'    │
+│   - REMOVED   request  │d  Dependencies                                                     │_name                   │
+│   + ADDED     typescrip│v  Multi-select                                                     │                        │
+│   - REMOVED   underscor│Q  Quick filters                                                    │                        │
+│   + ADDED     zod      │y  Copy                                                             │                        │
 │                        │                                                                    │dents)                  │
+│                        │Global                                                              │                        │
+│                        │                                                                    │                        │
 │                        │q  Quit application                                                 │                        │
 │                        │?  Toggle help                                                      │                        │
 │                        │e  Export dialog                                                    │                        │
 │                        │l  Color legend                                                     │                        │
 │                        │T  Toggle theme                                                     │                        │
-│                        │K  Keyboard shortcuts                                               │                        │
 │                        │D  Component deep dive                                              │                        │
 │                        │Ctrl+C  Copy selected to clipboard                                  │                        │
 │                        │Shift+drag  Select text with mouse                                  │                        │
 │                        │b/Backspace  Navigate back                                          │                        │
 │                        │                                                                    │                        │
-│                        │Navigation                                                          │                        │
 │                        └───────────────────────────────────────── ↓ 17 more — ↑↓/j/k scroll ┘                        │
 │                                                                ││                                                    │
 │                                                                ││                                                    │

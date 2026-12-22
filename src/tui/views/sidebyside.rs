@@ -1521,7 +1521,10 @@ fn render_with_detail_modal(frame: &mut Frame, area: Rect, ctx: &RenderContext) 
         // Header
         content_lines.push(Line::from(vec![
             Span::styled("Component: ", Style::default().fg(scheme.text_muted)),
-            Span::styled(component_name, Style::default().fg(scheme.text).bold()),
+            Span::styled(
+                component_name.clone(),
+                Style::default().fg(scheme.text).bold(),
+            ),
         ]));
 
         content_lines.push(Line::raw(""));
@@ -1593,6 +1596,49 @@ fn render_with_detail_modal(frame: &mut Frame, area: Rect, ctx: &RenderContext) 
                 new_line.push(Span::styled(span.text, style));
             }
             content_lines.push(Line::from(new_line));
+        }
+
+        // Show structured field changes (crypto, ML, dataset, license, supplier)
+        if let Some(result) = ctx.diff_result {
+            let comp_id = component_id.as_deref().unwrap_or("");
+            if let Some(modified) = result
+                .components
+                .modified
+                .iter()
+                .find(|c| (!comp_id.is_empty() && c.id == comp_id) || c.name == component_name)
+            {
+                let non_ver: Vec<_> = modified
+                    .field_changes
+                    .iter()
+                    .filter(|fc| fc.field != "version")
+                    .collect();
+                if !non_ver.is_empty() {
+                    content_lines.push(Line::raw(""));
+                    content_lines.push(Line::styled(
+                        "─── Field Changes ───",
+                        Style::default().fg(scheme.accent),
+                    ));
+                    for fc in non_ver.iter().take(6) {
+                        let old_v = fc.old_value.as_deref().unwrap_or("(none)");
+                        let new_v = fc.new_value.as_deref().unwrap_or("(none)");
+                        content_lines.push(Line::from(vec![
+                            Span::styled(
+                                format!("{}: ", fc.field),
+                                Style::default().fg(scheme.text_muted),
+                            ),
+                            Span::styled(old_v.to_string(), Style::default().fg(scheme.removed)),
+                            Span::styled(" \u{2192} ", Style::default().fg(scheme.text_muted)),
+                            Span::styled(new_v.to_string(), Style::default().fg(scheme.added)),
+                        ]));
+                    }
+                    if non_ver.len() > 6 {
+                        content_lines.push(Line::styled(
+                            format!("  ... and {} more", non_ver.len() - 6),
+                            Style::default().fg(scheme.text_muted),
+                        ));
+                    }
+                }
+            }
         }
 
         // Find related vulnerabilities - lookup by ID

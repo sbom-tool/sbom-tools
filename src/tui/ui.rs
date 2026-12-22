@@ -41,7 +41,7 @@ pub fn run_tui(app: &mut App, no_color: bool) -> io::Result<()> {
     let mut terminal = Terminal::new(backend)?;
 
     // Event handler
-    let events = EventHandler::default();
+    let events = EventHandler;
 
     // Main loop
     loop {
@@ -281,6 +281,27 @@ fn render_header(frame: &mut Frame, area: Rect, app: &App) {
         Span::styled(subtitle, Style::default().fg(colors().text)),
     ];
 
+    // Surface [CBOM] / [AI-BOM] profile identity in Diff header (matching ViewApp).
+    if app.mode == AppMode::Diff {
+        use crate::quality::ScoringProfile;
+        let profile_badge = match (
+            app.data.old_quality.as_ref().map(|q| q.profile),
+            app.data.new_quality.as_ref().map(|q| q.profile),
+        ) {
+            (Some(ScoringProfile::Cbom), _) | (_, Some(ScoringProfile::Cbom)) => {
+                Some(("[CBOM]", colors().primary))
+            }
+            (Some(ScoringProfile::AiReadiness), _) | (_, Some(ScoringProfile::AiReadiness)) => {
+                Some(("[AI-BOM]", colors().accent))
+            }
+            _ => None,
+        };
+        if let Some((label, color)) = profile_badge {
+            spans.push(Span::styled(" │ ", Style::default().fg(colors().muted)));
+            spans.push(Span::styled(label, Style::default().fg(color).bold()));
+        }
+    }
+
     // Enrichment status indicator (item 1.6)
     #[cfg(feature = "enrichment")]
     {
@@ -467,6 +488,18 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
         .as_ref()
         .map_or(0, crate::model::NormalizedSbom::component_count);
 
+    let is_cbom_diff = app.mode == AppMode::Diff
+        && (app
+            .data
+            .old_quality
+            .as_ref()
+            .is_some_and(|q| q.profile == crate::quality::ScoringProfile::Cbom)
+            || app
+                .data
+                .new_quality
+                .as_ref()
+                .is_some_and(|q| q.profile == crate::quality::ScoringProfile::Cbom));
+
     let mut spans = vec![
         Span::styled(" Components: ", Style::default().fg(colors().text_muted)),
         Span::styled(
@@ -479,17 +512,59 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
             change_count.to_string(),
             Style::default().fg(colors().primary).bold(),
         ),
-        Span::styled(" │ ", Style::default().fg(colors().muted)),
-        Span::styled("New vulns: ", Style::default().fg(colors().text_muted)),
-        Span::styled(
-            vuln_count.to_string(),
-            if vuln_count > 0 {
-                Style::default().fg(colors().error).bold()
-            } else {
-                Style::default().fg(colors().success)
-            },
-        ),
     ];
+
+    if is_cbom_diff && vuln_count == 0 {
+        if let (Some(old_m), Some(new_m)) = (
+            app.data.old_crypto_metrics.as_ref(),
+            app.data.new_crypto_metrics.as_ref(),
+        ) {
+            let fmt_q = |m: &crate::quality::CryptographyMetrics| {
+                m.quantum_readiness_score()
+                    .map_or_else(|| "n/a".to_string(), |q| format!("{q:.0}%"))
+            };
+            let q_color = match (
+                old_m.quantum_readiness_score(),
+                new_m.quantum_readiness_score(),
+            ) {
+                (Some(o), Some(n)) if n > o => colors().success,
+                (Some(o), Some(n)) if n < o => colors().error,
+                (_, Some(n)) if n >= 80.0 => colors().success,
+                (_, Some(n)) if n >= 40.0 => colors().warning,
+                (_, Some(_)) => colors().error,
+                _ => colors().text_muted,
+            };
+            spans.push(Span::styled(" │ ", Style::default().fg(colors().muted)));
+            spans.push(Span::styled(
+                "Quantum: ",
+                Style::default().fg(colors().text_muted),
+            ));
+            spans.push(Span::styled(
+                format!("{}\u{2192}{}", fmt_q(old_m), fmt_q(new_m)),
+                Style::default().fg(q_color).bold(),
+            ));
+            if new_m.weak_algorithm_count > 0 {
+                spans.push(Span::styled(" │ ", Style::default().fg(colors().muted)));
+                spans.push(Span::styled(
+                    format!("Weak: {}", new_m.weak_algorithm_count),
+                    Style::default().fg(colors().critical).bold(),
+                ));
+            }
+        }
+    } else {
+        spans.extend([
+            Span::styled(" │ ", Style::default().fg(colors().muted)),
+            Span::styled("New vulns: ", Style::default().fg(colors().text_muted)),
+            Span::styled(
+                vuln_count.to_string(),
+                if vuln_count > 0 {
+                    Style::default().fg(colors().error).bold()
+                } else {
+                    Style::default().fg(colors().success)
+                },
+            ),
+        ]);
+    }
 
     if critical_count > 0 {
         spans.push(Span::styled(
@@ -1033,11 +1108,23 @@ fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
         .split(popup_layout[1])[1]
 }
 
-/// Render the export dialog in the multi-comparison modes. Without this the
-/// global 'e' opened an invisible modal that silently swallowed every key.
+/// Render the export dialog in the multi-comparison modes, advertising only
+/// the formats each mode actually supports (JSON for MultiDiff/Timeline;
+/// JSON/CSV/HTML for Matrix).
 fn render_multi_mode_export_dialog(frame: &mut Frame, area: Rect, app: &App) {
     if app.overlays.show_export {
-        super::shared::export::render_export_dialog(frame, area, "Report", centered_rect);
+        let allowed: &[&str] = match app.mode {
+            AppMode::Matrix => &["j", "c", "h"],
+            AppMode::MultiDiff | AppMode::Timeline => &["j"],
+            AppMode::Diff => &["j", "s", "c", "m", "h"],
+        };
+        super::shared::export::render_export_dialog_with_formats(
+            frame,
+            area,
+            "Report",
+            allowed,
+            centered_rect,
+        );
     }
 }
 

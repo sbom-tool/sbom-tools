@@ -33,6 +33,8 @@ impl App {
                 old_quality: None,
                 new_quality: None,
                 quality_report: None,
+                old_crypto_metrics: None,
+                new_crypto_metrics: None,
                 old_cra_compliance: None,
                 new_cra_compliance: None,
                 old_compliance_results: None,
@@ -113,15 +115,20 @@ impl App {
         old_compliance: ComplianceRunConfig,
         new_compliance: ComplianceRunConfig,
     ) -> Self {
+        let old_profile = crate::model::BomProfile::detect(&old_sbom);
+        let new_profile = crate::model::BomProfile::detect(&new_sbom);
+
         // Calculate quality reports for both SBOMs using profile-aware scoring
-        let score = |sbom: &NormalizedSbom, compliance: &ComplianceRunConfig| {
-            let profile = crate::tui::scoring_profile_for(crate::model::BomProfile::detect(sbom));
-            QualityScorer::new(profile)
+        let score = |sbom: &NormalizedSbom,
+                     profile: crate::model::BomProfile,
+                     compliance: &ComplianceRunConfig| {
+            let scoring_profile = crate::tui::scoring_profile_for(profile);
+            QualityScorer::new(scoring_profile)
                 .with_compliance(compliance.clone())
                 .score(sbom)
         };
-        let old_quality = Some(score(&old_sbom, &old_compliance));
-        let new_quality = Some(score(&new_sbom, &new_compliance));
+        let old_quality = Some(score(&old_sbom, old_profile, &old_compliance));
+        let new_quality = Some(score(&new_sbom, new_profile, &new_compliance));
 
         // Compute only CRA Phase2 for the summary card; full compliance is lazy
         let old_cra_compliance = Some(old_compliance.check(ComplianceLevel::CraPhase2, &old_sbom));
@@ -131,19 +138,53 @@ impl App {
         let old_sbom_index = Some(old_sbom.build_index());
         let new_sbom_index = Some(new_sbom.build_index());
 
-        // Backfill the engine's QualityDelta for TUI-only construction paths
-        // (only the pipeline sets it today); pipeline-provided values win.
-        if diff_result.quality_delta.is_none()
-            && let (Some(oldq), Some(newq)) = (old_quality.as_ref(), new_quality.as_ref())
-        {
-            diff_result.quality_delta = Some(crate::diff::QualityDelta::from_reports(oldq, newq));
+        // Align `quality_delta` with the profile-aware quality reports shown in
+        // the TUI (prevents AI-BOM/CBOM diffs from showing Standard grades in
+        // Summary and AiReadiness/Cbom grades in Quality).
+        if let (Some(oldq), Some(newq)) = (old_quality.as_ref(), new_quality.as_ref()) {
+            let needs_recompute = diff_result.quality_delta.as_ref().is_none_or(|qd| {
+                (qd.overall_score_delta - (newq.overall_score - oldq.overall_score)).abs() >= 0.75
+            });
+            if needs_recompute {
+                diff_result.quality_delta =
+                    Some(crate::diff::QualityDelta::from_reports(oldq, newq));
+            }
         }
+
+        // Cache cryptography metrics once when comparing CBOMs so the status
+        // bar never rescans both SBOMs on every frame.
+        let is_cbom = old_profile == crate::model::BomProfile::Cbom
+            || new_profile == crate::model::BomProfile::Cbom;
+        let old_crypto_metrics =
+            is_cbom.then(|| crate::quality::CryptographyMetrics::from_sbom(&old_sbom));
+        let new_crypto_metrics =
+            is_cbom.then(|| crate::quality::CryptographyMetrics::from_sbom(&new_sbom));
 
         let mut app = Self::base(AppMode::Diff);
         // Never restore the Graph Changes tab when this diff has no graph changes
         // (the tab bar hides GraphChanges in that case, causing tab/content drift).
         if app.active_tab == TabKind::GraphChanges && diff_result.graph_changes.is_empty() {
             app.active_tab = TabKind::Summary;
+        }
+        // Default Compliance standard to the BOM profile's primary standard
+        // (CNSA 2.0 for CBOMs, EU AI Act for AI-BOMs, CRA Phase 1 for SBOMs).
+        let default_std = if old_profile == crate::model::BomProfile::Cbom
+            || new_profile == crate::model::BomProfile::Cbom
+        {
+            ComplianceLevel::all()
+                .iter()
+                .position(|l| *l == ComplianceLevel::Cnsa2)
+        } else if old_profile == crate::model::BomProfile::AiBom
+            || new_profile == crate::model::BomProfile::AiBom
+        {
+            ComplianceLevel::all()
+                .iter()
+                .position(|l| *l == ComplianceLevel::EuAiAct)
+        } else {
+            None
+        };
+        if let Some(std_idx) = default_std {
+            app.compliance_view.inner_mut().selected_standard = std_idx;
         }
         let mut source = SourceDiffState::new(old_raw, new_raw);
         source.populate_annotations(&diff_result);
@@ -153,6 +194,8 @@ impl App {
         app.data.new_sbom = Some(new_sbom);
         app.data.old_quality = old_quality;
         app.data.new_quality = new_quality;
+        app.data.old_crypto_metrics = old_crypto_metrics;
+        app.data.new_crypto_metrics = new_crypto_metrics;
         app.data.old_cra_compliance = old_cra_compliance;
         app.data.new_cra_compliance = new_cra_compliance;
         app.data.old_compliance_run = old_compliance;
