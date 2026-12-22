@@ -3695,9 +3695,12 @@ fn classify_oid(oid: &str) -> Option<(&'static str, Option<String>)> {
         // id-kmac128/256 (RFC 9688 §5.2).
         "2.16.840.1.101.3.4.2.19" | "2.16.840.1.101.3.4.2.21" => Some(("KMAC", Some("128"))),
         "2.16.840.1.101.3.4.2.20" | "2.16.840.1.101.3.4.2.22" => Some(("KMAC", Some("256"))),
-        // SP 800-208 / RFC 8708 stateful hash-based signatures.
+        // SP 800-208 / RFC 8708 stateful hash-based signatures, and the
+        // identifiers RFC 9802 (sections 4.2 and 4.3) gives XMSS and
+        // XMSS^MT in X.509: id-alg-xmss-hashsig and id-alg-xmssmt-hashsig.
         "1.2.840.113549.1.9.16.3.17" => Some(("LMS", None)), // id-alg-hss-lms-hashsig
-        "0.4.0.127.0.15.1.1.13.0" => Some(("XMSS", None)),
+        "0.4.0.127.0.15.1.1.13.0" | "1.3.6.1.5.5.7.6.34" => Some(("XMSS", None)),
+        "1.3.6.1.5.5.7.6.35" => Some(("XMSS^MT", None)),
         _ => None,
     };
     if let Some((family, param)) = exact {
@@ -3759,11 +3762,13 @@ fn classify_oid(oid: &str) -> Option<(&'static str, Option<String>)> {
             // Per the NIST CSOR registry only 20–31 are SLH-DSA parameter
             // sets; 32–34 are id-hash-ml-dsa-44/65/87-with-sha512 (pre-hash
             // ML-DSA, FIPS 204) and 35–46 the pre-hash SLH-DSA variants.
-            20..=31 => Some(("SLH-DSA", None)),
+            // Both SLH-DSA runs list the twelve sets in the same order
+            // (RFC 9909 section 3).
+            20..=31 => Some(("SLH-DSA", slh_dsa_set(n - 20))),
             32 => Some(("ML-DSA", Some("44".to_string()))),
             33 => Some(("ML-DSA", Some("65".to_string()))),
             34 => Some(("ML-DSA", Some("87".to_string()))),
-            35..=46 => Some(("SLH-DSA", None)),
+            35..=46 => Some(("SLH-DSA", slh_dsa_set(n - 35))),
             _ => None,
         };
     }
@@ -3862,6 +3867,19 @@ fn oid_classification(oid: &str) -> Option<AlgorithmClassification> {
                 ..AlgorithmClassification::primitive(family, parameter)
             })
         })
+}
+
+/// The SLH-DSA parameter set at `index` of the order in which the NIST
+/// signature arc lists the twelve (RFC 9909 section 3): SHA2 before SHAKE,
+/// by security level, small before fast.
+fn slh_dsa_set(index: u32) -> Option<String> {
+    const SIZES: [&str; 6] = ["128s", "128f", "192s", "192f", "256s", "256f"];
+    let function = match index / 6 {
+        0 => "SHA2",
+        1 => "SHAKE",
+        _ => return None,
+    };
+    Some(format!("{function}-{}", SIZES[(index % 6) as usize]))
 }
 
 /// Whether an OID of the NIST signature arc names a pre-hash form:
