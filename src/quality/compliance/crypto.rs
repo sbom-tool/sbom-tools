@@ -767,6 +767,85 @@ fn pqc_subject(cls: &AlgorithmClassification) -> &AlgorithmClassification {
     cls.hybrid_parts().map_or(cls, |parts| &parts.post_quantum)
 }
 
+/// Whether the NIST PQC check reports an algorithm as quantum-vulnerable
+/// (`SBOM-PQC-001`): a classical public-key algorithm, which Shor's
+/// algorithm breaks whatever its key size, or an asset nothing identifies
+/// that declares quantum security level 0. On an algorithm that is
+/// identified the level is a claim, not a verdict.
+fn pqc_quantum_vulnerable(
+    cls: &AlgorithmClassification,
+    subject: &AlgorithmClassification,
+    declared_level: Option<u8>,
+) -> bool {
+    cls.class == AlgorithmClass::ClassicalQuantumVulnerable
+        || (declared_level == Some(0) && subject.class == AlgorithmClass::Unknown)
+}
+
+/// Whether a post-quantum algorithm is not a NIST standard in the form it
+/// is named (`SBOM-PQC-ALG-DRAFT`): FN-DSA, which is selected and not yet
+/// standardized, or a round-3 submission name.
+fn pqc_not_standardized(subject: &AlgorithmClassification) -> bool {
+    subject.class == AlgorithmClass::PostQuantum(PqcKind::FnDsa)
+        || subject.pre_standard_name().is_some()
+}
+
+/// What the NIST PQC check makes of an algorithm asset, in the terms the
+/// quality metrics count and `query` filters by. One function decides it
+/// from the classification the check judges, so a score can be neither
+/// softer nor harder than `validate` on the same asset: what the asset
+/// declares of itself (a quantum security level, a name that begins like a
+/// weak cipher's) decides nothing, except for an asset nothing identifies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum QuantumPosture {
+    /// Broken or disallowed: `SBOM-PQC-005`.
+    Broken,
+    /// Quantum-vulnerable: `SBOM-PQC-001`.
+    Vulnerable,
+    /// Not shown to be an algorithm the check accepts: it cannot be
+    /// identified (`SBOM-PQC-ALG-UNKNOWN`), names a parameter set its
+    /// standard does not define (`-ALG-PARAM`), or is no standard as named
+    /// (`-ALG-DRAFT`).
+    Unverified,
+    /// Identified, and neither broken nor quantum-vulnerable: a
+    /// standardized post-quantum algorithm, a hybrid by its post-quantum
+    /// part, a symmetric cipher or a hash.
+    Safe,
+}
+
+impl QuantumPosture {
+    /// The posture of the algorithm asset `comp`.
+    pub(crate) fn of_asset(comp: &Component) -> Self {
+        let declared_level = comp
+            .crypto_properties
+            .as_ref()
+            .and_then(|cp| cp.algorithm_properties.as_ref())
+            .and_then(|algo| algo.nist_quantum_security_level);
+        Self::of(
+            &crypto_component_identity(comp).classification,
+            declared_level,
+        )
+    }
+
+    fn of(cls: &AlgorithmClassification, declared_level: Option<u8>) -> Self {
+        let subject = pqc_subject(cls);
+        if cls.class == AlgorithmClass::Broken {
+            Self::Broken
+        } else if pqc_quantum_vulnerable(cls, subject, declared_level) {
+            Self::Vulnerable
+        } else if subject.class == AlgorithmClass::Unknown
+            || pqc_not_standardized(subject)
+            || matches!(
+                subject.parameter_set_status(),
+                ParameterSetStatus::NotDefined { .. }
+            )
+        {
+            Self::Unverified
+        } else {
+            Self::Safe
+        }
+    }
+}
+
 /// CNSA 2.0 verdict on a keyed construction that names no primitive: it
 /// cannot be shown to be built on an approved one. Like a SHA-2 or AES
 /// asset of unspecified size, it fails the rule of the primitive it is
@@ -3136,8 +3215,7 @@ impl ComplianceChecker {
         // algorithm it is a claim, checked by PQC-013 below (ML-KEM-1024
         // and AES-256 declared at level 0 were reported as
         // quantum-vulnerable).
-        let classical = cls.class == AlgorithmClass::ClassicalQuantumVulnerable;
-        if classical || (ql == Some(0) && subject.class == AlgorithmClass::Unknown) {
+        if pqc_quantum_vulnerable(cls, subject, ql) {
             let shown = if cls.family.is_some() {
                 cls.label()
             } else {

@@ -630,7 +630,7 @@ Documented quirks live in [`docs/STANDARDS_VERSIONS.md`](docs/STANDARDS_VERSIONS
 
 | Flag | Description |
 |------|-------------|
-| `--profile <name>` | Scoring profile: `minimal`, `standard` (default), `security`, `license-compliance`, `cra`, `bsi`, `comprehensive`, `cbom`, `ai-readiness` |
+| `--profile <name>` | Scoring profile: `minimal`, `standard`, `security`, `license-compliance`, `cra`, `bsi`, `comprehensive`, `cbom`, `ai-readiness`. Default: `cbom` for a CBOM, `standard` otherwise |
 | `-o, --output <fmt>` | Output format: `summary` (default via `auto`), `json`, `sarif`, `sbomqs-json` |
 | `--min-score <n>` | Fail if quality score is below threshold (0–100) |
 | `--fail-on-noncompliant` | Exit with code 1 if the profile's embedded compliance check reports the SBOM as non-compliant |

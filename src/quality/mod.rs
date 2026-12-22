@@ -50,10 +50,10 @@ pub use compliance::{
     finding_key, finding_subject, standard_key,
 };
 pub use compliance::{PqcInputsError, parse_as_of};
+pub(crate) use compliance::{QuantumPosture, compose_finding_key, rule_family_help_uri};
 pub use compliance::{
     RuleSetting, RuleSettings, SettingSource, SeverityOverride, SuppressedRule, resolve_rule_id,
 };
-pub(crate) use compliance::{compose_finding_key, rule_family_help_uri};
 // The `cra-docs` dossier names the manufacturer the Art. 13(16) check
 // accepts.
 #[cfg(feature = "cli")]
