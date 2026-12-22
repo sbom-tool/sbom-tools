@@ -94,6 +94,26 @@ impl DuplicateComponent {
     }
 }
 
+/// The lists of a model record that a merge still has to sort.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct UnsortedMlLists {
+    training_datasets: bool,
+    fairness: bool,
+    ethical_considerations: bool,
+    use_cases: bool,
+    performance_metrics: bool,
+    data_preprocessing: bool,
+}
+
+/// The lists of a dataset record that a merge still has to sort.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct UnsortedDatasetLists {
+    sensitivity_classifications: bool,
+    governance_owners: bool,
+    preprocessing: bool,
+    anonymization: bool,
+}
+
 /// What the merges of one component have put off (see
 /// [`Component::merge_duplicate_deferred`]) beyond its own value lists:
 /// which of its organizations had the URLs and contacts of another entry
@@ -102,8 +122,8 @@ impl DuplicateComponent {
 pub(crate) struct UnsettledMerge {
     supplier: bool,
     manufacturer: bool,
-    ml_model: bool,
-    dataset: bool,
+    ml_model: UnsortedMlLists,
+    dataset: UnsortedDatasetLists,
 }
 
 /// Insert `value` into the sorted, duplicate-free `list`.
@@ -338,7 +358,7 @@ fn pick_f64(kept: &mut Option<f64>, other: Option<f64>) -> bool {
 fn merge_ml_model(
     kept: &mut Option<Box<MlModelInfo>>,
     other: Option<Box<MlModelInfo>>,
-    unsorted: &mut bool,
+    unsorted: &mut UnsortedMlLists,
     record: &mut impl FnMut(&'static str, bool),
 ) {
     let Some(incoming) = other else {
@@ -395,42 +415,100 @@ fn merge_ml_model(
         pick_text(&mut current.model_card_url, model_card_url),
     );
 
-    current.training_datasets.extend(training_datasets);
-    current.fairness.extend(fairness);
-    current
-        .ethical_considerations
-        .extend(ethical_considerations);
-    current.use_cases.extend(use_cases);
-    current.performance_metrics.extend(performance_metrics);
-    current.data_preprocessing.extend(data_preprocessing);
-    *unsorted = true;
+    // Two values of one metric are a disagreement the lists alone would not
+    // show. The first entry of a key is enough: any disagreement among the
+    // values differs from it.
+    record(
+        "ml_model.performance_metrics",
+        performance_metrics.iter().any(|metric| {
+            metric.metric_type.is_some()
+                && current
+                    .performance_metrics
+                    .iter()
+                    .find(|kept| {
+                        kept.metric_type == metric.metric_type && kept.slice == metric.slice
+                    })
+                    .is_some_and(|kept| kept.value != metric.value)
+        }),
+    );
+
+    add_list(
+        &mut current.training_datasets,
+        training_datasets,
+        &mut unsorted.training_datasets,
+    );
+    add_list(&mut current.fairness, fairness, &mut unsorted.fairness);
+    add_list(
+        &mut current.ethical_considerations,
+        ethical_considerations,
+        &mut unsorted.ethical_considerations,
+    );
+    add_list(&mut current.use_cases, use_cases, &mut unsorted.use_cases);
+    add_list(
+        &mut current.performance_metrics,
+        performance_metrics,
+        &mut unsorted.performance_metrics,
+    );
+    add_list(
+        &mut current.data_preprocessing,
+        data_preprocessing,
+        &mut unsorted.data_preprocessing,
+    );
+}
+
+/// Add another entry's values of a list. A list that only one entry gives, or
+/// that both give alike, keeps its order: a diff compares lists in order, and
+/// an entry listed twice must read as the same entry listed once. Any other
+/// pair is left to be sorted.
+fn add_list<T: PartialEq>(kept: &mut Vec<T>, other: Vec<T>, unsorted: &mut bool) {
+    if other.is_empty() || *kept == other {
+        return;
+    }
+    if kept.is_empty() {
+        *kept = other;
+    } else {
+        kept.extend(other);
+        *unsorted = true;
+    }
 }
 
 /// Sort and deduplicate the list fields of an [`MlModelInfo`] merged by
 /// [`merge_ml_model`].
-fn settle_ml_model(ml_model: &mut Option<Box<MlModelInfo>>) {
+fn settle_ml_model(ml_model: &mut Option<Box<MlModelInfo>>, unsorted: &UnsortedMlLists) {
     let Some(ml) = ml_model.as_deref_mut() else {
         return;
     };
-    union_sorted_by(
-        &mut ml.training_datasets,
-        Vec::new(),
-        |ds| {
-            ds.reference
-                .as_deref()
-                .filter(|r| is_known(r))
-                .map_or_else(|| format!("raw:{}", sort_key(ds)), |r| format!("ref:{r}"))
-        },
-        |kept, other| {
-            pick_text(&mut kept.name, other.name);
-            pick_text(&mut kept.purl, other.purl);
-        },
-    );
-    union_sorted(&mut ml.fairness, Vec::new());
-    union_sorted(&mut ml.ethical_considerations, Vec::new());
-    union_sorted(&mut ml.use_cases, Vec::new());
-    union_sorted(&mut ml.performance_metrics, Vec::new());
-    union_sorted(&mut ml.data_preprocessing, Vec::new());
+    if unsorted.training_datasets {
+        union_sorted_by(
+            &mut ml.training_datasets,
+            Vec::new(),
+            |ds| {
+                ds.reference
+                    .as_deref()
+                    .filter(|r| is_known(r))
+                    .map_or_else(|| format!("raw:{}", sort_key(ds)), |r| format!("ref:{r}"))
+            },
+            |kept, other| {
+                pick_text(&mut kept.name, other.name);
+                pick_text(&mut kept.purl, other.purl);
+            },
+        );
+    }
+    if unsorted.fairness {
+        union_sorted(&mut ml.fairness, Vec::new());
+    }
+    if unsorted.ethical_considerations {
+        union_sorted(&mut ml.ethical_considerations, Vec::new());
+    }
+    if unsorted.use_cases {
+        union_sorted(&mut ml.use_cases, Vec::new());
+    }
+    if unsorted.performance_metrics {
+        union_sorted(&mut ml.performance_metrics, Vec::new());
+    }
+    if unsorted.data_preprocessing {
+        union_sorted(&mut ml.data_preprocessing, Vec::new());
+    }
 }
 
 /// Merge two [`DatasetInfo`] blocks field-by-field so partial duplicate entries
@@ -439,7 +517,7 @@ fn settle_ml_model(ml_model: &mut Option<Box<MlModelInfo>>) {
 fn merge_dataset(
     kept: &mut Option<DatasetInfo>,
     other: Option<DatasetInfo>,
-    unsorted: &mut bool,
+    unsorted: &mut UnsortedDatasetLists,
     record: &mut impl FnMut(&'static str, bool),
 ) {
     let Some(incoming) = other else {
@@ -472,25 +550,46 @@ fn merge_dataset(
         pick_text(&mut current.confidentiality_level, confidentiality_level),
     );
 
-    current
-        .sensitivity_classifications
-        .extend(sensitivity_classifications);
-    current.governance_owners.extend(governance_owners);
-    current.preprocessing.extend(preprocessing);
-    current.anonymization.extend(anonymization);
-    *unsorted = true;
+    add_list(
+        &mut current.sensitivity_classifications,
+        sensitivity_classifications,
+        &mut unsorted.sensitivity_classifications,
+    );
+    add_list(
+        &mut current.governance_owners,
+        governance_owners,
+        &mut unsorted.governance_owners,
+    );
+    add_list(
+        &mut current.preprocessing,
+        preprocessing,
+        &mut unsorted.preprocessing,
+    );
+    add_list(
+        &mut current.anonymization,
+        anonymization,
+        &mut unsorted.anonymization,
+    );
 }
 
 /// Sort and deduplicate the list fields of a [`DatasetInfo`] merged by
 /// [`merge_dataset`].
-fn settle_dataset(dataset: &mut Option<DatasetInfo>) {
+fn settle_dataset(dataset: &mut Option<DatasetInfo>, unsorted: &UnsortedDatasetLists) {
     let Some(ds) = dataset.as_mut() else {
         return;
     };
-    union_sorted(&mut ds.sensitivity_classifications, Vec::new());
-    union_sorted(&mut ds.governance_owners, Vec::new());
-    union_sorted(&mut ds.preprocessing, Vec::new());
-    union_sorted(&mut ds.anonymization, Vec::new());
+    if unsorted.sensitivity_classifications {
+        union_sorted(&mut ds.sensitivity_classifications, Vec::new());
+    }
+    if unsorted.governance_owners {
+        union_sorted(&mut ds.governance_owners, Vec::new());
+    }
+    if unsorted.preprocessing {
+        union_sorted(&mut ds.preprocessing, Vec::new());
+    }
+    if unsorted.anonymization {
+        union_sorted(&mut ds.anonymization, Vec::new());
+    }
 }
 
 /// Whether a licence expression is known (not `NOASSERTION`, `NONE`, a
@@ -728,12 +827,8 @@ impl Component {
         if owed.manufacturer {
             settle_organization(&mut self.manufacturer);
         }
-        if owed.ml_model {
-            settle_ml_model(&mut self.ml_model);
-        }
-        if owed.dataset {
-            settle_dataset(&mut self.dataset);
-        }
+        settle_ml_model(&mut self.ml_model, &owed.ml_model);
+        settle_dataset(&mut self.dataset, &owed.dataset);
         // A hash several entries carry keeps the authored provenance if any
         // entry has it (provenance is no part of the JSON form).
         union_sorted_by(

@@ -528,22 +528,26 @@ impl DiffEngine {
         let specialized_extra_cost: f64 = active_modified
             .iter()
             .filter(|c| Self::has_specialized_field_change(c))
-            .map(|c| {
-                let mut already_counted = self.cost_model.version_minor;
-                if c.field_changes
-                    .iter()
-                    .any(|fc| fc.field == "license" || fc.field == "concluded_license")
-                {
-                    already_counted =
-                        already_counted.saturating_add(self.cost_model.license_changed);
-                }
-                f64::from(c.cost.saturating_sub(already_counted))
-            })
+            .map(|c| self.specialized_extra_cost(c))
             .sum();
 
         let raw_cost = base_cost + specialized_extra_cost;
 
         self.normalize_semantic_score(raw_cost, result, old_sbom, new_sbom)
+    }
+
+    /// What a specialized modification costs beyond the flat per-component
+    /// charge of `calculate_semantic_score`.
+    fn specialized_extra_cost(&self, change: &crate::diff::ComponentChange) -> f64 {
+        let mut already_counted = self.cost_model.version_minor;
+        if change
+            .field_changes
+            .iter()
+            .any(|fc| fc.field == "license" || fc.field == "concluded_license")
+        {
+            already_counted = already_counted.saturating_add(self.cost_model.license_changed);
+        }
+        f64::from(change.cost.saturating_sub(already_counted))
     }
 
     /// True when a modified component carries granular AI/ML, dataset, or
@@ -553,6 +557,7 @@ impl DiffEngine {
         change.field_changes.iter().any(|fc| {
             fc.field.starts_with("ml_")
                 || fc.field.starts_with("dataset_")
+                || fc.field.starts_with("dataset.")
                 || fc.field.starts_with("crypto_")
         })
     }
@@ -599,15 +604,15 @@ impl DiffEngine {
             + new_sbom.vulnerability_counts().total()) as f64
             * f64::from(self.cost_model.vulnerability_introduced);
         // Excludes Unchanged inventory entries, mirroring compute_semantic_score.
-        // Specialized AI/dataset/crypto modifications use the specialized cost
-        // ceiling so high-cost changes scale smoothly inside [0, 100], while
-        // standard modifications keep the unchanged version/license budget.
+        // A specialized AI/dataset/crypto modification widens the budget by
+        // no more than the extra cost charged for it. A wider margin would
+        // dilute the rest of the diff, so that a further change could raise
+        // the score.
         let standard_mod_unit = f64::from(
             self.cost_model
                 .version_major
                 .max(self.cost_model.license_changed),
         );
-        let specialized_mod_unit = f64::from(self.cost_model.max_specialized_modification_cost());
         let modification_budget: f64 = result
             .components
             .modified
@@ -615,7 +620,7 @@ impl DiffEngine {
             .filter(|c| c.change_type != crate::diff::ChangeType::Unchanged)
             .map(|c| {
                 if Self::has_specialized_field_change(c) {
-                    specialized_mod_unit
+                    standard_mod_unit + self.specialized_extra_cost(c)
                 } else {
                     standard_mod_unit
                 }
@@ -999,6 +1004,78 @@ mod tests {
         let result = engine(true).diff(&old, &new_same).expect("diff");
         assert_eq!(result.components.modified.len(), 1);
         assert_eq!(result.components.added.len(), 0);
+    }
+
+    /// A CycloneDX document of one library and these entries of one model.
+    fn with_model_entries(description: &str, entries: &[serde_json::Value]) -> NormalizedSbom {
+        let mut components = vec![serde_json::json!(
+            {"type": "library", "name": "gone", "version": "1.0.0", "purl": "pkg:npm/gone@1.0.0"}
+        )];
+        components.extend(entries.iter().map(|card| {
+            serde_json::json!({
+                "type": "machine-learning-model", "name": "clf", "version": "1.0.0",
+                "purl": "pkg:generic/clf@1.0.0", "description": description,
+                "modelCard": card,
+            })
+        }));
+        let document = serde_json::json!(
+            {"bomFormat": "CycloneDX", "specVersion": "1.6", "components": components}
+        );
+        crate::parsers::parse_sbom_str(&document.to_string()).expect("parse")
+    }
+
+    fn accuracy(value: &str) -> serde_json::Value {
+        serde_json::json!({"quantitativeAnalysis": {"performanceMetrics": [
+            {"type": "accuracy", "value": value}
+        ]}})
+    }
+
+    /// Entries of one model that disagree on a metric are read by the worst
+    /// value: the better one beside it must not pass the regression gate.
+    #[test]
+    fn a_duplicate_model_entry_cannot_hide_a_metric_regression() {
+        let old = with_model_entries("", &[accuracy("0.95")]);
+        for values in [["0.50", "0.99"], ["0.99", "0.50"]] {
+            let new = with_model_entries("", &values.map(accuracy));
+            let diff = DiffEngine::new().diff(&old, &new).expect("diff");
+            assert_eq!(diff.ml_regressions.len(), 1, "{values:?}");
+            assert_eq!(diff.ml_regressions[0].new_value, 0.5);
+        }
+    }
+
+    /// An entry listed twice reads as the entry listed once, whatever order
+    /// its lists are in.
+    #[test]
+    fn an_entry_listed_twice_reports_no_reordered_list() {
+        let card = serde_json::json!({"considerations": {"useCases": ["zeta", "alpha"]}});
+        let old = with_model_entries("old", std::slice::from_ref(&card));
+        let new = with_model_entries("new", &[card.clone(), card]);
+        let diff = DiffEngine::new().diff(&old, &new).expect("diff");
+        let fields: Vec<&str> = diff.components.modified[0]
+            .field_changes
+            .iter()
+            .map(|change| change.field.as_str())
+            .collect();
+        assert_eq!(fields, ["description"]);
+    }
+
+    /// A further change never makes two documents more alike.
+    #[test]
+    fn a_metric_regression_does_not_raise_the_similarity_score() {
+        let old = with_model_entries("old", &[accuracy("0.9")]);
+        let mut bumped = with_model_entries("new", &[accuracy("0.9")]);
+        let mut regressed = with_model_entries("new", &[accuracy("0.8")]);
+        for sbom in [&mut bumped, &mut regressed] {
+            sbom.components
+                .retain(|_, component| component.name != "gone");
+        }
+        let score = |new: &NormalizedSbom| {
+            DiffEngine::new()
+                .diff(&old, new)
+                .expect("diff")
+                .semantic_score
+        };
+        assert!(score(&regressed) <= score(&bumped));
     }
 
     #[test]

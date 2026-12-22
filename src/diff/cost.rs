@@ -155,30 +155,6 @@ impl CostModel {
         }
     }
 
-    /// Worst-case per-component cost ceiling for specialized AI/dataset/crypto
-    /// modifications, used to normalize semantic similarity consistently across
-    /// default, security-focused, and compliance-focused cost models.
-    #[must_use]
-    pub const fn max_specialized_modification_cost(&self) -> u32 {
-        let mut max = self.version_major;
-        if self.license_changed > max {
-            max = self.license_changed;
-        }
-        if self.crypto_downgrade > max {
-            max = self.crypto_downgrade;
-        }
-        if self.dataset_sensitivity_added > max {
-            max = self.dataset_sensitivity_added;
-        }
-        if self.ml_training_dataset_removed > max {
-            max = self.ml_training_dataset_removed;
-        }
-        if self.ml_quantization_changed > max {
-            max = self.ml_quantization_changed;
-        }
-        max
-    }
-
     /// Get cost for version change based on semver
     #[must_use]
     pub const fn version_change_cost(
