@@ -499,3 +499,42 @@ fn every_command_knows_an_ecosystem_by_the_same_names() {
         );
     }
 }
+
+/// `vex` and `enrich` stop on a VEX document they cannot read. The commands
+/// that apply one on the way to a report warned and went on: the report read
+/// as if the document's statements had been applied, and the run exited 0.
+#[cfg(feature = "enrichment")]
+#[test]
+fn a_vex_document_that_cannot_be_read_stops_every_command() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let old = write_sbom(dir.path(), "old.cdx.json", LODASH, "");
+    let new = write_sbom(dir.path(), "new.cdx.json", LOG4J, LOG4SHELL);
+    let (old, new) = (old.to_str().unwrap(), new.to_str().unwrap());
+    let broken = dir.path().join("broken.vex.json");
+    std::fs::write(&broken, "not a VEX document").expect("write the document");
+    let missing = dir.path().join("missing.vex.json");
+
+    for document in [&broken, &missing] {
+        for command in [
+            vec!["diff", old, new, "-o", "json"],
+            vec!["view", new, "-o", "json"],
+            vec!["query", "log4j", new],
+            vec!["quality", new, "-o", "json"],
+            vec!["diff-multi", old, new, "-o", "json"],
+            vec!["timeline", old, new, "-o", "json"],
+            vec!["matrix", old, new, "-o", "json"],
+            vec!["vex", "status", new],
+            vec!["enrich", new],
+        ] {
+            let name = command[0];
+            let mut args = command.clone();
+            args.extend(["--vex", document.to_str().unwrap()]);
+            let output = run_without_network(dir.path(), &args);
+            let err = stderr(&output);
+            assert_eq!(output.status.code(), Some(3), "{name}:\n{err}");
+            assert_eq!(stdout(&output), "", "{name} wrote a report");
+            assert!(err.contains("Error: "), "{name}:\n{err}");
+            assert!(err.contains("VEX"), "{name}:\n{err}");
+        }
+    }
+}

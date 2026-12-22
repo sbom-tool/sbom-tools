@@ -49,6 +49,7 @@ pub fn run_view(config: ViewConfig) -> Result<i32> {
     let enrichment =
         crate::pipeline::enrich_sbom_full(parsed.sbom_mut(), &config.enrichment, false);
     super::warn_enrichment_unavailable(&enrichment);
+    super::require_vex_documents(&config.enrichment, &[&enrichment])?;
     // `--fail-on-vuln` is not judged on a vulnerability list that is
     // missing or short (exit 3).
     super::require_vuln_data(

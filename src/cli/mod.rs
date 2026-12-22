@@ -525,15 +525,40 @@ pub(crate) fn require_kev_data(
     Ok(())
 }
 
-/// Stop a run whose vulnerability gates lack data they judge, for any of the
-/// SBOMs in `runs`: the vulnerabilities from OSV ([`require_vuln_data`]) or
-/// the KEV catalog ([`require_kev_data`]). `diff`, `diff-multi`, `timeline`
-/// and `matrix` all check here, so a gate means the same in each.
+/// Stop a run that was given VEX documents and could not read them.
+///
+/// Its report would read as if their statements had been applied: `vex` and
+/// `enrich` stop too. The source has already printed which one and why.
+pub(crate) fn require_vex_documents(
+    config: &crate::config::EnrichmentConfig,
+    runs: &[&crate::pipeline::AggregatedEnrichmentStats],
+) -> anyhow::Result<()> {
+    use crate::pipeline::{EnrichmentSource, SourceOutcome};
+
+    if runs
+        .iter()
+        .any(|run| run.outcome(EnrichmentSource::Vex, config) == SourceOutcome::Failed)
+    {
+        anyhow::bail!(
+            "the VEX documents were not applied, so there is no report (see the warning above \
+             for the cause)"
+        );
+    }
+    Ok(())
+}
+
+/// Stop a run that lacks data it was told to use, for any of the SBOMs in
+/// `runs`: the VEX documents it was given ([`require_vex_documents`]), and
+/// what its vulnerability gates judge, the vulnerabilities from OSV
+/// ([`require_vuln_data`]) and the KEV catalog ([`require_kev_data`]).
+/// `diff`, `diff-multi`, `timeline` and `matrix` all check here, so a gate
+/// means the same in each.
 pub(crate) fn require_gate_data(
     gates: VulnGates,
     config: &crate::config::EnrichmentConfig,
     runs: &[&crate::pipeline::AggregatedEnrichmentStats],
 ) -> anyhow::Result<()> {
+    require_vex_documents(config, runs)?;
     require_vuln_data(gates, runs.iter().any(|run| run.osv_missing(config)))?;
     require_kev_data(
         gates.fail_on_kev,
