@@ -4,6 +4,7 @@
 //! preserving the original format structure.
 
 use crate::model::{Ecosystem, LicenseFamily, NormalizedSbom};
+use crate::parsers::strip_bom;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -42,7 +43,7 @@ pub fn tailor_sbom_json(
     sbom: &NormalizedSbom,
     config: &TailorConfig,
 ) -> anyhow::Result<String> {
-    let mut doc: Value = serde_json::from_str(raw_json)?;
+    let mut doc: Value = serde_json::from_str(strip_bom(raw_json))?;
 
     // Canonical identities (bom-ref / SPDXID / spdxId via format_id, plus
     // purl) of components to remove. NEVER bare names: a same-named component

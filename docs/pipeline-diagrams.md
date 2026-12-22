@@ -138,8 +138,9 @@ flowchart TD
 ```
 
 `create_reporter_with_options(format, use_color)` honours `use_color` for every
-colored format (Summary, Table, SideBySide) — `--no-color`, `NO_COLOR`, and a
-non-TTY destination all reach the reporter through this one flag.
+colored format (Summary, Table, SideBySide). `OutputTarget::use_color` decides
+it for `diff`, `view` and `quality`: only for stdout on a terminal, and without
+`--no-color` or `NO_COLOR`. A file (`-O`) never gets escape codes.
 
 `SbomqsJson` has no diff/view renderer and falls back to `JsonReporter` here; it
 is a `quality`-command format, routed before this factory:

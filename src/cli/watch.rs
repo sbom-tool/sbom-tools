@@ -1,8 +1,17 @@
 //! CLI handler for the `watch` subcommand.
 
 use crate::config::WatchConfig;
+use crate::reports::ReportFormat;
 use crate::watch::WatchError;
 use anyhow::Result;
+
+/// The formats `watch` writes its alerts in: a line for a reader (`auto` and
+/// `summary`), or a JSON object per line.
+pub const WATCH_OUTPUT_FORMATS: &[ReportFormat] = &[
+    ReportFormat::Auto,
+    ReportFormat::Summary,
+    ReportFormat::Json,
+];
 
 /// Run the watch command with the given configuration, returning the
 /// desired exit code.

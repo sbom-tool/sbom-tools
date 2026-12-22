@@ -7,14 +7,13 @@ use super::alerts::{AlertSink, CraEventKind, CraStandardEvent, build_alert_sinks
 use super::config::WatchConfig;
 use super::monitor::{FileChange, FileMonitor};
 use super::state::{DiffSnapshot, MonitorStatus, WatchState, WatchSummary};
-use crate::cli::{cra_catalogue, probe_cra_standards};
+use super::stop::StopRequest;
+use crate::cli::{cra_catalogue, gates, probe_cra_standards};
 use crate::diff::DiffEngine;
 use crate::model::NormalizedSbom;
 use crate::reports::escape::{sanitize_line, sanitize_path};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 /// Run the main watch loop.
@@ -22,6 +21,10 @@ use std::time::Instant;
 /// Polls directories for SBOM file changes at `config.poll_interval` and
 /// optionally re-enriches on `config.enrich_interval`. Returns only when
 /// the process is interrupted or `exit_on_change` triggers.
+///
+/// Ctrl-C stops the watch when the file it is working on is done, whatever
+/// the interval. A second Ctrl-C ends the process at once, with exit code
+/// 130.
 ///
 /// Returns the process exit code: [`exit_codes::SUCCESS`] for a normal
 /// shutdown (interrupt, dry-run) and [`exit_codes::CHANGES_DETECTED`] when
@@ -34,6 +37,11 @@ pub fn run_watch_loop(config: &WatchConfig) -> anyhow::Result<i32> {
     use crate::pipeline::exit_codes;
 
     refuse_network_options_offline(config)?;
+
+    // Without a pause between two polls the loop used a whole processor core.
+    if config.poll_interval.is_zero() {
+        return Err(WatchError::ZeroInterval.into());
+    }
 
     // A build without the `enrichment` feature runs no source. Say so before
     // the first scan, as every command does: a watch that went on in silence
@@ -53,15 +61,7 @@ pub fn run_watch_loop(config: &WatchConfig) -> anyhow::Result<i32> {
     let mut cra_status: HashMap<&'static str, String> = HashMap::new();
     let mut cra_last_probe: Option<Instant> = None;
 
-    // Graceful shutdown flag
-    let stop = Arc::new(AtomicBool::new(false));
-    {
-        let stop_flag = Arc::clone(&stop);
-        ctrlc::set_handler(move || {
-            stop_flag.store(true, Ordering::Relaxed);
-        })
-        .ok(); // Non-fatal if handler cannot be installed
-    }
+    let mut stop = StopRequest::on_ctrl_c();
 
     // --- initial scan ---
     let initial = monitor.poll();
@@ -70,6 +70,9 @@ pub fn run_watch_loop(config: &WatchConfig) -> anyhow::Result<i32> {
     }
 
     for change in &initial {
+        if stop.requested() {
+            return Ok(shut_down(&state, &mut sinks, config));
+        }
         if let FileChange::Added(path) = change {
             process_initial(path, config, &mut state);
         }
@@ -114,24 +117,18 @@ pub fn run_watch_loop(config: &WatchConfig) -> anyhow::Result<i32> {
 
     // --- main loop ---
     loop {
-        // Graceful shutdown check
-        if stop.load(Ordering::Relaxed) {
-            if !config.quiet {
-                eprintln!("Shutting down gracefully...");
-            }
-            emit_status(&state, &mut sinks);
-            return Ok(exit_codes::SUCCESS);
+        if stop.wait(config.poll_interval) {
+            return Ok(shut_down(&state, &mut sinks, config));
         }
-
-        std::thread::sleep(config.poll_interval);
         state.poll_count += 1;
         state.last_poll = Some(Instant::now());
 
         let changes = monitor.poll();
 
-        // Debounce: if changes detected, wait briefly and re-poll to coalesce rapid writes
+        // Debounce: if changes detected, wait briefly and re-poll to coalesce rapid writes.
+        // A stop cuts the wait short, and the changes are still reported.
         let changes = if !changes.is_empty() && !config.debounce.is_zero() {
-            std::thread::sleep(config.debounce);
+            stop.wait(config.debounce);
             let mut merged = changes;
             let extra = monitor.poll();
             for change in extra {
@@ -172,7 +169,7 @@ pub fn run_watch_loop(config: &WatchConfig) -> anyhow::Result<i32> {
             .last_enrichment
             .is_none_or(|t| t.elapsed() >= config.enrich_interval);
         if should_enrich && config.enrichment.any_source() {
-            run_enrichment_cycle(config, &mut state, &mut sinks);
+            run_enrichment_cycle(config, &mut state, &mut sinks, &mut stop);
         }
 
         // Periodic CRA-standards drift check
@@ -205,22 +202,36 @@ pub fn run_watch_loop(config: &WatchConfig) -> anyhow::Result<i32> {
         // CI mode: exit after detecting a real change. The change gate maps
         // to exit code 1 (like diff --fail-on-change), not 0 — CI must be
         // able to distinguish "change seen" from "shut down cleanly".
-        if config.exit_on_change && state.total_changes > 0 {
-            if !config.quiet {
-                eprintln!("Change detected, exiting (--exit-on-change)");
+        if config.exit_on_change {
+            let changed: BTreeSet<&PathBuf> = changes
+                .iter()
+                .filter_map(|change| match change {
+                    FileChange::Added(path) | FileChange::Modified(path) => Some(path),
+                    FileChange::Removed(_) => None,
+                })
+                .collect();
+            if !changed.is_empty() {
+                gates::say(
+                    "Change gate",
+                    &format!(
+                        "{} (--exit-on-change){}",
+                        gates::plural(changed.len(), "SBOM changed", "SBOMs changed"),
+                        gates::named(changed.iter().map(|path| path.display().to_string()))
+                    ),
+                );
+                return Ok(exit_codes::CHANGES_DETECTED);
             }
-            return Ok(exit_codes::CHANGES_DETECTED);
-        }
-
-        // Check stop flag again after processing
-        if stop.load(Ordering::Relaxed) {
-            if !config.quiet {
-                eprintln!("Shutting down gracefully...");
-            }
-            emit_status(&state, &mut sinks);
-            return Ok(exit_codes::SUCCESS);
         }
     }
+}
+
+/// End a watch that was asked to stop: a clean end, so the exit code is 0.
+fn shut_down(state: &WatchState, sinks: &mut [Box<dyn AlertSink>], config: &WatchConfig) -> i32 {
+    if !config.quiet {
+        eprintln!("Shutting down gracefully...");
+    }
+    emit_status(state, sinks);
+    crate::pipeline::exit_codes::SUCCESS
 }
 
 /// Enrich an SBOM in place with every source the watch configuration asks
@@ -491,6 +502,7 @@ fn run_enrichment_cycle(
     config: &WatchConfig,
     state: &mut WatchState,
     sinks: &mut [Box<dyn AlertSink>],
+    stop: &mut StopRequest,
 ) {
     state.last_enrichment = Some(Instant::now());
 
@@ -504,6 +516,9 @@ fn run_enrichment_cycle(
             .collect();
 
         for path in paths {
+            if stop.requested() {
+                return;
+            }
             let entry = match state.sboms.get_mut(&path) {
                 Some(e) => e,
                 None => continue,
