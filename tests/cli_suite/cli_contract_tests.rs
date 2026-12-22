@@ -1697,6 +1697,27 @@ fn write_hostile_models(dir: &Path) -> (PathBuf, PathBuf) {
     )
 }
 
+/// Two CBOMs of one signature algorithm whose curve got weaker and has a
+/// hostile name, for the gate on cryptographic downgrades.
+fn write_hostile_cboms(dir: &Path) -> (PathBuf, PathBuf) {
+    use serde_json::json;
+    let write = |file: &str, curve: &str| {
+        let path = dir.join(file);
+        let curve = format!("{curve}\n::error file=a.py::FORGED\u{1b}[2J##[error]FORGED");
+        let sbom = json!({"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
+                          "metadata": {"timestamp": "2026-01-01T00:00:00Z"},
+                          "components": [{"type": "cryptographic-asset", "bom-ref": "k",
+                              "name": "ECDSA", "cryptoProperties": {"assetType": "algorithm",
+                              "algorithmProperties": {"primitive": "signature", "curve": curve}}}]});
+        std::fs::write(&path, sbom.to_string()).expect("write fixture");
+        path
+    };
+    (
+        write("old-crypto.cdx.json", "P-384"),
+        write("new-crypto.cdx.json", "P-192"),
+    )
+}
+
 /// No CI command in brackets (`##[error]`, `##vso[task.complete]`) is left in
 /// `text`: the GitHub runner searches each line for `##[`, so one counts
 /// anywhere.
@@ -1768,6 +1789,11 @@ fn every_text_output_neutralizes_sbom_text() {
         old_model.to_str().expect("utf-8"),
         new_model.to_str().expect("utf-8"),
     );
+    let (old_crypto, new_crypto) = write_hostile_cboms(dir.path());
+    let (old_crypto, new_crypto) = (
+        old_crypto.to_str().expect("utf-8"),
+        new_crypto.to_str().expect("utf-8"),
+    );
     let model_dir = dir.path().join("weights");
     std::fs::create_dir(&model_dir).expect("create the model directory");
     let model_dir = model_dir.to_str().expect("utf-8");
@@ -1837,6 +1863,14 @@ fn every_text_output_neutralizes_sbom_text() {
         "-o",
         "summary",
     ]);
+    runs.push(vec![
+        "diff",
+        old_crypto,
+        new_crypto,
+        "--fail-on-crypto-regression",
+        "-o",
+        "summary",
+    ]);
 
     for args in &runs {
         let label = run_label(args);
@@ -1869,6 +1903,13 @@ fn every_text_output_neutralizes_sbom_text() {
             assert_fix_line_per_finding(&label, &out, &["  - "], 1);
         } else if args.contains(&"--fail-on-ml-regression") {
             assert_eq!(code, Some(7), "{label}: the gate must name the regression");
+        } else if args.contains(&"--fail-on-crypto-regression") {
+            assert_eq!(code, Some(8), "{label}: the gate must name the downgrade");
+            assert!(
+                stderr(&output).contains("FORGED"),
+                "{label}: the fixture must reach the gate:\n{}",
+                stderr(&output)
+            );
         }
         if args[1] == new {
             assert!(

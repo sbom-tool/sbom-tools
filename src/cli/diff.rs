@@ -197,7 +197,7 @@ fn determine_exit_code(config: &DiffConfig, result: &crate::diff::DiffResult) ->
             eprintln!(
                 "Crypto regression: {}: {}",
                 regression.kind.as_str(),
-                regression.detail
+                sanitize_line(&regression.detail)
             );
         }
         return exit_codes::CRYPTO_REGRESSION;
