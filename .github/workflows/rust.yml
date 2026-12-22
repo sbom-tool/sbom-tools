@@ -80,6 +80,9 @@ jobs:
   test:
     name: Test (${{ matrix.os }} / ${{ matrix.toolchain }})
     runs-on: ${{ matrix.os }}
+    # Twice the longest run so far. Without it, a test that hangs keeps the job
+    # for GitHub's limit of six hours, and on main later commits wait for it.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
