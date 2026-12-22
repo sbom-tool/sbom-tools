@@ -80,6 +80,9 @@ jobs:
   test:
     name: Test (${{ matrix.os }} / ${{ matrix.toolchain }})
     runs-on: ${{ matrix.os }}
+    # Twice the longest run so far. Without it, a test that hangs keeps the job
+    # for GitHub's limit of six hours, and on main later commits wait for it.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -137,13 +140,21 @@ jobs:
         run: cargo audit
 
   # ── Status gate (single required check) ────────────────────────
+  # Only `success` will do. A job that never got a runner is `abandoned`, a value
+  # GitHub does not document, and the jobs that need it are `skipped`. A failure
+  # that `continue-on-error` allows arrives here as `success`.
   ci:
     name: CI
     if: always()
     needs: [lint, msrv, test, deny, audit]
     runs-on: ubuntu-latest
     steps:
-      - name: Evaluate results
+      - name: Require every job to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          result="${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}"
-          [[ "$result" == "false" ]] || exit 1
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          if ! jq -e 'length > 0 and all(.result == "success")' <<< "$NEEDS" > /dev/null; then
+            echo "::error::Not every job succeeded. An abandoned job never got a runner: re-run the failed jobs."
+            exit 1
+          fi

@@ -15,11 +15,12 @@ use ratatui::prelude::*;
 
 /// One broken-practice predicate for every CBOM surface: a weak/broken
 /// algorithm family or name (MD5, SHA-1, DES, RC4, …) or ECB mode, which
-/// SP 800-131A disallows (the compliance engine fails it via SBOM-PQC-008).
+/// the draft of SP 800-131A Rev. 3 disallows for encryption (the compliance
+/// engine warns with SBOM-PQC-008).
 ///
 /// Sharing this with [`quantum_indicator`] is what keeps the Algorithms and
 /// Crypto lists from blessing an asset (e.g. `AES-128-ECB`) that the PQC
-/// Compliance tab fails for the same reason.
+/// check reports.
 #[must_use]
 pub fn is_broken_practice(component_name: &str, algo: &AlgorithmProperties) -> bool {
     algo.is_weak_by_name(component_name) || algo.mode == Some(CryptoMode::Ecb)
@@ -713,9 +714,9 @@ mod tests {
     }
 
     /// One source of truth for the quantum verdict: ECB mode is broken
-    /// practice (SP 800-131A; the engine fails it via SBOM-PQC-008), so the
-    /// indicator must show '!' — the old 'Q quantum-safe' for AES-128-ECB
-    /// contradicted the FAIL/FAIL verdict on the PQC Compliance tab.
+    /// practice (the draft of SP 800-131A Rev. 3; the engine warns with
+    /// SBOM-PQC-008), so the indicator must show '!' — the old 'Q
+    /// quantum-safe' for AES-128-ECB contradicted the finding.
     #[test]
     fn quantum_indicator_ecb_mode_is_broken_practice() {
         crate::tui::test_support::pin_theme();

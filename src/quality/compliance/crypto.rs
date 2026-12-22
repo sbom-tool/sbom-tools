@@ -3795,10 +3795,13 @@ impl ComplianceChecker {
             });
         }
 
-        // PQC-008: ECB mode
+        // PQC-008: ECB mode. A Warning while the document that disallows it
+        // for encryption is a draft (SP 800-131A Rev. 3, October 2024): the
+        // revision in force, Rev. 2, does not. To make it an Error, NIST has
+        // to publish Rev. 3 with that clause.
         if algo.and_then(|a| a.mode.as_ref()) == Some(&crate::model::CryptoMode::Ecb) {
             violations.push(Violation {
-                severity: ViolationSeverity::Error,
+                severity: ViolationSeverity::Warning,
                 category: ViolationCategory::CryptographyInfo,
                 message: format!(
                     "'{}' uses ECB mode, which the draft of SP 800-131A Rev. 3 disallows for \

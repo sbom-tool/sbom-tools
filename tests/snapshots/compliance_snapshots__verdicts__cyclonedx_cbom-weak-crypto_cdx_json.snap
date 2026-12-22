@@ -87,7 +87,7 @@ as_of: 2026-10-12T00:00:00Z
   W SBOM-CNSA2-CERT-002  crypto/certificate/expired-cert
   W SBOM-CNSA2-CERT-002  crypto/certificate/sha1-signed
   W SBOM-CNSA2-KEY-001  crypto/key/sha1-pubkey
-[NistPqc] NON-COMPLIANT · E16 W3 I0
+[NistPqc] NON-COMPLIANT · E15 W4 I0
   E SBOM-PQC-001  crypto/algorithm/dsa-1024
   E SBOM-PQC-001  crypto/algorithm/rsa-1024
   E SBOM-PQC-005  crypto/algorithm/3des
@@ -96,12 +96,12 @@ as_of: 2026-10-12T00:00:00Z
   E SBOM-PQC-005  crypto/algorithm/md5
   E SBOM-PQC-005  crypto/algorithm/rc4
   E SBOM-PQC-005  crypto/algorithm/sha1
-  E SBOM-PQC-008  crypto/algorithm/aes-ecb
   E SBOM-PQC-CERT-001  crypto/certificate/expired-cert
   E SBOM-PQC-CERT-001  crypto/certificate/sha1-signed
   E SBOM-PQC-KEY-001  crypto/key/compromised-key
   E SBOM-PQC-PROTO-001  crypto/protocol/tls10
   E SBOM-PQC-PROTO-002  crypto/protocol/tls10 ×3
+  W SBOM-PQC-008  crypto/algorithm/aes-ecb
   W SBOM-PQC-CERT-002  crypto/certificate/expired-cert
   W SBOM-PQC-CERT-002  crypto/certificate/sha1-signed
   W SBOM-PQC-KEY-002  crypto/key/sha1-pubkey

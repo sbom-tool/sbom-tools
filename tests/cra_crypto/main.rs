@@ -25,6 +25,7 @@ mod crypto_registry_names_tests;
 mod crypto_regression_tests;
 mod crypto_tls_groups_tests;
 mod crypto_vocabulary_tests;
+mod ecb_mode_tests;
 mod pqc_calendar_tests;
 mod pqc_standards_table_tests;
 mod protocol_fixed_suite_tests;
