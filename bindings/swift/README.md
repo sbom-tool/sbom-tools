@@ -45,7 +45,7 @@ Then add to your target dependencies:
 
 ### Prerequisites
 
-- Swift 5.10+ (macOS 13+, iOS 16+, or equivalent)
+- Swift 5.10+ (macOS 13+, iOS 16+, or equivalent). A package for macOS has to name that version: `platforms: [.macOS(.v13)]`
 - Rust toolchain (for building the underlying `libsbom_tools_ffi.a`)
 
 ### Building the Library

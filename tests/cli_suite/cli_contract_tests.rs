@@ -2000,13 +2000,13 @@ fn json_outputs_hide_no_ci_command() {
     }
 }
 
-/// The documents without what differs from run to run: timestamps and random
-/// ids.
+/// The documents without what differs from run to run: timestamps, random ids,
+/// and the id of a VEX advisory, which holds the second it was written in.
 fn without_run_ids(documents: Vec<Value>) -> Vec<Value> {
     fn strip(value: &mut Value) {
         match value {
             Value::Object(map) => {
-                map.retain(|key, _| {
+                map.retain(|key, value| {
                     let key = key.to_ascii_lowercase();
                     ![
                         "time",
@@ -2019,6 +2019,9 @@ fn without_run_ids(documents: Vec<Value>) -> Vec<Value> {
                     ]
                     .iter()
                     .any(|part| key.contains(part))
+                        && !value
+                            .as_str()
+                            .is_some_and(|text| text.starts_with("sbom-tools-vex-"))
                 });
                 map.values_mut().for_each(strip);
             }

@@ -1,8 +1,12 @@
 //! Integration tests for the watch subsystem.
 
-use sbom_tools::watch::{WatchConfig, parse_duration};
+#[path = "../common/watching.rs"]
+mod watching;
+
+use sbom_tools::watch::{WatchConfig, parse_duration, run_watch_loop};
 use std::path::PathBuf;
 use std::time::Duration;
+use watching::{replace, run_and_change};
 
 // ============================================================================
 // Duration parsing
@@ -65,7 +69,7 @@ fn test_watch_loop_no_files_returns_error() {
         cra_standards_timeout: Duration::from_secs(10),
     };
 
-    let result = sbom_tools::watch::run_watch_loop(&config);
+    let result = run_watch_loop(&config);
     assert!(result.is_err());
     let err_msg = result.err().unwrap().to_string();
     assert!(
@@ -95,7 +99,7 @@ fn test_watch_loop_nonexistent_dir() {
 
     // The cli handler checks for dir existence; the loop itself may still
     // get NoFilesFound because the dir isn't scannable.
-    let result = sbom_tools::watch::run_watch_loop(&config);
+    let result = run_watch_loop(&config);
     assert!(result.is_err());
 }
 
@@ -125,19 +129,14 @@ fn test_watch_loop_exit_on_change() {
         cra_standards_timeout: Duration::from_secs(10),
     };
 
-    // Spawn the watch loop in a thread, modify the file, then verify it exits
-    let config_clone = config.clone();
-    let fixture_clone = fixture_path.clone();
-    let handle = std::thread::spawn(move || sbom_tools::watch::run_watch_loop(&config_clone));
-
-    // Wait a bit for initial scan, then modify the file
-    std::thread::sleep(Duration::from_millis(100));
+    // Run the watch loop, modify the file, then verify it exits
     let demo_new =
         std::fs::read_to_string("tests/fixtures/demo-new.cdx.json").expect("read new fixture");
-    std::fs::write(&fixture_clone, &demo_new).expect("modify fixture");
-
-    // Watch loop should exit within a few poll intervals
-    let result = handle.join().expect("thread join");
+    let result = run_and_change(
+        |config| run_watch_loop(&config),
+        config,
+        || replace(&fixture_path, demo_new),
+    );
     assert!(result.is_ok(), "watch loop should exit cleanly: {result:?}");
 }
 
@@ -187,18 +186,14 @@ fn test_watch_loop_initial_scan_parses_fixtures() {
         cra_standards_timeout: Duration::from_secs(10),
     };
 
-    let config_clone = config.clone();
-    let dir_path = dir.path().to_path_buf();
-
-    let handle = std::thread::spawn(move || sbom_tools::watch::run_watch_loop(&config_clone));
-
     // Trigger a change so it exits
-    std::thread::sleep(Duration::from_millis(100));
     let cdx_new =
         std::fs::read_to_string("tests/fixtures/demo-new.cdx.json").expect("read new fixture");
-    std::fs::write(dir_path.join("app.cdx.json"), &cdx_new).expect("modify");
-
-    let result = handle.join().expect("thread join");
+    let result = run_and_change(
+        |config| run_watch_loop(&config),
+        config,
+        || replace(&dir.path().join("app.cdx.json"), cdx_new),
+    );
     assert!(result.is_ok());
 }
 
@@ -291,15 +286,16 @@ mod enrichment_loop {
             cra_standards_timeout: Duration::from_secs(10),
         };
 
-        let config_clone = config.clone();
-        let handle = std::thread::spawn(move || sbom_tools::watch::run_watch_loop(&config_clone));
-
         // Let the initial scan plus at least one periodic enrichment cycle run,
         // then touch the file with a component version bump
-        std::thread::sleep(Duration::from_millis(500));
-        std::fs::write(&sbom_path, sbom_body("4.17.21")).expect("modify sbom");
-
-        let result = handle.join().expect("thread join");
+        let result = run_and_change(
+            |config| run_watch_loop(&config),
+            config,
+            || {
+                watching::wait_until("periodic enrichment cycle", || batch_mock.calls() >= 2);
+                replace(&sbom_path, sbom_body("4.17.21"));
+            },
+        );
         assert!(result.is_ok(), "watch loop should exit cleanly: {result:?}");
 
         // Initial scan, first periodic cycle, and the re-parse must all enrich
@@ -386,17 +382,13 @@ fn test_watch_ndjson_output_produces_valid_json() {
         cra_standards_timeout: Duration::from_secs(10),
     };
 
-    let config_clone = config.clone();
-    let fixture_clone = fixture_path.clone();
-
-    let handle = std::thread::spawn(move || sbom_tools::watch::run_watch_loop(&config_clone));
-
-    std::thread::sleep(Duration::from_millis(100));
     let demo_new =
         std::fs::read_to_string("tests/fixtures/demo-new.cdx.json").expect("read new fixture");
-    std::fs::write(&fixture_clone, &demo_new).expect("modify fixture");
-
-    let result = handle.join().expect("thread join");
+    let result = run_and_change(
+        |config| run_watch_loop(&config),
+        config,
+        || replace(&fixture_path, demo_new),
+    );
     assert!(result.is_ok());
 
     // Verify NDJSON output
