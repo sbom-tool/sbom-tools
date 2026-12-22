@@ -6,7 +6,7 @@
 
 use crate::tui::app_states::vulnerabilities::VulnerabilitiesState;
 use crate::tui::traits::{EventResult, Shortcut, ViewContext, ViewState};
-use crossterm::event::{KeyCode, KeyEvent, MouseEvent};
+use crossterm::event::{KeyCode, KeyEvent};
 
 /// Vulnerabilities tab view implementing the `ViewState` trait.
 pub struct VulnerabilitiesView {
@@ -96,10 +96,6 @@ impl ViewState for VulnerabilitiesView {
             KeyCode::Enter => EventResult::Ignored,
             _ => EventResult::Ignored,
         }
-    }
-
-    fn handle_mouse(&mut self, _mouse: MouseEvent, _ctx: &mut ViewContext) -> EventResult {
-        EventResult::Ignored
     }
 
     fn title(&self) -> &'static str {

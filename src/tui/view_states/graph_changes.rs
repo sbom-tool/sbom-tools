@@ -3,7 +3,7 @@
 use crate::tui::app_states::graph_changes::GraphChangesState;
 use crate::tui::state::ListNavigation;
 use crate::tui::traits::{EventResult, Shortcut, ViewContext, ViewState};
-use crossterm::event::{KeyCode, KeyEvent, MouseEvent};
+use crossterm::event::{KeyCode, KeyEvent};
 
 /// Graph changes tab view implementing the `ViewState` trait.
 ///
@@ -74,10 +74,6 @@ impl ViewState for GraphChangesView {
             }
             _ => EventResult::Ignored,
         }
-    }
-
-    fn handle_mouse(&mut self, _mouse: MouseEvent, _ctx: &mut ViewContext) -> EventResult {
-        EventResult::Ignored
     }
 
     fn title(&self) -> &'static str {

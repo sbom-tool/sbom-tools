@@ -625,9 +625,7 @@ fn render_component_table(
         )
         .highlight_symbol("▶ ");
 
-    let mut state = TableState::default()
-        .with_offset(ctx.components.scroll_offset)
-        .with_selected(Some(selected_idx));
+    let mut state = TableState::default().with_selected(Some(selected_idx));
 
     frame.render_stateful_widget(table, area, &mut state);
 

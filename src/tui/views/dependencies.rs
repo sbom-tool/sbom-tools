@@ -930,13 +930,8 @@ fn find_component_in_sboms<'a>(
     id: &str,
     ctx: &'a RenderContext,
 ) -> Option<&'a crate::model::Component> {
-    // Try view-mode SBOM first, then diff-mode SBOMs
-    for sbom in ctx
-        .sbom
-        .iter()
-        .chain(ctx.new_sbom.iter())
-        .chain(ctx.old_sbom.iter())
-    {
+    // Try new SBOM first, then old SBOM
+    for sbom in ctx.new_sbom.iter().chain(ctx.old_sbom.iter()) {
         for (canonical_id, comp) in &sbom.components {
             if canonical_id.value() == id {
                 return Some(comp);
