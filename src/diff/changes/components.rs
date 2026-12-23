@@ -1,9 +1,8 @@
 //! Component change computer implementation.
 
+use crate::diff::result::worst_ml_metric_value;
 use crate::diff::traits::{ChangeComputer, ComponentChangeSet, ComponentMatches};
-use crate::diff::{
-    ComponentChange, CostModel, FieldChange, ml_metric_higher_is_better, parse_ml_metric_value,
-};
+use crate::diff::{ComponentChange, CostModel, FieldChange};
 use crate::model::{
     ComparedField, Component, CryptoAssetType, CryptoProperties, DatasetInfo, DatasetRef,
     MlModelInfo, NormalizedSbom, Organization, describe_contact, describe_reference, digests,
@@ -681,23 +680,10 @@ impl ComponentChangeComputer {
         changed
     }
 
-    /// The worst of the values given for the metric `key`. Where the metric
-    /// has no known direction, or no value is a number, all of them.
+    /// The worst of the values given for the metric `key`, or all of them
+    /// where none is known to be the worst.
     fn worst_metric_value(key: &str, values: &BTreeSet<String>) -> Option<String> {
-        let worst = ml_metric_higher_is_better(key).and_then(|higher_is_better| {
-            values
-                .iter()
-                .filter_map(|value| Some((parse_ml_metric_value(value)?, value)))
-                .min_by(|(a, _), (b, _)| {
-                    if higher_is_better {
-                        a.total_cmp(b)
-                    } else {
-                        b.total_cmp(a)
-                    }
-                })
-                .map(|(_, value)| value.clone())
-        });
-        worst.or_else(|| {
+        worst_ml_metric_value(key, values).cloned().or_else(|| {
             (!values.is_empty()).then(|| values.iter().cloned().collect::<Vec<_>>().join(", "))
         })
     }

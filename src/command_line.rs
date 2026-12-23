@@ -810,8 +810,11 @@ struct DiffArgs {
 
     /// Exit with code 7 if a supported ML performance metric regresses.
     ///
-    /// Higher is better: accuracy, f1, precision, recall, auc, roc_auc, bleu,
-    /// rouge. Lower is better: loss, error, perplexity, latency.
+    /// Higher is better: accuracy, f1, precision, recall, auc, bleu, rouge, map,
+    /// ndcg, r2, mmlu, exact_match, pass@k, throughput. Lower is better: loss,
+    /// error, perplexity, latency, mae, mse, rmse, wer, cer, ece, brier, fpr.
+    /// Values in different units are converted (120ms and 1.2s, 0.935 and
+    /// 80%); a warning names those that cannot be compared.
     #[arg(long)]
     fail_on_ml_regression: bool,
 

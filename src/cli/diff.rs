@@ -3,6 +3,7 @@
 //! Implements the `diff` subcommand for comparing two SBOMs.
 
 use crate::config::DiffConfig;
+use crate::diff::{DiffResult, ml_metric_higher_is_better, ml_metric_pair};
 use crate::pipeline::{
     OutputTarget, auto_detect_format, compute_diff, exit_codes, is_stdin_path,
     output_report_with_sarif, parse_sbom_with_context,
@@ -165,8 +166,9 @@ pub fn run_diff(config: DiffConfig) -> Result<i32> {
 /// the generic vuln gate because they are more specific — a user who sets
 /// `--fail-on-vex-gap` wants to know about missing VEX statements, not just
 /// that vulns were introduced.
-fn determine_exit_code(config: &DiffConfig, result: &crate::diff::DiffResult) -> i32 {
-    if config.filtering.fail_on_ml_regression && !result.ml_regressions.is_empty() {
+fn determine_exit_code(config: &DiffConfig, result: &DiffResult) -> i32 {
+    if config.filtering.fail_on_ml_regression {
+        warn_unjudged_ml_metrics(result);
         for regression in &result.ml_regressions {
             eprintln!(
                 "ML regression: component={} metric={} previous={} new={}",
@@ -176,7 +178,9 @@ fn determine_exit_code(config: &DiffConfig, result: &crate::diff::DiffResult) ->
                 regression.new_value
             );
         }
-        return exit_codes::ML_REGRESSION;
+        if !result.ml_regressions.is_empty() {
+            return exit_codes::ML_REGRESSION;
+        }
     }
     if config.filtering.fail_on_crypto_regression && !result.crypto_regressions.is_empty() {
         for regression in &result.crypto_regressions {
@@ -195,6 +199,29 @@ fn determine_exit_code(config: &DiffConfig, result: &crate::diff::DiffResult) ->
         [result],
         super::gates::PairDirection::Ordered,
     )
+}
+
+/// Name the metrics `--fail-on-ml-regression` knows and passes over, because
+/// their two values cannot be compared.
+fn warn_unjudged_ml_metrics(result: &DiffResult) {
+    for component in &result.components.modified {
+        for change in &component.field_changes {
+            if let Some(metric) = change.field.strip_prefix("ml_metric:")
+                && let (Some(old), Some(new)) = (&change.old_value, &change.new_value)
+                && ml_metric_higher_is_better(metric).is_some()
+                && ml_metric_pair(metric, old, new).is_none()
+            {
+                eprintln!(
+                    "Warning: --fail-on-ml-regression did not judge {} of {}: \"{}\" and \"{}\" \
+                     cannot be compared",
+                    sanitize_line(metric),
+                    sanitize_line(&component.name),
+                    sanitize_line(old),
+                    sanitize_line(new)
+                );
+            }
+        }
+    }
 }
 
 #[cfg(test)]

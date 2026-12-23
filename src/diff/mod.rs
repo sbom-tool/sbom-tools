@@ -82,7 +82,10 @@ pub use result::{
     MetadataChangeKind, MlRegression, QualityDelta, SlaPolicy, SlaStatus, VexCoverageSummary,
     VexStatusChange, VulnerabilityChanges, VulnerabilityDetail,
 };
-pub use result::{find_ml_regressions, ml_metric_higher_is_better, parse_ml_metric_value};
+// Outside this module only the TUI and the `diff` command need it.
+#[cfg(feature = "tui")]
+pub(crate) use result::ml_metric_pair;
+pub use result::{find_ml_regressions, ml_metric_higher_is_better};
 pub use traits::{
     ChangeComputer, ComponentChangeSet, ComponentMatches, DependencyChangeSet, LicenseChangeSet,
     VulnerabilityChangeSet,

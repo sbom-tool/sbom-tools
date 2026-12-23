@@ -1122,26 +1122,24 @@ fn render_diff_detail(
                     Improved,
                     Equal,
                 }
-                let ml_direction = change
-                    .field
-                    .strip_prefix("ml_metric:")
-                    .and_then(crate::diff::ml_metric_higher_is_better)
-                    .and_then(|hib| {
-                        let old = crate::diff::parse_ml_metric_value(change.old_value.as_deref()?)?;
-                        let new = crate::diff::parse_ml_metric_value(change.new_value.as_deref()?)?;
-                        // NaN/inf compare as "not regressed, not equal" and
-                        // would fall through to green "improved".
-                        if !old.is_finite() || !new.is_finite() {
-                            return None;
-                        }
-                        Some(if (hib && new < old) || (!hib && new > old) {
-                            MetricDirection::Regressed
-                        } else if new == old {
-                            MetricDirection::Equal
-                        } else {
-                            MetricDirection::Improved
-                        })
-                    });
+                let ml_direction = change.field.strip_prefix("ml_metric:").and_then(|metric| {
+                    let hib = crate::diff::ml_metric_higher_is_better(metric)?;
+                    // No numbers for NaN and inf: they compare as "not
+                    // regressed, not equal" and would fall through to
+                    // green "improved".
+                    let (old, new) = crate::diff::ml_metric_pair(
+                        metric,
+                        change.old_value.as_deref()?,
+                        change.new_value.as_deref()?,
+                    )?;
+                    Some(if (hib && new < old) || (!hib && new > old) {
+                        MetricDirection::Regressed
+                    } else if new == old {
+                        MetricDirection::Equal
+                    } else {
+                        MetricDirection::Improved
+                    })
+                });
                 let (old_color, new_color, arrow) = match ml_direction {
                     Some(MetricDirection::Regressed) => {
                         (scheme.text_muted, scheme.error, Some(" \u{25bc}"))

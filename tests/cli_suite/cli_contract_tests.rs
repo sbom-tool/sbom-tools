@@ -1680,10 +1680,12 @@ fn write_hostile_models(dir: &Path) -> (PathBuf, PathBuf) {
     let hostile = "m\n::error file=a.py::FORGED\u{1b}[2J##[error]FORGED";
     let write = |file: &str, accuracy: &str| {
         let path = dir.join(file);
+        // The gate judges the accuracy, and names the latency it cannot.
         let model = json!({"type": "machine-learning-model", "bom-ref": "m", "name": hostile,
             "version": hostile, "hashes": [{"alg": "SHA-256", "content": "ab".repeat(32)}],
             "modelCard": {"quantitativeAnalysis": {"performanceMetrics": [
-                {"type": "accuracy", "slice": hostile, "value": accuracy}]}}});
+                {"type": "accuracy", "slice": hostile, "value": accuracy},
+                {"type": "latency", "slice": hostile, "value": format!("{accuracy}{hostile}")}]}}});
         let no_hash = json!({"type": "machine-learning-model", "bom-ref": "n",
                              "name": format!("::error::FORGED{hostile}"), "version": hostile});
         let sbom = json!({"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
@@ -1916,6 +1918,11 @@ fn every_text_output_neutralizes_sbom_text() {
             assert_fix_line_per_finding(&label, &out, &["  - "], 1);
         } else if args.contains(&"--fail-on-ml-regression") {
             assert_eq!(code, Some(7), "{label}: the gate must name the regression");
+            assert!(
+                stderr(&output).contains("did not judge latency@"),
+                "{label}: the fixture must reach the warning:\n{}",
+                stderr(&output)
+            );
         } else if args.contains(&"--fail-on-crypto-regression") {
             assert_eq!(code, Some(8), "{label}: the gate must name the downgrade");
             assert!(

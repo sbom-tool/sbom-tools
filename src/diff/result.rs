@@ -118,6 +118,8 @@ impl CryptoRegressionKind {
     }
 }
 
+/// An ML performance metric that got worse. Both values are in one unit: the
+/// one the SBOMs use, or percent or milliseconds where they use different ones.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MlRegression {
     pub component: String,
@@ -126,16 +128,21 @@ pub struct MlRegression {
     pub new_value: f64,
 }
 
+/// The name of an ML metric without its slice, in lower case: `accuracy` for
+/// `Accuracy@validation`. `pass@1` is cut at its `@` too, so it is `pass`.
+fn ml_metric_base(metric: &str) -> String {
+    let base = metric.split('@').next().unwrap_or(metric);
+    base.trim().to_ascii_lowercase()
+}
+
 /// Whether a higher value of the named ML metric is better (`Some(true)`),
 /// worse (`Some(false)`), or unknown (`None`). Slice-qualified names
 /// (`"accuracy@validation"`) key on the base metric, matched case-insensitively.
-/// `"pass@1"` is cut at its `@` too, so the table lists it as `"pass"`.
 /// Shared by `DiffEngine`, the CLI regression gate, and the TUI so their
 /// notions of "regressed" cannot drift.
 #[must_use]
 pub fn ml_metric_higher_is_better(metric: &str) -> Option<bool> {
-    let base = metric.split('@').next().unwrap_or(metric).trim();
-    match base.to_ascii_lowercase().as_str() {
+    match ml_metric_base(metric).as_str() {
         "accuracy" | "acc" | "f1" | "f1_score" | "f1-score" | "precision" | "recall" | "auc"
         | "roc_auc" | "roc-auc" | "pr_auc" | "pr-auc" | "bleu" | "rouge" | "rouge1" | "rouge2"
         | "rougel" | "rouge-1" | "rouge-2" | "rouge-l" | "rouge_1" | "rouge_2" | "rouge_l"
@@ -164,22 +171,136 @@ pub fn ml_metric_higher_is_better(metric: &str) -> Option<bool> {
     }
 }
 
-/// Parse a numeric ML metric value, tolerating common unit suffixes (`%`, `ms`,
-/// `s`, `tok/s`, `tokens/s`) and rejecting non-finite values (`NaN`, `inf`).
+/// The unit an ML metric value is written in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MlMetricUnit {
+    /// None is written, and the name of the metric tells none.
+    Unstated,
+    Percent,
+    Milliseconds,
+    Seconds,
+    TokensPerSecond,
+}
+
+impl MlMetricUnit {
+    const SUFFIXES: [(&'static str, Self); 5] = [
+        ("tokens/s", Self::TokensPerSecond),
+        ("tok/s", Self::TokensPerSecond),
+        ("ms", Self::Milliseconds),
+        ("s", Self::Seconds),
+        ("%", Self::Percent),
+    ];
+
+    /// The unit in the name of a metric, for a value written without one.
+    fn of_metric(metric: &str) -> Self {
+        match ml_metric_base(metric).as_str() {
+            "latency_ms" | "latency-ms" => Self::Milliseconds,
+            "tokens_per_sec" => Self::TokensPerSecond,
+            _ => Self::Unstated,
+        }
+    }
+
+    /// The unit to compare a value in `self` with one in `other` in.
+    fn common(self, other: Self) -> Option<Self> {
+        match (self, other) {
+            (Self::Unstated, Self::Percent) | (Self::Percent, Self::Unstated) => {
+                Some(Self::Percent)
+            }
+            (Self::Milliseconds, Self::Seconds) | (Self::Seconds, Self::Milliseconds) => {
+                Some(Self::Milliseconds)
+            }
+            _ => (self == other).then_some(self),
+        }
+    }
+}
+
+/// An ML metric value that is a number, as the SBOM writes it.
+struct MlMetricValue {
+    number: String,
+    unit: MlMetricUnit,
+}
+
+impl MlMetricValue {
+    fn parse(metric: &str, raw: &str) -> Option<Self> {
+        let text = raw.trim().to_ascii_lowercase();
+        let (number, unit) = MlMetricUnit::SUFFIXES
+            .into_iter()
+            .find_map(|(suffix, unit)| Some((text.strip_suffix(suffix)?, unit)))
+            .unwrap_or_else(|| (text.as_str(), MlMetricUnit::of_metric(metric)));
+        let value = Self {
+            number: number.trim_end().to_string(),
+            unit,
+        };
+        value.times_ten_to(0).is_some().then_some(value)
+    }
+
+    /// The number times ten to the power of `shift`, if it is a finite one.
+    ///
+    /// The exponent is changed before the text is read, so that 0.57 is as
+    /// much as 57%. Multiplied by 100 it would be 56.99999999999999.
+    fn times_ten_to(&self, shift: i32) -> Option<f64> {
+        let (digits, exponent) = self.number.split_once('e').unwrap_or((&self.number, "0"));
+        let exponent = exponent.parse::<i32>().ok()?.checked_add(shift)?;
+        let number = format!("{digits}e{exponent}").parse::<f64>().ok()?;
+        number.is_finite().then_some(number)
+    }
+
+    /// The number in `unit`, which [`MlMetricUnit::common`] gave for it.
+    fn number_in(&self, unit: MlMetricUnit) -> Option<f64> {
+        let number = self.times_ten_to(0)?;
+        match (self.unit, unit) {
+            (MlMetricUnit::Seconds, MlMetricUnit::Milliseconds) => self.times_ten_to(3),
+            // Beside a percentage, a number up to 1 is a fraction. One above
+            // it is a percentage without its sign.
+            (MlMetricUnit::Unstated, MlMetricUnit::Percent) if number <= 1.0 => {
+                self.times_ten_to(2)
+            }
+            _ => Some(number),
+        }
+    }
+}
+
+/// Two values of an ML metric as numbers in one unit, to be compared: `0.935`
+/// and `80%` are 93.5 and 80, `120ms` and `1.2s` are 120 and 1200.
+///
+/// `None` when one is no finite number, or when they have no unit in common:
+/// `120` can be milliseconds or seconds, so it is not compared with `1.2s`.
 #[must_use]
-pub fn parse_ml_metric_value(raw: &str) -> Option<f64> {
-    let trimmed = raw.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    let numeric = lower
-        .strip_suffix("tokens/s")
-        .or_else(|| lower.strip_suffix("tok/s"))
-        .or_else(|| lower.strip_suffix("ms"))
-        .or_else(|| lower.strip_suffix('%'))
-        .or_else(|| lower.strip_suffix('s'))
-        .unwrap_or(&lower)
-        .trim();
-    let val = numeric.parse::<f64>().ok()?;
-    val.is_finite().then_some(val)
+pub(crate) fn ml_metric_pair(metric: &str, old: &str, new: &str) -> Option<(f64, f64)> {
+    let old = MlMetricValue::parse(metric, old)?;
+    let new = MlMetricValue::parse(metric, new)?;
+    let unit = old.unit.common(new.unit)?;
+    Some((old.number_in(unit)?, new.number_in(unit)?))
+}
+
+/// The worst of the values one SBOM gives for an ML metric. `None` when the
+/// direction of the metric is not known, no value is a number, or the numbers
+/// have no unit in common.
+#[must_use]
+pub(crate) fn worst_ml_metric_value<'a>(
+    metric: &str,
+    values: impl IntoIterator<Item = &'a String>,
+) -> Option<&'a String> {
+    let higher_is_better = ml_metric_higher_is_better(metric)?;
+    let values: Vec<(&String, MlMetricValue)> = values
+        .into_iter()
+        .filter_map(|text| Some((text, MlMetricValue::parse(metric, text)?)))
+        .collect();
+    let (first, rest) = values.split_first()?;
+    let unit = rest
+        .iter()
+        .try_fold(first.1.unit, |unit, (_, value)| unit.common(value.unit))?;
+    values
+        .iter()
+        .filter_map(|(text, value)| Some((value.number_in(unit)?, *text)))
+        .min_by(|(a, _), (b, _)| {
+            if higher_is_better {
+                a.total_cmp(b)
+            } else {
+                b.total_cmp(a)
+            }
+        })
+        .map(|(_, text)| text)
 }
 
 /// Detect numeric ML performance metric regressions from a `DiffResult`'s
@@ -194,8 +315,11 @@ pub fn find_ml_regressions(result: &DiffResult) -> Vec<MlRegression> {
             component.field_changes.iter().filter_map(move |change| {
                 let metric = change.field.strip_prefix("ml_metric:")?;
                 let higher_is_better = ml_metric_higher_is_better(metric)?;
-                let previous_value = parse_ml_metric_value(change.old_value.as_deref()?)?;
-                let new_value = parse_ml_metric_value(change.new_value.as_deref()?)?;
+                let (previous_value, new_value) = ml_metric_pair(
+                    metric,
+                    change.old_value.as_deref()?,
+                    change.new_value.as_deref()?,
+                )?;
                 let regressed = if higher_is_better {
                     new_value < previous_value
                 } else {
@@ -2103,8 +2227,8 @@ mod quality_delta_tests {
 #[cfg(test)]
 mod ml_metric_direction_tests {
     use super::{
-        DiffResult, QualityDelta, find_ml_regressions, ml_metric_higher_is_better,
-        parse_ml_metric_value,
+        DiffResult, QualityDelta, find_ml_regressions, ml_metric_higher_is_better, ml_metric_pair,
+        worst_ml_metric_value,
     };
     use crate::diff::DiffEngine;
     use crate::model::{
@@ -2136,12 +2260,75 @@ mod ml_metric_direction_tests {
     }
 
     #[test]
-    fn parse_ml_metric_value_handles_suffixes_and_rejects_nan() {
-        assert_eq!(parse_ml_metric_value("95.2%"), Some(95.2));
-        assert_eq!(parse_ml_metric_value("12.5ms"), Some(12.5));
-        assert_eq!(parse_ml_metric_value("120 tok/s"), Some(120.0));
-        assert_eq!(parse_ml_metric_value("NaN"), None);
-        assert_eq!(parse_ml_metric_value("inf"), None);
+    fn ml_metric_values_are_compared_in_one_unit() {
+        for (metric, old, new, numbers) in [
+            // One unit: the numbers as they are written.
+            ("accuracy", "95.2%", "91 %", Some((95.2, 91.0))),
+            ("accuracy", "0.952", "91", Some((0.952, 91.0))),
+            ("latency", "12.5ms", "9 MS", Some((12.5, 9.0))),
+            ("latency", "1.5s", "2 s", Some((1.5, 2.0))),
+            ("throughput", "120 tok/s", "99Tokens/s", Some((120.0, 99.0))),
+            // Two units: percent, or milliseconds.
+            ("accuracy", "0.935", "80%", Some((93.5, 80.0))),
+            ("accuracy", "80%", "0.935", Some((80.0, 93.5))),
+            ("accuracy", "93.5", "80%", Some((93.5, 80.0))),
+            ("accuracy", "1", "100%", Some((100.0, 100.0))),
+            ("r2", "-0.25", "10%", Some((-25.0, 10.0))),
+            ("latency", "120ms", "1.2s", Some((120.0, 1200.0))),
+            ("latency", "1.2s", "900ms", Some((1200.0, 900.0))),
+            // The name of the metric has the unit.
+            ("latency_ms", "120", "1.2s", Some((120.0, 1200.0))),
+            ("Latency-MS@p99", "120", "0.1 s", Some((120.0, 100.0))),
+            ("tokens_per_sec", "120", "99 tok/s", Some((120.0, 99.0))),
+            // Exact where a multiplication is not.
+            ("accuracy", "0.57", "57%", Some((57.0, 57.0))),
+            ("accuracy", "5.7e-1", "57%", Some((57.0, 57.0))),
+            ("latency", "1.005s", "1005ms", Some((1005.0, 1005.0))),
+            // No unit in common.
+            ("latency", "120", "1.2s", None),
+            ("latency", "5%", "5ms", None),
+            ("throughput", "120", "99 tok/s", None),
+            // No number, or no finite one.
+            ("accuracy", "high", "80%", None),
+            ("accuracy", "%", "80%", None),
+            ("accuracy", "", "80%", None),
+            ("accuracy", "NaN", "0.8", None),
+            ("accuracy", "0.8", "inf", None),
+            ("accuracy", "0.8", "infinity%", None),
+            ("accuracy", "1e400", "0.8", None),
+            ("accuracy", "1e", "0.8", None),
+            ("accuracy", "1e99999999999", "0.8", None),
+            ("latency", "1e2147483647s", "1ms", None),
+        ] {
+            assert_eq!(
+                ml_metric_pair(metric, old, new),
+                numbers,
+                "{metric}: {old:?} and {new:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_worst_ml_metric_value_is_found_in_any_unit() {
+        for (metric, values, worst) in [
+            ("accuracy", vec!["0.9", "85%"], Some("85%")),
+            ("accuracy", vec!["0.8", "85%", "high"], Some("0.8")),
+            // Read in one unit, all three: 90, 85 and 88 percent.
+            ("accuracy", vec!["0.9", "85", "88%"], Some("85")),
+            ("latency", vec!["900ms", "1.2s"], Some("1.2s")),
+            ("latency", vec!["1.2s"], Some("1.2s")),
+            ("latency", vec!["120", "1.2s"], None),
+            ("accuracy", vec!["high", "low"], None),
+            ("accuracy", vec![], None),
+            ("custom", vec!["1", "2"], None),
+        ] {
+            let values: Vec<String> = values.into_iter().map(String::from).collect();
+            assert_eq!(
+                worst_ml_metric_value(metric, &values).map(String::as_str),
+                worst,
+                "{metric}: {values:?}"
+            );
+        }
     }
 
     #[test]
