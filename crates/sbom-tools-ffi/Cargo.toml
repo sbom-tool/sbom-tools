@@ -1,6 +1,6 @@
 [package]
 name = "sbom-tools-ffi"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.95"
 description = "C ABI bindings for sbom-tools (Go, Swift, Python consumers)"
@@ -19,7 +19,7 @@ bench = false
 #
 # `version` is required for `cargo publish` (crates.io rejects path deps without
 # one) and is kept in lockstep with the root crate by scripts/release.sh.
-sbom-tools = { path = "../..", version = "=0.4.0", default-features = false, features = ["ffi"] }
+sbom-tools = { path = "../..", version = "=0.5.0", default-features = false, features = ["ffi"] }
 
 [lints]
 workspace = true
