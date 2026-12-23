@@ -6,6 +6,7 @@
 
 mod cli_config;
 mod command_line;
+mod data_sources;
 
 use sbom_tools::pipeline::exit_codes;
 

@@ -138,7 +138,7 @@ pub fn offline_guard(what: &str) -> Result<()> {
     if is_offline() {
         return Err(crate::error::SbomDiffError::enrichment(
             "offline mode",
-            crate::error::EnrichmentErrorKind::Offline(what.to_string()),
+            crate::error::EnrichmentErrorKind::Offline(crate::utils::address_to_show(what)),
         ));
     }
     Ok(())
@@ -204,7 +204,7 @@ pub(crate) fn read_bounded_with_max(
 
     let bytes = response
         .bytes()
-        .map_err(|e| network_error("reading response body", &e))?;
+        .map_err(|e| network_error("reading response body", e))?;
 
     if bytes.len() as u64 > max_bytes {
         return Err(oversized_error(bytes.len() as u64, max_bytes));
@@ -276,7 +276,10 @@ pub fn get_with_retry(
 
     for attempt in 0..=u32::from(max_retries) {
         if attempt > 0 {
-            tracing::debug!("retry attempt {attempt} for {url}");
+            tracing::debug!(
+                "retry attempt {attempt} for {}",
+                crate::utils::address_to_show(url)
+            );
         }
 
         match client.get(url).send() {
@@ -300,7 +303,7 @@ pub fn get_with_retry(
                     std::thread::sleep(backoff_delay(attempt + 1, None));
                     continue;
                 }
-                return Err(network_error("request failed", &e));
+                return Err(network_error("request failed", e));
             }
         }
     }
@@ -309,12 +312,26 @@ pub fn get_with_retry(
     Err(network_error_msg("retry loop returned no response"))
 }
 
+/// What a failed request says. Its address is shown as in every message,
+/// without a token in the query: see [`crate::utils::address_to_show`].
+#[cfg(feature = "enrichment")]
+pub(crate) fn request_error(err: reqwest::Error) -> String {
+    let address = err
+        .url()
+        .map(|url| crate::utils::address_to_show(url.as_str()));
+    let text = err.without_url().to_string();
+    match address {
+        Some(address) => format!("{text} for url ({address})"),
+        None => text,
+    }
+}
+
 /// Wrap a [`reqwest::Error`] in our enrichment network-error variant.
 #[cfg(feature = "enrichment")]
-fn network_error(context: &str, err: &reqwest::Error) -> crate::error::SbomDiffError {
+pub(crate) fn network_error(context: &str, err: reqwest::Error) -> crate::error::SbomDiffError {
     crate::error::SbomDiffError::enrichment(
         context,
-        crate::error::EnrichmentErrorKind::NetworkError(err.to_string()),
+        crate::error::EnrichmentErrorKind::NetworkError(request_error(err)),
     )
 }
 
@@ -730,6 +747,32 @@ mod tests {
             backoff_delay(1, Some(Duration::from_secs(120))),
             MAX_BACKOFF
         );
+    }
+
+    /// What a failed request says names the address without the user name,
+    /// the password and the query: `Debug` shows the whole error.
+    #[cfg(feature = "enrichment")]
+    #[test]
+    fn a_failed_request_shows_no_credentials() {
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("a client");
+        let address = "https://us3r:s3cret@127.0.0.1:1/kev?token=t0ken";
+
+        let error = client.get(address).send().expect_err("nobody listens");
+        let text = request_error(error);
+        assert!(
+            text.ends_with(" for url (https://127.0.0.1:1/kev)"),
+            "{text}"
+        );
+
+        let error = get_with_retry(&client, address, 0).expect_err("nobody listens");
+        let text = format!("{error:?}");
+        assert!(text.contains("https://127.0.0.1:1/kev"), "{text}");
+        for secret in ["us3r", "s3cret", "t0ken"] {
+            assert!(!text.contains(secret), "{text}");
+        }
     }
 
     #[test]

@@ -6,6 +6,7 @@
 //! gives back the exit code; only `main` ends the process.
 
 use super::*;
+use crate::data_sources::DataSources;
 
 /// Print a clap error and give the documented exit code for it.
 ///
@@ -145,7 +146,10 @@ pub(crate) fn run() -> Result<i32> {
     ) {
         effective.log_source(uses_config);
     }
-    let app = effective.into_app_config();
+    let config_file = effective.loaded_from().map(std::path::Path::to_path_buf);
+    let mut app = effective.into_app_config();
+    let data_sources = DataSources::of(&mut app, config_file.as_deref(), cli.config.is_some());
+    let app = app;
 
     // Resolve offline mode once: the global --offline flag (or
     // SBOM_TOOLS_OFFLINE), OR the config file's enrichment.offline. Setting the
@@ -231,9 +235,12 @@ pub(crate) fn run() -> Result<i32> {
                      mode to choose. Drop the flag; for one record per line, use `-o ndjson`"
                 );
             }
-            let enrichment = args
-                .comparison
-                .enrichment(&args.enrichment, sm, &app, offline);
+            let enrichment = data_sources.settle(args.comparison.enrichment(
+                &args.enrichment,
+                sm,
+                &app,
+                offline,
+            ))?;
             // The compliance inputs both SBOMs share, parsed like every other
             // compliance command's (config-file fallback for the class, the
             // PQC flags and the rule settings).
@@ -317,7 +324,8 @@ pub(crate) fn run() -> Result<i32> {
         Commands::View(args) => {
             args.unread_rules.warn("view");
             let sm = sub_matches;
-            let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
+            let enrichment =
+                data_sources.settle(seed_enrichment(&args.enrichment, sm, &app, offline))?;
             let pqc = args.compliance.pqc(&app)?;
             let rules = args.compliance.rules(&app)?;
 
@@ -441,9 +449,12 @@ pub(crate) fn run() -> Result<i32> {
 
         Commands::DiffMulti(args) => {
             let sm = sub_matches;
-            let enrichment = args
-                .comparison
-                .enrichment(&args.enrichment, sm, &app, offline);
+            let enrichment = data_sources.settle(args.comparison.enrichment(
+                &args.enrichment,
+                sm,
+                &app,
+                offline,
+            ))?;
             let config = MultiDiffConfig {
                 baseline: args.baseline,
                 targets: args.targets,
@@ -484,9 +495,12 @@ pub(crate) fn run() -> Result<i32> {
 
         Commands::Timeline(args) => {
             let sm = sub_matches;
-            let enrichment = args
-                .comparison
-                .enrichment(&args.enrichment, sm, &app, offline);
+            let enrichment = data_sources.settle(args.comparison.enrichment(
+                &args.enrichment,
+                sm,
+                &app,
+                offline,
+            ))?;
             // The compliance run the trend checks every SBOM with, parsed
             // like `diff`'s.
             let compliance = args.compliance.shared_run(&app)?;
@@ -527,9 +541,12 @@ pub(crate) fn run() -> Result<i32> {
 
         Commands::Matrix(args) => {
             let sm = sub_matches;
-            let enrichment = args
-                .comparison
-                .enrichment(&args.enrichment, sm, &app, offline);
+            let enrichment = data_sources.settle(args.comparison.enrichment(
+                &args.enrichment,
+                sm,
+                &app,
+                offline,
+            ))?;
             let config = MatrixConfig {
                 sbom_paths: args.sboms,
                 output: OutputConfig {
@@ -592,7 +609,8 @@ pub(crate) fn run() -> Result<i32> {
                     })
                     .transpose()?,
             };
-            let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
+            let enrichment =
+                data_sources.settle(seed_enrichment(&args.enrichment, sm, &app, offline))?;
             let pqc = args.compliance.pqc(&app)?;
             let rules = args.compliance.rules(&app)?;
             cli::run_quality(
@@ -641,7 +659,8 @@ pub(crate) fn run() -> Result<i32> {
             // block applies (ValueSource precedence) and the global --offline
             // flag is carried into the config. seed_enrichment already folds
             // `offline` in, so no double-setting is needed below.
-            let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
+            let enrichment =
+                data_sources.settle(seed_enrichment(&args.enrichment, sm, &app, offline))?;
 
             let quantum_safe_filter = if args.quantum_safe {
                 Some(true)
@@ -758,7 +777,7 @@ pub(crate) fn run() -> Result<i32> {
                     ..Default::default()
                 }
             } else {
-                seed_vex_enrichment(&args, vex_sub, &app, offline)
+                data_sources.settle(seed_vex_enrichment(&args, vex_sub, &app, offline))?
             };
 
             let config = sbom_tools::config::VexConfig {
@@ -778,7 +797,8 @@ pub(crate) fn run() -> Result<i32> {
         Commands::Watch(args) => {
             args.unread_rules.warn("watch");
             let sm = sub_matches;
-            let enrichment = seed_enrichment(&args.enrichment, sm, &app, offline);
+            let enrichment =
+                data_sources.settle(seed_enrichment(&args.enrichment, sm, &app, offline))?;
 
             let config = WatchConfig {
                 watch_dirs: args.dirs,
@@ -853,7 +873,7 @@ pub(crate) fn run() -> Result<i32> {
                 } else {
                     sbom_tools::config::discover_config_file(cli.config.as_deref())
                 };
-                let config = match &loaded_from {
+                let mut config = match &loaded_from {
                     Some(path) => {
                         sbom_tools::config::load_config_file(path).with_context(|| {
                             format!("failed to load config file {}", path.display())
@@ -865,6 +885,11 @@ pub(crate) fn run() -> Result<i32> {
                     cli.quiet,
                     &format!("# {}", config_source(loaded_from.as_deref(), cli.no_config)),
                 );
+                let sources =
+                    DataSources::of(&mut config, loaded_from.as_deref(), cli.config.is_some());
+                if let Some(notice) = sources.notice() {
+                    eprintln!("# {notice}");
+                }
                 let yaml =
                     serde_yaml_ng::to_string(&config).context("failed to serialize config")?;
                 print!("{yaml}");
@@ -924,7 +949,13 @@ pub(crate) fn run() -> Result<i32> {
                         config_source(checked.loaded_from(), cli.no_config)
                     ),
                 );
-                let config = checked.into_app_config();
+                let loaded_from = checked.loaded_from().map(std::path::Path::to_path_buf);
+                let mut config = checked.into_app_config();
+                let sources =
+                    DataSources::of(&mut config, loaded_from.as_deref(), cli.config.is_some());
+                if let Some(notice) = sources.notice() {
+                    eprintln!("# {notice}");
+                }
                 let yaml =
                     serde_yaml_ng::to_string(&config).context("failed to serialize config")?;
                 print!("{yaml}");
@@ -1014,7 +1045,12 @@ pub(crate) fn run() -> Result<i32> {
             args.unread_rules.warn("enrich");
             // Same layering as diff/view/query: the config file's `enrichment:`
             // block is the base and explicit CLI flags win.
-            let enrichment = seed_enrichment(&args.enrichment, sub_matches, &app, offline);
+            let enrichment = data_sources.settle(seed_enrichment(
+                &args.enrichment,
+                sub_matches,
+                &app,
+                offline,
+            ))?;
 
             cli::run_enrich(&args.file, args.output_file.as_ref(), enrichment, quiet)
         }

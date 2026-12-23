@@ -993,6 +993,7 @@ fn enrich_for_query(
     if is_first {
         super::warn_enrichment_unavailable(&stats);
     }
+    super::require_vex_documents(config, &[&stats])?;
     // `--affected-by` answers from the vulnerabilities OSV adds. When
     // OSV could not be queried, or a lookup failed, "no component is
     // affected" would be reported for an SBOM nobody looked up: an

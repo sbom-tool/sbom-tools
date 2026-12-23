@@ -13,6 +13,7 @@ Compliance verdicts move little outside cryptography. On the project's 140 test 
 |---|---|---|
 | A vulnerability is introduced when it is new to a component | CI on `--fail-on-vuln`, `--fail-on-kev` or `--fail-on-vex-gap`, and readers of the introduced and resolved lists | Expect more entries. `new_to_sbom: true` selects the ones 0.4 listed ([Vulnerability gates](#vulnerability-gates)). |
 | Runs that checked nothing no longer exit `0` | Jobs without network access, with an empty cache or with missing files | Give the run its data ([Exit codes](#exit-codes)). |
+| A config file found in the repository names no data source | Repositories whose config file sets a server or the cache folder | Name the file with `--config`, or move the settings to your own config file ([Configuration file](#configuration-file)). |
 | `view --severity X --fail-on-vuln` judges only what is at or above X | Gates on `view` with a severity, or with `filtering.min_severity` | Leave the severity out to fail on every vulnerability ([Vulnerability gates](#vulnerability-gates)). |
 | `strict` is the default matching preset | Everyone who reads or gates on a diff | Expect more added and removed components, or pass `--fuzzy-preset balanced` ([Matching](#matching)). |
 | Every field of a component is compared | `--fail-on-change`, and dashboards on the modified count | Expect more modified components, most of all between SBOMs of different tools ([What counts as a change](#what-counts-as-a-change)). |
@@ -61,6 +62,8 @@ These runs exited `0`:
 | `diff-multi`, `timeline` and `matrix` with `behavior.fail_on_kev: true` in the config file | `6`, or `3` without the catalog | They ignored the setting. Remove it if the gate is not wanted there (#536). |
 | `--fail-on-ml-regression`, when the metric that got worse is new to the gate (`mae`, `mse`, `rmse`, `wer`, `cer`, `ece`, `brier`, `fpr`, `map`, `ndcg`, `pr_auc`, `r2`, `rouge-1`, `rouge-2`, `rouge-l`, `mmlu`, `pass@1` and every other `pass@k`, `exact_match`, `throughput`, and other spellings of those it knew, such as `f1-score`), has a value with a unit (`93.5%`, `120ms`), or is in the second entry of a model the SBOM lists twice | `7` | Look at the metric, as for any other regression (#535, #538, #547). |
 | `--fail-on-vex-gap` on two identical SBOMs with a gap | `4` | Add the missing VEX statements (#536). |
+| A lookup of vulnerability data, when a config file found in the working directory or the repository sets a server or the cache folder | `3` | Name the file with `--config` if you trust it, move the settings to your own config file, or pass `--no-config` (#548). |
+| `--vex` or `enrichment.vex_paths` with a document that cannot be read, in every command but `vex`, which exited `3` already, and `watch`, which goes on with a warning | `3` | Fix the path or the document, or leave the option out when there is none (#536, #548). |
 | `--matching-rules` or `--ecosystem-rules` with a missing or malformed file | `3` | Fix the path or the file (#514, #515). |
 | `--matching-rules` with an unknown key, a `scope` or, in `diff-multi`, `timeline` and `matrix`, a pattern that cannot be read | `3` | See [Rules files](#rules-files) (#545). |
 | `tailor --include-types` with a type that does not exist, or with `""` from an unset variable | `3` | Use a type from the message. It wrote an SBOM without components (#545). |
@@ -177,6 +180,7 @@ A component is modified when any field differs, tool-specific properties and ann
 - **CBOMs.** Without `--profile`, a document with at least three crypto assets, more than half of its components, is scored with the `cbom` profile, and its compliance verdict is the NIST PQC check. It was scored as a package list. `--profile standard` or `compliance.profile: standard` keeps that (#534).
 - **Crypto counts.** Weak, quantum-vulnerable and quantum-safe are the verdicts of `validate --standard pqc`, not the declared security level, so the readiness percentage and the `cbom` score can rise or fall. `query --quantum-safe` and `--quantum-vulnerable` follow (#534).
 - **`ai-readiness`.** Its compliance verdict is the EU AI Act's. It was the comprehensive profile's, so `--fail-on-noncompliant` can exit `0` where it exited `1`, as it does for 12 of the test SBOMs. The checks also credit an external model card, and reject placeholders and hashes that are no digests (#535).
+- **Signatures.** An SBOM with an empty signature object (`"signature": {}`) is scored as unsigned. One with several signers or a chain now passes the check for a document signature (#548).
 - **Recommendations** name the right number of components. `completeness_metrics` in `-o json` has `package_components`, `missing_version`, `missing_supplier` and `missing_hashes` (#516).
 
 ### JSON output
@@ -230,6 +234,8 @@ A component is modified when any field differs, tool-specific properties and ann
 - **Offline mode refuses network-only options.** `watch --webhook`, `watch --cra-standards` and `cra-standards-watch --check-online` exit `3` with `--offline`, `SBOM_TOOLS_OFFLINE` or `enrichment.offline`. A webhook on the local network counts too (#518).
 
 ### Configuration file
+
+**Servers and the cache folder** are read only from a file you chose: one named with `--config`, or one in your home or user config folder. This concerns `enrichment.api_base`, `kev_url`, `epss_url`, `huggingface_url` and `cache_dir`. Whoever writes them decides what the vulnerability gates see, and a file found in the repository can be part of the change a gate judges. `--vuln-cache-dir` and the environment variables for servers work as before, and a run that asks another server than the public one says so on stderr. For changes from people you do not trust, use `--no-config`, or name a file they cannot change: a file in the repository can still set the rest, `filtering.min_severity` included. False answers that 0.4 stored in your cache are used for 24 hours, and in offline mode for as long as they are there: if you ran it in a repository you do not trust, run `sbom-tools cache clear` once (#548).
 
 These keys never had an effect. A file that has them loads with a notice in 0.5, and is an error in the next release: the `tui:` block, `enrichment.provider`, `enrichment.max_concurrent` (#518), `ecosystem_rules.detect_typosquats` (#515) and `output.streaming` (#516).
 

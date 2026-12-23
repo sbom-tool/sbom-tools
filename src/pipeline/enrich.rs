@@ -57,6 +57,54 @@ impl EnrichmentSource {
         }
     }
 
+    /// What a run calls the source.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Osv => "OSV",
+            Self::Kev => "KEV",
+            Self::Epss => "EPSS",
+            Self::Eol => "EOL",
+            Self::Staleness => "Staleness",
+            Self::HuggingFace => "HuggingFace",
+            Self::Vex => "VEX",
+        }
+    }
+
+    /// The server `config` names for this source, when that is another one
+    /// than the public server the source asks by default. It is given as a
+    /// message may show it, without a user name, a password and a query. A
+    /// build without the `enrichment` feature asks none.
+    #[must_use]
+    pub fn other_server(self, config: &EnrichmentConfig) -> Option<String> {
+        #[cfg(feature = "enrichment")]
+        {
+            use crate::enrichment::{
+                EpssClientConfig, HuggingFaceConfig, KevClientConfig, OsvEnricherConfig,
+            };
+            let (named, public) = match self {
+                Self::Osv => (&config.api_base, OsvEnricherConfig::default().api_base),
+                Self::Kev => (&config.kev_url, KevClientConfig::default().kev_url),
+                Self::Epss => (&config.epss_url, EpssClientConfig::default().epss_url),
+                Self::HuggingFace => (
+                    &config.huggingface_url,
+                    HuggingFaceConfig::default().api_url,
+                ),
+                // No setting names a server for these.
+                Self::Eol | Self::Staleness | Self::Vex => return None,
+            };
+            named
+                .as_deref()
+                .filter(|url| url.trim_end_matches('/') != public.trim_end_matches('/'))
+                .map(crate::utils::address_to_show)
+        }
+        #[cfg(not(feature = "enrichment"))]
+        {
+            let _ = config;
+            None
+        }
+    }
+
     /// What a run says when this source gave no data.
     #[must_use]
     pub const fn failure(self) -> &'static str {

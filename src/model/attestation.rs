@@ -111,34 +111,29 @@ impl SignaturePresence {
     /// Structurally inspect a raw JSF signature value.
     ///
     /// Handles the three JSF top-level forms (single signature, `signers`
-    /// array, `chain` array). Returns `None` for non-object values. No
-    /// cryptographic verification is performed.
+    /// array, `chain` array). Returns `None` when nothing is signed: for a
+    /// value that is not an object, and for signatures without the `value`
+    /// every JSF signature has. The algorithm and key are those of the first
+    /// signature that has one. No cryptographic verification is performed.
     #[must_use]
     pub fn from_jsf(value: &serde_json::Value) -> Option<Self> {
-        let obj = value.as_object()?;
-        for multi_key in ["signers", "chain"] {
-            if let Some(entries) = obj.get(multi_key).and_then(|v| v.as_array()) {
-                let first = entries.first().and_then(|v| v.as_object());
-                return Some(Self {
-                    algorithm: first
-                        .and_then(|o| o.get("algorithm"))
-                        .and_then(|v| v.as_str())
-                        .map(String::from),
-                    key_id: first
-                        .and_then(|o| o.get("keyId"))
-                        .and_then(|v| v.as_str())
-                        .map(String::from),
-                    signer_count: entries.len(),
-                });
-            }
-        }
+        use serde_json::Value;
+
+        let object = value.as_object()?;
+        let entries: Vec<&Value> = ["signers", "chain"]
+            .into_iter()
+            .find_map(|form| object.get(form)?.as_array())
+            .map_or_else(|| vec![value], |entries| entries.iter().collect());
+        let signatures: Vec<&Value> = entries
+            .into_iter()
+            .filter(|entry| entry["value"].as_str().is_some_and(|v| !v.is_empty()))
+            .collect();
+        let first = signatures.first()?;
+        let text = |key: &str| first[key].as_str().map(String::from);
         Some(Self {
-            algorithm: obj
-                .get("algorithm")
-                .and_then(|v| v.as_str())
-                .map(String::from),
-            key_id: obj.get("keyId").and_then(|v| v.as_str()).map(String::from),
-            signer_count: 1,
+            algorithm: text("algorithm"),
+            key_id: text("keyId"),
+            signer_count: signatures.len(),
         })
     }
 }
@@ -816,6 +811,31 @@ mod tests {
         assert_eq!(presence.algorithm.as_deref(), Some("RS256"));
 
         assert!(SignaturePresence::from_jsf(&serde_json::json!("not-an-object")).is_none());
+    }
+
+    /// An object that signs nothing is no signature: an empty one counted as
+    /// one signer, and raised the evidence to "signature-present".
+    #[test]
+    fn a_jsf_object_without_a_value_is_no_signature() {
+        for unsigned in [
+            serde_json::json!({}),
+            serde_json::json!({"algorithm": "ES256", "keyId": "k1"}),
+            serde_json::json!({"algorithm": "ES256", "value": ""}),
+            serde_json::json!({"signers": []}),
+            serde_json::json!({"chain": [{}, "text", {"algorithm": "ES256"}]}),
+        ] {
+            assert_eq!(SignaturePresence::from_jsf(&unsigned), None, "{unsigned}");
+        }
+
+        // Only the entries that sign are counted, and named.
+        let mixed = serde_json::json!({"signers": [
+            {"algorithm": "ES256"},
+            {"algorithm": "Ed25519", "keyId": "k2", "value": "a"}
+        ]});
+        let presence = SignaturePresence::from_jsf(&mixed).expect("one signature");
+        assert_eq!(presence.signer_count, 1);
+        assert_eq!(presence.algorithm.as_deref(), Some("Ed25519"));
+        assert_eq!(presence.key_id.as_deref(), Some("k2"));
     }
 
     #[test]

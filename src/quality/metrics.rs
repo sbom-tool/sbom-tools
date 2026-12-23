@@ -1402,7 +1402,8 @@ impl ProvenanceMetrics {
             has_primary_component: sbom.primary_component_id.is_some(),
             lifecycle_phase: doc.lifecycle_phase.clone(),
             completeness_declaration: doc.completeness_declaration.clone(),
-            has_signature: doc.signature.is_some(),
+            // An entry without a value signs nothing.
+            has_signature: doc.signature.as_ref().is_some_and(|s| s.has_value),
             has_citations: doc.citations_count > 0,
             citations_count: doc.citations_count,
         }
@@ -3198,6 +3199,29 @@ mod tests {
     fn quantum_readiness_pct_zero_algorithms() {
         let m = CryptographyMetrics::default();
         assert!((m.quantum_readiness_pct() - 0.0).abs() < 0.01);
+    }
+
+    /// The rule of the compliance checks: an entry without a value is no
+    /// signature. `"signature": {}` raised the score of an unsigned SBOM. Of
+    /// several signers, or a chain, one with a value is enough.
+    #[test]
+    fn a_signature_without_a_value_does_not_count_as_one() {
+        let signature = r#"{"algorithm":"ES256","value":"abc"}"#;
+        for (jsf, signed) in [
+            (signature.to_string(), true),
+            (format!(r#"{{"signers":[{signature}]}}"#), true),
+            (format!(r#"{{"chain":[{signature}]}}"#), true),
+            (r#"{"signers":[{"algorithm":"ES256"}]}"#.to_string(), false),
+            (r#"{"algorithm":"ES256"}"#.to_string(), false),
+            ("{}".to_string(), false),
+        ] {
+            let sbom = crate::parsers::parse_sbom_str(&format!(
+                r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"signature":{jsf}}}"#
+            ))
+            .expect("parse");
+            let provenance = ProvenanceMetrics::from_sbom(&sbom);
+            assert_eq!(provenance.has_signature, signed, "{jsf}");
+        }
     }
 
     /// A document with no timestamp (epoch sentinel) must NOT be counted as

@@ -168,6 +168,7 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
     if config.enrichment.any_source() {
         let stats = crate::pipeline::enrich_sbom_full(parsed.sbom_mut(), &config.enrichment, false);
         super::warn_enrichment_unavailable(&stats);
+        super::require_vex_documents(&config.enrichment, &[&stats])?;
         #[cfg(feature = "enrichment")]
         for warning in &stats.warnings {
             tracing::warn!("{warning}");

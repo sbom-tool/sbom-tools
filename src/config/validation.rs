@@ -330,8 +330,9 @@ impl Validatable for EnrichmentConfig {
                 errors.push(ConfigError {
                     field: field.to_string(),
                     message: format!(
-                        "'{url}' is not a valid http(s) URL with a host; \
-                         enrichment endpoints must use http:// or https://"
+                        "'{}' is not a valid http(s) URL with a host; \
+                         enrichment endpoints must use http:// or https://",
+                        crate::utils::address_to_show(url)
                     ),
                 });
             }
@@ -558,6 +559,16 @@ mod tests {
         config.api_base = Some("https://osv.example.internal/v1".to_string());
         let errors = config.validate();
         assert!(!errors.iter().any(|e| e.field == "enrichment.api_base"));
+
+        // The message names it without what may be secret in it.
+        config.api_base = Some("ftp://us3r:s3cret@mirror.example/v1?token=t0ken".to_string());
+        let errors = config.validate();
+        assert!(
+            errors[0]
+                .message
+                .starts_with("'ftp://mirror.example/v1' is not a valid http(s) URL"),
+            "{errors:?}"
+        );
     }
 
     #[test]

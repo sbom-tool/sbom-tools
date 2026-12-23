@@ -126,7 +126,7 @@ impl KevClient {
         let response = client
             .get(&self.config.kev_url)
             .send()
-            .map_err(|e| EnrichmentError::ApiError(e.to_string()))?;
+            .map_err(|e| EnrichmentError::ApiError(crate::enrichment::source::request_error(e)))?;
 
         if !response.status().is_success() {
             return Err(EnrichmentError::ApiError(format!(
