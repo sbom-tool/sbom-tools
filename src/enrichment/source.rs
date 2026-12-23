@@ -758,18 +758,18 @@ mod tests {
             .no_proxy()
             .build()
             .expect("a client");
-        let address = "http://us3r:s3cret@127.0.0.1:1/kev?token=t0ken";
+        let address = "https://us3r:s3cret@127.0.0.1:1/kev?token=t0ken";
 
         let error = client.get(address).send().expect_err("nobody listens");
         let text = request_error(error);
         assert!(
-            text.ends_with(" for url (http://127.0.0.1:1/kev)"),
+            text.ends_with(" for url (https://127.0.0.1:1/kev)"),
             "{text}"
         );
 
         let error = get_with_retry(&client, address, 0).expect_err("nobody listens");
         let text = format!("{error:?}");
-        assert!(text.contains("http://127.0.0.1:1/kev"), "{text}");
+        assert!(text.contains("https://127.0.0.1:1/kev"), "{text}");
         for secret in ["us3r", "s3cret", "t0ken"] {
             assert!(!text.contains(secret), "{text}");
         }
