@@ -469,14 +469,14 @@ fn no_message_shows_the_credentials_in_an_address() {
             (*setting, format!("{address}{query}"))
         });
         let settings = secret.each_ref().map(|(key, value)| (*key, value.as_str()));
-        scene.configure("home/.sbom-tools.yaml", &settings);
+        scene.configure("servers.yaml", &settings);
 
-        let sbom = scene.text("all.cdx.json");
-        let mut args = vec!["view", &sbom, "-o", "json"];
+        let (file, sbom) = (scene.text("servers.yaml"), scene.text("all.cdx.json"));
+        let mut args = vec!["--config", &file, "view", &sbom, "-o", "json"];
         args.extend(flag);
         args.extend(["--enrich-vulns", "--kev", "--epss", "--huggingface"]);
         let output = scene
-            .command_in("home", &args)
+            .command_in("elsewhere", &args)
             .env_remove("RUST_LOG")
             .output()
             .expect("run sbom-tools");
