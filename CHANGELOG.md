@@ -13,7 +13,7 @@ them is listed under **Upgrade notes** for its release.
 
 ---
 
-## v0.5.0 — unreleased
+## v0.5.0 — 2026-12-22
 
 Full notes: [`RELEASE_NOTES_v0.5.0.md`](RELEASE_NOTES_v0.5.0.md)
 · [GitHub release](https://github.com/sbom-tool/sbom-tools/releases/tag/v0.5.0)

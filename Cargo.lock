@@ -2720,7 +2720,7 @@ dependencies = [
 
 [[package]]
 name = "sbom-tools"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2760,7 +2760,7 @@ dependencies = [
 
 [[package]]
 name = "sbom-tools-ffi"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "sbom-tools",
 ]
