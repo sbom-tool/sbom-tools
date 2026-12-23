@@ -1441,9 +1441,9 @@ enrichment:
 
 Whoever writes these settings decides what `--fail-on-vuln` and `--fail-on-kev` see, so they are read only from a file you chose: one named with `--config`, or one in your home or user config folder. A file found in the working directory or the repository can be part of the change a gate is there to judge. A run that would use one of these settings from it stops with exit code `3`.
 
-Such a file can still set everything else, `filtering.min_severity`, VEX documents and rule severities included. For a gate on changes from people you do not trust, name a file they cannot change with `--config`, or use `--no-config`.
+Such a file can still set everything else, `filtering.min_severity`, VEX documents and rule severities included. For a gate on changes from people you do not trust, name a file they cannot change with `--config`, or use `--no-config`. Do so too where the home folder is the checkout itself, as in some CI jobs: a config file in it counts as yours.
 
-A run that asks another server than the public one says so on stderr, with `--quiet` too.
+A run that asks another server than the public one says so on stderr, with `--quiet` too. Messages show its address without the user name, the password and the query.
 
 ### Remediation deadlines (SLA)
 

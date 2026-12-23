@@ -70,8 +70,9 @@ impl Scene {
         path
     }
 
-    /// Run in `folder`, with no server but one on this machine in reach.
-    fn run_in(&self, folder: &str, args: &[&str]) -> Output {
+    /// The command for a run in `folder`, with no server but one on this
+    /// machine in reach.
+    fn command_in(&self, folder: &str, args: &[&str]) -> Command {
         let home = self.path("home");
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_sbom-tools"));
         cmd.arg("--no-color")
@@ -95,8 +96,12 @@ impl Scene {
         ] {
             cmd.env_remove(name);
         }
-        cmd.current_dir(self.path(folder))
-            .args(args)
+        cmd.current_dir(self.path(folder)).args(args);
+        cmd
+    }
+
+    fn run_in(&self, folder: &str, args: &[&str]) -> Output {
+        self.command_in(folder, args)
             .output()
             .expect("run sbom-tools")
     }
@@ -414,5 +419,78 @@ fn a_refused_run_leaves_nothing_in_the_cache_of_the_user() {
         let err = stderr(&next);
         assert_eq!(next.status.code(), Some(3), "{gate:?}: {err}");
         assert!(err.contains("requires"), "no data, not a refusal:\n{err}");
+    }
+}
+
+/// An address can hold a user name, a password and a token. No message shows
+/// them: neither the one that names another server, nor what a run says about
+/// a server that is busy, that is not there or that it does not ask.
+#[test]
+fn no_message_shows_the_credentials_in_an_address() {
+    let scene = Scene::new();
+    let model = r#"{"type":"machine-learning-model","bom-ref":"model","name":"model","version":"1","purl":"pkg:huggingface/org/model@1"}"#;
+    std::fs::write(
+        scene.path("all.cdx.json"),
+        format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"components":[{LOG4J},{model}]{LOG4SHELL}}}"#
+        ),
+    )
+    .expect("write the SBOM");
+    let busy = MockServer::start();
+    busy.mock(|when, then| {
+        when.any_request();
+        then.status(429).header("Retry-After", "0");
+    });
+    let busy = format!("http://{}", busy.address());
+    let nobody = "http://127.0.0.1:1".to_string();
+
+    for (kev, flag, expected) in [
+        (
+            &busy,
+            Some("--verbose"),
+            vec![
+                format!("retry attempt 1 for {busy}/osv/"),
+                format!("retry attempt 1 for {busy}/epss"),
+                format!("retry attempt 1 for {busy}/hub/"),
+            ],
+        ),
+        (&nobody, Some("--quiet"), vec![]),
+        (&nobody, None, vec![format!("for url ({nobody}/kev)")]),
+        (&busy, Some("--offline"), vec![]),
+    ] {
+        let servers = [
+            ("OSV", "api_base", format!("{busy}/osv"), ""),
+            ("KEV", "kev_url", format!("{kev}/kev"), "?token=t0ken"),
+            ("EPSS", "epss_url", format!("{busy}/epss"), "?token=t0ken"),
+            ("HuggingFace", "huggingface_url", format!("{busy}/hub"), ""),
+        ];
+        let secret = servers.each_ref().map(|(_, setting, address, query)| {
+            let address = address.replace("http://", "http://us3r:s3cret@");
+            (*setting, format!("{address}{query}"))
+        });
+        let settings = secret.each_ref().map(|(key, value)| (*key, value.as_str()));
+        scene.configure("home/.sbom-tools.yaml", &settings);
+
+        let sbom = scene.text("all.cdx.json");
+        let mut args = vec!["view", &sbom, "-o", "json"];
+        args.extend(flag);
+        args.extend(["--enrich-vulns", "--kev", "--epss", "--huggingface"]);
+        let output = scene
+            .command_in("home", &args)
+            .env_remove("RUST_LOG")
+            .output()
+            .expect("run sbom-tools");
+        let said = stderr(&output);
+
+        for (source, _, address, _) in &servers {
+            let note = format!("{source} data comes from {address}, as configured");
+            assert!(said.contains(&note), "{flag:?}: no {note}:\n{said}");
+        }
+        for text in expected {
+            assert!(said.contains(&text), "{flag:?}: no {text}:\n{said}");
+        }
+        for text in ["us3r", "s3cret", "t0ken"] {
+            assert!(!said.contains(text), "{flag:?} shows {text}:\n{said}");
+        }
     }
 }

@@ -1,7 +1,9 @@
 //! OSV API HTTP client.
 
 use super::response::{OsvBatchRequest, OsvBatchResponse, OsvQuery};
-use crate::enrichment::source::{backoff_delay, get_with_retry, http_client, read_bounded};
+use crate::enrichment::source::{
+    backoff_delay, get_with_retry, http_client, network_error, read_bounded,
+};
 use crate::error::{EnrichmentErrorKind, Result, SbomDiffError};
 use reqwest::blocking::Client;
 use std::time::Duration;
@@ -36,11 +38,6 @@ pub struct OsvClient {
     config: OsvClientConfig,
 }
 
-/// Helper to convert reqwest errors to enrichment errors
-fn network_error(msg: &str, err: &reqwest::Error) -> SbomDiffError {
-    SbomDiffError::enrichment(msg, EnrichmentErrorKind::NetworkError(err.to_string()))
-}
-
 /// Helper to create API errors
 fn api_error(msg: impl Into<String>) -> SbomDiffError {
     SbomDiffError::enrichment("API request", EnrichmentErrorKind::ApiError(msg.into()))
@@ -50,7 +47,7 @@ impl OsvClient {
     /// Create a new OSV client.
     pub fn new(config: OsvClientConfig) -> Result<Self> {
         let client = http_client(config.timeout)
-            .map_err(|e| network_error("Failed to create HTTP client", &e))?;
+            .map_err(|e| network_error("Failed to create HTTP client", e))?;
 
         Ok(Self { client, config })
     }
@@ -147,7 +144,7 @@ impl OsvClient {
             .post(url)
             .json(request_body)
             .send()
-            .map_err(|e| network_error("Failed to send batch request", &e))?;
+            .map_err(|e| network_error("Failed to send batch request", e))?;
 
         let status = response.status();
         if !status.is_success() {

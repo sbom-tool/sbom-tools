@@ -72,10 +72,11 @@ impl EnrichmentSource {
     }
 
     /// The server `config` names for this source, when that is another one
-    /// than the public server the source asks by default. A build without the
-    /// `enrichment` feature asks none.
+    /// than the public server the source asks by default. It is given as a
+    /// message may show it, without a user name, a password and a query. A
+    /// build without the `enrichment` feature asks none.
     #[must_use]
-    pub fn other_server(self, config: &EnrichmentConfig) -> Option<&str> {
+    pub fn other_server(self, config: &EnrichmentConfig) -> Option<String> {
         #[cfg(feature = "enrichment")]
         {
             use crate::enrichment::{
@@ -95,6 +96,7 @@ impl EnrichmentSource {
             named
                 .as_deref()
                 .filter(|url| url.trim_end_matches('/') != public.trim_end_matches('/'))
+                .map(crate::utils::address_to_show)
         }
         #[cfg(not(feature = "enrichment"))]
         {

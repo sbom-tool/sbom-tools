@@ -23,7 +23,7 @@ use sbom_tools::cli::{VexAction, run_diff, run_vex, run_view};
 use sbom_tools::config::{
     DiffConfigBuilder, EnrichmentConfig, OutputConfig, VexConfig, ViewConfig,
 };
-use sbom_tools::enrichment::source::set_offline;
+use sbom_tools::enrichment::source::{offline_guard, set_offline};
 use sbom_tools::reports::ReportFormat;
 use sbom_tools::watch::{WatchConfig, run_watch_loop};
 
@@ -193,4 +193,17 @@ fn an_offline_configuration_keeps_watch_off_the_network() {
         let _ = run_watch_loop(&config);
     });
     assert_eq!(requests, 0, "watch asked the network");
+}
+
+/// The error of a request that is not sent names the address without the user
+/// name, the password and the query.
+#[test]
+fn a_request_refused_offline_shows_no_credentials() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    set_offline(true);
+    let refused = offline_guard("http://us3r:s3cret@mirror.example/kev?token=t0ken");
+    set_offline(false);
+
+    let text = format!("{:?}", refused.expect_err("the run is offline"));
+    assert!(text.contains("\"http://mirror.example/kev\""), "{text}");
 }

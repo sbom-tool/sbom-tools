@@ -108,7 +108,8 @@ impl DataSources {
     ///
     /// A run that a setting left out would have applied to stops. One that
     /// asks another server than the public one names it on stderr, with
-    /// `--quiet` too: the log of a gate shows where its data came from.
+    /// `--quiet` too: the log of a gate shows where its data came from, and
+    /// nothing of the credentials in the address.
     pub fn settle(&self, run: EnrichmentConfig) -> Result<EnrichmentConfig> {
         if let Some((path, settings)) = &self.left_out {
             let used: Vec<_> = settings
@@ -136,7 +137,7 @@ impl DataSources {
             if source.requested(&run)
                 && let Some(server) = source.other_server(&run)
             {
-                let server = sbom_tools::cli::clean_lines(server);
+                let server = sbom_tools::cli::clean_lines(&server);
                 eprintln!(
                     "{} data comes from {server}, as configured, not from the public server",
                     source.name()
