@@ -2,13 +2,15 @@
 
 ## Highlights
 
-The **trustworthy-gate release.** v0.4.0 asked whether a compliance verdict can be gated on; this release asks the same of the rest of the tool. Reviews after v0.4.0 ran every command on crafted SBOMs, and with its data sources out of reach. They found gates that passed without checking, diffs that missed changes, and cryptography judged by its label. A vulnerable package could be added without `--fail-on-vuln` noticing. `--fail-on-kev` missed exploited vulnerabilities filed under a GHSA id. A look-alike package was a new version of the original. `ML-KEM-2048`, which does not exist, was an approved algorithm.
+The **trustworthy CI release.** Fixed: `--fail-on-…` checks that passed without checking, diffs that missed changes, and cryptography judged by its label. A CI job that asks for data sbom-tools cannot get now fails with exit code `3` instead of passing.
 
-All of those are fixed, and a gate that cannot get the data it was told to use now exits `3` instead of `0`.
+- **Renames** are reported as renames, and `diff -o json` has **one layout**.
+- **CBOMs:** certificates, keys and TLS 1.3 are judged, and a new check fails CI on **cryptographic downgrades**.
+- **AI-BOMs:** inventory in every `view` report, `query` filters and SARIF rules.
+- A readable **TUI** at 80×24, and **less time and memory** on large SBOMs.
+- **Security:** a config file in a repository could make a vulnerability check pass; this is fixed, and the v0.4.0 security fix is completed.
 
-Alongside the fixes: **renames are reported as renames**, and `diff -o json` has **one layout** for every input; **certificates, keys and the TLS 1.3 key exchange** in a CBOM are judged, and `diff` lists the **cryptographic downgrades** between two CBOMs, with a gate of its own; **AI-BOMs** have an inventory in every report of `view`, filters in `query` and SARIF rules in `diff`; the **TUI** is readable at 80×24, with triage filters that work; and large SBOMs take **less time and memory**. The release also fixes a way to make a vulnerability gate pass from inside a repository, and completes the security fix of v0.4.0.
-
-> **Please read [Upgrade notes](#upgrade-notes) below** — this release changes what counts as introduced, the default matching preset, exit codes of runs that had no data, which config files may name a server or the cache folder, what `view --severity` lets pass, CBOM verdicts in both directions, the `diff -o json` shape, and the Rust API, and it removes what v0.4.0 deprecated.
+> **Please read [Upgrade notes](#upgrade-notes) below** before upgrading: exit codes, matching defaults, CBOM verdicts, JSON output and the Rust API change.
 
 ## What's New
 
