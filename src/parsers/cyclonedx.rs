@@ -521,14 +521,25 @@ impl CycloneDxParser {
         let completeness_declaration =
             declared_completeness(cdx.compositions.as_deref().unwrap_or_default());
 
-        // Extract signature info
-        let signature = cdx.signature.as_ref().map(|sig| SignatureInfo {
-            algorithm: sig
-                .algorithm
-                .clone()
-                .unwrap_or_else(|| "unknown".to_string()),
-            has_value: sig.value.as_ref().is_some_and(|v| !v.is_empty()),
-        });
+        // The document's signature, by the rule the attestations follow: one
+        // signature, several `signers` or a `chain`. An object that signs
+        // nothing is kept, so that a report can say the value is missing.
+        let signature = cdx
+            .signature
+            .as_ref()
+            .filter(|jsf| jsf.is_object())
+            .map(|jsf| {
+                let signed = SignaturePresence::from_jsf(jsf);
+                let has_value = signed.is_some();
+                let algorithm = match signed {
+                    Some(signature) => signature.algorithm,
+                    None => jsf["algorithm"].as_str().map(String::from),
+                };
+                SignatureInfo {
+                    algorithm: algorithm.unwrap_or_else(|| "unknown".to_string()),
+                    has_value,
+                }
+            });
 
         // Extract distribution classification from 1.7+ metadata
         let distribution_classification = cdx
@@ -1911,7 +1922,7 @@ struct CycloneDxBom {
     dependencies: Option<Vec<CdxDependency>>,
     vulnerabilities: Option<Vec<CdxVulnerability>>,
     compositions: Option<Vec<CdxComposition>>,
-    signature: Option<CdxSignature>,
+    signature: Option<serde_json::Value>,
     /// Data provenance citations (1.7+)
     citations: Option<Vec<CdxCitation>>,
     /// CDXA attestation declarations (1.6+)
@@ -2451,17 +2462,6 @@ fn convert_declarations(
         signature: jsf(&decls.signature),
         standards,
     }
-}
-
-/// CycloneDX JSF signature (JSON Signature Format)
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[allow(dead_code)]
-struct CdxSignature {
-    /// Signature algorithm (e.g., "ES256", "RS256", "Ed25519")
-    algorithm: Option<String>,
-    /// Signature value (base64 encoded)
-    value: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -3903,18 +3903,17 @@ struct CdxXmlSignatureMethod {
     algorithm: Option<String>,
 }
 
-impl From<CdxXmlSignature> for CdxSignature {
+impl From<CdxXmlSignature> for serde_json::Value {
+    /// The same signature as JSF, so that one rule reads both.
     fn from(xml: CdxXmlSignature) -> Self {
-        Self {
-            // The algorithm URI as declared (e.g.
-            // `http://www.w3.org/2001/04/xmldsig-more#rsa-sha256`), kept
-            // verbatim just as JSON keeps the JSF algorithm name.
-            algorithm: xml
-                .signed_info
-                .and_then(|si| si.signature_method)
-                .and_then(|m| m.algorithm),
-            value: xml.signature_value,
-        }
+        // The algorithm URI as declared (e.g.
+        // `http://www.w3.org/2001/04/xmldsig-more#rsa-sha256`), kept
+        // verbatim just as JSON keeps the JSF algorithm name.
+        let algorithm = xml
+            .signed_info
+            .and_then(|si| si.signature_method)
+            .and_then(|m| m.algorithm);
+        serde_json::json!({ "algorithm": algorithm, "value": xml.signature_value })
     }
 }
 
@@ -6106,6 +6105,51 @@ mod tests {
             Some(("unknown".to_string(), true))
         );
         assert_eq!(signature(""), None);
+    }
+
+    /// A JSON document can carry one signature, several signers or a chain of
+    /// signatures. It is signed when one of them has a value, and the first
+    /// that has one names the algorithm.
+    #[test]
+    fn json_signature_is_read_in_each_of_its_forms() {
+        let signature = |jsf: &str| {
+            CycloneDxParser::new()
+                .parse_str(&format!(
+                    r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"signature":{jsf}}}"#
+                ))
+                .expect("the document parses")
+                .document
+                .signature
+                .map(|s| (s.algorithm, s.has_value))
+        };
+        let read = |algorithm: &str, signed: bool| Some((algorithm.to_string(), signed));
+        let signed = r#"{"algorithm":"ES256","value":"abc"}"#;
+        let without = r#"{"algorithm":"RS512"}"#;
+        for (jsf, expected) in [
+            (signed.to_string(), read("ES256", true)),
+            (format!(r#"{{"signers":[{signed}]}}"#), read("ES256", true)),
+            (format!(r#"{{"chain":[{signed}]}}"#), read("ES256", true)),
+            (
+                format!(r#"{{"signers":[{without},{signed}]}}"#),
+                read("ES256", true),
+            ),
+            (r#"{"value":"abc"}"#.to_string(), read("unknown", true)),
+            // Nothing is signed.
+            (without.to_string(), read("RS512", false)),
+            (
+                r#"{"algorithm":"ES256","value":""}"#.to_string(),
+                read("ES256", false),
+            ),
+            (
+                format!(r#"{{"signers":[{without}]}}"#),
+                read("unknown", false),
+            ),
+            (r#"{"signers":[]}"#.to_string(), read("unknown", false)),
+            ("{}".to_string(), read("unknown", false)),
+            ("null".to_string(), None),
+        ] {
+            assert_eq!(signature(&jsf), expected, "{jsf}");
+        }
     }
 
     /// Composition assemblies feed no check, so only the aggregate is read

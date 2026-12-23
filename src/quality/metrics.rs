@@ -3202,17 +3202,25 @@ mod tests {
     }
 
     /// The rule of the compliance checks: an entry without a value is no
-    /// signature. `"signature": {}` raised the score of an unsigned SBOM.
+    /// signature. `"signature": {}` raised the score of an unsigned SBOM. Of
+    /// several signers, or a chain, one with a value is enough.
     #[test]
     fn a_signature_without_a_value_does_not_count_as_one() {
-        let mut sbom = NormalizedSbom::default();
-        for (has_value, expected) in [(false, false), (true, true)] {
-            sbom.document.signature = Some(crate::model::SignatureInfo {
-                algorithm: "ES256".to_string(),
-                has_value,
-            });
+        let signature = r#"{"algorithm":"ES256","value":"abc"}"#;
+        for (jsf, signed) in [
+            (signature.to_string(), true),
+            (format!(r#"{{"signers":[{signature}]}}"#), true),
+            (format!(r#"{{"chain":[{signature}]}}"#), true),
+            (r#"{"signers":[{"algorithm":"ES256"}]}"#.to_string(), false),
+            (r#"{"algorithm":"ES256"}"#.to_string(), false),
+            ("{}".to_string(), false),
+        ] {
+            let sbom = crate::parsers::parse_sbom_str(&format!(
+                r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"signature":{jsf}}}"#
+            ))
+            .expect("parse");
             let provenance = ProvenanceMetrics::from_sbom(&sbom);
-            assert_eq!(provenance.has_signature, expected);
+            assert_eq!(provenance.has_signature, signed, "{jsf}");
         }
     }
 
