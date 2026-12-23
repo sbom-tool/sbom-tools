@@ -6,9 +6,9 @@ The **trustworthy-gate release.** v0.4.0 asked whether a compliance verdict can 
 
 All of those are fixed, and a gate that cannot get the data it was told to use now exits `3` instead of `0`.
 
-Alongside the fixes: **renames are reported as renames**, and `diff -o json` has **one layout** for every input; **certificates, keys and the TLS 1.3 key exchange** in a CBOM are judged, and `diff` lists the **cryptographic downgrades** between two CBOMs, with a gate of its own; **AI-BOMs** have an inventory in every report of `view`, filters in `query` and SARIF rules in `diff`; the **TUI** is readable at 80×24, with triage filters that work; and large SBOMs take **less time and memory**. The release also completes the security fix of v0.4.0.
+Alongside the fixes: **renames are reported as renames**, and `diff -o json` has **one layout** for every input; **certificates, keys and the TLS 1.3 key exchange** in a CBOM are judged, and `diff` lists the **cryptographic downgrades** between two CBOMs, with a gate of its own; **AI-BOMs** have an inventory in every report of `view`, filters in `query` and SARIF rules in `diff`; the **TUI** is readable at 80×24, with triage filters that work; and large SBOMs take **less time and memory**. The release also fixes a way to make a vulnerability gate pass from inside a repository, and completes the security fix of v0.4.0.
 
-> **Please read [Upgrade notes](#upgrade-notes) below** — this release changes what counts as introduced, the default matching preset, exit codes of runs that had no data, what `view --severity` lets pass, CBOM verdicts in both directions, the `diff -o json` shape, and the Rust API, and it removes what v0.4.0 deprecated.
+> **Please read [Upgrade notes](#upgrade-notes) below** — this release changes what counts as introduced, the default matching preset, exit codes of runs that had no data, which config files may name a server or the cache folder, what `view --severity` lets pass, CBOM verdicts in both directions, the `diff -o json` shape, and the Rust API, and it removes what v0.4.0 deprecated.
 
 ## What's New
 
@@ -63,9 +63,11 @@ Alongside the fixes: **renames are reported as renames**, and `diff -o json` has
 
 ## Bug Fixes
 
-- **Security.** SBOM text could still run CI commands through the log, the `verify` commands, `watch` alerts and usage errors, and in the older form `##[error]` through most outputs (completes the fix of GHSA-wmcq-2c3v-6pc3, #536). Control characters reached the terminal from two tabs of the TUI (#525), and SBOM text could leave its cell in the CSV and Markdown reports of `view` (#516). RUSTSEC-2026-0649 and -0650 (`serde_json`), RUSTSEC-2026-0538 (`quinn-udp`), RUSTSEC-2026-0486 (`rustix`), RUSTSEC-2026-0592 (`url`) and GHSA-qwgh-2vcv-g2f7 (`block-buffer`) are cleared, and `chrono`, unmaintained (RUSTSEC-2026-0543), is replaced by `jiff`. (#474, #482, #483, #493, #500)
+- **Security: a config file in the repository could make a vulnerability gate pass.** A pull request could add a vulnerable package together with a `.sbom-tools.yaml` that names a server which finds nothing, or a prepared cache. The settings that name servers and the cache folder are now read only from a file named with `--config`, or from one in your home or user config folder. (#548)
+- **Security: SBOM text could still run CI commands** through the log, the `verify` commands, `watch` alerts and usage errors, and in the older form `##[error]` through most outputs (completes the fix of GHSA-wmcq-2c3v-6pc3, #536). Control characters reached the terminal from two tabs of the TUI (#525), and SBOM text could leave its cell in the CSV and Markdown reports of `view` (#516). RUSTSEC-2026-0649 and -0650 (`serde_json`), RUSTSEC-2026-0538 (`quinn-udp`), RUSTSEC-2026-0486 (`rustix`), RUSTSEC-2026-0592 (`url`) and GHSA-qwgh-2vcv-g2f7 (`block-buffer`) are cleared, and `chrono`, unmaintained (RUSTSEC-2026-0543), is replaced by `jiff`. (#474, #482, #483, #493, #500)
 - **A vulnerable package could be added unnoticed** when another component already carried the same CVE. Vulnerabilities are now compared component by component. (#514)
 - **Gates passed without data.** With OSV out of reach, `--fail-on-kev` and `--fail-on-vex-gap` passed, and `vex` and `query` answered without having looked anything up. `enrich` and `cache warm` reported success after fetching nothing, and `verify model-weights` after comparing nothing. All exit `3` now. (#514, #536)
+- **A VEX document that could not be read was only a warning,** and the report read as if it had been applied. The run stops with exit `3`. (#548)
 - **Gates passed by the wrong rule.** A `--severity` filter hid malicious and unrated packages, `license-check --strict` passed undeclared licenses, `view --validate-ntia` never failed, `quality --min-score nan` passed everything, `--fail-on-ml-regression` passed over metrics it did not know, and `watch --exit-on-change` took an unreadable file for the change. (#514, #515, #520, #535, #536)
 - **Typos were taken for answers.** `tailor` wrote an empty SBOM for a component type that does not exist, `vex apply -o sarif` printed JSON, and a matching rule with a `scope` or a mistyped key was applied without it: a rule for npm's dev packages took every npm package out of the comparison. All are errors now. (#545)
 - **Names that sound alike or differ in one letter were one package:** `glob` and `gulp`, `request` and `requests`. (#514, #520)
@@ -86,6 +88,8 @@ These behaviors changed in this release. `CHANGELOG.md` carries the full list, a
 
 - **"Introduced" means new to a component,** so the vulnerability gates can trip where they did not. In `diff -o json`, `new_to_sbom: true` selects the entries v0.4.0 listed.
 - **Runs without data exit `3`.** Give the job network access, or run `cache warm` first and pass `--offline`. Most caches have new places: warm and copy them again for a host that works offline.
+- **A config file found in the repository names no data source.** If it sets a server or the cache folder, a run that looks data up exits `3`. Name the file with `--config`, or move the settings to your own config file.
+- **`--vex` with a file that cannot be read exits `3`,** in every command but `watch`.
 - **`strict` is the default matching preset.** A diff can report more added and removed components. Pass `--fuzzy-preset balanced` for the old threshold.
 - **More components are modified,** because every field is compared. Check your use of `--fail-on-change`.
 - **`--severity` keeps unrated vulnerabilities,** and known-malicious packages are critical. **`view --severity X --fail-on-vuln` is looser:** it judges what is at or above X, as `diff` does, so a run that failed can pass.
