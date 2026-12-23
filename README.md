@@ -1291,10 +1291,22 @@ CI pipelines should therefore only interpret a nonzero exit as a gate verdict
 when the expected report output was produced.
 
 ML regression directions are explicit. Higher is better for `accuracy`, `f1`,
-`f1_score`, `precision`, `recall`, `auc`, `roc_auc`, `bleu`, and `rouge`.
-Lower is better for `loss`, `error`, `error_rate`, `perplexity`, `latency`, and
-`latency_ms`. Missing, non-numeric, and unrecognized metrics do not trigger the
-gate. JSON output includes each trigger in `ml_regressions` with the component,
+`precision`, `recall`, `auc`, `roc_auc`, `pr_auc`, `bleu`, `rouge` (and
+`rouge-1`, `rouge-2`, `rouge-l`), `map`, `ndcg`, `r2`, `mmlu`, `exact_match`,
+`pass@k` with any k, `throughput`, and `tokens_per_sec`. Lower is better for
+`loss`, `error`, `error_rate`, `false_positive_rate`, `perplexity`, `latency`,
+`latency_ms`, `mae`, `mse`, `rmse`, `wer`, `cer`, `ece`, and `brier`. Usual other
+spellings, such as `acc` and `f1-score`, count too.
+
+A value can have a unit: `%`, `ms`, `s`, `tok/s`, or `tokens/s`. Where the two
+SBOMs use different ones, the gate converts them: `120ms` and `1.2s` are 120 and
+1200 milliseconds, `0.935` and `80%` are 93.5 and 80 percent. Beside a
+percentage, a number without a unit is a fraction up to 1 and a percentage above
+it. Two numbers without a unit are compared as they are.
+
+Missing and unrecognized metrics do not trigger the gate. Neither do values it
+cannot compare, such as `120` and `1.2s` or a text, and a warning on stderr names
+those. JSON output includes each trigger in `ml_regressions` with the component,
 metric, previous value, and new value.
 
 ### Cryptographic downgrades between two CBOMs

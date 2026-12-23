@@ -279,9 +279,10 @@ The command exits with code 7. The retained JSON identifies why:
 jq '.ml_regressions' /tmp/ml-regression.json
 ```
 
-The gate uses an explicit metric-direction allowlist. It ignores missing,
-non-numeric, and unrecognized metrics. It evaluates only values declared in the
-two BOMs; it does not run a model or independently verify the measurements.
+The gate uses an explicit metric-direction allowlist. It ignores missing and
+unrecognized metrics, and names on stderr the values it cannot compare. It
+evaluates only values declared in the two BOMs; it does not run a model or
+independently verify the measurements.
 
 ### 5. Cross-check quality scores against sbomqs
 

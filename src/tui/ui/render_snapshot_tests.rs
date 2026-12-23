@@ -5421,10 +5421,43 @@ fn ml_metric_direction_in_tui_follows_shared_table() {
     );
 }
 
+/// The arrow compares values in one unit, as the gate does: the bare numbers
+/// of 0.935 and 80% point the wrong way.
+#[test]
+fn ml_metric_direction_in_tui_compares_values_in_one_unit() {
+    for (metric, old, new, arrow) in [
+        ("accuracy", "0.935", "80%", Some('\u{25bc}')),
+        ("accuracy", "80%", "0.935", Some('\u{25b2}')),
+        ("latency", "120ms", "1.2s", Some('\u{25bc}')),
+        ("latency", "1.2s", "900ms", Some('\u{25b2}')),
+        // The same, and no unit in common.
+        ("accuracy", "57%", "0.57", None),
+        ("latency", "120", "1.2s", None),
+    ] {
+        let mut app = ml_metric_probe_app(metric, old, new);
+        let text = render_to_text(120, 40, |frame| {
+            app.prepare_render();
+            render(frame, &mut app);
+        });
+        assert!(
+            text.contains(&format!("ml_metric:{metric}")),
+            "precondition: the metric field change must render:\n{text}"
+        );
+        for shown in ['\u{25bc}', '\u{25b2}'] {
+            assert_eq!(
+                text.contains(shown),
+                arrow == Some(shown),
+                "{metric} from {old} to {new}, {shown}:\n{text}"
+            );
+        }
+    }
+}
+
 /// Non-finite ml_metric values must fall back to neutral removed/added
-/// coloring with NO direction arrow: without the is_finite() guard in
-/// render_diff_detail (src/tui/views/components.rs), NaN/inf comparisons
-/// fall through to "Improved" and paint a green up arrow.
+/// coloring with NO direction arrow: `ml_metric_pair` has no numbers for them.
+/// Compared as they are, NaN and inf fall through to "Improved" in
+/// render_diff_detail (src/tui/views/components.rs) and paint a green up
+/// arrow.
 #[test]
 fn nonfinite_ml_metric_renders_without_direction_arrow() {
     // NaN old value: `new < old` and `new == old` are both false for NaN, so

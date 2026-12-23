@@ -1035,11 +1035,18 @@ mod tests {
     #[test]
     fn a_duplicate_model_entry_cannot_hide_a_metric_regression() {
         let old = with_model_entries("", &[accuracy("0.95")]);
-        for values in [["0.50", "0.99"], ["0.99", "0.50"]] {
+        for (values, previous, new_value) in [
+            (["0.50", "0.99"], 0.95, 0.5),
+            (["0.99", "0.50"], 0.95, 0.5),
+            // The worst value is found among different units too.
+            (["85%", "0.99"], 95.0, 85.0),
+            (["99%", "0.50"], 0.95, 0.5),
+        ] {
             let new = with_model_entries("", &values.map(accuracy));
             let diff = DiffEngine::new().diff(&old, &new).expect("diff");
             assert_eq!(diff.ml_regressions.len(), 1, "{values:?}");
-            assert_eq!(diff.ml_regressions[0].new_value, 0.5);
+            assert_eq!(diff.ml_regressions[0].previous_value, previous);
+            assert_eq!(diff.ml_regressions[0].new_value, new_value);
         }
     }
 

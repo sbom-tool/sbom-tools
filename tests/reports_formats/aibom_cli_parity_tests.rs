@@ -209,6 +209,192 @@ fn diff_fail_on_ml_regression_exits_7_and_surfaces_across_all_diff_formats() {
     );
 }
 
+/// Write an SBOM of one model with these performance metrics, each a type, a
+/// slice and a value, and return its path.
+fn model_with_metrics(
+    dir: &std::path::Path,
+    file: &str,
+    metrics: &[(&str, Option<&str>, &str)],
+) -> String {
+    let metrics: Vec<_> = metrics
+        .iter()
+        .map(|(metric, slice, value)| {
+            let mut entry = serde_json::json!({ "type": metric, "value": value });
+            if let Some(slice) = slice {
+                entry["slice"] = (*slice).into();
+            }
+            entry
+        })
+        .collect();
+    let sbom = serde_json::json!({
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "version": 1,
+        "components": [{
+            "type": "machine-learning-model",
+            "bom-ref": "model",
+            "name": "coder",
+            "version": "1.0",
+            "purl": "pkg:huggingface/acme/coder@1.0",
+            "modelCard": { "quantitativeAnalysis": { "performanceMetrics": metrics } }
+        }]
+    });
+    let path = dir.join(file);
+    std::fs::write(&path, sbom.to_string()).expect("write SBOM");
+    path.to_str().expect("UTF-8 path").to_string()
+}
+
+/// `diff --fail-on-ml-regression`: the exit code, the metrics that got worse
+/// with their two values, and stderr.
+fn ml_gate(old: &str, new: &str) -> (Option<i32>, Vec<(String, f64, f64)>, String) {
+    let output = run(&["diff", old, new, "--fail-on-ml-regression", "-o", "json"]);
+    let report: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("valid diff JSON");
+    let regressions = report["ml_regressions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|entry| {
+            (
+                entry["metric"].as_str().expect("a metric").to_string(),
+                entry["previous_value"].as_f64().expect("a number"),
+                entry["new_value"].as_f64().expect("a number"),
+            )
+        })
+        .collect();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    (output.status.code(), regressions, stderr)
+}
+
+/// The name of `pass@1` holds an `@`, which otherwise starts the slice of a
+/// metric. The gate used to look for a metric called `pass` and pass.
+#[test]
+fn a_worse_pass_at_k_fails_the_ml_regression_gate() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for (metric, slice, reported) in [
+        ("pass@1", None, "pass@1"),
+        ("pass@10", None, "pass@10"),
+        ("pass@1", Some("python"), "pass@1@python"),
+    ] {
+        let high = model_with_metrics(dir.path(), "high.cdx.json", &[(metric, slice, "0.9")]);
+        let low = model_with_metrics(dir.path(), "low.cdx.json", &[(metric, slice, "0.5")]);
+
+        let (code, regressions, stderr) = ml_gate(&high, &low);
+        assert_eq!(code, Some(7), "{reported} got worse");
+        assert_eq!(regressions, [(reported.to_string(), 0.9, 0.5)]);
+        assert!(
+            stderr.contains(&format!("metric={reported} ")),
+            "{reported} is named on stderr:\n{stderr}"
+        );
+
+        let (code, regressions, _) = ml_gate(&low, &high);
+        assert_eq!(code, Some(0), "{reported} improved");
+        assert!(regressions.is_empty(), "{regressions:?}");
+    }
+}
+
+/// Two SBOMs of a model need not write a metric in the same unit. The gate
+/// used to compare the bare numbers: 0.935 passed against 80%, and 80% against
+/// 0.935 failed.
+#[test]
+fn the_ml_regression_gate_compares_values_in_one_unit() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let model = |file: &str, metric: &str, value: &str| {
+        model_with_metrics(dir.path(), file, &[(metric, None, value)])
+    };
+
+    // The metric, a better and a worse value, and both as the report has them.
+    for (metric, better, worse, values) in [
+        ("accuracy", "0.935", "80%", (93.5, 80.0)),
+        ("accuracy", "93.5%", "0.8", (93.5, 80.0)),
+        ("accuracy", "93.5", "80 %", (93.5, 80.0)),
+        ("accuracy", "93.5%", "80%", (93.5, 80.0)),
+        ("wer", "0.05", "8%", (5.0, 8.0)),
+        ("latency", "120ms", "1.2s", (120.0, 1200.0)),
+        ("latency", "0.9 s", "1200 ms", (900.0, 1200.0)),
+        ("latency", "1.2s", "1.5s", (1.2, 1.5)),
+        ("latency_ms", "120", "1.2s", (120.0, 1200.0)),
+        ("throughput", "130 tok/s", "120 tokens/s", (130.0, 120.0)),
+    ] {
+        let label = format!("{metric}: {better} and {worse}");
+        let good = model("good.cdx.json", metric, better);
+        let bad = model("bad.cdx.json", metric, worse);
+
+        let (code, regressions, stderr) = ml_gate(&good, &bad);
+        assert_eq!(code, Some(7), "{label}: got worse");
+        assert_eq!(
+            regressions,
+            [(metric.to_string(), values.0, values.1)],
+            "{label}"
+        );
+        assert!(!stderr.contains("did not judge"), "{label}:\n{stderr}");
+
+        let (code, regressions, stderr) = ml_gate(&bad, &good);
+        assert_eq!(code, Some(0), "{label}: improved");
+        assert!(regressions.is_empty(), "{label}: {regressions:?}");
+        assert!(!stderr.contains("did not judge"), "{label}:\n{stderr}");
+    }
+
+    // One value in two notations. 0.57 times 100 is 56.99999999999999.
+    for (metric, one, other) in [
+        ("accuracy", "57%", "0.57"),
+        ("accuracy", "57%", "5.7e-1"),
+        ("accuracy", "100%", "1"),
+        ("latency", "1.1s", "1100ms"),
+    ] {
+        let one_path = model("one.cdx.json", metric, one);
+        let other_path = model("other.cdx.json", metric, other);
+        for (old, new) in [(&one_path, &other_path), (&other_path, &one_path)] {
+            let (code, regressions, _) = ml_gate(old, new);
+            assert_eq!(code, Some(0), "{metric}: {one} is {other}");
+            assert!(regressions.is_empty(), "{one}, {other}: {regressions:?}");
+        }
+    }
+}
+
+/// A value the gate cannot compare does not trip it, and does not pass in
+/// silence either.
+#[test]
+fn the_ml_regression_gate_names_the_values_it_cannot_compare() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for (metric, old_value, new_value) in [
+        // Without a unit, 120 can be milliseconds or seconds.
+        ("latency", "120", "1.2s"),
+        ("latency", "1.2s", "120"),
+        ("throughput", "130", "120 tok/s"),
+        ("accuracy", "93.5%", "10ms"),
+        ("accuracy", "0.93", "high"),
+    ] {
+        let old = model_with_metrics(dir.path(), "old.cdx.json", &[(metric, None, old_value)]);
+        let new = model_with_metrics(dir.path(), "new.cdx.json", &[(metric, None, new_value)]);
+
+        let (code, regressions, stderr) = ml_gate(&old, &new);
+        assert_eq!(code, Some(0), "{metric}: {old_value} and {new_value}");
+        assert!(regressions.is_empty(), "{regressions:?}");
+        let warning = format!(
+            "Warning: --fail-on-ml-regression did not judge {metric} of coder: \
+             \"{old_value}\" and \"{new_value}\" cannot be compared"
+        );
+        assert!(stderr.contains(&warning), "{warning}\n---\n{stderr}");
+
+        // Only a run with the gate has to say so.
+        let output = run(&["diff", &old, &new, "-o", "json"]);
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("did not judge"));
+    }
+
+    // Metrics nobody knows the direction of, and those one side does not
+    // state, are passed over as documented.
+    let old = model_with_metrics(dir.path(), "old.cdx.json", &[("vibes", None, "1")]);
+    let new = model_with_metrics(
+        dir.path(),
+        "new.cdx.json",
+        &[("vibes", None, "0s"), ("accuracy", None, "0.9")],
+    );
+    let (code, _, stderr) = ml_gate(&old, &new);
+    assert_eq!(code, Some(0));
+    assert!(!stderr.contains("did not judge"), "{stderr}");
+}
+
 #[test]
 fn query_aibom_filters_and_json_fields() {
     // Filter CycloneDX AI-BOM by --component-type + --architecture
