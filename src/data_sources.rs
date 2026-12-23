@@ -119,17 +119,17 @@ impl DataSources {
                 .collect();
             if !used.is_empty() {
                 let file = path.display();
+                let (refused, them) = if used.len() == 1 {
+                    ("is not accepted: it decides", "the setting")
+                } else {
+                    ("are not accepted: they decide", "the settings")
+                };
                 anyhow::bail!(
-                    "{} in {file} {}: it decides where vulnerability data comes from, and the \
-                     file was found in the working directory or the repository. If you trust the \
-                     file, name it with --config {file}. If not, remove the setting, or leave \
-                     the file out with --no-config",
-                    used.join(" and "),
-                    if used.len() == 1 {
-                        "is not accepted"
-                    } else {
-                        "are not accepted"
-                    },
+                    "{} in {file} {refused} where vulnerability data comes from, and the file was \
+                     found in the working directory or the repository. If you trust the file, name \
+                     it with --config {file}. If not, remove {them}, or leave the file out with \
+                     --no-config",
+                    used.join(", "),
                 );
             }
         }
@@ -263,5 +263,33 @@ mod tests {
             assert!(setting.take(named.enrichment.as_mut().expect("the block")));
             assert!(sources.notice().is_none());
         }
+    }
+
+    /// One message names every setting the run would have used, and only
+    /// those.
+    #[test]
+    fn several_settings_are_refused_together() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join(".sbom-tools.yaml");
+        let mut found = block(|c| {
+            c.api_base = Some("http://x.example".into());
+            c.kev_url = Some("http://x.example".into());
+            c.epss_url = Some("http://x.example".into());
+        });
+        let sources = DataSources::of(&mut found, Some(&path), false);
+        let mut run = found.enrichment.expect("the block");
+        (run.enabled, run.enable_kev) = (true, true);
+        let error = sources
+            .settle(run)
+            .expect_err("the run must stop")
+            .to_string();
+        assert!(
+            error.starts_with("enrichment.api_base, enrichment.kev_url in "),
+            "{error}"
+        );
+        assert!(
+            error.contains(" are not accepted: they decide where "),
+            "{error}"
+        );
     }
 }
