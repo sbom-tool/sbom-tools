@@ -180,7 +180,7 @@ A component is modified when any field differs, tool-specific properties and ann
 - **CBOMs.** Without `--profile`, a document with at least three crypto assets, more than half of its components, is scored with the `cbom` profile, and its compliance verdict is the NIST PQC check. It was scored as a package list. `--profile standard` or `compliance.profile: standard` keeps that (#534).
 - **Crypto counts.** Weak, quantum-vulnerable and quantum-safe are the verdicts of `validate --standard pqc`, not the declared security level, so the readiness percentage and the `cbom` score can rise or fall. `query --quantum-safe` and `--quantum-vulnerable` follow (#534).
 - **`ai-readiness`.** Its compliance verdict is the EU AI Act's. It was the comprehensive profile's, so `--fail-on-noncompliant` can exit `0` where it exited `1`, as it does for 12 of the test SBOMs. The checks also credit an external model card, and reject placeholders and hashes that are no digests (#535).
-- **Signatures.** An SBOM with an empty signature object (`"signature": {}`) is scored as unsigned (#548).
+- **Signatures.** An SBOM with an empty signature object (`"signature": {}`) is scored as unsigned. One with several signers or a chain now passes the check for a document signature (#548).
 - **Recommendations** name the right number of components. `completeness_metrics` in `-o json` has `package_components`, `missing_version`, `missing_supplier` and `missing_hashes` (#516).
 
 ### JSON output
