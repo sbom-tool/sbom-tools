@@ -665,11 +665,9 @@ impl SpdxParser {
                     || {
                         creator_str.strip_prefix("Organization:").map_or_else(
                             || {
-                                creator_str.strip_prefix("Person:").map_or_else(
-                                    || {
-                                        // Unknown format, treat as tool
-                                        (CreatorType::Tool, creator_str.as_str())
-                                    },
+                                creator_str.strip_prefix("Person:").map_or(
+                                    // Unknown format, treat as tool
+                                    (CreatorType::Tool, creator_str.as_str()),
                                     |name| (CreatorType::Person, name.trim()),
                                 )
                             },
