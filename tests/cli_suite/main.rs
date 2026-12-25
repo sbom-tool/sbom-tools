@@ -16,6 +16,7 @@ mod graph_diff_report_tests;
 mod json_document_tests;
 mod json_view_vulnerabilities_tests;
 mod lookalike_tests;
+mod migration_tests;
 mod missing_data_tests;
 mod multi_flag_tests;
 mod output_option_tests;

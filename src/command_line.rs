@@ -1559,6 +1559,15 @@ struct WatchArgs {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Inspect version hints on stdin without loading configuration (JSON)
+    Doctor,
+
+    /// Review an upgrade without running or modifying the input
+    Migrate {
+        #[command(subcommand)]
+        action: MigrationAction,
+    },
+
     /// Compare two SBOMs
     Diff(DiffArgs),
 
@@ -1681,13 +1690,26 @@ impl Commands {
         }
         !matches!(
             self,
-            Self::Config { .. }
+            Self::Doctor
+                | Self::Migrate { .. }
+                | Self::Config { .. }
                 | Self::Completions { .. }
                 | Self::ConfigSchema { .. }
                 | Self::Rules(_)
                 | Self::Man
         )
     }
+}
+
+#[derive(Subcommand)]
+enum MigrationAction {
+    /// Read one integration from stdin and report candidate changes as JSON
+    Inspect {
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        to: String,
+    },
 }
 
 /// Sub-subcommands for the `config` command

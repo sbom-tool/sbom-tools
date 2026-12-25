@@ -216,6 +216,7 @@ pub mod error;
 pub mod ffi;
 pub mod license;
 pub mod matching;
+pub mod migration;
 pub mod model;
 pub mod parsers;
 pub mod pipeline;
