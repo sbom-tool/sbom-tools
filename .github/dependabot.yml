@@ -97,7 +97,6 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
-      - "nodejs"
     cooldown:
       default-days: 5
     groups:
@@ -116,7 +115,6 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
-      - "python"
     cooldown:
       default-days: 5
     groups:
