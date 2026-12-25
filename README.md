@@ -1517,6 +1517,7 @@ cargo bench
   keys, filtered to the current context
 - [Changelog](CHANGELOG.md) — user-visible changes per release, with
   breaking changes called out first
+- [Inspect an upgrade](docs/upgrade-inspection.md) — review an integration offline
 - [Migrating to 0.5](docs/MIGRATING-0.5.md) — every breaking change in
   v0.5.0, who it affects and what to do
 - [Migrating to 0.4](docs/MIGRATING-0.4.md) — the same for v0.4.0
