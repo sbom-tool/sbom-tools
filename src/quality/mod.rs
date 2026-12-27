@@ -34,7 +34,7 @@ mod metrics;
 mod scorer;
 
 pub(crate) use compliance::{
-    AlgorithmStanding, QuantumPosture, algorithm_uses, compose_finding_key, rule_family_help_uri,
+    AlgorithmStanding, QuantumPosture, compose_finding_key, protocol_uses, rule_family_help_uri,
     tls_version_of,
 };
 pub use compliance::{

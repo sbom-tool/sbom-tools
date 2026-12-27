@@ -8,16 +8,20 @@
 //! an asset renamed from `AES-256-GCM` to `AES-128-GCM` is one asset
 //! removed and one added, and a CBOM generator may give every asset a new
 //! `bom-ref` on each run. So each side is reduced to the algorithms it
-//! uses, in its algorithm assets and in what its protocols name, each read
-//! as the NIST PQC check reads it ([`AlgorithmStanding`]), and the two sets
-//! are compared family by family. `diff` therefore calls a change a downgrade exactly when
+//! uses, each read as the NIST PQC check reads it
+//! ([`AlgorithmStanding`]), and the two sets are compared family by
+//! family.
+//!
+//! They are compared twice: with what the protocols name, and by the
+//! algorithm assets alone. The second finds what the first would hide, such
+//! as an asset for an algorithm that only a protocol of the old SBOM named. `diff` therefore calls a change a downgrade exactly when
 //! `validate --standard pqc` thinks less of the new algorithm.
 
 use std::collections::BTreeMap;
 
 use super::result::{CryptoRegression, CryptoRegressionKind};
 use crate::model::{ComponentType, NormalizedSbom};
-use crate::quality::{AlgorithmStanding, QuantumPosture, algorithm_uses, tls_version_of};
+use crate::quality::{AlgorithmStanding, QuantumPosture, protocol_uses, tls_version_of};
 
 /// The cryptographic downgrades from `old` to `new`, in a stable order: by
 /// kind, then by algorithm.
@@ -41,23 +45,44 @@ use crate::quality::{AlgorithmStanding, QuantumPosture, algorithm_uses, tls_vers
 /// cryptography does not say it had none.
 #[must_use]
 pub fn crypto_regressions(old: &NormalizedSbom, new: &NormalizedSbom) -> Vec<CryptoRegression> {
-    let old = Inventory::of(old);
+    let mut regressions = between(&Inventory::of(old, true), &Inventory::of(new, true));
+    // What the assets alone show and the protocols did not already report.
+    for found in between(&Inventory::of(old, false), &Inventory::of(new, false)) {
+        if !regressions.iter().any(|reported| covers(reported, &found)) {
+            regressions.push(found);
+        }
+    }
+    regressions.sort_by(|a, b| (a.kind, &a.algorithm).cmp(&(b.kind, &b.algorithm)));
+    regressions
+}
+
+/// The downgrades from one inventory to another.
+fn between(old: &Inventory<'_>, new: &Inventory<'_>) -> Vec<CryptoRegression> {
     if old.is_empty() {
         return Vec::new();
     }
-    let new = Inventory::of(new);
-
     let mut regressions = Vec::new();
-    post_quantum_removed(&old, &new, &mut regressions);
+    post_quantum_removed(old, new, &mut regressions);
     for (family, used) in &new.families {
         match old.families.get(family) {
             Some(before) => weakened(family, before, used, &mut regressions),
             None => introduced(family, used, &mut regressions),
         }
     }
-    lower_tls_versions(&old, &new, &mut regressions);
-    regressions.sort_by(|a, b| (a.kind, &a.algorithm).cmp(&(b.kind, &b.algorithm)));
+    lower_tls_versions(old, new, &mut regressions);
     regressions
+}
+
+/// Whether `reported` already says what `found` says: it names every
+/// algorithm of `found`, and both are about removed post-quantum
+/// cryptography or neither is.
+fn covers(reported: &CryptoRegression, found: &CryptoRegression) -> bool {
+    let removed = |r: &CryptoRegression| r.kind == CryptoRegressionKind::PostQuantumRemoved;
+    removed(reported) == removed(found)
+        && found
+            .algorithm
+            .split(", ")
+            .all(|name| reported.algorithm.split(", ").any(|other| other == name))
 }
 
 /// An algorithm of an inventory, and the asset that names it.
@@ -80,23 +105,30 @@ struct Inventory<'a> {
 }
 
 impl<'a> Inventory<'a> {
-    fn of(sbom: &'a NormalizedSbom) -> Self {
+    /// What the assets of `sbom` say it uses, and with `protocols` what its
+    /// protocols name as well.
+    fn of(sbom: &'a NormalizedSbom, protocols: bool) -> Self {
         let mut families: BTreeMap<String, Vec<Used<'a>>> = BTreeMap::new();
         let mut tls: BTreeMap<&'static str, Versions<'a>> = BTreeMap::new();
-        for (standing, asset) in algorithm_uses(sbom) {
+        for component in sbom.components.values() {
+            if component.component_type != ComponentType::Cryptographic {
+                continue;
+            }
+            let asset = component.name.as_str();
+            if let Some(standing) = AlgorithmStanding::of_asset(component) {
+                families
+                    .entry(standing.family.clone())
+                    .or_default()
+                    .push(Used { standing, asset });
+            } else if let Some((protocol, version)) = tls_version_of(component) {
+                tls.entry(protocol).or_default().push((version, asset));
+            }
+        }
+        for (standing, asset) in protocols.then(|| protocol_uses(sbom)).into_iter().flatten() {
             families
                 .entry(standing.family.clone())
                 .or_default()
                 .push(Used { standing, asset });
-        }
-        for component in sbom.components.values() {
-            if component.component_type == ComponentType::Cryptographic
-                && let Some((protocol, version)) = tls_version_of(component)
-            {
-                tls.entry(protocol)
-                    .or_default()
-                    .push((version, component.name.as_str()));
-            }
         }
         Self { families, tls }
     }

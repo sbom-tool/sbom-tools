@@ -1332,8 +1332,9 @@ depend on asset names or `bom-ref`s. What to know when reading it:
 - A strength is compared only where both algorithms state one: a key or
   digest size, a NIST security category, a curve (in the name or in
   `ellipticCurve`). `ECDSA` with no curve is not below `ECDSA` on P-384.
-- A classical algorithm listed only as a part of a hybrid (`SBOM-PQC-014`)
-  is on neither side.
+- The comparison is made with the protocols and by the algorithm assets
+  alone, and lists what either finds. So an algorithm that only a protocol of
+  the old SBOM named is still listed when the new one adds an asset for it.
 - A CBOM that describes its protocols in more detail than the old one did can
   list an algorithm as `introduced`.
 - An algorithm `pqc` cannot verify (unknown, a parameter set its standard

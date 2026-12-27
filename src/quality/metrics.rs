@@ -11,7 +11,6 @@ use crate::model::{
     NormalizedSbom, StalenessLevel,
 };
 use crate::quality::QuantumPosture;
-use crate::quality::compliance::hybrid_parts_of;
 use serde::{Deserialize, Serialize};
 
 /// Overall completeness metrics for an SBOM
@@ -1719,11 +1718,6 @@ pub struct CryptographyMetrics {
     /// Algorithms the NIST PQC check reports as quantum-vulnerable
     /// (`SBOM-PQC-001`)
     pub quantum_vulnerable_count: usize,
-    /// Algorithm assets listed only as the classical part of a PQ/T hybrid
-    /// (`SBOM-PQC-014`): neither quantum-safe nor quantum-vulnerable, and no
-    /// part of the readiness percentage
-    #[serde(default)]
-    pub hybrid_part_count: usize,
     /// Algorithms the NIST PQC check reports as broken or disallowed
     /// (`SBOM-PQC-005`: MD5, SHA-1, DES, etc.)
     pub weak_algorithm_count: usize,
@@ -1793,7 +1787,6 @@ impl CryptographyMetrics {
         let index = sbom.build_index();
         let resolves = |r: &str| index.resolve_bom_ref(r).is_some();
 
-        let hybrid_parts = hybrid_parts_of(sbom);
         for comp in sbom.components.values() {
             if comp.component_type != ComponentType::Cryptographic {
                 continue;
@@ -1844,9 +1837,6 @@ impl CryptographyMetrics {
                     // is weak and not quantum-vulnerable as well, and an
                     // asset the check cannot verify is none of the three.
                     match QuantumPosture::of_asset(comp) {
-                        _ if hybrid_parts.contains(&comp.canonical_id) => {
-                            m.hybrid_part_count += 1;
-                        }
                         QuantumPosture::Broken => {
                             m.weak_algorithm_count += 1;
                             m.weak_algorithm_names.push(comp.name.clone());
@@ -1960,7 +1950,7 @@ impl CryptographyMetrics {
         if self.algorithms_count == 0 {
             return None;
         }
-        Some((self.quantum_safe_count as f32 / self.assessed_algorithms() as f32) * 100.0)
+        Some((self.quantum_safe_count as f32 / self.algorithms_count as f32) * 100.0)
     }
 
     /// Quality score (0-100) based on crypto hygiene. Returns `None` if no crypto data.
@@ -2122,19 +2112,13 @@ impl CryptographyMetrics {
         Some(score.clamp(0.0, 100.0))
     }
 
-    /// Algorithm assets that count towards quantum readiness: all but the
-    /// parts of hybrids, which their hybrid stands for.
-    fn assessed_algorithms(&self) -> usize {
-        self.algorithms_count.saturating_sub(self.hybrid_part_count)
-    }
-
     /// Percentage of algorithms that are quantum-safe (for overview display).
     #[must_use]
     pub fn quantum_readiness_pct(&self) -> f32 {
         if self.algorithms_count == 0 {
             return 0.0;
         }
-        (self.quantum_safe_count as f32 / self.assessed_algorithms() as f32) * 100.0
+        (self.quantum_safe_count as f32 / self.algorithms_count as f32) * 100.0
     }
 
     /// Category labels for CBOM quality chart.

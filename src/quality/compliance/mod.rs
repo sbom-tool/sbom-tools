@@ -63,7 +63,7 @@ pub use catalog::{
 pub use checker::{ClassCheck, ComplianceChecker};
 use context::{ComplianceContext, Findings, NotEvaluated, checker_for};
 pub(crate) use crypto::{AlgorithmStanding, QuantumPosture, tls_version_of};
-pub(crate) use crypto_uses::{algorithm_uses, hybrid_parts_of};
+pub(crate) use crypto_uses::protocol_uses;
 use evidence::SbomEvidence;
 pub(crate) use finding::compose_finding_key;
 pub use finding::{

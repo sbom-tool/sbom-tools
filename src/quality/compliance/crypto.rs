@@ -34,7 +34,7 @@
 //! default, is unchanged.
 
 use crate::utils::time::TimestampExt as _;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use jiff::civil::Date;
 
@@ -43,13 +43,13 @@ use super::pqc_calendar::{CalendarVerdict, PkUse};
 use super::*;
 use crate::model::{
     AlgorithmClass, AlgorithmClassification, AlgorithmIdentity, AlgorithmProperties,
-    AlgorithmVariant, CanonicalId, CertificateProperties, CipherSuite, Component, ComponentType,
-    CryptoAssetType, CryptoMaterialType, CryptoPrimitive, CryptoProperties, HybridParts,
-    Ikev2Transform, Ikev2TransformKind, Ikev2TransformTypes, ParameterSetStatus, PqcKind,
-    ProtocolProperties, ProtocolType, RelatedCryptoMaterialProperties, TlsRegistryEntry,
-    classify_algorithm, classify_algorithm_identity, classify_algorithm_names,
-    classify_algorithm_names_guarded, ikev2_key_exchange_group, is_tls_grease, tls_named_group,
-    tls_signature_scheme, worst_classification,
+    AlgorithmVariant, CertificateProperties, CipherSuite, Component, CryptoAssetType,
+    CryptoMaterialType, CryptoPrimitive, CryptoProperties, HybridParts, Ikev2Transform,
+    Ikev2TransformKind, Ikev2TransformTypes, ParameterSetStatus, PqcKind, ProtocolProperties,
+    ProtocolType, RelatedCryptoMaterialProperties, TlsRegistryEntry, classify_algorithm,
+    classify_algorithm_identity, classify_algorithm_names, classify_algorithm_names_guarded,
+    ikev2_key_exchange_group, is_tls_grease, tls_named_group, tls_signature_scheme,
+    worst_classification,
 };
 
 /// Outcome of checking one classified algorithm against the CNSA 2.0
@@ -947,6 +947,22 @@ pub(crate) struct AlgorithmStanding {
 }
 
 impl AlgorithmStanding {
+    /// The standing of the algorithm asset `comp`. `None` for a component
+    /// that is no algorithm asset, and for an algorithm [`Self::of`] has no
+    /// standing for.
+    pub(crate) fn of_asset(comp: &Component) -> Option<Self> {
+        let cp = comp.crypto_properties.as_ref()?;
+        if cp.asset_type != CryptoAssetType::Algorithm {
+            return None;
+        }
+        let algo = cp.algorithm_properties.as_ref();
+        Self::of(
+            &crypto_component_identity(comp).classification,
+            algo.and_then(|a| a.nist_quantum_security_level),
+            algo.map(|a| &a.primitive),
+        )
+    }
+
     /// The standing of an algorithm as classified, with the declared quantum
     /// level and primitive beside it. `None` for one the check cannot verify
     /// (see [`QuantumPosture::Unverified`]) or cannot name.
@@ -1974,138 +1990,6 @@ fn tls13_names_key_exchange(
                 target.algorithm_declared().primitive.as_ref(),
             )
         })
-}
-
-/// The algorithm assets that are in the inventory only as the classical part
-/// of a PQ/T hybrid, such as the X25519 a CBOM lists under X25519MLKEM768.
-///
-/// An asset is one when something depends on it, everything that does is a
-/// hybrid algorithm asset that passes and has it as its classical part,
-/// whoever `provides` it also provides such a hybrid, and no protocol,
-/// certificate or key refers to it. Any other use takes it out, so
-/// `validate` rejects it and `diff` compares it as any other algorithm.
-pub(super) fn hybrid_part_assets(ev: &SbomEvidence<'_>) -> HashSet<CanonicalId> {
-    let mut parts = HashSet::new();
-    for part in ev.components() {
-        if !is_algorithm_asset(&part) || part.dependents().len() == 0 {
-            continue;
-        }
-        if !part
-            .dependents()
-            .all(|whole| is_algorithm_asset(&whole) && has_part(&whole, &part))
-        {
-            continue;
-        }
-        // A library that provides the part and no hybrid offers it alone.
-        let of_hybrid: HashSet<&CanonicalId> = part
-            .dependents()
-            .flat_map(|whole| whole.implemented_by())
-            .map(|provider| provider.canonical_id())
-            .collect();
-        if part
-            .implemented_by()
-            .all(|provider| of_hybrid.contains(provider.canonical_id()))
-        {
-            parts.insert(part.canonical_id().clone());
-        }
-    }
-    if !parts.is_empty() {
-        for comp in ev.components() {
-            let Some(cp) = comp.crypto_properties() else {
-                continue;
-            };
-            for named in crypto_refs(cp) {
-                if let Some(target) = ev.resolve_bom_ref(&named) {
-                    parts.remove(target.canonical_id());
-                }
-            }
-        }
-    }
-    parts
-}
-
-fn is_algorithm_asset(comp: &ComponentView<'_, '_>) -> bool {
-    *comp.component_type() == ComponentType::Cryptographic
-        && comp
-            .crypto_properties()
-            .is_some_and(|c| c.asset_type == CryptoAssetType::Algorithm)
-}
-
-/// Whether the algorithm asset `part` is the classical part of the hybrid
-/// asset `whole`, one that passes.
-fn has_part(whole: &ComponentView<'_, '_>, part: &ComponentView<'_, '_>) -> bool {
-    let posture = |comp: &ComponentView<'_, '_>| {
-        let level = comp
-            .crypto_properties()
-            .and_then(|c| c.algorithm_properties.as_ref())
-            .and_then(|a| a.nist_quantum_security_level);
-        QuantumPosture::of(comp.algorithm(), level)
-    };
-    let part_cls = part.algorithm();
-    let Some(classical) = whole.algorithm().hybrid_parts().map(|p| &p.classical) else {
-        return false;
-    };
-    let family = |cls: &AlgorithmClassification| {
-        cls.family.as_deref().map(|f| match f {
-            "ECDSA" | "ECDH" | "EC" => "ECC".to_string(),
-            f => f.to_ascii_uppercase(),
-        })
-    };
-    // ECDSA over P-384 is no part of a hybrid over P-256.
-    let same_strength = match (
-        comparable_strength(classical),
-        comparable_strength(part_cls),
-    ) {
-        (Some(a), Some(b)) => a == b,
-        _ => true,
-    };
-    posture(whole) == QuantumPosture::Safe
-        && posture(part) == QuantumPosture::Vulnerable
-        && family(classical).is_some()
-        && family(classical) == family(part_cls)
-        && same_strength
-}
-
-/// Every bom-ref a crypto asset names another one by.
-fn crypto_refs(cp: &CryptoProperties) -> Vec<String> {
-    let mut refs: Vec<String> = Vec::new();
-    if let Some(proto) = &cp.protocol_properties {
-        refs.extend(
-            proto
-                .cipher_suites
-                .iter()
-                .flat_map(|suite| suite.algorithms.iter().cloned()),
-        );
-        refs.extend(proto.crypto_ref_array.iter().cloned());
-        if let Some(ike) = &proto.ikev2_transform_types {
-            refs.extend(
-                ike.judged_transforms()
-                    .into_iter()
-                    .filter_map(|t| t.algorithm_ref),
-            );
-        }
-    }
-    if let Some(cert) = &cp.certificate_properties {
-        refs.extend(cert.signature_algorithm_ref.clone());
-        refs.extend(cert.subject_public_key_ref.clone());
-        refs.extend(cert.related_crypto_assets.iter().map(|a| a.bom_ref.clone()));
-    }
-    if let Some(material) = &cp.related_crypto_material_properties {
-        refs.extend(material.algorithm_ref.clone());
-        refs.extend(
-            material
-                .secured_by
-                .as_ref()
-                .and_then(|s| s.algorithm_ref.clone()),
-        );
-        refs.extend(
-            material
-                .related_crypto_assets
-                .iter()
-                .map(|a| a.bom_ref.clone()),
-        );
-    }
-    refs
 }
 
 /// Finding details of the PROTO-002 findings that judge a protocol's IKEv2
@@ -3350,8 +3234,6 @@ impl ComplianceChecker {
         // substantive check are counted.
         let mut crypto_assets_evaluated = 0usize;
 
-        let hybrid_parts = hybrid_part_assets(ctx.ev);
-
         // All components: the loop selects cryptographic assets by type.
         for comp in ctx.ev.components() {
             if *comp.component_type() != ComponentType::Cryptographic {
@@ -3363,21 +3245,6 @@ impl ComplianceChecker {
             let first_finding = violations.len();
 
             match cp.asset_type {
-                CryptoAssetType::Algorithm if hybrid_parts.contains(comp.canonical_id()) => {
-                    violations.push(asset_finding(
-                        &comp,
-                        ViolationSeverity::Info,
-                        "SBOM-PQC-014",
-                        "IR 8547: part of a hybrid",
-                        format!(
-                            "'{}' is quantum-vulnerable and is listed only as the classical \
-                             part of a hybrid",
-                            comp.name()
-                        ),
-                        None,
-                    ));
-                    crypto_assets_evaluated += 1;
-                }
                 CryptoAssetType::Algorithm => {
                     if Self::check_pqc_algorithm(&comp, cp, calendar, violations, passed) {
                         crypto_assets_evaluated += 1;
