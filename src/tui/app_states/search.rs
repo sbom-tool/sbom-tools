@@ -55,37 +55,6 @@ impl SearchMatcher {
     }
 }
 
-#[cfg(test)]
-mod matcher_tests {
-    use super::{SearchMatcher, SearchMode};
-
-    #[test]
-    fn substring_is_case_insensitive() {
-        let m = SearchMatcher::build("AxIoS", SearchMode::Substring).unwrap();
-        assert!(m.is_match("axios@1.4.0"));
-        assert!(!m.is_match("lodash"));
-    }
-
-    #[test]
-    fn substring_treats_metacharacters_literally() {
-        let m = SearchMatcher::build("a.c", SearchMode::Substring).unwrap();
-        assert!(m.is_match("a.c-parser"));
-        assert!(
-            !m.is_match("abc"),
-            "'.' must not act as a regex wildcard in Substring mode"
-        );
-    }
-
-    #[test]
-    fn regex_matches_and_reports_errors() {
-        let m = SearchMatcher::build("CVE-2024-.*", SearchMode::Regex).unwrap();
-        assert!(m.is_match("cve-2024-1234"), "regex is case-insensitive");
-        assert!(!m.is_match("CVE-2023-1"));
-        let err = SearchMatcher::build("(", SearchMode::Regex).unwrap_err();
-        assert!(err.starts_with("Invalid regex:"), "{err}");
-    }
-}
-
 /// Search state for diff mode.
 #[derive(Debug, Clone)]
 pub struct DiffSearchState {
@@ -198,5 +167,36 @@ impl VulnChangeType {
             Self::Introduced => "introduced",
             Self::Resolved => "resolved",
         }
+    }
+}
+
+#[cfg(test)]
+mod matcher_tests {
+    use super::{SearchMatcher, SearchMode};
+
+    #[test]
+    fn substring_is_case_insensitive() {
+        let m = SearchMatcher::build("AxIoS", SearchMode::Substring).unwrap();
+        assert!(m.is_match("axios@1.4.0"));
+        assert!(!m.is_match("lodash"));
+    }
+
+    #[test]
+    fn substring_treats_metacharacters_literally() {
+        let m = SearchMatcher::build("a.c", SearchMode::Substring).unwrap();
+        assert!(m.is_match("a.c-parser"));
+        assert!(
+            !m.is_match("abc"),
+            "'.' must not act as a regex wildcard in Substring mode"
+        );
+    }
+
+    #[test]
+    fn regex_matches_and_reports_errors() {
+        let m = SearchMatcher::build("CVE-2024-.*", SearchMode::Regex).unwrap();
+        assert!(m.is_match("cve-2024-1234"), "regex is case-insensitive");
+        assert!(!m.is_match("CVE-2023-1"));
+        let err = SearchMatcher::build("(", SearchMode::Regex).unwrap_err();
+        assert!(err.starts_with("Invalid regex:"), "{err}");
     }
 }
