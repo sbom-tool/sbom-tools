@@ -22,18 +22,18 @@ for attempt in $(seq 1 "${max_attempts}"); do
   fi
 
   if ! grep -Eq \
-    'failed to pull image|docker pull registry\.dagger\.io/engine|unexpected HTTP status: 5[0-9]{2}' \
+    'failed to pull image|docker pull registry\.dagger\.io/engine|unexpected HTTP status: 5[0-9]{2}|failed to query dagger engine: http error' \
     "${log_file}"; then
     echo "Dagger CI failed with a non-retryable error." >&2
     exit "${status}"
   fi
 
   if [[ ${attempt} -eq ${max_attempts} ]]; then
-    echo "Dagger engine pull failed after ${max_attempts} attempts." >&2
+    echo "Dagger engine failed after ${max_attempts} attempts." >&2
     exit "${status}"
   fi
 
-  echo "Transient Dagger engine pull failure; retrying attempt $((attempt + 1))/${max_attempts} in ${retry_delay_seconds}s." >&2
+  echo "Transient Dagger engine failure; retrying attempt $((attempt + 1))/${max_attempts} in ${retry_delay_seconds}s." >&2
   rm -f "${log_file}"
   trap - EXIT
   sleep "${retry_delay_seconds}"
