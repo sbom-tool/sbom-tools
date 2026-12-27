@@ -42,7 +42,7 @@ language bindings provide application access to the JSON-oriented C ABI.
 ## Features
 
 - **Semantic Diffing** — Component-level change detection (added, removed, modified), dependency graph diffing, vulnerability tracking, license change analysis, and document-revision (`version`) tracking
-- **Multi-Format Support** — CycloneDX (1.4–1.7) in JSON and XML, SPDX 2.2–2.3 in JSON and tag-value, and SPDX 3.0 in JSON-LD, with automatic format detection. SPDX RDF/XML is recognized and refused with a hint to convert it to SPDX JSON
+- **Multi-Format Support** — CycloneDX (1.4–1.7) in JSON and XML, SPDX 2.2–2.3 in JSON and tag-value, and SPDX 3.0 in JSON-LD, with automatic format detection. A CycloneDX document of a later major version (2.0 and up) is refused with exit code `3`. SPDX RDF/XML is recognized and refused with a hint to convert it to SPDX JSON
 - **Stdin Input** — Every analysis command accepts `-` as the input path, reading the SBOM from standard input so generated/fetched SBOMs can be piped in without temp files (e.g. `syft -o cyclonedx-json . | sbom-tools quality -`)
 - **One JSON Layout** — `diff -o json` has the same layout for every input (a file, standard input, any size) and is written to the output as it is produced; `-o ndjson` gives one record per line; inputs are capped at 512 MB
 - **Fuzzy Matching** — Multi-tier matching engine using exact PURL match, alias lookup, ecosystem-specific normalization, and string similarity with adaptive thresholds and LSH indexing

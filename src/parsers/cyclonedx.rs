@@ -50,6 +50,7 @@ impl CycloneDxParser {
     fn parse_json(&self, content: &str) -> Result<NormalizedSbom, ParseError> {
         let cdx: CycloneDxBom =
             serde_json::from_str(content).map_err(|e| ParseError::JsonError(e.to_string()))?;
+        refuse_newer_major(&cdx.spec_version)?;
 
         Ok(self.convert_to_normalized(cdx))
     }
@@ -69,6 +70,7 @@ impl CycloneDxParser {
         deserializer
             .end()
             .map_err(|e| ParseError::JsonError(e.to_string()))?;
+        refuse_newer_major(&cdx.spec_version)?;
 
         Ok(self.convert_to_normalized(cdx))
     }
@@ -130,6 +132,7 @@ impl CycloneDxParser {
             declarations: None,
             definitions: None,
         };
+        refuse_newer_major(&bom.spec_version)?;
 
         Ok(self.convert_to_normalized(bom))
     }
@@ -1905,6 +1908,24 @@ impl CycloneDxParser {
 
 // CycloneDX JSON structures for deserialization
 // Many fields are parsed but not fully utilized yet
+
+/// Refuses a `specVersion` of a later major version than this parser reads.
+///
+/// `CycloneDX` 2.0 keeps its components under `inventories`, which is not read:
+/// the document parsed as one with no components, and every gate of `diff`
+/// passed on it. A later 1.x adds to the structure read here, so it is read.
+fn refuse_newer_major(spec_version: &str) -> Result<(), ParseError> {
+    let major = spec_version.trim().split('.').next();
+    if major
+        .and_then(|m| m.parse::<u32>().ok())
+        .is_some_and(|m| m > 1)
+    {
+        return Err(ParseError::UnsupportedVersion(format!(
+            "CycloneDX {spec_version} is not supported: sbom-tools reads CycloneDX 1.4 to 1.7"
+        )));
+    }
+    Ok(())
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
