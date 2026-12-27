@@ -33,6 +33,7 @@ mod cisa2026;
 mod context;
 mod cra;
 mod crypto;
+mod crypto_uses;
 mod eo14028;
 mod eu_ai_act;
 mod eucc;
@@ -62,6 +63,7 @@ pub use catalog::{
 pub use checker::{ClassCheck, ComplianceChecker};
 use context::{ComplianceContext, Findings, NotEvaluated, checker_for};
 pub(crate) use crypto::{AlgorithmStanding, QuantumPosture, tls_version_of};
+pub(crate) use crypto_uses::protocol_uses;
 use evidence::SbomEvidence;
 pub(crate) use finding::compose_finding_key;
 pub use finding::{

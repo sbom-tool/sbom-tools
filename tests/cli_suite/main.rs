@@ -18,6 +18,7 @@ mod json_view_vulnerabilities_tests;
 mod lookalike_tests;
 mod missing_data_tests;
 mod multi_flag_tests;
+mod newer_cyclonedx_tests;
 mod output_option_tests;
 mod query_fleet_tests;
 mod query_tests;
