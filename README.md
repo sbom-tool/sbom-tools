@@ -1312,11 +1312,13 @@ metric, previous value, and new value.
 ### Cryptographic downgrades between two CBOMs
 
 `diff` of two CBOMs lists what the new one's cryptography does worse than the
-old one's, by the verdicts of `validate --standard pqc`. The summary, table
+old one's, by the verdicts of `validate --standard pqc`. Both read the
+algorithm assets and what the protocols name: cipher suites, TLS groups and
+signature schemes, IKEv2 transforms and references. The summary, table
 and markdown reports show the list, and JSON carries it as
 `crypto_regressions`, each entry with `kind`, `algorithm`, `previous`,
 `detail` (one sentence) and `components` (the new SBOM's assets that carry
-the algorithm).
+or name the algorithm).
 
 | `kind` | Meaning | Example |
 |--------|---------|---------|
@@ -1325,11 +1327,15 @@ the algorithm).
 | `introduced` | A broken or quantum-vulnerable algorithm of a family the old SBOM did not have. | MD5, or RSA-2048 in a CBOM that had no RSA |
 
 The two inventories are compared, not matched assets, so the list does not
-depend on asset names or `bom-ref`s. Three things to know when reading it:
+depend on asset names or `bom-ref`s. What to know when reading it:
 
 - A strength is compared only where both algorithms state one: a key or
   digest size, a NIST security category, a curve (in the name or in
   `ellipticCurve`). `ECDSA` with no curve is not below `ECDSA` on P-384.
+- A classical algorithm listed only as a part of a hybrid (`SBOM-PQC-014`)
+  is on neither side.
+- A CBOM that describes its protocols in more detail than the old one did can
+  list an algorithm as `introduced`.
 - An algorithm `pqc` cannot verify (unknown, a parameter set its standard
   does not define, not a standard as named) is on neither side.
 - A move between quantum-vulnerable families (ECDSA to RSA) is listed as

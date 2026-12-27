@@ -34,7 +34,8 @@ mod metrics;
 mod scorer;
 
 pub(crate) use compliance::{
-    AlgorithmStanding, QuantumPosture, compose_finding_key, rule_family_help_uri, tls_version_of,
+    AlgorithmStanding, QuantumPosture, algorithm_uses, compose_finding_key, rule_family_help_uri,
+    tls_version_of,
 };
 pub use compliance::{
     Applicability, CISA2026_SARIF_RULE_IDS, CNSA2_SARIF_RULE_IDS, ClassCheck, CnsaCategory,

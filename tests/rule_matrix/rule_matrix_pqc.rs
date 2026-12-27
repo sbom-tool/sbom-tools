@@ -351,6 +351,24 @@ fn pqc_rule_matrix_is_exhaustive_with_firing_and_silent_cases() {
             broken(|s| s.crypto_mut("algo-aes256").algorithm_mut().quantum_level = None),
             base(),
         ),
+        // X25519 listed under X25519MLKEM768 and used nowhere else is a part
+        // of the hybrid.
+        RuleEntry::tested(
+            "SBOM-PQC-014",
+            Sev::Info,
+            broken(|s| {
+                s.crypto_assets.push(
+                    CryptoAssetFixture::unidentified_algorithm("X25519MLKEM768").primitive("kem"),
+                );
+                s.crypto_assets
+                    .push(CryptoAssetFixture::algorithm("x25519", "X25519").primitive("key-agree"));
+                s.dependencies
+                    .push(("X25519MLKEM768".to_string(), vec!["x25519".to_string()]));
+            }),
+            base(),
+        )
+        .case_only("firing", Encoding::CYCLONEDX, CBOM_IS_CYCLONEDX)
+        .case_only("silent", Encoding::CYCLONEDX, CBOM_IS_CYCLONEDX),
         // A declared quantum level that contradicts the algorithm is a
         // faulty declaration: the verdict follows the algorithm, so AES-256
         // declared at level 0 is no quantum-vulnerable algorithm.

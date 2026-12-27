@@ -204,3 +204,138 @@ fn the_config_file_sets_the_gate() {
         .expect("run sbom-tools");
     assert_eq!(output.status.code(), Some(8), "{}", stderr(&output));
 }
+
+/// A CBOM with one TLS 1.3 protocol whose suite is `suite`, a JSON object.
+fn protocol(protocol_type: &str, suite: &str) -> String {
+    format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.7","version":1,
+            "metadata":{{"timestamp":"2026-01-01T00:00:00Z"}},"components":[
+            {{"type":"cryptographic-asset","bom-ref":"p","name":"P",
+              "cryptoProperties":{{"assetType":"protocol","protocolProperties":{{
+              "type":"{protocol_type}","version":"1.3","cipherSuites":[{suite}]}}}}}}]}}"#
+    )
+}
+
+/// What a protocol names is compared, with no algorithm asset beside it.
+#[test]
+fn a_downgrade_named_only_by_a_protocol_is_found() {
+    let cases = [
+        (
+            "tls",
+            r#"{"tlsGroups":["X25519MLKEM768"]}"#,
+            r#"{"tlsGroups":["x25519"]}"#,
+        ),
+        (
+            "tls",
+            r#"{"tlsSignatureSchemes":["mldsa65"]}"#,
+            r#"{"tlsSignatureSchemes":["ecdsa_secp256r1_sha256"]}"#,
+        ),
+        (
+            "tls",
+            r#"{"algorithms":["AES-256-GCM"]}"#,
+            r#"{"algorithms":["3DES"]}"#,
+        ),
+        (
+            "ssh",
+            r#"{"algorithms":["mlkem768x25519-sha256"]}"#,
+            r#"{"algorithms":["curve25519-sha256"]}"#,
+        ),
+    ];
+    for (protocol_type, before, after) in cases {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (old, new) = (dir.path().join("old.json"), dir.path().join("new.json"));
+        std::fs::write(&old, protocol(protocol_type, before)).expect("write old");
+        std::fs::write(&new, protocol(protocol_type, after)).expect("write new");
+        let output = diff(&old, &new, &["--fail-on-crypto-regression"]);
+        assert_eq!(
+            output.status.code(),
+            Some(8),
+            "{after}: {}",
+            stdout(&output)
+        );
+        let same = diff(&old, &old, &["--fail-on-crypto-regression"]);
+        assert_eq!(same.status.code(), Some(0), "{before}: {}", stdout(&same));
+    }
+}
+
+/// A CBOM with X25519MLKEM768, ML-KEM-768 and, with `part`, X25519, which the
+/// hybrid depends on. `more` adds components and `deps` dependency entries.
+fn hybrid_cbom(part: bool, more: &str, deps: &str) -> String {
+    let asset = |name: &str, primitive: &str| {
+        format!(
+            r#"{{"type":"cryptographic-asset","bom-ref":"{name}","name":"{name}",
+                "cryptoProperties":{{"assetType":"algorithm",
+                "algorithmProperties":{{"primitive":"{primitive}"}}}}}}"#
+        )
+    };
+    let mut assets = vec![asset("X25519MLKEM768", "kem"), asset("ML-KEM-768", "kem")];
+    let mut parts = r#""ML-KEM-768""#.to_string();
+    if part {
+        assets.push(asset("X25519", "key-agree"));
+        parts.push_str(r#","X25519""#);
+    }
+    format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.7","version":1,
+            "metadata":{{"timestamp":"2026-01-01T00:00:00Z"}},
+            "components":[{}{more}],
+            "dependencies":[{{"ref":"X25519MLKEM768","dependsOn":[{parts}]}}{deps}]}}"#,
+        assets.join(",")
+    )
+}
+
+fn validate_pqc(path: &Path) -> Output {
+    sbom_tools()
+        .args(["--no-config", "validate"])
+        .arg(path)
+        .args(["--standard", "pqc"])
+        .output()
+        .expect("run sbom-tools")
+}
+
+/// Listing the parts of a hybrid is more detail, not a downgrade.
+#[test]
+fn the_parts_of_a_hybrid_are_no_use_of_their_own() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (old, new) = (dir.path().join("old.json"), dir.path().join("new.json"));
+    std::fs::write(&old, hybrid_cbom(false, "", "")).expect("write old");
+    std::fs::write(&new, hybrid_cbom(true, "", "")).expect("write new");
+    let output = diff(&old, &new, &["--fail-on-crypto-regression"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    let output = validate_pqc(&new);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    assert!(
+        stdout(&output).contains("SBOM-PQC-014"),
+        "{}",
+        stdout(&output)
+    );
+}
+
+/// Any other use of the classical algorithm is judged as before.
+#[test]
+fn a_part_that_is_also_used_directly_is_rejected() {
+    let app = r#",{"type":"application","bom-ref":"app","name":"app"}"#;
+    let lib = r#",{"type":"library","bom-ref":"lib","name":"lib"}"#;
+    let tls = r#",{"type":"cryptographic-asset","bom-ref":"tls","name":"TLS",
+        "cryptoProperties":{"assetType":"protocol","protocolProperties":{
+        "type":"tls","version":"1.3","cryptoRefArray":["X25519"]}}}"#;
+    for (case, more, deps) in [
+        (
+            "an application depends on it",
+            app,
+            r#",{"ref":"app","dependsOn":["X25519"]}"#,
+        ),
+        (
+            "a library provides it alone",
+            lib,
+            r#",{"ref":"lib","provides":["X25519"]}"#,
+        ),
+        ("a protocol references it", tls, ""),
+    ] {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("cbom.json");
+        std::fs::write(&path, hybrid_cbom(true, more, deps)).expect("write");
+        let output = validate_pqc(&path);
+        assert_eq!(output.status.code(), Some(1), "{case}: {}", stdout(&output));
+        assert!(stdout(&output).contains("SBOM-PQC-001"), "{case}");
+    }
+}

@@ -8,16 +8,16 @@
 //! an asset renamed from `AES-256-GCM` to `AES-128-GCM` is one asset
 //! removed and one added, and a CBOM generator may give every asset a new
 //! `bom-ref` on each run. So each side is reduced to the algorithms it
-//! uses, each read as the NIST PQC check reads it
-//! ([`AlgorithmStanding`]), and the two sets are compared family by
-//! family. `diff` therefore calls a change a downgrade exactly when
+//! uses, in its algorithm assets and in what its protocols name, each read
+//! as the NIST PQC check reads it ([`AlgorithmStanding`]), and the two sets
+//! are compared family by family. `diff` therefore calls a change a downgrade exactly when
 //! `validate --standard pqc` thinks less of the new algorithm.
 
 use std::collections::BTreeMap;
 
 use super::result::{CryptoRegression, CryptoRegressionKind};
 use crate::model::{ComponentType, NormalizedSbom};
-use crate::quality::{AlgorithmStanding, QuantumPosture, tls_version_of};
+use crate::quality::{AlgorithmStanding, QuantumPosture, algorithm_uses, tls_version_of};
 
 /// The cryptographic downgrades from `old` to `new`, in a stable order: by
 /// kind, then by algorithm.
@@ -83,18 +83,19 @@ impl<'a> Inventory<'a> {
     fn of(sbom: &'a NormalizedSbom) -> Self {
         let mut families: BTreeMap<String, Vec<Used<'a>>> = BTreeMap::new();
         let mut tls: BTreeMap<&'static str, Versions<'a>> = BTreeMap::new();
+        for (standing, asset) in algorithm_uses(sbom) {
+            families
+                .entry(standing.family.clone())
+                .or_default()
+                .push(Used { standing, asset });
+        }
         for component in sbom.components.values() {
-            if component.component_type != ComponentType::Cryptographic {
-                continue;
-            }
-            let asset = component.name.as_str();
-            if let Some(standing) = AlgorithmStanding::of_asset(component) {
-                families
-                    .entry(standing.family.clone())
+            if component.component_type == ComponentType::Cryptographic
+                && let Some((protocol, version)) = tls_version_of(component)
+            {
+                tls.entry(protocol)
                     .or_default()
-                    .push(Used { standing, asset });
-            } else if let Some((protocol, version)) = tls_version_of(component) {
-                tls.entry(protocol).or_default().push((version, asset));
+                    .push((version, component.name.as_str()));
             }
         }
         Self { families, tls }

@@ -17,6 +17,10 @@
 /// it could improve. Rules whose Info is a context-dependent level of a
 /// stronger default say when they are Info.
 pub const INFO_FINDINGS: &[(&str, &str)] = &[
+    (
+        "SBOM-PQC-014",
+        "advice: a classical algorithm listed only as a part of a hybrid, which its hybrid stands for",
+    ),
     // ── CRA: elements the SBOM lacks ─────────────────────────────────────
     (
         "SBOM-CRA-ART-13-5",

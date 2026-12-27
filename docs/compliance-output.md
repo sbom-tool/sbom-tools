@@ -880,6 +880,20 @@ P-256. X-Wing (`X-Wing`, `XWing`, OID `1.3.6.1.4.1.62253.25722`) is X25519
 with ML-KEM-768 and is judged as that hybrid: `pqc` accepts it and `cnsa2`
 does not.
 
+A CBOM may also list the parts of a hybrid as algorithm assets of their own.
+The classical part is then reported as `SBOM-PQC-014` (Info), not as
+`SBOM-PQC-001`, when it is listed only as a part:
+
+- something depends on it, and everything that does is a hybrid asset that
+  passes and has it as its classical part;
+- every component that `provides` it also provides such a hybrid;
+- no protocol, certificate or key refers to it.
+
+Any other use, such as a dependency of an application, keeps the
+`SBOM-PQC-001` finding. A CBOM that leaves out a direct use of the algorithm
+cannot be told apart from one that has none. `cnsa2` judges the asset as any
+other.
+
 The words `Frodo` and `bike` alone are not read as algorithms in a
 component name. An asset that declares `algorithmFamily: BIKE` is.
 
@@ -895,7 +909,8 @@ profile's score on those counts. Each count is the verdict
 | `weak_algorithm_count` | `SBOM-PQC-005`: broken or disallowed |
 | `quantum_vulnerable_count` | `SBOM-PQC-001`: quantum-vulnerable |
 | `quantum_safe_count` | identified, and neither of the two: a standardized post-quantum algorithm, a hybrid by its post-quantum part, a symmetric cipher or a hash |
-| none of the three | `SBOM-PQC-ALG-UNKNOWN`, `-ALG-PARAM` or `-ALG-DRAFT`: the check cannot show what the asset is |
+| `hybrid_part_count` | `SBOM-PQC-014`: only the classical part of a hybrid; left out of the readiness percentage |
+| none of these | `SBOM-PQC-ALG-UNKNOWN`, `-ALG-PARAM` or `-ALG-DRAFT`: the check cannot show what the asset is |
 
 What an asset declares of itself decides none of them. A
 `nistQuantumSecurityLevel` of 0 on AES-256 does not make it

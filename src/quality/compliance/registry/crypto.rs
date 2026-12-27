@@ -319,6 +319,17 @@ pub(super) fn declared_rule_meta(rule_id: &str) -> Option<RuleMeta> {
             remediation: REMEDIATION_LEVEL,
             advice: None,
         },
+        // A classical algorithm that is listed only as a part of a PQ/T
+        // hybrid: the hybrid's own finding is the verdict on it.
+        "SBOM-PQC-014" => RuleMeta {
+            sarif_id: "SBOM-PQC-014",
+            name: "PqcPartOfHybrid",
+            short_description: "NIST PQC: quantum-vulnerable algorithm listed only as the classical part of a PQ/T hybrid",
+            default_severity: ViolationSeverity::Info,
+            refs: &[(K::NistPqc, "SP 800-227"), (K::NistPqc, "IR 8547")],
+            remediation: REMEDIATION_PQC,
+            advice: None,
+        },
         // A parameter set its standard does not define: ML-KEM-2048,
         // ML-DSA-99, XMSS over SHA-512.
         "SBOM-PQC-ALG-PARAM" => RuleMeta {

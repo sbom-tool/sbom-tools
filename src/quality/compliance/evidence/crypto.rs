@@ -38,6 +38,9 @@ pub(crate) struct CryptoFacts<'a> {
     /// what CycloneDX `dependencies[].provides` states, in the order of the
     /// relationships, each once. Empty for every other component.
     implemented_by: Box<[Vec<ComponentIx>]>,
+    /// Per cryptographic asset: every component whose CycloneDX dependency
+    /// entry lists it under `dependsOn`, of any type, each once.
+    dependents: Box<[Vec<ComponentIx>]>,
     /// Per cryptographic asset: the components that use it (CycloneDX
     /// `dependencies[].dependsOn`), in the order of the relationships, each
     /// once. Not another cryptographic asset, whose own findings name what
@@ -69,6 +72,7 @@ impl<'a> CryptoFacts<'a> {
             .and_then(|id| sbom.components.get_index_of(id));
         let mut implemented_by = vec![Vec::new(); count];
         let mut used_by = vec![Vec::new(); count];
+        let mut dependents = vec![Vec::new(); count];
         let mut uses = vec![Vec::new(); count];
         for edge in &sbom.edges {
             let Some((to, _, asset)) = sbom.components.get_full(&edge.to) else {
@@ -82,6 +86,11 @@ impl<'a> CryptoFacts<'a> {
             };
             if from == to {
                 continue;
+            }
+            if edge.relationship != DependencyType::Provides
+                && !dependents[to].contains(&ComponentIx(from))
+            {
+                dependents[to].push(ComponentIx(from));
             }
             let (list, other) = match edge.relationship {
                 DependencyType::Provides => (&mut implemented_by[to], from),
@@ -107,6 +116,7 @@ impl<'a> CryptoFacts<'a> {
             declared: (0..count).map(|_| OnceLock::new()).collect(),
             implemented_by: implemented_by.into_boxed_slice(),
             used_by: used_by.into_boxed_slice(),
+            dependents: dependents.into_boxed_slice(),
             uses: uses.into_boxed_slice(),
         }
     }
@@ -160,6 +170,15 @@ impl<'e, 'a> ComponentView<'e, 'a> {
     /// The component's declared classical security level, in bits.
     pub(crate) fn classical_bits(&self) -> Option<u32> {
         classical_bits_of(self.component)
+    }
+
+    /// Every component that depends on this cryptographic asset, the
+    /// primary component and other cryptographic assets included.
+    pub(crate) fn dependents(&self) -> impl ExactSizeIterator<Item = Self> + use<'e, 'a> {
+        let ev = self.ev;
+        ev.crypto().dependents[self.ix.0]
+            .iter()
+            .map(move |&ix| ev.component(ix))
     }
 
     /// The components that implement this cryptographic asset: the ones
