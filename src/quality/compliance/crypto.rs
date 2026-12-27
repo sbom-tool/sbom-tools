@@ -948,20 +948,34 @@ pub(crate) struct AlgorithmStanding {
 
 impl AlgorithmStanding {
     /// The standing of the algorithm asset `comp`. `None` for a component
-    /// that is no algorithm asset, and for an algorithm the check cannot
-    /// verify (see [`QuantumPosture::Unverified`]) or cannot name.
+    /// that is no algorithm asset, and for an algorithm [`Self::of`] has no
+    /// standing for.
     pub(crate) fn of_asset(comp: &Component) -> Option<Self> {
         let cp = comp.crypto_properties.as_ref()?;
         if cp.asset_type != CryptoAssetType::Algorithm {
             return None;
         }
         let algo = cp.algorithm_properties.as_ref();
-        let cls = crypto_component_identity(comp).classification;
-        let posture = QuantumPosture::of(&cls, algo.and_then(|a| a.nist_quantum_security_level));
+        Self::of(
+            &crypto_component_identity(comp).classification,
+            algo.and_then(|a| a.nist_quantum_security_level),
+            algo.map(|a| &a.primitive),
+        )
+    }
+
+    /// The standing of an algorithm as classified, with the declared quantum
+    /// level and primitive beside it. `None` for one the check cannot verify
+    /// (see [`QuantumPosture::Unverified`]) or cannot name.
+    pub(super) fn of(
+        cls: &AlgorithmClassification,
+        declared_level: Option<u8>,
+        primitive: Option<&CryptoPrimitive>,
+    ) -> Option<Self> {
+        let posture = QuantumPosture::of(cls, declared_level);
         if posture == QuantumPosture::Unverified {
             return None;
         }
-        let subject = pqc_subject(&cls);
+        let subject = pqc_subject(cls);
         let family = match subject.family.as_deref()? {
             "ECDSA" | "ECDH" | "EC" => "ECC",
             family => family,
@@ -976,7 +990,7 @@ impl AlgorithmStanding {
             posture,
             strength: comparable_strength(subject),
             post_quantum: matches!(subject.class, AlgorithmClass::PostQuantum(_)),
-            establishes_keys: establishes_keys(&cls, algo.map(|a| &a.primitive)),
+            establishes_keys: establishes_keys(cls, primitive),
         })
     }
 }
@@ -1075,7 +1089,7 @@ const IR8547_PUBLIC_KEY_FAMILIES: &[&str] = &[
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Declared {
     /// The CycloneDX `primitive`.
-    primitive: Option<CryptoPrimitive>,
+    pub(super) primitive: Option<CryptoPrimitive>,
     /// The declared `classicalSecurityLevel`.
     classical_bits: Option<u32>,
     /// The declared `ellipticCurve`, which a declared family hides from the
@@ -2013,6 +2027,154 @@ fn algorithms_depended_on<'e, 'a>(
                 .any(|named| target.is_named_by(named))
         })
         .collect()
+}
+
+/// The algorithms a protocol asset names in one place.
+pub(super) struct ProtocolSource {
+    /// Completes "Protocol '<name>' ... broken or quantum-vulnerable
+    /// algorithms".
+    context: String,
+    /// The finding detail of a PROTO-002 finding on this source.
+    detail: String,
+    /// Each algorithm, with what is declared beside it.
+    pub(super) algorithms: Vec<(AlgorithmClassification, Declared)>,
+}
+
+/// Every algorithm a protocol asset names, source by source: its cipher
+/// suites, the TLS groups and signature schemes they offer, its IKEv2
+/// transforms, its crypto references, the algorithm assets it depends on,
+/// and, when it names none, the suite its specification fixes. The NIST PQC
+/// check judges these and `diff` compares them, so that the two read the same
+/// protocol. What cannot be read is added to `unverifiable`.
+pub(super) fn protocol_sources(
+    comp: &ComponentView<'_, '_>,
+    proto: &ProtocolProperties,
+    ev: &SbomEvidence<'_>,
+    unverifiable: &mut Vec<String>,
+) -> Vec<ProtocolSource> {
+    let mut sources = Vec::new();
+    let referenced = |bom_ref: &str, cls: &AlgorithmClassification| {
+        (cls.clone(), Declared::of_ref(bom_ref, ev).into_owned())
+    };
+
+    for suite in &proto.cipher_suites {
+        let name = suite.name.as_deref().unwrap_or("(unnamed)");
+        let mut algorithms = Vec::new();
+        for algo_ref in &suite.algorithms {
+            let (cls, _) = classify_bom_ref(algo_ref, ev);
+            if cls.class == AlgorithmClass::Unknown {
+                unverifiable.push(algo_ref.clone());
+            } else {
+                algorithms.push(referenced(algo_ref, &cls));
+            }
+        }
+        // A suite name's SHA is its record MAC, not a signature.
+        if let Some(name) = &suite.name {
+            for cls in classify_algorithm_names(name) {
+                algorithms.push((cls, Declared::default()));
+            }
+        }
+        sources.push(ProtocolSource {
+            context: format!("cipher suite '{name}' includes"),
+            detail: cipher_suite_detail(suite),
+            algorithms,
+        });
+        // The TLS groups and signature schemes offered with the suite.
+        for (offered, detail_suffix, primitive, offers) in tls_offers(suite) {
+            let declared = Declared::used_for(primitive);
+            let mut algorithms = Vec::new();
+            for offer in offers {
+                match offer {
+                    Ok(cls) => algorithms.push((cls, declared.clone())),
+                    Err(label) => unverifiable.push(label),
+                }
+            }
+            sources.push(ProtocolSource {
+                context: format!("cipher suite '{name}' offers {offered} with"),
+                detail: format!("{}/{detail_suffix}", cipher_suite_detail(suite)),
+                algorithms,
+            });
+        }
+    }
+
+    // IKEv2 key exchange methods establish keys; its SHA-1 is a PRF or an
+    // integrity MAC.
+    if let Some(ike) = &proto.ikev2_transform_types {
+        let key_exchange = Declared::used_for(CryptoPrimitive::KeyAgree);
+        let mut algorithms = Vec::new();
+        for judged_transform in ike_judged_transforms(ike, ev) {
+            match judged_transform {
+                Ok((cls, _)) => algorithms.push((cls, key_exchange.clone())),
+                Err(label) => unverifiable.push(label),
+            }
+        }
+        sources.push(ProtocolSource {
+            context: "IKEv2 transforms include".to_string(),
+            detail: IKEV2_TRANSFORMS_DETAIL.to_string(),
+            algorithms,
+        });
+    }
+
+    let mut algorithms = Vec::new();
+    for r in &proto.crypto_ref_array {
+        match ev.resolve_bom_ref(r) {
+            Some(target) => {
+                if target
+                    .crypto_properties()
+                    .is_some_and(|c| c.asset_type == CryptoAssetType::Algorithm)
+                {
+                    algorithms.push((
+                        target.algorithm().clone(),
+                        target.algorithm_declared().clone(),
+                    ));
+                }
+            }
+            None => {
+                if let Some(cls) = worst_classification(classify_algorithm_names_guarded(r)) {
+                    algorithms.push(referenced(r, &cls));
+                } else {
+                    unverifiable.push(r.clone());
+                }
+            }
+        }
+    }
+    sources.push(ProtocolSource {
+        context: "references".to_string(),
+        detail: CRYPTO_REFS_DETAIL.to_string(),
+        algorithms,
+    });
+    // The algorithm assets the protocol depends on.
+    sources.push(ProtocolSource {
+        context: "depends on".to_string(),
+        detail: DEPENDS_ON_DETAIL.to_string(),
+        algorithms: algorithms_depended_on(comp, proto)
+            .iter()
+            .map(|target| {
+                (
+                    target.algorithm().clone(),
+                    target.algorithm_declared().clone(),
+                )
+            })
+            .collect(),
+    });
+    // A protocol with no cipher agility that names no algorithm is judged by
+    // the suite its specification fixes.
+    let names_one = sources.iter().flat_map(|s| &s.algorithms).any(|(cls, _)| {
+        cls.class != AlgorithmClass::Unknown
+            && !(cls.class == AlgorithmClass::Hybrid
+                && pqc_subject(cls).class == AlgorithmClass::Unknown)
+    });
+    if !names_one && let Some(suite) = fixed_suite(proto) {
+        sources.push(ProtocolSource {
+            context: format!(
+                "is {}, whose fixed suite ({}) uses",
+                suite.protocol, suite.name
+            ),
+            detail: FIXED_SUITE_DETAIL.to_string(),
+            algorithms: suite.algorithms,
+        });
+    }
+    sources
 }
 
 /// The suite a protocol's specification fixes ([`fixed_suite`]).
@@ -4080,129 +4242,12 @@ impl ComplianceChecker {
                 }
             };
 
-        for suite in &proto.cipher_suites {
+        for source in protocol_sources(comp, proto, ev, &mut unverifiable) {
             let mut offenders = Vec::new();
-            for algo_ref in &suite.algorithms {
-                let (cls, _) = classify_bom_ref(algo_ref, ev);
-                if cls.class == AlgorithmClass::Unknown {
-                    unverifiable.push(algo_ref.clone());
-                } else {
-                    record(&cls, &Declared::of_ref(algo_ref, ev), &mut offenders);
-                }
-            }
-            // A suite name's SHA is its record MAC, not a signature.
-            if let Some(name) = &suite.name {
-                for cls in classify_algorithm_names(name) {
-                    record(&cls, &Declared::default(), &mut offenders);
-                }
-            }
-            push_proto_violation(
-                format!(
-                    "cipher suite '{}' includes",
-                    suite.name.as_deref().unwrap_or("(unnamed)")
-                ),
-                cipher_suite_detail(suite),
-                offenders,
-            );
-            // The TLS groups and signature schemes offered with the suite.
-            for (offered, detail_suffix, primitive, offers) in tls_offers(suite) {
-                let declared = Declared::used_for(primitive);
-                let mut offenders = Vec::new();
-                for offer in offers {
-                    match offer {
-                        Ok(cls) => record(&cls, &declared, &mut offenders),
-                        Err(label) => unverifiable.push(label),
-                    }
-                }
-                push_proto_violation(
-                    format!(
-                        "cipher suite '{}' offers {offered} with",
-                        suite.name.as_deref().unwrap_or("(unnamed)")
-                    ),
-                    format!("{}/{detail_suffix}", cipher_suite_detail(suite)),
-                    offenders,
-                );
-            }
-        }
-
-        // IKEv2 key exchange methods establish keys; its SHA-1 is a PRF or
-        // an integrity MAC.
-        if let Some(ike) = &proto.ikev2_transform_types {
-            let mut offenders = Vec::new();
-            let key_exchange = Declared::used_for(CryptoPrimitive::KeyAgree);
-            for judged_transform in ike_judged_transforms(ike, ev) {
-                match judged_transform {
-                    Ok((cls, _)) => record(&cls, &key_exchange, &mut offenders),
-                    Err(label) => unverifiable.push(label),
-                }
-            }
-            push_proto_violation(
-                "IKEv2 transforms include".to_string(),
-                IKEV2_TRANSFORMS_DETAIL.to_string(),
-                offenders,
-            );
-        }
-
-        let mut offenders = Vec::new();
-        for r in &proto.crypto_ref_array {
-            match ev.resolve_bom_ref(r) {
-                Some(target) => {
-                    if target
-                        .crypto_properties()
-                        .is_some_and(|c| c.asset_type == CryptoAssetType::Algorithm)
-                    {
-                        record(
-                            target.algorithm(),
-                            target.algorithm_declared(),
-                            &mut offenders,
-                        );
-                    }
-                }
-                None => {
-                    if let Some(cls) = worst_classification(classify_algorithm_names_guarded(r)) {
-                        record(&cls, &Declared::of_ref(r, ev), &mut offenders);
-                    } else {
-                        unverifiable.push(r.clone());
-                    }
-                }
-            }
-        }
-        push_proto_violation(
-            "references".to_string(),
-            CRYPTO_REFS_DETAIL.to_string(),
-            offenders,
-        );
-        // PROTO-002: the algorithm assets the protocol depends on.
-        let mut offenders = Vec::new();
-        for target in algorithms_depended_on(comp, proto) {
-            record(
-                target.algorithm(),
-                target.algorithm_declared(),
-                &mut offenders,
-            );
-        }
-        push_proto_violation(
-            "depends on".to_string(),
-            DEPENDS_ON_DETAIL.to_string(),
-            offenders,
-        );
-        // A protocol with no cipher agility that names no algorithm is
-        // judged by the suite its specification fixes.
-        if judged.get() == 0
-            && let Some(suite) = fixed_suite(proto)
-        {
-            let mut offenders = Vec::new();
-            for (cls, declared) in &suite.algorithms {
+            for (cls, declared) in &source.algorithms {
                 record(cls, declared, &mut offenders);
             }
-            push_proto_violation(
-                format!(
-                    "is {}, whose fixed suite ({}) uses",
-                    suite.protocol, suite.name
-                ),
-                FIXED_SUITE_DETAIL.to_string(),
-                offenders,
-            );
+            push_proto_violation(source.context, source.detail, offenders);
         }
         unverifiable.extend(unidentified_hybrids.take());
 

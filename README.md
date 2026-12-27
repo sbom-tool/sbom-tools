@@ -42,7 +42,7 @@ language bindings provide application access to the JSON-oriented C ABI.
 ## Features
 
 - **Semantic Diffing** — Component-level change detection (added, removed, modified), dependency graph diffing, vulnerability tracking, license change analysis, and document-revision (`version`) tracking
-- **Multi-Format Support** — CycloneDX (1.4–1.7) in JSON and XML, SPDX 2.2–2.3 in JSON and tag-value, and SPDX 3.0 in JSON-LD, with automatic format detection. SPDX RDF/XML is recognized and refused with a hint to convert it to SPDX JSON
+- **Multi-Format Support** — CycloneDX (1.4–1.7) in JSON and XML, SPDX 2.2–2.3 in JSON and tag-value, and SPDX 3.0 in JSON-LD, with automatic format detection. A CycloneDX document of a later major version (2.0 and up) is refused with exit code `3`. SPDX RDF/XML is recognized and refused with a hint to convert it to SPDX JSON
 - **Stdin Input** — Every analysis command accepts `-` as the input path, reading the SBOM from standard input so generated/fetched SBOMs can be piped in without temp files (e.g. `syft -o cyclonedx-json . | sbom-tools quality -`)
 - **One JSON Layout** — `diff -o json` has the same layout for every input (a file, standard input, any size) and is written to the output as it is produced; `-o ndjson` gives one record per line; inputs are capped at 512 MB
 - **Fuzzy Matching** — Multi-tier matching engine using exact PURL match, alias lookup, ecosystem-specific normalization, and string similarity with adaptive thresholds and LSH indexing
@@ -1312,11 +1312,13 @@ metric, previous value, and new value.
 ### Cryptographic downgrades between two CBOMs
 
 `diff` of two CBOMs lists what the new one's cryptography does worse than the
-old one's, by the verdicts of `validate --standard pqc`. The summary, table
+old one's, by the verdicts of `validate --standard pqc`. Both read the
+algorithm assets and what the protocols name: cipher suites, TLS groups and
+signature schemes, IKEv2 transforms and references. The summary, table
 and markdown reports show the list, and JSON carries it as
 `crypto_regressions`, each entry with `kind`, `algorithm`, `previous`,
 `detail` (one sentence) and `components` (the new SBOM's assets that carry
-the algorithm).
+or name the algorithm).
 
 | `kind` | Meaning | Example |
 |--------|---------|---------|
@@ -1325,11 +1327,16 @@ the algorithm).
 | `introduced` | A broken or quantum-vulnerable algorithm of a family the old SBOM did not have. | MD5, or RSA-2048 in a CBOM that had no RSA |
 
 The two inventories are compared, not matched assets, so the list does not
-depend on asset names or `bom-ref`s. Three things to know when reading it:
+depend on asset names or `bom-ref`s. What to know when reading it:
 
 - A strength is compared only where both algorithms state one: a key or
   digest size, a NIST security category, a curve (in the name or in
   `ellipticCurve`). `ECDSA` with no curve is not below `ECDSA` on P-384.
+- The comparison is made with the protocols and by the algorithm assets
+  alone, and lists what either finds. So an algorithm that only a protocol of
+  the old SBOM named is still listed when the new one adds an asset for it.
+- A CBOM that describes its protocols in more detail than the old one did can
+  list an algorithm as `introduced`.
 - An algorithm `pqc` cannot verify (unknown, a parameter set its standard
   does not define, not a standard as named) is on neither side.
 - A move between quantum-vulnerable families (ECDSA to RSA) is listed as
