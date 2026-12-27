@@ -116,6 +116,22 @@ pub(crate) fn run() -> Result<i32> {
         Err(err) => return Ok(report_clap_error(&err)),
     };
 
+    // Never load the integration under review as live configuration.
+    let edge = match &cli.command {
+        Commands::Doctor => Some(None),
+        Commands::Migrate {
+            action: MigrationAction::Inspect { from, to },
+        } => Some(Some((from.as_str(), to.as_str()))),
+        _ => None,
+    };
+    if let Some(edge) = edge {
+        return Ok(sbom_tools::migration::run(
+            io::stdin().lock(),
+            io::stdout().lock(),
+            edge,
+        )?);
+    }
+
     // Load the file-based config once, up front, so every command can use it
     // as the base layer that explicit CLI flags override. Consuming commands
     // get a strict (validated) load so a broken file fails loudly; meta
@@ -210,6 +226,9 @@ pub(crate) fn run() -> Result<i32> {
 
     // Dispatch to command handlers
     match cli.command {
+        Commands::Doctor | Commands::Migrate { .. } => {
+            anyhow::bail!("inspection must precede configuration loading")
+        }
         Commands::Diff(args) => {
             let sm = sub_matches;
             if args.detect_typosquats {

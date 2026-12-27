@@ -1,0 +1,51 @@
+EXIT|docs/MIGRATING-0.5.md#L40-L52|Separate operational failure 3 from verdicts and crypto regression 8
+DATA|docs/MIGRATING-0.5.md#L53-L58|Exercise missing data and zero comparisons
+SCORE|docs/MIGRATING-0.5.md#L59-L63|Check bounds and verdicts 1 5 6 7
+GAPS|docs/MIGRATING-0.5.md#L64-L66|Check unreadable VEX and identical inputs including watch exception
+USAGE|docs/MIGRATING-0.5.md#L67-L75|Exercise invalid inputs, partial results and zero limits
+LOOSER|docs/MIGRATING-0.5.md#L77-L79|Distinguish filtered PASS from absent evidence
+FLAGS|docs/MIGRATING-0.5.md#L81-L95|Check option meaning per command and deprecated aliases
+VULN|docs/MIGRATING-0.5.md#L97-L101|Count per component and join aliases before comparing
+SEVERITY|docs/MIGRATING-0.5.md#L102-L103|Replay unrated and malicious cases plus severity-filtered view
+VEX|docs/MIGRATING-0.5.md#L104-L105|Check advisory-specific state and both sides
+MATCH|docs/MIGRATING-0.5.md#L107-L113|Distinguish implicit strict from explicitly preserved balanced
+IDENTITY|docs/MIGRATING-0.5.md#L114-L116|Review similarity and rename classification
+RULES|docs/MIGRATING-0.5.md#L118-L127|Validate full rule file and normalization coverage
+FIELDS|docs/MIGRATING-0.5.md#L129-L136|Check descriptive field changes, version noise and hash algorithms
+STRICT|docs/MIGRATING-0.5.md#L138-L147|Replay newly failing policy cases at fixed date
+RELAX|docs/MIGRATING-0.5.md#L149-L154|Review new passes with policy owner
+POLICY|docs/MIGRATING-0.5.md#L156-L170|Reconcile new rules and changed meaning of ALG-007
+COUNTS|docs/MIGRATING-0.5.md#L172-L176|Review completeness, deduplication, energy and messages
+QUALITY|docs/MIGRATING-0.5.md#L178-L184|Rebaseline profiles and empty signature scoring
+STREAM|docs/MIGRATING-0.5.md#L186-L189|Remove obsolete flags and test nested JSON for stdin and large inputs
+CRA|docs/MIGRATING-0.5.md#L190-L191|Review summary vs details and additive keys
+VIEW|docs/MIGRATING-0.5.md#L193-L194|Read nested status and handle AI inventory
+SUMMARY|docs/MIGRATING-0.5.md#L195-L195|Use results array and test single standard
+TOOL|docs/MIGRATING-0.5.md#L196-L196|Allow producer metadata
+SCHEMA|docs/MIGRATING-0.5.md#L197-L197|Replace v1 consumer with envelope
+TREND|docs/MIGRATING-0.5.md#L198-L200|Check applicability, new keys and escaped stdout
+SARIF|docs/MIGRATING-0.5.md#L202-L206|Use standardRefs and rule IDs
+CSV|docs/MIGRATING-0.5.md#L208-L212|Read named columns and retest deadlines
+LOG|docs/MIGRATING-0.5.md#L213-L216|Use reports plus exit codes and normalize newline
+QUERY|docs/MIGRATING-0.5.md#L218-L222|Test partial results, ranges and whole names
+WATCH|docs/MIGRATING-0.5.md#L224-L227|Recheck discovery, duplicate paths and interval
+CACHE|docs/MIGRATING-0.5.md#L229-L233|Plan separate cache provisioning and check merged flags
+OFFLINE|docs/MIGRATING-0.5.md#L234-L234|Reject network-only combinations offline
+TRUST|docs/MIGRATING-0.5.md#L236-L238|Verify config origin manually, never add explicit trust
+DEPRECATED|docs/MIGRATING-0.5.md#L240-L240|Inspect deprecated keys in their actual sections
+CONFIG|docs/MIGRATING-0.5.md#L242-L246|Check platform search paths, format, names and graph limits
+INPUT|docs/MIGRATING-0.5.md#L248-L253|Check RDF refusal and license, completeness and deadline interpretation
+TUI|docs/MIGRATING-0.5.md#L255-L259|Review terminal defaults, keys and profile
+BUILD|docs/MIGRATING-0.5.md#L261-L263|Require Rust 1.95 for target builds
+TIME|docs/MIGRATING-0.5.md#L265-L270|Check jiff types, fractional precision and parsing
+FEATURE|docs/MIGRATING-0.5.md#L272-L276|Enable schema or cli where needed
+MODEL|docs/MIGRATING-0.5.md#L278-L282|Box optional fields, refresh hashes and include aliases
+DIFFAPI|docs/MIGRATING-0.5.md#L284-L291|Compile literals, error paths, matching and SLA policy
+PIPE|docs/MIGRATING-0.5.md#L293-L301|Check output_file, optional profile, listener and status returns
+CONFIGAPI|docs/MIGRATING-0.5.md#L303-L306|Update struct initializers and deprecations
+ERRORS|docs/MIGRATING-0.5.md#L308-L310|Handle additional variants
+REPORTAPI|docs/MIGRATING-0.5.md#L312-L316|Replace removed writers, plan parser retirement and budget memory
+CRYPTOAPI|docs/MIGRATING-0.5.md#L318-L322|Handle non-exhaustive variants and conflicting metadata
+ABI|docs/MIGRATING-0.5.md#L324-L327|Review unsafe boundaries without changing C ABI v2
+SWIFT|docs/MIGRATING-0.5.md#L328-L328|Check macOS 13 deployment floor
+ACTION|CHANGELOG.md#L213|Action v2 stays on 0.4.x, verify effective tool independently
