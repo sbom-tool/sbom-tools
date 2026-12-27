@@ -204,3 +204,108 @@ fn the_config_file_sets_the_gate() {
         .expect("run sbom-tools");
     assert_eq!(output.status.code(), Some(8), "{}", stderr(&output));
 }
+
+/// A CBOM with a TLS protocol offering `groups` and an algorithm asset for
+/// each of `assets`.
+fn groups_and_assets(groups: &str, assets: &[&str]) -> String {
+    let mut components = vec![format!(
+        r#"{{"type":"cryptographic-asset","bom-ref":"p","name":"P",
+            "cryptoProperties":{{"assetType":"protocol","protocolProperties":{{
+            "type":"tls","version":"1.3","cipherSuites":[{{"tlsGroups":[{groups}]}}]}}}}}}"#
+    )];
+    components.extend(assets.iter().map(|name| {
+        format!(
+            r#"{{"type":"cryptographic-asset","bom-ref":"{name}","name":"{name}",
+                "cryptoProperties":{{"assetType":"algorithm",
+                "algorithmProperties":{{"primitive":"other"}}}}}}"#
+        )
+    }));
+    format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.7","version":1,
+            "metadata":{{"timestamp":"2026-01-01T00:00:00Z"}},"components":[{}]}}"#,
+        components.join(",")
+    )
+}
+
+/// What the assets alone showed before the protocols were read is still shown.
+#[test]
+fn a_protocol_hides_no_downgrade_of_the_assets() {
+    let cases = [
+        // The old SBOM named X25519 in its protocol only.
+        (
+            groups_and_assets(r#""x25519""#, &["AES-256-GCM"]),
+            groups_and_assets(r#""x25519""#, &["AES-256-GCM", "X25519"]),
+        ),
+        // The post-quantum asset is gone, and a protocol still offers one.
+        (
+            groups_and_assets(r#""x25519""#, &["ML-KEM-768"]),
+            groups_and_assets(r#""X25519MLKEM768""#, &["X25519"]),
+        ),
+    ];
+    for (before, after) in cases {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (old, new) = (dir.path().join("old.json"), dir.path().join("new.json"));
+        std::fs::write(&old, before).expect("write old");
+        std::fs::write(&new, &after).expect("write new");
+        let output = diff(&old, &new, &["--fail-on-crypto-regression"]);
+        assert_eq!(
+            output.status.code(),
+            Some(8),
+            "{after}: {}",
+            stdout(&output)
+        );
+    }
+}
+
+/// A CBOM with one TLS 1.3 protocol whose suite is `suite`, a JSON object.
+fn protocol(protocol_type: &str, suite: &str) -> String {
+    format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.7","version":1,
+            "metadata":{{"timestamp":"2026-01-01T00:00:00Z"}},"components":[
+            {{"type":"cryptographic-asset","bom-ref":"p","name":"P",
+              "cryptoProperties":{{"assetType":"protocol","protocolProperties":{{
+              "type":"{protocol_type}","version":"1.3","cipherSuites":[{suite}]}}}}}}]}}"#
+    )
+}
+
+/// What a protocol names is compared, with no algorithm asset beside it.
+#[test]
+fn a_downgrade_named_only_by_a_protocol_is_found() {
+    let cases = [
+        (
+            "tls",
+            r#"{"tlsGroups":["X25519MLKEM768"]}"#,
+            r#"{"tlsGroups":["x25519"]}"#,
+        ),
+        (
+            "tls",
+            r#"{"tlsSignatureSchemes":["mldsa65"]}"#,
+            r#"{"tlsSignatureSchemes":["ecdsa_secp256r1_sha256"]}"#,
+        ),
+        (
+            "tls",
+            r#"{"algorithms":["AES-256-GCM"]}"#,
+            r#"{"algorithms":["3DES"]}"#,
+        ),
+        (
+            "ssh",
+            r#"{"algorithms":["mlkem768x25519-sha256"]}"#,
+            r#"{"algorithms":["curve25519-sha256"]}"#,
+        ),
+    ];
+    for (protocol_type, before, after) in cases {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (old, new) = (dir.path().join("old.json"), dir.path().join("new.json"));
+        std::fs::write(&old, protocol(protocol_type, before)).expect("write old");
+        std::fs::write(&new, protocol(protocol_type, after)).expect("write new");
+        let output = diff(&old, &new, &["--fail-on-crypto-regression"]);
+        assert_eq!(
+            output.status.code(),
+            Some(8),
+            "{after}: {}",
+            stdout(&output)
+        );
+        let same = diff(&old, &old, &["--fail-on-crypto-regression"]);
+        assert_eq!(same.status.code(), Some(0), "{before}: {}", stdout(&same));
+    }
+}
