@@ -3,6 +3,14 @@
 use crate::tui::state::ListNavigation;
 use std::collections::HashSet;
 
+/// Which `DiffResult.components` vector holds a cached diff component index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DiffComponentBucket {
+    Added,
+    Removed,
+    Modified,
+}
+
 /// State for components view
 pub struct ComponentsState {
     pub selected: usize,
@@ -19,6 +27,14 @@ pub struct ComponentsState {
     pub security_filter: crate::tui::viewmodel::security_filter::SecurityFilterState,
     /// Vertical scroll offset for the right-hand Component Details pane (J/K)
     pub detail_scroll: u16,
+    /// Cache key for `cached_diff_indices` (filter + sort + security criteria)
+    pub(crate) cached_diff_key: Option<(
+        ComponentFilter,
+        ComponentSort,
+        crate::tui::viewmodel::SecurityFilterCriteria,
+    )>,
+    /// Pre-filtered, pre-sorted indices into `diff.components.{added,removed,modified}`
+    pub(crate) cached_diff_indices: Vec<(DiffComponentBucket, usize)>,
 }
 
 impl ComponentsState {
@@ -33,6 +49,8 @@ impl ComponentsState {
             focus_detail: false,
             security_filter: crate::tui::viewmodel::security_filter::SecurityFilterState::new(),
             detail_scroll: 0,
+            cached_diff_key: None,
+            cached_diff_indices: Vec::new(),
         }
     }
 

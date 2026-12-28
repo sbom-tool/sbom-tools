@@ -2,8 +2,8 @@
 
 use super::app::App;
 use super::app_states::{
-    ChangeType, ComponentFilter, ComponentSort, DiffVulnItem, DiffVulnStatus, VulnFilter,
-    sort_component_changes,
+    ChangeType, ComponentFilter, ComponentSort, DiffComponentBucket, DiffVulnItem, DiffVulnStatus,
+    VulnFilter, sort_component_changes,
 };
 use crate::diff::{ComponentChange, DiffResult, SlaStatus};
 use crate::model::{CanonicalId, Component, EolStatus, NormalizedSbom};
@@ -287,6 +287,148 @@ pub(crate) fn filter_diff_component_items<'a>(
     items
 }
 
+/// Filter and sort diff-mode components into stable `(bucket, index)` tuples
+/// so `ComponentsState` can cache the sorted order across frames without
+/// re-allocating lowercase sort keys or re-running security filters every tick.
+pub(crate) fn filter_diff_component_indices(
+    diff: &DiffResult,
+    old_sbom: Option<&NormalizedSbom>,
+    new_sbom: Option<&NormalizedSbom>,
+    security_cache: &SecurityAnalysisCache,
+    filter: ComponentFilter,
+    criteria: &SecurityFilterCriteria,
+    sort_by: ComponentSort,
+) -> Vec<(DiffComponentBucket, usize)> {
+    let mut entries: Vec<(DiffComponentBucket, usize, &ComponentChange)> = Vec::new();
+    match filter {
+        ComponentFilter::All | ComponentFilter::EolOnly | ComponentFilter::EolRisk => {
+            entries.extend(
+                diff.components
+                    .added
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| (DiffComponentBucket::Added, i, c)),
+            );
+            entries.extend(
+                diff.components
+                    .removed
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| (DiffComponentBucket::Removed, i, c)),
+            );
+            entries.extend(
+                diff.components
+                    .modified
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| (DiffComponentBucket::Modified, i, c)),
+            );
+        }
+        ComponentFilter::Added => entries.extend(
+            diff.components
+                .added
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (DiffComponentBucket::Added, i, c)),
+        ),
+        ComponentFilter::Removed => entries.extend(
+            diff.components
+                .removed
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (DiffComponentBucket::Removed, i, c)),
+        ),
+        ComponentFilter::Modified => entries.extend(
+            diff.components
+                .modified
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (DiffComponentBucket::Modified, i, c)),
+        ),
+    }
+
+    if matches!(filter, ComponentFilter::EolOnly | ComponentFilter::EolRisk) {
+        entries.retain(
+            |(_, _, comp)| match component_eol_status(comp, old_sbom, new_sbom) {
+                Some(EolStatus::EndOfLife) => true,
+                Some(EolStatus::ApproachingEol) => filter == ComponentFilter::EolRisk,
+                _ => false,
+            },
+        );
+    }
+
+    if !criteria.is_empty() {
+        entries.retain(|(_, _, comp)| {
+            matches_security_criteria(comp, diff, old_sbom, new_sbom, security_cache, criteria)
+        });
+    }
+
+    // Match `sort_component_changes` ordering identically.
+    match sort_by {
+        ComponentSort::MatchScore => {
+            let score = |c: &ComponentChange| c.match_info.as_ref().map_or(2.0_f64, |m| m.score);
+            entries.sort_by(|(_, _, a), (_, _, b)| {
+                score(a).total_cmp(&score(b)).then_with(|| {
+                    (a.name.to_lowercase(), a.id.to_lowercase())
+                        .cmp(&(b.name.to_lowercase(), b.id.to_lowercase()))
+                })
+            });
+        }
+        ComponentSort::Name => {
+            entries.sort_by_cached_key(|(_, _, comp)| {
+                (
+                    comp.name.to_lowercase(),
+                    comp.new_version
+                        .as_deref()
+                        .or(comp.old_version.as_deref())
+                        .unwrap_or("")
+                        .to_lowercase(),
+                    comp.id.to_lowercase(),
+                )
+            });
+        }
+        ComponentSort::Version => {
+            entries.sort_by_cached_key(|(_, _, comp)| {
+                (
+                    comp.new_version
+                        .as_deref()
+                        .or(comp.old_version.as_deref())
+                        .unwrap_or("")
+                        .to_lowercase(),
+                    comp.name.to_lowercase(),
+                    comp.id.to_lowercase(),
+                )
+            });
+        }
+        ComponentSort::Ecosystem => {
+            entries.sort_by_cached_key(|(_, _, comp)| {
+                (
+                    comp.ecosystem.as_deref().unwrap_or("").to_lowercase(),
+                    comp.name.to_lowercase(),
+                    comp.id.to_lowercase(),
+                )
+            });
+        }
+    }
+
+    entries.into_iter().map(|(b, i, _)| (b, i)).collect()
+}
+
+/// Reconstruct `&ComponentChange` references from cached `(bucket, index)` tuples.
+pub(crate) fn resolve_cached_component_items<'a>(
+    diff: &'a DiffResult,
+    indices: &[(DiffComponentBucket, usize)],
+) -> Vec<&'a ComponentChange> {
+    indices
+        .iter()
+        .filter_map(|&(bucket, idx)| match bucket {
+            DiffComponentBucket::Added => diff.components.added.get(idx),
+            DiffComponentBucket::Removed => diff.components.removed.get(idx),
+            DiffComponentBucket::Modified => diff.components.modified.get(idx),
+        })
+        .collect()
+}
+
 /// Check whether a vulnerability matches the active filter.
 fn matches_vuln_filter(vuln: &crate::diff::VulnerabilityDetail, filter: VulnFilter) -> bool {
     match filter {
@@ -448,6 +590,37 @@ impl App {
         })
     }
 
+    /// Ensure the diff component index cache is up to date for the current
+    /// `(filter, sort_by, security_filter.criteria)`.
+    pub(crate) fn ensure_component_cache(&mut self) {
+        let current_key = (
+            self.components_state().filter,
+            self.components_state().sort_by,
+            self.components_state().security_filter.criteria.clone(),
+        );
+        if self.components_state().cached_diff_key.as_ref() == Some(&current_key) {
+            return;
+        }
+        let indices = self
+            .data
+            .diff_result
+            .as_ref()
+            .map_or_else(Vec::new, |diff| {
+                filter_diff_component_indices(
+                    diff,
+                    self.data.old_sbom.as_ref(),
+                    self.data.new_sbom.as_ref(),
+                    &self.security_cache,
+                    current_key.0,
+                    &current_key.2,
+                    current_key.1,
+                )
+            });
+        let st = self.components_state_mut();
+        st.cached_diff_indices = indices;
+        st.cached_diff_key = Some(current_key);
+    }
+
     /// Build diff-mode components list in the same order as the table.
     #[must_use]
     pub fn diff_component_items(
@@ -457,14 +630,22 @@ impl App {
         let Some(diff) = self.data.diff_result.as_ref() else {
             return Vec::new();
         };
+        let state = self.components_state();
+        if let Some((cached_filter, cached_sort, ref cached_criteria)) = state.cached_diff_key
+            && cached_filter == filter
+            && cached_sort == state.sort_by
+            && cached_criteria == &state.security_filter.criteria
+        {
+            return resolve_cached_component_items(diff, &state.cached_diff_indices);
+        }
         filter_diff_component_items(
             diff,
             self.data.old_sbom.as_ref(),
             self.data.new_sbom.as_ref(),
             &self.security_cache,
             filter,
-            &self.components_state().security_filter.criteria,
-            self.components_state().sort_by,
+            &state.security_filter.criteria,
+            state.sort_by,
         )
     }
 

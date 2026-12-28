@@ -3,8 +3,7 @@
 //! Shows algorithms grouped by family with quantum safety indicators,
 //! security levels, and FIPS/CNSA compliance status.
 
-use crate::model::{ComponentType, CryptoAssetType};
-use crate::tui::view::app::{AlgorithmSortBy, ViewApp};
+use crate::tui::view::app::{ViewApp, ViewTab};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -14,70 +13,7 @@ use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, Wrap};
 /// Render the algorithms tab (CBOM mode).
 pub fn render_algorithms(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
     let scheme = crate::tui::theme::colors();
-    let algorithms: Vec<_> = app
-        .sbom
-        .components
-        .values()
-        .filter(|c| {
-            c.component_type == ComponentType::Cryptographic
-                && c.crypto_properties
-                    .as_ref()
-                    .is_some_and(|cp| cp.asset_type == CryptoAssetType::Algorithm)
-        })
-        .collect();
-
-    let mut algorithms = algorithms;
-    algorithms.sort_by(|a, b| match app.algorithm_sort_by {
-        AlgorithmSortBy::Name => a.name.cmp(&b.name),
-        AlgorithmSortBy::Family => {
-            let af = a
-                .crypto_properties
-                .as_ref()
-                .and_then(|cp| cp.algorithm_properties.as_ref())
-                .and_then(|algo| algo.algorithm_family.as_deref())
-                .unwrap_or("");
-            let bf = b
-                .crypto_properties
-                .as_ref()
-                .and_then(|cp| cp.algorithm_properties.as_ref())
-                .and_then(|algo| algo.algorithm_family.as_deref())
-                .unwrap_or("");
-            af.cmp(bf)
-        }
-        AlgorithmSortBy::QuantumLevel => {
-            let al = a
-                .crypto_properties
-                .as_ref()
-                .and_then(|cp| cp.algorithm_properties.as_ref())
-                .and_then(|algo| algo.nist_quantum_security_level)
-                .unwrap_or(0);
-            let bl = b
-                .crypto_properties
-                .as_ref()
-                .and_then(|cp| cp.algorithm_properties.as_ref())
-                .and_then(|algo| algo.nist_quantum_security_level)
-                .unwrap_or(0);
-            bl.cmp(&al) // descending: highest quantum level first
-        }
-        AlgorithmSortBy::Strength => {
-            let strength = |c: &&crate::model::Component| -> u8 {
-                let Some(cp) = &c.crypto_properties else {
-                    return 1;
-                };
-                let Some(algo) = &cp.algorithm_properties else {
-                    return 1;
-                };
-                if algo.is_weak_by_name(&c.name) {
-                    return 0;
-                }
-                if algo.nist_quantum_security_level == Some(0) {
-                    return 1;
-                }
-                2
-            };
-            strength(a).cmp(&strength(b))
-        }
-    });
+    let algorithms = app.visible_crypto_components(ViewTab::Algorithms);
 
     if algorithms.is_empty() {
         crate::tui::widgets::render_empty_state_enhanced(
@@ -156,7 +92,7 @@ pub fn render_algorithms(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         list_state.select(Some(app.algorithms_selected.min(algorithms.len() - 1)));
     }
     frame.render_stateful_widget(list, panels[0], &mut list_state);
-    app.algorithms_list_offset = list_state.offset();
+    let list_offset = list_state.offset();
 
     // ── Right: detail panel ──
     let selected = app
@@ -168,6 +104,7 @@ pub fn render_algorithms(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
                 .block(Block::default().borders(Borders::ALL).title(" Detail ")),
             panels[1],
         );
+        app.algorithms_list_offset = list_offset;
         return;
     };
 
@@ -201,4 +138,5 @@ pub fn render_algorithms(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         )
         .wrap(Wrap { trim: true });
     frame.render_widget(detail, panels[1]);
+    app.algorithms_list_offset = list_offset;
 }

@@ -119,6 +119,15 @@ pub struct ViewApp {
     /// Cached statistics
     pub(crate) stats: SbomStats,
 
+    /// Precomputed sorted/derived Overview tab data (immutable for this SBOM)
+    pub(crate) overview_cache: OverviewCache,
+
+    /// Precomputed `bom-ref -> name[@version]` map for the Source tab
+    pub(crate) source_bomref_names: HashMap<String, String>,
+
+    /// Precomputed `bom-ref -> (name, verdict)` lookup for CBOM detail panes
+    pub(crate) crypto_refs: crate::tui::shared::crypto::CryptoRefLookup,
+
     /// Cached cryptography metrics (computed once at load instead of per frame)
     pub(crate) crypto_metrics: crate::quality::CryptographyMetrics,
 
@@ -281,6 +290,26 @@ impl ViewApp {
         // never rescan components every frame.
         let crypto_metrics = crate::quality::CryptographyMetrics::from_sbom(&sbom);
 
+        // Precompute immutable Overview tables, Source bom-ref names, and CBOM ref lookup once.
+        let overview_cache = OverviewCache::from_sbom(&sbom, &stats);
+        let source_bomref_names: HashMap<String, String> = sbom
+            .components
+            .values()
+            .filter_map(|c| {
+                let bomref = &c.identifiers.format_id;
+                if bomref.is_empty() {
+                    None
+                } else {
+                    let label = c
+                        .version
+                        .as_ref()
+                        .map_or_else(|| c.name.clone(), |v| format!("{}@{v}", c.name));
+                    Some((bomref.clone(), label))
+                }
+            })
+            .collect();
+        let crypto_refs = crate::tui::shared::crypto::CryptoRefLookup::new(&sbom);
+
         // Build source panel state from raw content
         let source_state = SourcePanelState::new(raw_content);
 
@@ -334,6 +363,9 @@ impl ViewApp {
             should_quit: false,
             tick: 0,
             stats,
+            overview_cache,
+            source_bomref_names,
+            crypto_refs,
             crypto_metrics,
             quality_report,
             quality_state,
@@ -489,12 +521,12 @@ impl ViewApp {
         }
     }
 
-    /// The crypto components exactly as the given CBOM tab renders them:
-    /// same asset-type filter, same sort order.
+    /// The crypto components in exact display order for the given CBOM tab:
+    /// same asset-type filter and sort order.
     ///
-    /// KEEP IN LOCKSTEP with `views/{crypto,algorithms,certificates,keys,protocols}.rs`
-    /// — yank ('y') and the footer "[y] copy …" preview index THIS list with
-    /// the tab's selection index, so any drift copies the wrong asset.
+    /// Used directly by `views/{algorithms,certificates,keys,protocols}.rs` as well
+    /// as yank (`'y'`) and the footer `"[y] copy …"` preview so render and actions
+    /// stay strictly in lockstep.
     pub fn visible_crypto_components(&self, tab: ViewTab) -> Vec<&Component> {
         use crate::model::{ComponentType, CryptoAssetType};
         let filter = match tab {
@@ -519,19 +551,19 @@ impl ViewApp {
             })
             .collect();
         match tab {
-            // Mirrors views/algorithms.rs (sorted by the active sort mode).
+            // Sorted by the active algorithm sort mode.
             ViewTab::Algorithms => {
                 list.sort_by(|a, b| match self.algorithm_sort_by {
                     AlgorithmSortBy::Name => a.name.cmp(&b.name),
                     AlgorithmSortBy::Family => {
-                        let fam = |c: &&Component| {
+                        fn fam(c: &Component) -> &str {
                             c.crypto_properties
                                 .as_ref()
                                 .and_then(|cp| cp.algorithm_properties.as_ref())
-                                .and_then(|algo| algo.algorithm_family.clone())
-                                .unwrap_or_default()
-                        };
-                        fam(a).cmp(&fam(b))
+                                .and_then(|algo| algo.algorithm_family.as_deref())
+                                .unwrap_or("")
+                        }
+                        fam(a).cmp(fam(b))
                     }
                     AlgorithmSortBy::QuantumLevel => {
                         let lvl = |c: &&Component| {
@@ -2015,6 +2047,7 @@ impl ViewApp {
                 TreeGroupBy::Flat => self.build_flat_tree(),
             };
             self.tree_cache_key = Some(current_key);
+            self.tree_state.invalidate_flatten_cache();
         }
     }
 
@@ -3275,6 +3308,9 @@ pub(crate) struct LicenseViewState {
     /// instead of running the O(unique_licenses squared) check per frame.
     pub compat_report:
         Option<std::sync::Arc<crate::tui::license_utils::LicenseCompatibilityReport>>,
+    /// Cached sorted `(license, count, category)` list for the immutable SBOM.
+    pub cached_license_data:
+        Option<std::sync::Arc<Vec<(String, usize, crate::tui::license_utils::LicenseCategory)>>>,
 }
 
 impl LicenseViewState {
@@ -3288,6 +3324,7 @@ impl LicenseViewState {
             component_total: 0,
             component_visible_rows: 10,
             compat_report: None,
+            cached_license_data: None,
         }
     }
 
@@ -3587,6 +3624,86 @@ pub(crate) enum SearchResult {
         component_name: String,
         severity: Option<String>,
     },
+}
+
+/// Precomputed sorted/derived Overview tab data (immutable for a loaded SBOM).
+#[derive(Debug, Clone)]
+pub(crate) struct OverviewCache {
+    pub sorted_ecosystems: Vec<(String, usize)>,
+    pub sorted_licenses: Vec<(String, usize)>,
+    pub unknown_license_count: usize,
+    pub top_vulnerable: Vec<(String, usize, Option<String>)>,
+    pub top_depended_on: Vec<(String, usize, usize)>,
+}
+
+impl OverviewCache {
+    pub fn from_sbom(sbom: &NormalizedSbom, stats: &SbomStats) -> Self {
+        let mut sorted_ecosystems: Vec<(String, usize)> = stats
+            .ecosystem_counts
+            .iter()
+            .map(|(k, &v)| (k.clone(), v))
+            .collect();
+        sorted_ecosystems.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+        let mut sorted_licenses: Vec<(String, usize)> = stats
+            .license_counts
+            .iter()
+            .filter(|(name, _)| name.as_str() != "Unknown")
+            .map(|(k, &v)| (k.clone(), v))
+            .collect();
+        sorted_licenses.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let unknown_license_count = *stats.license_counts.get("Unknown").unwrap_or(&0);
+
+        let mut top_vulnerable: Vec<(String, usize, Option<String>)> = sbom
+            .components
+            .values()
+            .filter(|c| !c.vulnerabilities.is_empty())
+            .map(|c| {
+                let max_sev = c
+                    .vulnerabilities
+                    .iter()
+                    .filter_map(|v| v.severity.as_ref())
+                    .max_by_key(|s| super::severity::severity_enum_order(s))
+                    .map(std::string::ToString::to_string);
+                (c.name.clone(), c.vulnerabilities.len(), max_sev)
+            })
+            .collect();
+        top_vulnerable.sort_by(|a, b| {
+            b.1.cmp(&a.1)
+                .then_with(|| {
+                    let rank_a = crate::tui::shared::vulnerabilities::severity_rank(
+                        a.2.as_deref().unwrap_or("Unknown"),
+                    );
+                    let rank_b = crate::tui::shared::vulnerabilities::severity_rank(
+                        b.2.as_deref().unwrap_or("Unknown"),
+                    );
+                    rank_a.cmp(&rank_b)
+                })
+                .then_with(|| a.0.cmp(&b.0))
+        });
+
+        let mut dependent_counts: HashMap<&crate::model::CanonicalId, usize> = HashMap::new();
+        for edge in &sbom.edges {
+            *dependent_counts.entry(&edge.to).or_insert(0) += 1;
+        }
+        let mut top_depended_on: Vec<(String, usize, usize)> = dependent_counts
+            .iter()
+            .filter_map(|(id, &dep_count)| {
+                sbom.components
+                    .get(*id)
+                    .map(|c| (c.name.clone(), dep_count, c.vulnerabilities.len()))
+            })
+            .collect();
+        top_depended_on.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+        Self {
+            sorted_ecosystems,
+            sorted_licenses,
+            unknown_license_count,
+            top_vulnerable,
+            top_depended_on,
+        }
+    }
 }
 
 /// Cached SBOM statistics.

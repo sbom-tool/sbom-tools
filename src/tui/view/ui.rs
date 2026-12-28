@@ -183,7 +183,11 @@ fn render_inner(frame: &mut Frame, app: &mut ViewApp) {
     }
 
     if app.show_legend {
-        render_legend_overlay(frame, area);
+        crate::tui::shared::render_legend_overlay(
+            frame,
+            area,
+            crate::tui::shared::LegendMode::View,
+        );
     }
 }
 
@@ -568,167 +572,6 @@ fn render_search_overlay(frame: &mut Frame, area: Rect, app: &ViewApp) {
 
         frame.render_widget(results, results_area);
     }
-}
-
-fn render_legend_overlay(frame: &mut Frame, area: Rect) {
-    let compact = area.height <= 26;
-
-    // Legend with accessibility patterns (symbols + colors)
-    let mut legend_text = vec![Line::styled(
-        "━━━ Color & Symbol Legend ━━━",
-        Style::default().fg(colors().accent).bold(),
-    )];
-    if !compact {
-        legend_text.push(Line::from(""));
-    }
-    legend_text.extend([
-        Line::from(vec![Span::styled(
-            "Vulnerability Severity",
-            Style::default().fg(colors().primary).bold(),
-        )]),
-        Line::from(vec![
-            Span::styled("  C ■ ", Style::default().fg(colors().critical)),
-            Span::styled("Critical ", Style::default().fg(colors().text)),
-            Span::styled("(CVSS 9.0-10.0)", Style::default().fg(colors().text_muted)),
-        ]),
-        Line::from(vec![
-            Span::styled("  H ■ ", Style::default().fg(colors().high)),
-            Span::styled("High     ", Style::default().fg(colors().text)),
-            Span::styled("(CVSS 7.0-8.9)", Style::default().fg(colors().text_muted)),
-        ]),
-        Line::from(vec![
-            Span::styled("  M ■ ", Style::default().fg(colors().medium)),
-            Span::styled("Medium   ", Style::default().fg(colors().text)),
-            Span::styled("(CVSS 4.0-6.9)", Style::default().fg(colors().text_muted)),
-        ]),
-        Line::from(vec![
-            Span::styled("  L ■ ", Style::default().fg(colors().low)),
-            Span::styled("Low      ", Style::default().fg(colors().text)),
-            Span::styled("(CVSS 0.1-3.9)", Style::default().fg(colors().text_muted)),
-        ]),
-    ]);
-    if !compact {
-        legend_text.push(Line::from(""));
-    }
-    legend_text.extend([
-        Line::from(vec![Span::styled(
-            "License Categories",
-            Style::default().fg(colors().primary).bold(),
-        )]),
-        Line::from(vec![
-            Span::styled(
-                format!(
-                    "  {} ■ ",
-                    crate::tui::shared::licenses::category_glyph_str("permissive")
-                ),
-                Style::default().fg(colors().permissive),
-            ),
-            Span::styled("Permissive  ", Style::default().fg(colors().text)),
-            Span::styled(
-                "(MIT, Apache, BSD)",
-                Style::default().fg(colors().text_muted),
-            ),
-        ]),
-        Line::from(vec![
-            Span::styled(
-                format!(
-                    "  {} ■ ",
-                    crate::tui::shared::licenses::category_glyph_str("copyleft")
-                ),
-                Style::default().fg(colors().copyleft),
-            ),
-            Span::styled("Copyleft    ", Style::default().fg(colors().text)),
-            Span::styled("(GPL, AGPL)", Style::default().fg(colors().text_muted)),
-        ]),
-        Line::from(vec![
-            Span::styled(
-                format!(
-                    "  {} ■ ",
-                    crate::tui::shared::licenses::category_glyph_str("weak copyleft")
-                ),
-                Style::default().fg(colors().weak_copyleft),
-            ),
-            Span::styled("Weak Copyleft ", Style::default().fg(colors().text)),
-            Span::styled("(LGPL, MPL)", Style::default().fg(colors().text_muted)),
-        ]),
-        Line::from(vec![
-            Span::styled(
-                format!(
-                    "  {} ■ ",
-                    crate::tui::shared::licenses::category_glyph_str("proprietary")
-                ),
-                Style::default().fg(colors().proprietary),
-            ),
-            Span::styled("Proprietary ", Style::default().fg(colors().text)),
-            Span::styled("(Commercial)", Style::default().fg(colors().text_muted)),
-        ]),
-        Line::from(vec![
-            Span::styled("  ? ■ ", Style::default().fg(colors().text_muted)),
-            Span::styled("Unknown     ", Style::default().fg(colors().text)),
-            Span::styled(
-                "(No license data)",
-                Style::default().fg(colors().text_muted),
-            ),
-        ]),
-    ]);
-    if !compact {
-        legend_text.push(Line::from(""));
-    }
-    legend_text.extend([
-        Line::from(vec![Span::styled(
-            "Tree Symbols",
-            Style::default().fg(colors().primary).bold(),
-        )]),
-        Line::from(vec![
-            Span::styled("  ▶ ▼ ", Style::default().fg(colors().accent)),
-            Span::styled(
-                "Group collapsed / expanded",
-                Style::default().fg(colors().text),
-            ),
-        ]),
-        Line::from(vec![
-            Span::styled("  ·   ", Style::default().fg(colors().text_muted)),
-            Span::styled("Component", Style::default().fg(colors().text)),
-        ]),
-        Line::from(vec![
-            Span::styled("  !   ", Style::default().fg(colors().critical)),
-            Span::styled("Has vulnerabilities", Style::default().fg(colors().text)),
-        ]),
-        Line::from(vec![
-            Span::styled("  C 2 H 1 ", Style::default().fg(colors().critical)),
-            Span::styled(
-                "Vulnerability count by severity",
-                Style::default().fg(colors().text),
-            ),
-        ]),
-    ]);
-    if !compact {
-        legend_text.push(Line::from(""));
-    }
-    legend_text.push(Line::styled(
-        "Press any key to close",
-        Style::default().fg(colors().text_muted),
-    ));
-
-    let popup_h = (legend_text.len() as u16 + 2).min(area.height.saturating_sub(2));
-    let popup_w = 52u16.min(area.width.saturating_sub(4));
-    let popup_area = Rect {
-        x: area.x + area.width.saturating_sub(popup_w) / 2,
-        y: area.y + area.height.saturating_sub(popup_h) / 2,
-        width: popup_w,
-        height: popup_h,
-    };
-    frame.render_widget(Clear, popup_area);
-
-    let legend = Paragraph::new(legend_text).block(
-        Block::default()
-            .title(" Legend ")
-            .title_style(Style::default().fg(colors().accent).bold())
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(colors().accent)),
-    );
-
-    frame.render_widget(legend, popup_area);
 }
 
 /// Per-tab shortcuts shown in the `"This Tab"` section of the `ViewApp` `?` overlay.

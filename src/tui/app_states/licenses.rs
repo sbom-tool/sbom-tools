@@ -1,6 +1,35 @@
 //! Licenses state types.
 
+use crate::tui::license_conflicts::DetectedConflict;
+use crate::tui::license_utils::{LicenseCategory, LicenseCompatibilityReport, RiskLevel};
 use crate::tui::state::ListNavigation;
+
+/// Pre-parsed and sorted license entry cached on [`LicensesState`].
+#[derive(Debug, Clone)]
+pub(crate) struct LicenseEntry {
+    pub license: String,
+    pub components: Vec<String>,
+    pub category: LicenseCategory,
+    pub risk_level: RiskLevel,
+    pub family: String,
+    pub is_dual_licensed: bool,
+}
+
+/// Precomputed immutable risk-posture header counts for the diff Licenses tab.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LicenseHeaderCounts {
+    pub hc_removed: usize,
+    pub hc_new: usize,
+    /// `[Critical, High, Medium, Low]` counts over `new_licenses`.
+    pub incoming_risk: [usize; 4],
+}
+
+/// Precomputed immutable SPDX compatibility + conflict analysis for the diff Licenses tab.
+#[derive(Debug)]
+pub(crate) struct CachedLicenseCompatibility {
+    pub report: LicenseCompatibilityReport,
+    pub conflicts: Vec<DetectedConflict>,
+}
 
 pub struct LicensesState {
     pub group_by: LicenseGroupBy,
@@ -12,6 +41,16 @@ pub struct LicensesState {
     pub risk_filter: Option<LicenseRiskFilter>,
     pub selected_new: usize,
     pub selected_removed: usize,
+    /// Cache key for `cached_new_licenses` and `cached_removed_licenses`.
+    pub(crate) cached_list_key: Option<(LicenseSort, LicenseGroupBy, Option<LicenseRiskFilter>)>,
+    /// Cached sorted/filtered new licenses for diff rendering.
+    pub(crate) cached_new_licenses: Vec<LicenseEntry>,
+    /// Cached sorted/filtered removed licenses for diff rendering.
+    pub(crate) cached_removed_licenses: Vec<LicenseEntry>,
+    /// Cached immutable risk-posture counts for the Licenses header.
+    pub(crate) cached_header_counts: Option<LicenseHeaderCounts>,
+    /// Cached immutable compatibility report & conflict detection results.
+    pub(crate) cached_compatibility: Option<CachedLicenseCompatibility>,
 }
 
 impl LicensesState {
@@ -26,6 +65,11 @@ impl LicensesState {
             risk_filter: None,
             selected_new: 0,
             selected_removed: 0,
+            cached_list_key: None,
+            cached_new_licenses: Vec::new(),
+            cached_removed_licenses: Vec::new(),
+            cached_header_counts: None,
+            cached_compatibility: None,
         }
     }
 

@@ -5899,7 +5899,7 @@ mod polish_residuals {
         // Esc still closes and resets the scroll.
         handle_key_event(&mut app, key(KeyCode::Esc));
         assert!(!app.tabs.matrix.show_pair_diff);
-        assert_eq!(crate::tui::events::pair_diff_scroll(), 0);
+        assert_eq!(app.tabs.matrix.pair_diff_scroll.get(), 0);
     }
 }
 
@@ -7870,4 +7870,302 @@ fn diff_deps_and_multi_mouse_respect_bounds_and_overlays() {
     let row_before = mx_app.tabs.matrix.selected_row;
     handle_mouse_event(&mut mx_app, mouse(MouseEventKind::ScrollDown, 20, 10));
     assert_eq!(mx_app.tabs.matrix.selected_row, row_before);
+}
+
+/// Phase 4 invariant: hostile control chars (C0/C1/DEL/OSC52), Bidi overrides,
+/// NBSP, and Turkish dotted-I must never panic or leak raw control/Bidi chars
+/// into any rendered cell across all 10 Diff tabs and all 3 Multi modes.
+#[test]
+fn phase4_hostile_escape_and_bidi_scrubbed_across_all_diff_and_multi_tabs() {
+    use crate::diff::{DiffEngine, MultiDiffEngine};
+    use crate::model::{
+        Component, DependencyEdge, DependencyType, DocumentMetadata, LicenseExpression,
+        NormalizedSbom, Severity, VulnerabilityRef,
+    };
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    pin_theme();
+    let hostile = "İstanbul-\x1b[31mRED\x1b[0m\x07\u{009B}31m\x7f\x1b]52;c;ZHVtbXk=\x07\u{202E}RLO\u{2066}LRI\u{2069}\u{00A0}pkg";
+
+    let build_hostile_sbom = |ver: &str, extra_comp: bool| {
+        let meta = DocumentMetadata {
+            name: Some(format!("doc-{hostile}-{ver}")),
+            ..Default::default()
+        };
+        let mut sbom = NormalizedSbom::new(meta);
+        let mut root = Component::new(format!("root-{hostile}"), "root-ref".to_string());
+        root.version = Some(ver.to_string());
+        root.licenses
+            .declared
+            .push(LicenseExpression::new(format!("MIT-{hostile}")));
+        let root_id = root.canonical_id.clone();
+        sbom.add_component(root);
+
+        let mut dep = Component::new(format!("dep-{hostile}"), "dep-ref".to_string());
+        dep.version = Some(ver.to_string());
+        let mut vuln = VulnerabilityRef::new(
+            format!("CVE-2026-0001-{hostile}"),
+            crate::model::VulnerabilitySource::Osv,
+        );
+        vuln.severity = Some(Severity::Critical);
+        vuln.description = Some(format!("desc-{hostile}"));
+        dep.vulnerabilities.push(vuln);
+        let dep_id = dep.canonical_id.clone();
+        sbom.add_component(dep);
+        sbom.add_edge(DependencyEdge::new(
+            root_id.clone(),
+            dep_id,
+            DependencyType::DependsOn,
+        ));
+
+        if extra_comp {
+            let mut added = Component::new(format!("added-{hostile}"), "added-ref".to_string());
+            added.version = Some("2.0.0".to_string());
+            let added_id = added.canonical_id.clone();
+            sbom.add_component(added);
+            sbom.add_edge(DependencyEdge::new(
+                root_id,
+                added_id,
+                DependencyType::DependsOn,
+            ));
+        }
+        sbom
+    };
+
+    let assert_clean_buffer = |term: &Terminal<TestBackend>, label: &str| {
+        for cell in &term.backend().buffer().content {
+            for ch in cell.symbol().chars() {
+                assert!(
+                    !ch.is_control()
+                        && !matches!(
+                            ch,
+                            '\u{061C}'
+                                | '\u{200E}'
+                                | '\u{200F}'
+                                | '\u{202A}'..='\u{202E}'
+                                | '\u{2066}'..='\u{2069}'
+                                | '\u{2028}'
+                                | '\u{2029}'
+                        ),
+                    "hostile control/bidi char {ch:?} leaked into cell on {label}"
+                );
+            }
+        }
+    };
+
+    let old_sbom = build_hostile_sbom("1.0.0", false);
+    let new_sbom = build_hostile_sbom("2.0.0", true);
+    let diff = DiffEngine::new()
+        .diff(&old_sbom, &new_sbom)
+        .expect("diff hostile sboms");
+    let raw = format!("{{\"name\":\"{hostile}\"}}");
+    let mut app = App::new_diff(diff, old_sbom.clone(), new_sbom.clone(), &raw, &raw);
+    let mut term = Terminal::new(TestBackend::new(100, 30)).expect("test terminal");
+
+    for (name, tab) in DIFF_TABS {
+        app.active_tab = tab;
+        term.draw(|frame| {
+            app.prepare_render();
+            render(frame, &mut app);
+        })
+        .expect("draw hostile diff tab");
+        assert_clean_buffer(&term, name);
+    }
+
+    // Multi modes (MultiDiff, Timeline, Matrix) with hostile names
+    let sbom_3 = build_hostile_sbom("3.0.0", true);
+    let a_name = format!("a-{hostile}.cdx.json");
+    let b_name = format!("b-{hostile}.cdx.json");
+    let c_name = format!("c-{hostile}.cdx.json");
+    let mut engine = MultiDiffEngine::new();
+
+    let md = engine
+        .diff_multi(
+            &old_sbom,
+            &a_name,
+            "a.cdx.json",
+            &[
+                (&new_sbom, b_name.as_str(), "b.cdx.json"),
+                (&sbom_3, c_name.as_str(), "c.cdx.json"),
+            ],
+        )
+        .expect("hostile multi diff");
+    let mut md_app = App::new_multi_diff(md);
+    term.draw(|f| {
+        md_app.prepare_render();
+        render(f, &mut md_app);
+    })
+    .expect("draw hostile multi-diff");
+    assert_clean_buffer(&term, "MultiDiff");
+
+    let sboms = [
+        (&old_sbom, a_name.as_str(), "a.cdx.json"),
+        (&new_sbom, b_name.as_str(), "b.cdx.json"),
+        (&sbom_3, c_name.as_str(), "c.cdx.json"),
+    ];
+    let tl = engine.timeline(&sboms).expect("hostile timeline");
+    let mut tl_app = App::new_timeline(tl);
+    term.draw(|f| {
+        tl_app.prepare_render();
+        render(f, &mut tl_app);
+    })
+    .expect("draw hostile timeline");
+    assert_clean_buffer(&term, "Timeline");
+
+    let mx = engine.matrix(&sboms, Some(0.5)).expect("hostile matrix");
+    let mut mx_app = App::new_matrix(mx);
+    term.draw(|f| {
+        mx_app.prepare_render();
+        render(f, &mut mx_app);
+    })
+    .expect("draw hostile matrix");
+    assert_clean_buffer(&term, "Matrix");
+}
+
+/// Phase 4 invariant: cell-level monochrome check across all 3 Multi modes,
+/// Diff Quality all 4 `v` views distinct, Matrix/Multi-Diff 80x24 label
+/// disambiguation for prefix-sharing fleet names, and Diff breadcrumb
+/// round-trips (`d`, `c`, `Enter` -> `Backspace`).
+#[test]
+fn phase4_diff_and_multi_invariants() {
+    use crate::diff::MultiDiffEngine;
+    use crate::tui::test_support::{demo_matrix, demo_multi_diff, demo_timeline};
+    use crate::tui::theme::{Theme, with_scoped_theme};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::style::Color;
+    use std::collections::HashSet;
+
+    // 1. Monochrome cell-level Color::Reset check across MultiDiff, Timeline, Matrix.
+    with_scoped_theme(Theme::monochrome(), || {
+        let mut term = Terminal::new(TestBackend::new(80, 24)).expect("test terminal");
+        for mut app in [
+            App::new_multi_diff(demo_multi_diff()),
+            App::new_timeline(demo_timeline()),
+            App::new_matrix(demo_matrix()),
+        ] {
+            term.draw(|frame| {
+                app.prepare_render();
+                render(frame, &mut app);
+            })
+            .expect("draw monochrome multi mode");
+            for cell in &term.backend().buffer().content {
+                assert_eq!(
+                    cell.fg,
+                    Color::Reset,
+                    "monochrome fg leak in {:?}",
+                    app.mode
+                );
+                assert_eq!(
+                    cell.bg,
+                    Color::Reset,
+                    "monochrome bg leak in {:?}",
+                    app.mode
+                );
+            }
+        }
+    });
+
+    // 2. All 4 Diff Quality `v` views render distinct text.
+    pin_theme();
+    let mut q_app = demo_app(TabKind::Quality);
+    pin_snapshot_compliance(&mut q_app);
+    let mut seen_views = HashSet::new();
+    for _ in 0..4 {
+        let text = render_to_text(100, 30, |frame| {
+            q_app.prepare_render();
+            render(frame, &mut q_app);
+        });
+        assert!(!text.trim().is_empty());
+        seen_views.insert(text);
+        handle_key_event(&mut q_app, key(KeyCode::Char('v')));
+    }
+    assert_eq!(
+        seen_views.len(),
+        4,
+        "all 4 Diff Quality `v` views (Overview/Metrics/Recommendations/Comparison) must be distinct"
+    );
+
+    // 3. Matrix & Multi-Diff at 80x24 render distinct labels for fleet-v1/v2/v3.cdx.
+    let (_, old_sbom, new_sbom) = demo_diff();
+    let mut engine = MultiDiffEngine::new();
+    let mx = engine
+        .matrix(
+            &[
+                (&old_sbom, "fleet-v1.cdx.json", "fleet-v1.cdx.json"),
+                (&new_sbom, "fleet-v2.cdx.json", "fleet-v2.cdx.json"),
+                (&new_sbom, "fleet-v3.cdx.json", "fleet-v3.cdx.json"),
+            ],
+            Some(0.5),
+        )
+        .expect("fleet matrix");
+    let mut mx_app = App::new_matrix(mx);
+    let mx_text = render_to_text(80, 24, |f| {
+        mx_app.prepare_render();
+        render(f, &mut mx_app);
+    });
+    assert!(
+        mx_text.contains("v1") && mx_text.contains("v2") && mx_text.contains("v3"),
+        "Matrix 80x24 must keep fleet-v1/v2/v3 distinct:\n{mx_text}"
+    );
+
+    let md = engine
+        .diff_multi(
+            &old_sbom,
+            "fleet-v1.cdx.json",
+            "fleet-v1.cdx.json",
+            &[
+                (&new_sbom, "fleet-v2.cdx.json", "fleet-v2.cdx.json"),
+                (&new_sbom, "fleet-v3.cdx.json", "fleet-v3.cdx.json"),
+            ],
+        )
+        .expect("fleet multi-diff");
+    let mut md_app = App::new_multi_diff(md);
+    let md_text = render_to_text(80, 24, |f| {
+        md_app.prepare_render();
+        render(f, &mut md_app);
+    });
+    assert!(
+        md_text.contains("v2") && md_text.contains("v3"),
+        "Multi-Diff 80x24 must keep fleet-v2/v3 distinct:\n{md_text}"
+    );
+
+    // 4. Diff breadcrumb round-trips: jump out and return via Backspace.
+    let mut app = demo_app(TabKind::Components);
+    app.prepare_render();
+    handle_key_event(&mut app, key(KeyCode::Char('d')));
+    assert_eq!(app.active_tab, TabKind::Dependencies);
+    handle_key_event(&mut app, key(KeyCode::Backspace));
+    assert_eq!(app.active_tab, TabKind::Components);
+
+    app.active_tab = TabKind::Vulnerabilities;
+    app.prepare_render();
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    assert_eq!(app.active_tab, TabKind::Components);
+    handle_key_event(&mut app, key(KeyCode::Backspace));
+    assert_eq!(app.active_tab, TabKind::Vulnerabilities);
+
+    // Licenses -> Enter -> Components -> Backspace (build a diff with a new license).
+    let mut lic_new = new_sbom.clone();
+    let mut gpl_comp = crate::model::Component::new("gpl-lib".to_string(), "gpl-ref".to_string());
+    gpl_comp.version = Some("1.0.0".to_string());
+    gpl_comp
+        .licenses
+        .declared
+        .push(crate::model::LicenseExpression::new(
+            "GPL-3.0-only".to_string(),
+        ));
+    lic_new.add_component(gpl_comp);
+    let lic_diff = crate::diff::DiffEngine::new()
+        .diff(&old_sbom, &lic_new)
+        .expect("license diff");
+    let mut lic_app = App::new_diff(lic_diff, old_sbom, lic_new, DEMO_OLD, DEMO_NEW);
+    lic_app.active_tab = TabKind::Licenses;
+    lic_app.prepare_render();
+    assert!(lic_app.licenses_state().total > 0);
+    handle_key_event(&mut lic_app, key(KeyCode::Enter));
+    assert_eq!(lic_app.active_tab, TabKind::Components);
+    handle_key_event(&mut lic_app, key(KeyCode::Backspace));
+    assert_eq!(lic_app.active_tab, TabKind::Licenses);
 }

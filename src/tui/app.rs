@@ -929,8 +929,17 @@ impl App {
     ///
     /// [`RenderContext`]: super::render_context::RenderContext
     pub fn prepare_render(&mut self) {
-        // 1. Graph cache for dependencies (was inline in render_dependencies)
-        super::views::update_graph_cache(self.dependencies_view.inner_mut(), &self.data, self.mode);
+        // 1. Graph cache & breadcrumbs for dependencies: build the immutable
+        //    graph once (needed by Vulnerabilities attack paths), and only
+        //    rebuild visible tree nodes + breadcrumbs when on the Dependencies tab.
+        if self.active_tab == TabKind::Dependencies || !self.dependencies_state().cache_valid {
+            super::views::update_graph_cache(
+                self.dependencies_view.inner_mut(),
+                &self.data,
+                self.mode,
+            );
+            self.dependencies_state_mut().update_breadcrumbs();
+        }
 
         // 2. Compliance results (lazy: evaluate all standards only when the
         //    Compliance tab is active; export/yank/key handlers also call
@@ -939,32 +948,37 @@ impl App {
             self.ensure_compliance_results();
         }
 
-        // 3. Vulnerability cache (was inline in render_vulnerabilities)
+        // 3. Vulnerability cache & totals (O(1) key checks skip rebuilds on steady frames)
         if self.mode == AppMode::Diff {
             self.ensure_vulnerability_cache();
         }
-
-        // 4. Component totals (was inline in render_components)
-        let comp_filter = self.components_state().filter;
-        let comp_total = match self.mode {
-            AppMode::Diff => self.diff_component_count(comp_filter),
-            AppMode::MultiDiff | AppMode::Timeline | AppMode::Matrix => 0,
-        };
-        self.components_state_mut().total = comp_total;
-        self.components_state_mut().clamp_selection();
-
-        // 5. Vulnerability totals (was inline in render_vulnerabilities)
         self.prepare_vulnerability_totals();
 
-        // 5b. Summary All Changes total (drives the scroll bound)
-        let summary_total = self
-            .data
-            .diff_result
-            .as_ref()
-            .map_or(0, crate::tui::views::all_changes_line_count);
-        self.summary_state_mut().set_total(summary_total);
+        // 4. Component cache & totals (O(1) key check skips filter/sort on steady frames)
+        match self.mode {
+            AppMode::Diff => {
+                self.ensure_component_cache();
+                let comp_total = self.components_state().cached_diff_indices.len();
+                self.components_state_mut().total = comp_total;
+            }
+            AppMode::MultiDiff | AppMode::Timeline | AppMode::Matrix => {
+                self.components_state_mut().total = 0;
+            }
+        }
+        self.components_state_mut().clamp_selection();
 
-        // 6. Graph changes total (was inline in render_graph_changes)
+        // 5b. Summary All Changes total (computed once for the immutable diff)
+        if !self.summary_state().total_computed {
+            let summary_total = self
+                .data
+                .diff_result
+                .as_ref()
+                .map_or(0, crate::tui::views::all_changes_line_count);
+            self.summary_state_mut().set_total(summary_total);
+            self.summary_state_mut().total_computed = true;
+        }
+
+        // 6. Graph changes total (O(1))
         let graph_total = self
             .data
             .diff_result
@@ -972,19 +986,19 @@ impl App {
             .map_or(0, |r| r.graph_changes.len());
         self.graph_changes_state_mut().set_total(graph_total);
 
-        // 7. Dependencies breadcrumbs (was inline in render_dependencies)
-        self.dependencies_state_mut().update_breadcrumbs();
-
-        // 8. License totals (was inline in render_licenses)
+        // 8. License lists, risk header counts, compatibility report & totals
+        //    (cached by `(sort_by, group_by, risk_filter)` so steady frames are O(1))
         self.prepare_license_totals();
 
-        // 9. Side-by-side row model + panel totals (was inline in render_sidebyside).
-        // The rows come from the diff, which does not change while the app
-        // runs, and the aligned ones from the change-type filter too. They
-        // are built when they are missing or the filter is another one: a
-        // frame is prepared for every key and every tick, whichever tab is
-        // shown, and building them is in proportion to the diff.
-        if self.mode == AppMode::Diff {
+        // 9. Side-by-side row model + panel totals.
+        //    Built once at startup and updated whenever SideBySide is active or
+        //    its filter/entries are stale.
+        if self.mode == AppMode::Diff
+            && (self.active_tab == TabKind::SideBySide
+                || !self.side_by_side_state().unified_entries_built
+                || self.side_by_side_state().aligned_rows_filter.as_ref()
+                    != Some(&self.side_by_side_state().filter))
+        {
             let filter = self.side_by_side_state().filter.clone();
             let aligned_stale =
                 self.side_by_side_state().aligned_rows_filter.as_ref() != Some(&filter);
@@ -1019,7 +1033,7 @@ impl App {
             st.recompute_row_model();
         }
 
-        // 10. Quality recommendation totals
+        // 10. Quality recommendation totals (O(1))
         let rec_total = self
             .data
             .new_quality
@@ -1029,19 +1043,58 @@ impl App {
         self.quality_state_mut().total_recommendations = rec_total;
     }
 
-    /// Pre-compute license totals for rendering.
+    /// Pre-compute license lists, header counts, compatibility report, and totals.
     fn prepare_license_totals(&mut self) {
         match self.mode {
             AppMode::Diff => {
                 if let Some(ref result) = self.data.diff_result {
-                    let focus_left = self.licenses_state().focus_left;
-                    let risk_filter = self.licenses_state().risk_filter;
-                    let count = if focus_left {
-                        Self::filtered_license_count(&result.licenses.new_licenses, risk_filter)
+                    let key = (
+                        self.licenses_state().sort_by,
+                        self.licenses_state().group_by,
+                        self.licenses_state().risk_filter,
+                    );
+                    let need_lists = self.licenses_state().cached_list_key != Some(key);
+                    let need_header = self.licenses_state().cached_header_counts.is_none();
+                    let need_compat = self.licenses_state().show_compatibility
+                        && self.licenses_state().cached_compatibility.is_none();
+
+                    let built_lists = need_lists.then(|| {
+                        let new_list = super::views::licenses::build_license_list(
+                            &result.licenses.new_licenses,
+                            key.0,
+                            key.1,
+                            key.2,
+                        );
+                        let removed_list = super::views::licenses::build_license_list(
+                            &result.licenses.removed_licenses,
+                            key.0,
+                            key.1,
+                            key.2,
+                        );
+                        (new_list, removed_list)
+                    });
+                    let header_counts = need_header
+                        .then(|| super::views::licenses::compute_license_header_counts(result));
+                    let compat = need_compat
+                        .then(|| super::views::licenses::compute_license_compatibility(result));
+
+                    let st = self.licenses_state_mut();
+                    if let Some((new_list, removed_list)) = built_lists {
+                        st.cached_new_licenses = new_list;
+                        st.cached_removed_licenses = removed_list;
+                        st.cached_list_key = Some(key);
+                    }
+                    if let Some(hc) = header_counts {
+                        st.cached_header_counts = Some(hc);
+                    }
+                    if let Some(c) = compat {
+                        st.cached_compatibility = Some(c);
+                    }
+                    st.total = if st.focus_left {
+                        st.cached_new_licenses.len()
                     } else {
-                        Self::filtered_license_count(&result.licenses.removed_licenses, risk_filter)
+                        st.cached_removed_licenses.len()
                     };
-                    self.licenses_state_mut().total = count;
                 }
             }
             AppMode::MultiDiff | AppMode::Timeline | AppMode::Matrix => {
@@ -1051,43 +1104,32 @@ impl App {
         self.licenses_state_mut().clamp_selection();
     }
 
-    /// Count licenses after applying risk filter.
-    fn filtered_license_count(
-        licenses: &[crate::diff::LicenseChange],
-        risk_filter: Option<crate::tui::app_states::LicenseRiskFilter>,
-    ) -> usize {
-        use crate::tui::license_utils::{LicenseInfo, RiskLevel};
-        if let Some(min_risk) = risk_filter {
-            let min_level = match min_risk {
-                crate::tui::app_states::LicenseRiskFilter::Low => RiskLevel::Low,
-                crate::tui::app_states::LicenseRiskFilter::Medium => RiskLevel::Medium,
-                crate::tui::app_states::LicenseRiskFilter::High => RiskLevel::High,
-                crate::tui::app_states::LicenseRiskFilter::Critical => RiskLevel::Critical,
-            };
-            licenses
-                .iter()
-                .filter(|l| LicenseInfo::from_spdx(&l.license).risk_level >= min_level)
-                .count()
-        } else {
-            licenses.len()
-        }
-    }
-
-    /// Pre-compute vulnerability totals for rendering.
+    /// Pre-compute vulnerability totals and grouped render items for rendering.
     fn prepare_vulnerability_totals(&mut self) {
-        let vuln_total = match self.mode {
-            AppMode::Diff => self.diff_vulnerability_count(),
-            AppMode::MultiDiff | AppMode::Timeline | AppMode::Matrix => 0,
-        };
-        self.vulnerabilities_state_mut().total = vuln_total;
-        self.vulnerabilities_state_mut().clamp_selection();
-
-        // Grouped mode adjusts total to match visible render items
-        if self.vulnerabilities_state().group_by_component {
-            let grouped_count = super::views::count_grouped_items(self);
-            self.vulnerabilities_state_mut().total = grouped_count;
+        if self.mode != AppMode::Diff {
+            self.vulnerabilities_state_mut().total = 0;
             self.vulnerabilities_state_mut().clamp_selection();
+            return;
         }
+
+        if self.vulnerabilities_state().group_by_component {
+            let generation = self.vulnerabilities_state().grouped_cache_generation;
+            if self.vulnerabilities_state().cached_grouped_gen != generation {
+                let items = self.diff_vulnerability_items_from_cache();
+                let grouped = super::views::build_grouped_render_items_for_diff(&items, |name| {
+                    self.vulnerabilities_state().is_group_expanded(name)
+                });
+                let st = self.vulnerabilities_state_mut();
+                st.cached_grouped_items = grouped;
+                st.cached_grouped_gen = generation;
+            }
+            let grouped_count = self.vulnerabilities_state().cached_grouped_items.len();
+            self.vulnerabilities_state_mut().total = grouped_count;
+        } else {
+            let vuln_total = self.vulnerabilities_state().cached_indices.len();
+            self.vulnerabilities_state_mut().total = vuln_total;
+        }
+        self.vulnerabilities_state_mut().clamp_selection();
     }
 }
 

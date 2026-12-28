@@ -132,11 +132,25 @@ impl<'a> RenderContext<'a> {
     // enabling render functions to build display lists without &App.
 
     /// Build diff-mode components list (filtered + sorted).
+    ///
+    /// Uses the pre-filtered, pre-sorted index cache populated by
+    /// [`App::prepare_render`] whenever the active filter/sort/criteria match.
     #[must_use]
     pub fn diff_component_items(&self) -> Vec<&'a ComponentChange> {
         let Some(diff) = self.diff_result else {
             return Vec::new();
         };
+        if let Some((cached_filter, cached_sort, ref cached_criteria)) =
+            self.components.cached_diff_key
+            && cached_filter == self.components.filter
+            && cached_sort == self.components.sort_by
+            && cached_criteria == &self.components.security_filter.criteria
+        {
+            return crate::tui::app_impl_items::resolve_cached_component_items(
+                diff,
+                &self.components.cached_diff_indices,
+            );
+        }
         crate::tui::app_impl_items::filter_diff_component_items(
             diff,
             self.old_sbom,

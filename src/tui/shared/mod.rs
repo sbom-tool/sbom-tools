@@ -530,14 +530,26 @@ pub fn disambiguate_short_labels(names: &[&str], max_width: usize) -> Vec<String
     }
 
     // Try stripping common prefix (e.g. "fleet-" -> "v1", "v2", "v3") when all
-    // remainders are non-empty and collision-free.
+    // remainders are non-empty and collision-free. Prefer snapping back to a
+    // separator boundary ('-', '_', '/', '.', ' ') so "fleet-v2"/"fleet-v3"
+    // become "v2"/"v3" rather than bare "2"/"3".
     if common_prefix >= 2 && trimmed_suffix.iter().all(|v| v.len() > common_prefix) {
-        let stripped: Vec<String> = trimmed_suffix
+        let sep_prefix = trimmed_suffix[0][..common_prefix]
             .iter()
-            .map(|v| v[common_prefix..].iter().take(max_width).collect())
-            .collect();
-        if !has_collision(&stripped) {
-            return stripped;
+            .rposition(|c| matches!(c, '-' | '_' | '/' | '.' | ' '))
+            .map(|pos| pos + 1);
+        for strip_len in sep_prefix
+            .into_iter()
+            .filter(|&l| l >= 2)
+            .chain(std::iter::once(common_prefix))
+        {
+            let stripped: Vec<String> = trimmed_suffix
+                .iter()
+                .map(|v| v[strip_len..].iter().take(max_width).collect())
+                .collect();
+            if !has_collision(&stripped) {
+                return stripped;
+            }
         }
     }
 
@@ -590,6 +602,212 @@ pub fn disambiguate_short_labels(names: &[&str], max_width: usize) -> Vec<String
     }
 
     mid
+}
+
+/// Which TUI mode is requesting the shared Color & Symbol Legend overlay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LegendMode {
+    /// Diff / Multi-comparison TUI (`Change Status` + `Severity` + `Licenses`).
+    Diff,
+    /// Single-SBOM View TUI (`Severity` + `Licenses` + `Tree Symbols`).
+    View,
+}
+
+/// Shared Color & Symbol Legend popup used by both Diff (`src/tui/ui.rs`) and
+/// View (`src/tui/view/ui.rs`) TUIs.
+pub(crate) fn render_legend_overlay(
+    frame: &mut ratatui::Frame,
+    area: ratatui::layout::Rect,
+    mode: LegendMode,
+) {
+    use crate::tui::theme::colors;
+    use ratatui::prelude::*;
+    use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+
+    let compact = area.height <= 26;
+    let mut legend_text = vec![Line::styled(
+        "━━━ Color & Symbol Legend ━━━",
+        Style::default().fg(colors().accent).bold(),
+    )];
+    if !compact {
+        legend_text.push(Line::from(""));
+    }
+
+    if mode == LegendMode::Diff {
+        legend_text.extend([
+            Line::from(vec![Span::styled(
+                "Change Status",
+                Style::default().fg(colors().primary).bold(),
+            )]),
+            Line::from(vec![
+                Span::styled("  + ■ ", Style::default().fg(colors().added)),
+                Span::styled("Added    ", Style::default().fg(colors().text)),
+                Span::styled("(new component)", Style::default().fg(colors().text_muted)),
+            ]),
+            Line::from(vec![
+                Span::styled("  - ■ ", Style::default().fg(colors().removed)),
+                Span::styled("Removed  ", Style::default().fg(colors().text)),
+                Span::styled(
+                    "(component deleted)",
+                    Style::default().fg(colors().text_muted),
+                ),
+            ]),
+            Line::from(vec![
+                Span::styled("  ~ ■ ", Style::default().fg(colors().modified)),
+                Span::styled("Modified ", Style::default().fg(colors().text)),
+                Span::styled(
+                    "(version/deps changed)",
+                    Style::default().fg(colors().text_muted),
+                ),
+            ]),
+        ]);
+        if !compact {
+            legend_text.push(Line::from(""));
+        }
+    }
+
+    legend_text.extend([
+        Line::from(vec![Span::styled(
+            "Vulnerability Severity",
+            Style::default().fg(colors().primary).bold(),
+        )]),
+        Line::from(vec![
+            Span::styled("  C ■ ", Style::default().fg(colors().critical)),
+            Span::styled("Critical ", Style::default().fg(colors().text)),
+            Span::styled("(CVSS 9.0-10.0)", Style::default().fg(colors().text_muted)),
+        ]),
+        Line::from(vec![
+            Span::styled("  H ■ ", Style::default().fg(colors().high)),
+            Span::styled("High     ", Style::default().fg(colors().text)),
+            Span::styled("(CVSS 7.0-8.9)", Style::default().fg(colors().text_muted)),
+        ]),
+        Line::from(vec![
+            Span::styled("  M ■ ", Style::default().fg(colors().medium)),
+            Span::styled("Medium   ", Style::default().fg(colors().text)),
+            Span::styled("(CVSS 4.0-6.9)", Style::default().fg(colors().text_muted)),
+        ]),
+        Line::from(vec![
+            Span::styled("  L ■ ", Style::default().fg(colors().low)),
+            Span::styled("Low      ", Style::default().fg(colors().text)),
+            Span::styled("(CVSS 0.1-3.9)", Style::default().fg(colors().text_muted)),
+        ]),
+    ]);
+    if !compact {
+        legend_text.push(Line::from(""));
+    }
+
+    let unknown_desc = match mode {
+        LegendMode::Diff => "(undeclared/unrecognized)",
+        LegendMode::View => "(No license data)",
+    };
+    legend_text.extend([
+        Line::from(vec![Span::styled(
+            "License Categories",
+            Style::default().fg(colors().primary).bold(),
+        )]),
+        Line::from(vec![
+            Span::styled(
+                format!("  {} ■ ", licenses::category_glyph_str("permissive")),
+                Style::default().fg(colors().permissive),
+            ),
+            Span::styled("Permissive  ", Style::default().fg(colors().text)),
+            Span::styled(
+                "(MIT, Apache, BSD)",
+                Style::default().fg(colors().text_muted),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                format!("  {} ■ ", licenses::category_glyph_str("copyleft")),
+                Style::default().fg(colors().copyleft),
+            ),
+            Span::styled("Copyleft    ", Style::default().fg(colors().text)),
+            Span::styled("(GPL, AGPL)", Style::default().fg(colors().text_muted)),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                format!("  {} ■ ", licenses::category_glyph_str("weak copyleft")),
+                Style::default().fg(colors().weak_copyleft),
+            ),
+            Span::styled("Weak Copyleft ", Style::default().fg(colors().text)),
+            Span::styled("(LGPL, MPL)", Style::default().fg(colors().text_muted)),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                format!("  {} ■ ", licenses::category_glyph_str("proprietary")),
+                Style::default().fg(colors().proprietary),
+            ),
+            Span::styled("Proprietary ", Style::default().fg(colors().text)),
+            Span::styled("(Commercial)", Style::default().fg(colors().text_muted)),
+        ]),
+        Line::from(vec![
+            Span::styled("  ? ■ ", Style::default().fg(colors().text_muted)),
+            Span::styled("Unknown     ", Style::default().fg(colors().text)),
+            Span::styled(unknown_desc, Style::default().fg(colors().text_muted)),
+        ]),
+    ]);
+
+    if mode == LegendMode::View {
+        if !compact {
+            legend_text.push(Line::from(""));
+        }
+        legend_text.extend([
+            Line::from(vec![Span::styled(
+                "Tree Symbols",
+                Style::default().fg(colors().primary).bold(),
+            )]),
+            Line::from(vec![
+                Span::styled("  ▶ ▼ ", Style::default().fg(colors().accent)),
+                Span::styled(
+                    "Group collapsed / expanded",
+                    Style::default().fg(colors().text),
+                ),
+            ]),
+            Line::from(vec![
+                Span::styled("  ·   ", Style::default().fg(colors().text_muted)),
+                Span::styled("Component", Style::default().fg(colors().text)),
+            ]),
+            Line::from(vec![
+                Span::styled("  !   ", Style::default().fg(colors().critical)),
+                Span::styled("Has vulnerabilities", Style::default().fg(colors().text)),
+            ]),
+            Line::from(vec![
+                Span::styled("  C 2 H 1 ", Style::default().fg(colors().critical)),
+                Span::styled(
+                    "Vulnerability count by severity",
+                    Style::default().fg(colors().text),
+                ),
+            ]),
+        ]);
+    }
+
+    if !compact {
+        legend_text.push(Line::from(""));
+    }
+    legend_text.push(Line::styled(
+        "Press any key to close",
+        Style::default().fg(colors().text_muted),
+    ));
+
+    let popup_h = (legend_text.len() as u16 + 2).min(area.height.saturating_sub(2));
+    let popup_w = 52u16.min(area.width.saturating_sub(4));
+    let popup_area = Rect {
+        x: area.x + area.width.saturating_sub(popup_w) / 2,
+        y: area.y + area.height.saturating_sub(popup_h) / 2,
+        width: popup_w,
+        height: popup_h,
+    };
+    frame.render_widget(Clear, popup_area);
+
+    let legend = Paragraph::new(legend_text).block(
+        Block::default()
+            .title(" Legend ")
+            .title_style(Style::default().fg(colors().accent).bold())
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(colors().accent)),
+    );
+
+    frame.render_widget(legend, popup_area);
 }
 
 #[cfg(test)]

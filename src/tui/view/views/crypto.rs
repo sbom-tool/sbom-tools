@@ -259,7 +259,7 @@ fn render_detail(
     ]));
 
     if let Some(cp) = &comp.crypto_properties {
-        let refs = crate::tui::shared::crypto::CryptoRefLookup::new(&app.sbom);
+        let refs = &app.crypto_refs;
         lines.push(Line::from(vec![
             Span::styled("Type: ", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(cp.asset_type.to_string()),
@@ -289,7 +289,7 @@ fn render_detail(
                 Style::default().fg(scheme.primary),
             ));
             lines.extend(crate::tui::shared::crypto::certificate_detail_lines(
-                cert, &refs,
+                cert, refs,
             ));
         }
 
@@ -299,7 +299,7 @@ fn render_detail(
                 Style::default().fg(scheme.primary),
             ));
             lines.extend(crate::tui::shared::crypto::key_material_detail_lines(
-                mat, &refs,
+                mat, refs,
             ));
         }
 
@@ -309,7 +309,7 @@ fn render_detail(
                 Style::default().fg(scheme.primary),
             ));
             lines.extend(crate::tui::shared::crypto::protocol_detail_lines(
-                proto, &refs,
+                proto, refs,
             ));
         }
     }

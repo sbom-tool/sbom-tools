@@ -9,6 +9,8 @@ use crate::tui::state::ListNavigation;
 pub struct SummaryState {
     pub scroll_offset: usize,
     pub total_lines: usize,
+    /// Whether `total_lines` has been computed for the immutable diff result.
+    pub(crate) total_computed: bool,
 }
 
 impl SummaryState {
@@ -16,6 +18,7 @@ impl SummaryState {
         Self {
             scroll_offset: 0,
             total_lines: 0,
+            total_computed: false,
         }
     }
 }

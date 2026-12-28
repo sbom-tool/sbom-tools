@@ -36,6 +36,8 @@ pub struct MatrixState {
     pub total_clusters: usize,
     /// Whether the view switcher (`V views`) has >1 loaded view to switch between.
     pub show_view_switcher: bool,
+    /// Pair-diff modal scroll offset (in body lines), clamped during draw.
+    pub(crate) pair_diff_scroll: std::cell::Cell<usize>,
 }
 
 impl MatrixState {
@@ -60,6 +62,7 @@ impl MatrixState {
             selected_cluster: 0,
             total_clusters: 0,
             show_view_switcher: true,
+            pair_diff_scroll: std::cell::Cell::new(0),
         }
     }
 
@@ -84,6 +87,7 @@ impl MatrixState {
             selected_cluster: 0,
             total_clusters: 0,
             show_view_switcher: true,
+            pair_diff_scroll: std::cell::Cell::new(0),
         }
     }
 

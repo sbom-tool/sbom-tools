@@ -868,10 +868,7 @@ fn ecosystem_dist_lines(app: &ViewApp, max_rows: usize) -> Vec<Line<'static>> {
     use crate::tui::shared::text::count_noun;
     let scheme = colors();
     let stats = &app.stats;
-
-    // Sort ecosystems by count
-    let mut ecosystems: Vec<_> = stats.ecosystem_counts.iter().collect();
-    ecosystems.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+    let ecosystems = &app.overview_cache.sorted_ecosystems;
 
     let total = stats.component_count.max(1);
 
@@ -887,10 +884,10 @@ fn ecosystem_dist_lines(app: &ViewApp, max_rows: usize) -> Vec<Line<'static>> {
     };
 
     for (i, (eco, count)) in ecosystems.iter().take(shown).enumerate() {
-        let pct = (**count as f64 / total as f64 * 100.0) as usize;
+        let pct = (*count as f64 / total as f64 * 100.0) as usize;
         let bar_width = 25;
-        let filled = (**count * bar_width / total)
-            .max(usize::from(**count > 0))
+        let filled = (*count * bar_width / total)
+            .max(usize::from(*count > 0))
             .min(bar_width);
         let color = palette[i % palette.len()];
 
@@ -956,17 +953,10 @@ fn license_dist_lines(app: &ViewApp, max_rows: usize) -> Vec<Line<'static>> {
     use crate::tui::shared::text::count_noun;
     let scheme = colors();
     let stats = &app.stats;
-
-    // Sort licenses by count, exclude the synthetic "Unknown" bucket
-    let mut licenses: Vec<_> = stats
-        .license_counts
-        .iter()
-        .filter(|(name, _)| name.as_str() != "Unknown")
-        .collect();
-    licenses.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+    let licenses = &app.overview_cache.sorted_licenses;
 
     let total = stats.component_count.max(1);
-    let unknown_count = *stats.license_counts.get("Unknown").unwrap_or(&0);
+    let unknown_count = app.overview_cache.unknown_license_count;
 
     let mut lines = vec![];
 
@@ -983,10 +973,10 @@ fn license_dist_lines(app: &ViewApp, max_rows: usize) -> Vec<Line<'static>> {
     };
 
     for (i, (lic, count)) in licenses.iter().take(shown).enumerate() {
-        let pct = (**count as f64 / total as f64 * 100.0) as usize;
+        let pct = (*count as f64 / total as f64 * 100.0) as usize;
         let bar_width = 25;
-        let filled = (**count * bar_width / total)
-            .max(usize::from(**count > 0))
+        let filled = (*count * bar_width / total)
+            .max(usize::from(*count > 0))
             .min(bar_width);
         let color = palette[i % palette.len()];
 
@@ -1463,29 +1453,7 @@ fn format_support_eol(eol: jiff::Timestamp) -> (String, Color) {
 
 fn render_top_vulnerable(frame: &mut Frame, area: Rect, app: &ViewApp) {
     let scheme = colors();
-
-    // Get components sorted by vulnerability count
-    let mut vuln_comps: Vec<_> = app
-        .sbom
-        .components
-        .values()
-        .filter(|c| !c.vulnerabilities.is_empty())
-        .map(|c| (c.name.clone(), c.vulnerabilities.len(), c.max_severity()))
-        .collect();
-
-    vuln_comps.sort_by(|a, b| {
-        b.1.cmp(&a.1)
-            .then_with(|| {
-                let rank_a = crate::tui::shared::vulnerabilities::severity_rank(
-                    a.2.as_deref().unwrap_or("Unknown"),
-                );
-                let rank_b = crate::tui::shared::vulnerabilities::severity_rank(
-                    b.2.as_deref().unwrap_or("Unknown"),
-                );
-                rank_a.cmp(&rank_b)
-            })
-            .then_with(|| a.0.cmp(&b.0))
-    });
+    let vuln_comps = &app.overview_cache.top_vulnerable;
 
     // Dynamic row count based on available area height
     let max_rows = area.height.saturating_sub(3) as usize; // subtract header + borders
@@ -1538,26 +1506,7 @@ fn render_top_vulnerable(frame: &mut Frame, area: Rect, app: &ViewApp) {
 
 fn render_top_depended_on(frame: &mut Frame, area: Rect, app: &ViewApp) {
     let scheme = colors();
-
-    // Count how many times each component appears as a dependency target
-    let mut dependent_counts: std::collections::HashMap<&crate::model::CanonicalId, usize> =
-        std::collections::HashMap::new();
-    for edge in &app.sbom.edges {
-        *dependent_counts.entry(&edge.to).or_insert(0) += 1;
-    }
-
-    // Build sorted list of (name, dependents_count, vuln_count)
-    let mut top_deps: Vec<_> = dependent_counts
-        .iter()
-        .filter_map(|(id, &dep_count)| {
-            app.sbom
-                .components
-                .get(*id)
-                .map(|c| (c.name.clone(), dep_count, c.vulnerabilities.len()))
-        })
-        .collect();
-
-    top_deps.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let top_deps = &app.overview_cache.top_depended_on;
 
     let max_rows = area.height.saturating_sub(3) as usize;
 
@@ -1632,29 +1581,4 @@ fn format_age(created: jiff::Timestamp) -> (String, Color) {
     };
 
     (age_str, color)
-}
-
-/// Extension trait for Component to get max severity.
-trait ComponentExt {
-    fn max_severity(&self) -> Option<String>;
-}
-
-impl ComponentExt for crate::model::Component {
-    fn max_severity(&self) -> Option<String> {
-        self.vulnerabilities
-            .iter()
-            .filter_map(|v| v.severity.as_ref())
-            .max_by(|a, b| {
-                let order = |s: &crate::model::Severity| match s.to_string().to_lowercase().as_str()
-                {
-                    "critical" => 4,
-                    "high" => 3,
-                    "medium" => 2,
-                    "low" => 1,
-                    _ => 0,
-                };
-                order(a).cmp(&order(b))
-            })
-            .map(std::string::ToString::to_string)
-    }
 }

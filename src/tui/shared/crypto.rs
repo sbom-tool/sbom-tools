@@ -157,24 +157,56 @@ pub fn key_legend(max_width: u16) -> Line<'static> {
 }
 
 /// Bom-ref → component lookup for the crypto detail panes, so
-/// `cryptoRefArray` / `algorithmRef` / `signatureAlgorithmRef` render the
-/// referenced component's name instead of a raw ref like
-/// `crypto/algorithm/ml-dsa-87` (falling back to the raw ref when it
-/// doesn't resolve).
-pub struct CryptoRefLookup<'a> {
-    by_ref: std::collections::HashMap<&'a str, &'a Component>,
+/// Adverse algorithm verdict precomputed for a resolved crypto ref.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CryptoRefVerdict {
+    None,
+    Weak,
+    QuantumVulnerable,
 }
 
-impl<'a> CryptoRefLookup<'a> {
+#[derive(Debug, Clone)]
+struct CryptoRefEntry {
+    name: String,
+    verdict: CryptoRefVerdict,
+}
+
+/// Owned bom-ref lookup so detail panels can resolve `cryptoRefArray` /
+/// `algorithmRef` / `signatureAlgorithmRef` without rescanning every component
+/// in the SBOM on every frame (falling back to the raw ref when unresolved).
+#[derive(Debug, Clone, Default)]
+pub struct CryptoRefLookup {
+    by_ref: std::collections::HashMap<String, CryptoRefEntry>,
+}
+
+impl CryptoRefLookup {
     /// Index every component carrying a format-level id (CycloneDX bom-ref).
     #[must_use]
-    pub fn new(sbom: &'a NormalizedSbom) -> Self {
-        let mut by_ref: std::collections::HashMap<&'a str, &'a Component> =
-            std::collections::HashMap::new();
+    pub fn new(sbom: &NormalizedSbom) -> Self {
+        let mut by_ref: std::collections::HashMap<String, CryptoRefEntry> =
+            std::collections::HashMap::with_capacity(sbom.components.len());
         for comp in sbom.components.values() {
             let format_id = comp.identifiers.format_id.as_str();
             if !format_id.is_empty() {
-                by_ref.entry(format_id).or_insert(comp);
+                let verdict = comp
+                    .crypto_properties
+                    .as_ref()
+                    .and_then(|cp| cp.algorithm_properties.as_ref())
+                    .map_or(CryptoRefVerdict::None, |algo| {
+                        if is_broken_practice(&comp.name, algo) {
+                            CryptoRefVerdict::Weak
+                        } else if algo.nist_quantum_security_level == Some(0) {
+                            CryptoRefVerdict::QuantumVulnerable
+                        } else {
+                            CryptoRefVerdict::None
+                        }
+                    });
+                by_ref
+                    .entry(format_id.to_string())
+                    .or_insert_with(|| CryptoRefEntry {
+                        name: comp.name.clone(),
+                        verdict,
+                    });
             }
         }
         Self { by_ref }
@@ -186,7 +218,7 @@ impl<'a> CryptoRefLookup<'a> {
     pub fn display(&self, bom_ref: &str) -> String {
         self.by_ref
             .get(bom_ref)
-            .map_or_else(|| bom_ref.to_string(), |c| c.name.clone())
+            .map_or_else(|| bom_ref.to_string(), |e| e.name.clone())
     }
 
     /// Comma-joined display names for a ref list.
@@ -203,27 +235,20 @@ impl<'a> CryptoRefLookup<'a> {
     /// of hiding it behind an opaque ref. `None` when the ref doesn't
     /// resolve to an algorithm or carries no adverse verdict.
     fn verdict_marker(&self, bom_ref: &str) -> Option<Span<'static>> {
-        let comp = self.by_ref.get(bom_ref)?;
-        let algo = comp
-            .crypto_properties
-            .as_ref()?
-            .algorithm_properties
-            .as_ref()?;
+        let entry = self.by_ref.get(bom_ref)?;
         let scheme = colors();
-        if is_broken_practice(&comp.name, algo) {
-            Some(Span::styled(
+        match entry.verdict {
+            CryptoRefVerdict::Weak => Some(Span::styled(
                 " [weak]",
                 Style::default()
                     .fg(scheme.critical)
                     .add_modifier(Modifier::BOLD),
-            ))
-        } else if algo.nist_quantum_security_level == Some(0) {
-            Some(Span::styled(
+            )),
+            CryptoRefVerdict::QuantumVulnerable => Some(Span::styled(
                 " [quantum-vulnerable]",
                 Style::default().fg(scheme.warning),
-            ))
-        } else {
-            None
+            )),
+            CryptoRefVerdict::None => None,
         }
     }
 
@@ -353,7 +378,7 @@ pub fn algorithm_detail_lines(
 /// Certificates tab, including Remaining / Sig Algo / Public Key).
 pub fn certificate_detail_lines(
     cert: &CertificateProperties,
-    refs: &CryptoRefLookup<'_>,
+    refs: &CryptoRefLookup,
 ) -> Vec<Line<'static>> {
     let scheme = colors();
     let mut lines: Vec<Line> = Vec::new();
@@ -416,7 +441,7 @@ pub fn certificate_detail_lines(
 /// including algorithm ref, the Secured By subsection, and lifecycle dates).
 pub fn key_material_detail_lines(
     mat: &RelatedCryptoMaterialProperties,
-    refs: &CryptoRefLookup<'_>,
+    refs: &CryptoRefLookup,
 ) -> Vec<Line<'static>> {
     let scheme = colors();
     let mut lines: Vec<Line> = Vec::new();
@@ -467,7 +492,7 @@ pub fn key_material_detail_lines(
 /// Protocols tab, including cipher suites, IKEv2 transforms, and refs).
 pub fn protocol_detail_lines(
     proto: &ProtocolProperties,
-    refs: &CryptoRefLookup<'_>,
+    refs: &CryptoRefLookup,
 ) -> Vec<Line<'static>> {
     let scheme = colors();
     let mut lines: Vec<Line> = Vec::new();
