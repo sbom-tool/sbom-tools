@@ -66,9 +66,9 @@ const fn build_long_version() -> &'static str {
        candidate changes requiring review (doctor / migrate inspect)
     2  Vulnerabilities introduced (diff/view --fail-on-vuln); compliance
        warnings (validate --fail-on-warning)
-    3  Usage error (unknown flag or value, missing argument), operational
+    3  Usage error (unknown flag or value, missing argument) or operational
        error (I/O, parse, config, invalid values, data that was asked for
-       and is missing), or incomplete/unknown input (doctor / migrate inspect)
+       and is missing); also incomplete/unknown input (doctor / migrate inspect)
     4  VEX gaps found (--fail-on-vex-gap)
     5  License policy violations found (license-check)
     6  Actively exploited (KEV) vulnerability introduced (--fail-on-kev)
