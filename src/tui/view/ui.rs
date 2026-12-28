@@ -45,11 +45,16 @@ pub fn run_view_tui(app: &mut ViewApp, no_color: bool) -> io::Result<()> {
 
     // Main loop
     loop {
+        if crate::tui::shared::termination_requested() {
+            break;
+        }
+
         // Render
         terminal.draw(|frame| render(frame, app))?;
 
         // Handle events — only poll on a timer while an inline search cursor is
-        // visibly blinking on screen; otherwise block with zero idle wakeups.
+        // visibly blinking on screen; otherwise wake periodically only to check
+        // for termination signals with zero idle redraws.
         let blink_active = (app.active_tab == ViewTab::Tree && app.tree_search_active)
             || (app.active_tab == ViewTab::Dependencies && app.dependency_state.search_active);
         match events.next(blink_active)? {
@@ -61,9 +66,10 @@ pub fn run_view_tui(app: &mut ViewApp, no_color: bool) -> io::Result<()> {
             Event::Tick => {
                 app.tick += 1;
             }
+            Event::Terminate => break,
         }
 
-        if app.should_quit {
+        if app.should_quit || crate::tui::shared::termination_requested() {
             break;
         }
     }
@@ -74,8 +80,14 @@ pub fn run_view_tui(app: &mut ViewApp, no_color: bool) -> io::Result<()> {
 
 /// Main render function.
 fn render(frame: &mut Frame, app: &mut ViewApp) {
+    render_inner(frame, app);
+    crate::tui::shared::text::scrub_frame_buffer(frame.buffer_mut());
+}
+
+fn render_inner(frame: &mut Frame, app: &mut ViewApp) {
     let area = frame.area();
     app.last_frame_width = area.width;
+    app.last_frame_area = Some(area);
 
     // Check minimum terminal size
     if check_terminal_size(area.width, area.height).is_err() {
@@ -152,10 +164,19 @@ fn render(frame: &mut Frame, app: &mut ViewApp) {
 
     if app.show_export {
         let scope = crate::tui::export::view_tab_export_scope(app.active_tab);
-        crate::tui::shared::export::render_export_dialog(
+        let default_preview =
+            if matches!(app.active_tab, ViewTab::Compliance | ViewTab::PqcCompliance) {
+                "./compliance_*.{ext} (current directory)"
+            } else {
+                "./sbom_*.{ext} (current directory)"
+            };
+        crate::tui::shared::export::render_export_dialog_with_preview(
             frame,
             area,
             scope,
+            &["j", "s", "c", "m", "h"],
+            app.export_template.as_deref(),
+            default_preview,
             widgets::centered_rect,
         );
     }

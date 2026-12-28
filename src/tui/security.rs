@@ -346,30 +346,45 @@ fn sanitize_vuln_id(id: &str) -> String {
 }
 
 /// Format a CVE ID as a URL for opening in browser
-pub fn cve_url(cve_id: &str) -> String {
+/// Build a browser URL for a vulnerability identifier, returning `None` when
+/// the sanitized identifier has no alphanumeric content.
+#[must_use]
+pub fn cve_url(cve_id: &str) -> Option<String> {
     let safe_id = sanitize_vuln_id(cve_id);
-    if safe_id.to_uppercase().starts_with("CVE-") {
-        format!(
-            "https://nvd.nist.gov/vuln/detail/{}",
-            safe_id.to_uppercase()
-        )
-    } else if safe_id.to_uppercase().starts_with("GHSA-") {
-        format!("https://github.com/advisories/{}", safe_id.to_uppercase())
-    } else if safe_id.starts_with("RUSTSEC-") {
-        format!("https://rustsec.org/advisories/{safe_id}")
-    } else if safe_id.starts_with("PYSEC-") {
-        format!("https://osv.dev/vulnerability/{safe_id}")
+    if !safe_id.chars().any(|c| c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let upper = safe_id.to_uppercase();
+    if upper.starts_with("CVE-") {
+        Some(format!("https://nvd.nist.gov/vuln/detail/{upper}"))
+    } else if upper.starts_with("GHSA-") {
+        Some(format!("https://github.com/advisories/{upper}"))
+    } else if upper.starts_with("RUSTSEC-") {
+        Some(format!("https://rustsec.org/advisories/{upper}"))
+    } else if upper.starts_with("PYSEC-") {
+        Some(format!("https://osv.dev/vulnerability/{upper}"))
     } else {
         // Generic OSV lookup
-        format!("https://osv.dev/vulnerability/{safe_id}")
+        Some(format!("https://osv.dev/vulnerability/{safe_id}"))
     }
 }
 
-/// Validate that a URL contains only characters from RFC 3986
-/// (unreserved + reserved + percent-encoded). Rejects control characters,
-/// spaces, backticks, pipes, and other non-URL characters that could be
-/// misinterpreted by platform open commands.
+/// Validate that a URL is an `http://` or `https://` URL containing only
+/// characters from RFC 3986 (unreserved + reserved + percent-encoded).
+/// Rejects `file://`, `javascript:`, leading `-` option flags, control
+/// characters, spaces, backticks, pipes, and other non-URL characters.
 fn is_safe_url(url: &str) -> bool {
+    let rest = if let Some(r) = url.strip_prefix("https://") {
+        r
+    } else if let Some(r) = url.strip_prefix("http://") {
+        r
+    } else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if host.is_empty() || host.starts_with('-') {
+        return false;
+    }
     url.chars().all(|c| {
         c.is_ascii_alphanumeric()
             || matches!(
@@ -400,38 +415,59 @@ fn is_safe_url(url: &str) -> bool {
     })
 }
 
-/// Open a URL in the default browser
+/// Open a URL in the default browser without letting child stdio corrupt the
+/// active TUI screen or leaving zombie processes behind.
 pub fn open_in_browser(url: &str) -> Result<(), String> {
+    use std::process::Stdio;
+
     if !is_safe_url(url) {
-        return Err("URL contains unsafe characters".to_string());
+        return Err("URL must be a safe http(s) URL".to_string());
     }
 
     #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(url)
-            .spawn()
-            .map_err(|e| format!("Failed to open browser: {e}"))?;
-    }
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(url);
+        c
+    };
 
     #[cfg(target_os = "linux")]
-    {
-        std::process::Command::new("xdg-open")
-            .arg(url)
-            .spawn()
-            .map_err(|e| format!("Failed to open browser: {e}"))?;
-    }
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
 
     #[cfg(target_os = "windows")]
-    {
+    let mut cmd = {
         // Use explorer.exe instead of cmd /C start to avoid shell
         // metacharacter interpretation (e.g. & | > would be dangerous
         // with cmd.exe). explorer.exe receives the URL as a direct
         // process argument with no shell involved.
-        std::process::Command::new("explorer")
-            .arg(url)
-            .spawn()
-            .map_err(|e| format!("Failed to open browser: {e}"))?;
+        let mut c = std::process::Command::new("explorer");
+        c.arg(url);
+        c
+    };
+
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Failed to open browser: {e}"))?;
+
+    // Surface immediate failures (e.g. missing display / bad handler) while
+    // reaping long-lived launchers (e.g. Linux xdg-open) in a detached thread.
+    if let Ok(Some(status)) = child.try_wait() {
+        if !status.success() {
+            return Err(format!("Browser command exited with status {status}"));
+        }
+    } else {
+        let _ = std::thread::Builder::new()
+            .name("sbom-tools-browser-reaper".to_string())
+            .spawn(move || {
+                let _ = child.wait();
+            });
     }
 
     Ok(())
@@ -860,9 +896,28 @@ mod tests {
 
     #[test]
     fn test_cve_url() {
-        assert!(cve_url("CVE-2021-44228").contains("nvd.nist.gov"));
-        assert!(cve_url("GHSA-abcd-1234-efgh").contains("github.com"));
-        assert!(cve_url("RUSTSEC-2021-0001").contains("rustsec.org"));
+        assert!(cve_url("CVE-2021-44228").unwrap().contains("nvd.nist.gov"));
+        assert!(
+            cve_url("GHSA-abcd-1234-efgh")
+                .unwrap()
+                .contains("github.com")
+        );
+        assert!(
+            cve_url("RUSTSEC-2021-0001")
+                .unwrap()
+                .contains("rustsec.org")
+        );
+        assert!(
+            cve_url("rustsec-2021-0001")
+                .unwrap()
+                .contains("rustsec.org/advisories/RUSTSEC-2021-0001")
+        );
+        assert!(
+            cve_url("pysec-2021-0001")
+                .unwrap()
+                .contains("osv.dev/vulnerability/PYSEC-2021-0001")
+        );
+        assert_eq!(cve_url("&&&"), None);
     }
 
     #[test]
@@ -885,7 +940,7 @@ mod tests {
     #[test]
     fn test_cve_url_with_injected_id() {
         // Ensure shell metacharacters in vuln IDs don't appear in the URL
-        let url = cve_url("CVE-2021-44228&calc");
+        let url = cve_url("CVE-2021-44228&calc").expect("valid sanitized CVE");
         assert!(!url.contains('&'));
         // sanitize_vuln_id strips '&', cve_url uppercases CVE IDs
         assert!(url.contains("CVE-2021-44228CALC"));
@@ -897,6 +952,13 @@ mod tests {
             "https://nvd.nist.gov/vuln/detail/CVE-2021-44228"
         ));
         assert!(is_safe_url("https://example.com/path?q=1&a=2"));
+        assert!(is_safe_url("http://example.com/advisory"));
+        // Non-http(s) schemes and option-like prefixes must be rejected
+        assert!(!is_safe_url("file:///etc/passwd"));
+        assert!(!is_safe_url("javascript:alert(1)"));
+        assert!(!is_safe_url("-a"));
+        assert!(!is_safe_url("https://"));
+        assert!(!is_safe_url(""));
         // Shell injection attempts
         assert!(!is_safe_url("https://evil.com\"; rm -rf /"));
         assert!(!is_safe_url("https://x.com\nmalicious"));

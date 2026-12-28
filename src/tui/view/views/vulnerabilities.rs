@@ -3109,7 +3109,9 @@ fn extract_package_from_description(description: &str) -> Option<String> {
     ];
 
     for pattern in version_patterns {
-        if let Some(pos) = desc_lower.find(pattern) {
+        if let Some((pos, _)) =
+            crate::tui::shared::text::find_case_insensitive_byte_span(description, pattern)
+        {
             // Look backwards from the pattern to find the package name
             let prefix = &description[..pos];
             if let Some(pkg) = extract_word_before(prefix) {
@@ -3123,11 +3125,12 @@ fn extract_package_from_description(description: &str) -> Option<String> {
     }
 
     // Strategy 3: Look for "in X," or "in X " early in the description
-    if let Some(in_pos) = desc_lower.find(" in ")
+    if let Some((in_pos, in_end)) =
+        crate::tui::shared::text::find_case_insensitive_byte_span(description, " in ")
         && in_pos < 50
     {
         // Only look near the start
-        let after_in = &description[in_pos + 4..];
+        let after_in = &description[in_end..];
         if let Some(pkg) = extract_first_word(after_in) {
             let pkg_lower = pkg.to_lowercase();
             if !is_noise_word(&pkg_lower) && pkg.len() >= 2 && pkg.len() <= 30 {
@@ -3177,8 +3180,10 @@ fn capitalize_package_name(name: &str) -> String {
 /// Extract the word immediately before a position
 fn extract_word_before(text: &str) -> Option<&str> {
     let trimmed = text.trim_end();
-    let last_space = trimmed.rfind(|c: char| c.is_whitespace() || c == '(' || c == ',')?;
-    let word = &trimmed[last_space + 1..];
+    let (last_space, ch) = trimmed
+        .char_indices()
+        .rfind(|&(_, c)| c.is_whitespace() || c == '(' || c == ',')?;
+    let word = &trimmed[last_space + ch.len_utf8()..];
     if word.is_empty() { None } else { Some(word) }
 }
 
@@ -3627,17 +3632,14 @@ pub fn build_display_items(
 fn normalize_component_group_key(name: &str) -> String {
     // Strip trailing version in parentheses: "PCRE (1.2.1)" → "PCRE"
     // But keep parenthesized text that isn't a version: "Linux kernel" stays
-    let base = if let Some(paren_start) = name.find(" (") {
-        let inside = &name[paren_start + 2..name.len().saturating_sub(1)];
-        // If content inside parens looks like a version (starts with digit or is "x.y.z"),
-        // strip it; otherwise keep the full name
-        if inside.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-            name[..paren_start].trim()
-        } else {
-            name.trim()
-        }
+    let trimmed = name.trim();
+    let base = if let Some(without_close) = trimmed.strip_suffix(')')
+        && let Some((prefix, inside)) = without_close.rsplit_once(" (")
+        && inside.chars().next().is_some_and(|c| c.is_ascii_digit())
+    {
+        prefix.trim()
     } else {
-        name.trim()
+        trimmed
     };
 
     // Normalize known package name variants
@@ -4093,6 +4095,33 @@ mod triage_tests {
         assert_eq!(
             filtered.fixable_count, 0,
             "the fixable vuln is not KEV, so the filtered count drops"
+        );
+    }
+
+    /// Regression for panics on unclosed `"foo ("`, trailing multi-byte UTF-8,
+    /// NBSP (`\u{00A0}`), and Turkish `İ` in vulnerability descriptions.
+    #[test]
+    fn vuln_string_helpers_survive_hostile_unicode_and_parens() {
+        assert_eq!(super::normalize_component_group_key("foo ("), "foo (");
+        assert_eq!(
+            super::normalize_component_group_key("pkg (v1) 日本"),
+            "pkg (v1) 日本"
+        );
+        assert_eq!(super::normalize_component_group_key("PCRE (1.2.1)"), "PCRE");
+        assert_eq!(
+            super::normalize_component_group_key("curl (libcurl)"),
+            "cURL"
+        );
+
+        let _ = super::extract_package_from_description("İstanbul\u{00A0}libfoo before 1.2.3");
+        let _ = super::extract_package_from_description("İstanbul in libbar, remote flaw");
+        assert_eq!(
+            super::extract_word_before("prefix\u{00A0}libfoo"),
+            Some("libfoo")
+        );
+        assert_eq!(
+            super::extract_word_before("prefix\u{3000}libbar"),
+            Some("libbar")
         );
     }
 }

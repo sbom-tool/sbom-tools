@@ -812,11 +812,12 @@ impl Default for ThresholdTuningState {
 
 impl ThresholdTuningState {
     /// Create a new threshold tuning state with initial values.
-    pub(crate) const fn new(threshold: f64, total_components: usize) -> Self {
+    pub(crate) fn new(threshold: f64, total_components: usize) -> Self {
+        let clamped = threshold.clamp(0.50, 0.99);
         Self {
             visible: true,
-            threshold,
-            original_threshold: threshold,
+            threshold: clamped,
+            original_threshold: clamped,
             estimated_matches: 0,
             total_components,
             step: 0.05,
@@ -918,9 +919,11 @@ pub fn render_threshold_tuning(f: &mut Frame, state: &ThresholdTuningState) {
     ]));
 
     // Visual slider
-    let slider_width = 40;
-    let filled_width = ((state.threshold - 0.5) / 0.49 * slider_width as f64) as usize;
-    let empty_width = slider_width - filled_width;
+    let slider_width = 40usize;
+    let ratio = ((state.threshold - 0.5) / 0.49).clamp(0.0, 1.0);
+    let filled_width = (ratio * slider_width as f64).round() as usize;
+    let filled_width = filled_width.min(slider_width);
+    let empty_width = slider_width.saturating_sub(filled_width);
 
     lines.push(Line::from(""));
     lines.push(Line::from(vec![

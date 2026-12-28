@@ -138,6 +138,9 @@ pub fn render_compliance(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         let Some(results) = app.compliance_results.as_ref() else {
             return;
         };
+        if results.is_empty() {
+            return;
+        }
         let result = &results[app
             .compliance_state
             .selected_standard

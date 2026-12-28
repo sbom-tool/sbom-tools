@@ -1271,7 +1271,12 @@ fn render_search_overlay(f: &mut Frame, area: Rect, state: &TimelineState) {
 fn render_jump_overlay(f: &mut Frame, area: Rect, state: &TimelineState) {
     let scheme = colors();
 
-    let jump_area = Rect::new(area.x, area.height - 3, area.width, 3);
+    let jump_area = Rect::new(
+        area.x,
+        area.y + area.height.saturating_sub(3),
+        area.width,
+        area.height.min(3),
+    );
     f.render_widget(Clear, jump_area);
 
     let jump_text = Line::from(vec![

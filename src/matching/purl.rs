@@ -67,17 +67,25 @@ impl PurlNormalizer {
     }
 
     /// Normalize Maven PURL
-    /// Maven is case-sensitive for groupId and artifactId
+    /// Maven is case-sensitive for groupId and artifactId; only the `pkg:maven/`
+    /// prefix is normalized to lowercase.
     fn normalize_maven(&self, purl: &str) -> String {
-        // Maven PURLs should preserve case
-        purl.to_string()
+        if let Some(slash) = purl.find('/') {
+            format!("{}{}", purl[..slash].to_lowercase(), &purl[slash..])
+        } else {
+            purl.to_string()
+        }
     }
 
     /// Normalize Go PURL
-    /// Go modules are case-sensitive and may have /v2 suffixes
+    /// Go modules are case-sensitive and may have /v2 suffixes; only the
+    /// `pkg:golang/` prefix is normalized to lowercase.
     fn normalize_golang(&self, purl: &str) -> String {
-        // Go PURLs should preserve case
-        purl.to_string()
+        if let Some(slash) = purl.find('/') {
+            format!("{}{}", purl[..slash].to_lowercase(), &purl[slash..])
+        } else {
+            purl.to_string()
+        }
     }
 
     /// Normalize `NuGet` PURL

@@ -46,32 +46,16 @@ const DOC_FORMATS: &[FormatRow] = &[
     },
 ];
 
-/// Render the export format selection dialog with all 5 formats.
-///
-/// `scope` describes what will be exported (e.g. "Components", "Vulnerabilities",
-/// "Report"). It is shown in the title bar.
-pub fn render_export_dialog(
-    frame: &mut Frame,
-    area: Rect,
-    scope: &str,
-    centered_rect_fn: fn(u16, u16, Rect) -> Rect,
-) {
-    render_export_dialog_with_formats(
-        frame,
-        area,
-        scope,
-        &["j", "s", "c", "m", "h"],
-        centered_rect_fn,
-    );
-}
-
-/// Render the export dialog restricted to `allowed_keys` (e.g. `&["j"]` for
-/// JSON-only multi-diff/timeline modes, or `&["j", "c", "h"]` for Matrix).
-pub fn render_export_dialog_with_formats(
+/// Render the export dialog restricted to `allowed_keys`, showing the active
+/// `--export-template` (when configured) or `default_preview`.
+#[allow(clippy::too_many_arguments)]
+pub fn render_export_dialog_with_preview(
     frame: &mut Frame,
     area: Rect,
     scope: &str,
     allowed_keys: &[&str],
+    export_template: Option<&str>,
+    default_preview: &str,
     centered_rect_fn: fn(u16, u16, Rect) -> Rect,
 ) {
     let scheme = colors();
@@ -107,15 +91,16 @@ pub fn render_export_dialog_with_formats(
         }
     }
 
-    // Output path preview. Files land in the current working directory —
-    // "./<cwd-name>/…" read as a subdirectory that does not exist.
+    // Output path preview. Files land in the current working directory unless
+    // `--export-template` specifies another path.
+    let output_preview = export_template.map_or_else(
+        || default_preview.to_string(),
+        |tmpl| format!("{tmpl} (template)"),
+    );
     lines.push(Line::from(""));
     lines.push(Line::from(vec![
         Span::styled(" Output: ", Style::default().fg(scheme.muted)),
-        Span::styled(
-            "./sbom_*.{ext} (current directory)",
-            Style::default().fg(scheme.text_muted),
-        ),
+        Span::styled(output_preview, Style::default().fg(scheme.text_muted)),
     ]));
 
     // Cancel hint with badge-style Esc key

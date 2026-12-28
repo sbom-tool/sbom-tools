@@ -309,6 +309,8 @@ pub fn run_timeline(config: TimelineConfig) -> Result<i32> {
     } else {
         let exit_code = judge(&result);
         let mut app = App::new_timeline(result);
+        app.export_template = config.output.export_template.clone();
+        app.sla_policy = config.output.sla_days;
         run_tui(&mut app, config.output.no_color)?;
         Ok(exit_code)
     }
@@ -392,6 +394,8 @@ pub fn run_matrix(config: MatrixConfig) -> Result<i32> {
     } else {
         let exit_code = judge(&result);
         let mut app = App::new_matrix(result);
+        app.export_template = config.output.export_template.clone();
+        app.sla_policy = config.output.sla_days;
         run_tui(&mut app, config.output.no_color)?;
         Ok(exit_code)
     }

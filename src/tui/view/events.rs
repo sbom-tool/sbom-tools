@@ -6,7 +6,7 @@ use crate::config::TuiPreferences;
 use crate::tui::app_states::SourceViewMode;
 use crate::tui::toggle_theme;
 use crossterm::event::{
-    self, Event as CrosstermEvent, KeyCode, KeyEvent, KeyModifiers, MouseEventKind,
+    self, Event as CrosstermEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEventKind,
 };
 use std::io;
 use std::time::Duration;
@@ -63,12 +63,13 @@ pub enum Event {
     Mouse(event::MouseEvent),
     Resize(u16, u16),
     Tick,
+    Terminate,
 }
 
 /// Event handler.
 ///
-/// Blocks directly on `crossterm::event::read()` when idle (zero wakeups, zero
-/// redraws) and only polls at `tick_rate` while an inline search cursor is
+/// Polls with a bounded timeout when idle (zero idle redraws, prompt wake on
+/// `SIGTERM`/`SIGHUP`) and at `tick_rate` while an inline search cursor is
 /// actively blinking on screen. Synchronous reading also ensures TTY errors
 /// propagate cleanly and no background reader races `TerminalGuard::drop()`.
 pub struct EventHandler {
@@ -87,27 +88,47 @@ impl EventHandler {
     /// Wait for the next terminal event.
     ///
     /// When `poll_for_blink` is `true`, wakes every `tick_rate` to emit
-    /// `Event::Tick` for the inline search cursor blink. Otherwise blocks
-    /// indefinitely until an actionable key, mouse, or resize event arrives.
+    /// `Event::Tick` for the inline search cursor blink. Otherwise wakes
+    /// internally every 150ms only to check for termination signals while
+    /// performing zero idle redraws.
     pub fn next(&self, poll_for_blink: bool) -> io::Result<Event> {
+        const SIGNAL_POLL: Duration = Duration::from_millis(150);
         if poll_for_blink {
+            if crate::tui::shared::termination_requested() {
+                return Ok(Event::Terminate);
+            }
             if event::poll(self.tick_rate)? {
                 match event::read()? {
-                    CrosstermEvent::Key(key) => Ok(Event::Key(key)),
+                    CrosstermEvent::Key(key)
+                        if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
+                    {
+                        Ok(Event::Key(key))
+                    }
                     CrosstermEvent::Mouse(mouse) => Ok(Event::Mouse(mouse)),
                     CrosstermEvent::Resize(w, h) => Ok(Event::Resize(w, h)),
                     _ => Ok(Event::Tick),
                 }
+            } else if crate::tui::shared::termination_requested() {
+                Ok(Event::Terminate)
             } else {
                 Ok(Event::Tick)
             }
         } else {
             loop {
-                match event::read()? {
-                    CrosstermEvent::Key(key) => return Ok(Event::Key(key)),
-                    CrosstermEvent::Mouse(mouse) => return Ok(Event::Mouse(mouse)),
-                    CrosstermEvent::Resize(w, h) => return Ok(Event::Resize(w, h)),
-                    _ => {}
+                if crate::tui::shared::termination_requested() {
+                    return Ok(Event::Terminate);
+                }
+                if event::poll(SIGNAL_POLL)? {
+                    match event::read()? {
+                        CrosstermEvent::Key(key)
+                            if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
+                        {
+                            return Ok(Event::Key(key));
+                        }
+                        CrosstermEvent::Mouse(mouse) => return Ok(Event::Mouse(mouse)),
+                        CrosstermEvent::Resize(w, h) => return Ok(Event::Resize(w, h)),
+                        _ => {}
+                    }
                 }
             }
         }
@@ -230,7 +251,7 @@ pub fn handle_key_event(app: &mut ViewApp, key: KeyEvent) {
             // keys, so the Vulnerabilities tab's KEV toggle is unaffected.
             KeyCode::Char('?' | 'K') if app.show_help => app.toggle_help(),
             KeyCode::Down | KeyCode::Char('j') if app.show_help => {
-                app.help_scroll = (app.help_scroll + 1).min(app.help_max_scroll);
+                app.help_scroll = app.help_scroll.saturating_add(1).min(app.help_max_scroll);
             }
             KeyCode::Up | KeyCode::Char('k') if app.show_help => {
                 app.help_scroll = app.help_scroll.saturating_sub(1);
@@ -320,6 +341,7 @@ pub fn handle_key_event(app: &mut ViewApp, key: KeyEvent) {
             KeyCode::Char('t') => {
                 // Jump to Tree tab for the component in context footer
                 if let Some(comp_id) = app.get_map_context_component_id() {
+                    app.push_current_breadcrumb(comp_id.clone());
                     app.selected_component = Some(comp_id.clone());
                     app.ensure_tab_visible(ViewTab::Tree);
                     app.active_tab = ViewTab::Tree;
@@ -332,6 +354,7 @@ pub fn handle_key_event(app: &mut ViewApp, key: KeyEvent) {
             KeyCode::Char('u') => {
                 // Jump to Vulnerabilities tab for the component in context footer
                 if let Some(comp_id) = app.get_map_context_component_id() {
+                    app.push_current_breadcrumb(comp_id.clone());
                     app.selected_component = Some(comp_id);
                     app.ensure_tab_visible(ViewTab::Vulnerabilities);
                     app.active_tab = ViewTab::Vulnerabilities;
@@ -446,6 +469,7 @@ pub fn handle_key_event(app: &mut ViewApp, key: KeyEvent) {
             }
             // The active tab may not exist in the new profile's tab set; reset.
             app.active_tab = ViewTab::Overview;
+            app.tab_window = crate::tui::shared::TabWindow::default();
             app.status_message = Some(format!("Switched to {} mode", app.bom_profile.label()));
         }
         KeyCode::Char('b') | KeyCode::Backspace => {
@@ -552,11 +576,7 @@ fn handle_view_key(app: &mut ViewApp, key: KeyEvent) {
                         app.source_state.toggle_expand(&node_id);
                     }
                     Some(SourceEnterAction::Link(link)) => {
-                        app.navigation_ctx.push_breadcrumb(
-                            ViewTab::Source,
-                            link.display_label.clone(),
-                            app.source_state.selected,
-                        );
+                        app.push_current_breadcrumb(link.display_label.clone());
                         app.ensure_tab_visible(link.tab);
                         match link.tab {
                             ViewTab::Tree => {
@@ -672,7 +692,8 @@ fn handle_view_key(app: &mut ViewApp, key: KeyEvent) {
                     .scroll_components_down(crate::tui::constants::PAGE_SIZE);
             }
             ViewTab::Dependencies => {
-                app.dependency_state.detail_scroll += 1;
+                app.dependency_state.detail_scroll =
+                    app.dependency_state.detail_scroll.saturating_add(1);
             }
             ViewTab::Compliance => {
                 // Max lines is approximate — the panel will clamp
@@ -719,15 +740,12 @@ fn handle_view_key(app: &mut ViewApp, key: KeyEvent) {
             }
         }
         KeyCode::Char('i') if app.active_tab == ViewTab::Vulnerabilities => {
-            // Inspect: jump to component in Tree tab (same as Enter on a Vuln item)
+            // Inspect: jump to component in Tree tab (works on vuln rows and component group headers)
             if let Some(cache) = &app.vuln_state.cached_data.clone()
-                && let Some((comp_id, vuln_id)) = app.vuln_state.get_nav_component_id(cache)
+                && let Some((comp_id, target_label)) = app.vuln_state.get_nav_component_id(cache)
             {
-                app.navigation_ctx.push_breadcrumb(
-                    ViewTab::Vulnerabilities,
-                    vuln_id.clone(),
-                    app.vuln_state.selected,
-                );
+                app.push_current_breadcrumb(target_label.clone());
+                app.ensure_tab_visible(ViewTab::Tree);
                 app.selected_component = Some(comp_id.clone());
                 app.component_tab = ComponentDetailTab::Overview;
                 app.active_tab = ViewTab::Tree;
@@ -738,10 +756,10 @@ fn handle_view_key(app: &mut ViewApp, key: KeyEvent) {
                 let idx = app.vuln_state.inspect_component_idx + 1;
                 if total > 1 {
                     app.set_status_message(format!(
-                        "→ {vuln_id} [{idx}/{total}] (Backspace to return, [n]/[p] to cycle)"
+                        "→ {target_label} [{idx}/{total}] (Backspace to return; n/p in Vulnerabilities)"
                     ));
                 } else {
-                    app.set_status_message(format!("→ {vuln_id} (Backspace to return)"));
+                    app.set_status_message(format!("→ {target_label} (Backspace to return)"));
                 }
             }
         }
@@ -769,6 +787,8 @@ fn handle_view_key(app: &mut ViewApp, key: KeyEvent) {
         KeyCode::Char('c') if app.active_tab == ViewTab::Dependencies => {
             // Jump to selected dependency's component in the Tree tab
             if let Some(node_id) = app.get_selected_dependency_node_id() {
+                app.push_current_breadcrumb(node_id.clone());
+                app.ensure_tab_visible(ViewTab::Tree);
                 app.selected_component = Some(node_id.clone());
                 app.active_tab = ViewTab::Tree;
                 app.component_tab = ComponentDetailTab::Overview;
@@ -784,13 +804,20 @@ fn handle_view_key(app: &mut ViewApp, key: KeyEvent) {
             ) =>
         {
             let ref_value = match app.active_tab {
-                ViewTab::Tree => app.selected_component.as_ref().and_then(|comp_id| {
-                    app.sbom
-                        .components
-                        .iter()
-                        .find(|(id, _)| id.value() == comp_id)
-                        .map(|(_, c)| (c.identifiers.format_id.clone(), comp_id.clone()))
-                }),
+                ViewTab::Tree => {
+                    let active_id = match app.get_selected_tree_node() {
+                        Some(super::app::SelectedTreeNode::Component(id)) => Some(id),
+                        Some(super::app::SelectedTreeNode::Group(_)) => None,
+                        None => app.selected_component.clone(),
+                    };
+                    active_id.and_then(|comp_id| {
+                        app.sbom
+                            .components
+                            .iter()
+                            .find(|(id, _)| id.value() == comp_id)
+                            .map(|(_, c)| (c.identifiers.format_id.clone(), comp_id))
+                    })
+                }
                 ViewTab::Vulnerabilities => app
                     .vuln_state
                     .cached_data
@@ -807,15 +834,8 @@ fn handle_view_key(app: &mut ViewApp, key: KeyEvent) {
                 _ => None,
             };
             if let Some((format_id, label)) = ref_value {
-                let sel_index = match app.active_tab {
-                    ViewTab::Tree => app.tree_state.selected,
-                    ViewTab::Vulnerabilities => app.vuln_state.selected,
-                    ViewTab::Dependencies => app.dependency_state.selected,
-                    _ => 0,
-                };
                 if let Some(source_idx) = app.find_source_item_for_ref(&format_id) {
-                    app.navigation_ctx
-                        .push_breadcrumb(app.active_tab, label.clone(), sel_index);
+                    app.push_current_breadcrumb(label.clone());
                     app.source_state.selected = source_idx;
                     app.source_state.view_mode = SourceViewMode::Tree;
                     // Ensure the item is visible by adjusting scroll
@@ -1143,7 +1163,8 @@ fn handle_search_key(app: &mut ViewApp, key: KeyEvent) {
                 .cloned()
             {
                 match result {
-                    super::app::SearchResult::Component { id, .. } => {
+                    super::app::SearchResult::Component { id, name, .. } => {
+                        app.push_current_breadcrumb(name);
                         app.selected_component = Some(id.clone());
                         match app.bom_profile {
                             crate::model::BomProfile::Cbom => {
@@ -1203,6 +1224,7 @@ fn handle_search_key(app: &mut ViewApp, key: KeyEvent) {
                     } => {
                         // Switching profiles re-scores quality_report so the tab bar
                         // and the quality views stay on the same profile.
+                        app.push_current_breadcrumb(id.clone());
                         app.selected_component = Some(component_id.clone());
                         app.ensure_tab_visible(ViewTab::Vulnerabilities);
                         app.jump_to_component_in_tree(&component_id);
@@ -1258,6 +1280,14 @@ fn handle_export_key(app: &mut ViewApp, key: KeyEvent) {
 
 /// Handle mouse events for `ViewApp`.
 pub fn handle_mouse_event(app: &mut ViewApp, mouse: event::MouseEvent) {
+    // Ignore mouse input while the terminal-too-small screen is displayed.
+    if app
+        .last_frame_area
+        .is_some_and(|a| crate::tui::widgets::check_terminal_size(a.width, a.height).is_err())
+    {
+        return;
+    }
+
     // Clear status message on any mouse interaction
     app.clear_status_message();
 
@@ -1431,15 +1461,21 @@ fn handle_tab_click(app: &mut ViewApp, x: u16) {
         .map(|(i, tab)| format!("[{}] {} ", i + 1, tab.title()))
         .collect();
     match crate::tui::shared::tab_bar_hit_windowed(&labels, app.tab_window, 0, 3, x) {
-        crate::tui::shared::TabHit::Tab(idx) => app.select_tab(tabs[idx]),
+        crate::tui::shared::TabHit::Tab(idx) => {
+            if let Some(&tab) = tabs.get(idx) {
+                app.select_tab(tab);
+            }
+        }
         crate::tui::shared::TabHit::PrevMarker => {
-            if app.tab_window.start > 0 {
-                app.select_tab(tabs[app.tab_window.start - 1]);
+            if let Some(prev) = app.tab_window.start.checked_sub(1)
+                && let Some(&tab) = tabs.get(prev)
+            {
+                app.select_tab(tab);
             }
         }
         crate::tui::shared::TabHit::NextMarker => {
-            if app.tab_window.end < tabs.len() {
-                app.select_tab(tabs[app.tab_window.end]);
+            if let Some(&tab) = tabs.get(app.tab_window.end) {
+                app.select_tab(tab);
             }
         }
         crate::tui::shared::TabHit::Miss => {}
@@ -1491,6 +1527,7 @@ fn handle_list_click(app: &mut ViewApp, row: usize, _x: u16) {
             if idx < flat_count {
                 app.tree_state.selected = idx;
                 app.component_detail_scroll = 0;
+                app.sync_selected_component_from_tree();
             }
         }
         ViewTab::Licenses => {

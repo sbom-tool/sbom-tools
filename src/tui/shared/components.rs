@@ -213,7 +213,10 @@ pub fn render_vulnerability_list_lines(
             lines.push(Line::from(vec![Span::styled(
                 format!(
                     "    {}",
-                    crate::tui::widgets::truncate_str(desc, area_width as usize - 6)
+                    crate::tui::widgets::truncate_str(
+                        desc,
+                        (area_width as usize).saturating_sub(6)
+                    )
                 ),
                 Style::default().fg(colors().text_muted).italic(),
             )]));
@@ -267,7 +270,7 @@ pub fn render_flagged_lines(
         lines.push(Line::from(vec![
             Span::styled("  Note: ", Style::default().fg(scheme.text_muted)),
             Span::styled(
-                crate::tui::widgets::truncate_str(note, area_width as usize - 10),
+                crate::tui::widgets::truncate_str(note, (area_width as usize).saturating_sub(10)),
                 Style::default().fg(scheme.text).italic(),
             ),
         ]));

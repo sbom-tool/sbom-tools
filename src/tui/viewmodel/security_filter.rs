@@ -199,6 +199,9 @@ impl SecurityFilterCriteria {
             if self.is_flagged == Some(true) {
                 parts.push("Flagged".to_string());
             }
+            if self.direct_deps_only == Some(true) {
+                parts.push("Direct".to_string());
+            }
             format!("{} filters: {}", count, parts.join(", "))
         }
     }
@@ -551,5 +554,14 @@ mod tests {
         // Wrap around
         state.focus_prev();
         assert_eq!(state.focused_quick_filter, QuickFilter::all().len() - 1);
+    }
+
+    #[test]
+    fn summary_includes_direct_deps_only() {
+        let criteria = SecurityFilterCriteria {
+            direct_deps_only: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(criteria.summary(), "1 filters: Direct");
     }
 }

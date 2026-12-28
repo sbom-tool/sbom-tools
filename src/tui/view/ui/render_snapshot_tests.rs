@@ -3582,4 +3582,79 @@ fn aibom_multi_model_ai_readiness_and_search_navigation() {
     assert_eq!(app.bom_profile, BomProfile::Sbom);
     assert_eq!(app.active_tab, ViewTab::Vulnerabilities);
     assert_eq!(app.quality_report.profile, ScoringProfile::Standard);
+
+    // Backspace pops the breadcrumb pushed by global search and restores AI-BOM profile + Models tab.
+    handle_key_event(&mut app, key(KeyCode::Backspace));
+    assert_eq!(app.bom_profile, BomProfile::AiBom);
+    assert_eq!(app.active_tab, ViewTab::Models);
+    assert_eq!(app.models_selected, 1);
+}
+
+/// Regressions for Phase 1.4 View state bugs:
+/// - Moving the Tree cursor back to a Group clears `selected_component` so
+///   group stats stay reachable.
+/// - Bookmarking (`m`) targets the active Tree cursor row (not a stale
+///   `selected_component`) and invalidates `TreeCacheKey` immediately.
+/// - View Quality `g`/`G` update `selected_recommendation`.
+/// - Vulnerabilities `i` works on a Component group header and `Backspace` returns.
+#[test]
+fn view_tree_cursor_sync_bookmark_cache_quality_and_vuln_inspect() {
+    pin_theme();
+    let mut app = demo_view_app(ViewTab::Tree);
+    let _ = render_to_text(100, 30, |frame| render(frame, &mut app));
+
+    // Row 0 is a Group, row 1 is its first Component.
+    handle_key_event(&mut app, key(KeyCode::Down));
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    let first_id = app
+        .selected_component
+        .clone()
+        .expect("Enter selects first component");
+
+    // Moving back up to the Group clears selected_component so group stats can render.
+    app.focus_panel = crate::tui::view::app::FocusPanel::Left;
+    handle_key_event(&mut app, key(KeyCode::Up));
+    assert!(
+        app.selected_component.is_none(),
+        "moving cursor onto a Group node must clear selected_component"
+    );
+
+    // Move down to first component, bookmark it with `m`, then switch filter to Bookmarked.
+    handle_key_event(&mut app, key(KeyCode::Down));
+    handle_key_event(&mut app, key(KeyCode::Char('m')));
+    assert!(app.bookmarked.contains(&first_id));
+    app.tree_filter = crate::tui::view::app::TreeFilter::Bookmarked;
+    app.ensure_tree_cache();
+    assert!(
+        !app.cached_tree_nodes.is_empty(),
+        "TreeCacheKey must invalidate on bookmark toggle"
+    );
+    // Unbookmarking must also invalidate the cache immediately.
+    app.tree_filter = crate::tui::view::app::TreeFilter::All;
+    app.ensure_tree_cache();
+    handle_key_event(&mut app, key(KeyCode::Char('m')));
+    assert!(!app.bookmarked.contains(&first_id));
+
+    // View Quality g/G must update selected_recommendation (not only scroll_offset).
+    app.select_tab(ViewTab::Quality);
+    let total_recs = app.quality_state.total_recommendations;
+    if total_recs > 1 {
+        handle_key_event(&mut app, key(KeyCode::Char('G')));
+        assert_eq!(app.quality_state.selected_recommendation, total_recs - 1);
+        handle_key_event(&mut app, key(KeyCode::Char('g')));
+        assert_eq!(app.quality_state.selected_recommendation, 0);
+    }
+
+    // View Vulnerabilities: pressing `i` on a Component group header jumps to Tree and pushes breadcrumb.
+    app.select_tab(ViewTab::Vulnerabilities);
+    let _ = render_to_text(100, 30, |frame| render(frame, &mut app));
+    assert_eq!(
+        app.vuln_state.group_by,
+        crate::tui::view::app::VulnGroupBy::Component
+    );
+    app.vuln_state.selected = 0; // GroupHeader
+    handle_key_event(&mut app, key(KeyCode::Char('i')));
+    assert_eq!(app.active_tab, ViewTab::Tree);
+    handle_key_event(&mut app, key(KeyCode::Backspace));
+    assert_eq!(app.active_tab, ViewTab::Vulnerabilities);
 }

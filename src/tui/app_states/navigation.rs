@@ -14,6 +14,8 @@ pub struct Breadcrumb {
     pub label: String,
     /// Selection index to restore when going back
     pub selection_index: usize,
+    /// Optional pane/side hint (e.g. `LicensesState::focus_left` or `SourceSide::Old`)
+    pub(crate) secondary_flag: Option<bool>,
 }
 
 /// Navigation context for cross-view navigation and breadcrumbs
@@ -38,10 +40,22 @@ impl NavigationContext {
 
     /// Push a new breadcrumb onto the trail
     pub fn push_breadcrumb(&mut self, tab: TabKind, label: String, selection_index: usize) {
+        self.push_breadcrumb_with_flag(tab, label, selection_index, None);
+    }
+
+    /// Push a new breadcrumb with an optional pane/side state flag.
+    pub(crate) fn push_breadcrumb_with_flag(
+        &mut self,
+        tab: TabKind,
+        label: String,
+        selection_index: usize,
+        secondary_flag: Option<bool>,
+    ) {
         self.breadcrumbs.push(Breadcrumb {
             tab,
             label,
             selection_index,
+            secondary_flag,
         });
     }
 
@@ -59,7 +73,13 @@ impl NavigationContext {
     pub fn breadcrumb_trail(&self) -> String {
         self.breadcrumbs
             .iter()
-            .map(|b| format!("{}: {}", b.tab.title(), b.label))
+            .map(|b| {
+                if b.label.is_empty() {
+                    b.tab.title().to_string()
+                } else {
+                    format!("{}: {}", b.tab.title(), b.label)
+                }
+            })
             .collect::<Vec<_>>()
             .join(" > ")
     }

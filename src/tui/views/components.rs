@@ -1036,7 +1036,10 @@ fn render_diff_detail(
                 lines.push(Line::from(vec![
                     Span::styled("Reason: ", Style::default().fg(scheme.text_muted)),
                     Span::styled(
-                        widgets::truncate_str(&match_info.reason, area.width as usize - 10),
+                        widgets::truncate_str(
+                            &match_info.reason,
+                            (area.width as usize).saturating_sub(10),
+                        ),
                         Style::default().fg(scheme.text),
                     ),
                 ]));
@@ -1153,14 +1156,14 @@ fn render_diff_detail(
                 lines.push(Line::from(vec![
                     Span::styled("    - ", Style::default().fg(old_color)),
                     Span::styled(
-                        widgets::truncate_str(old_val, area.width as usize - 8),
+                        widgets::truncate_str(old_val, (area.width as usize).saturating_sub(8)),
                         Style::default().fg(old_color),
                     ),
                 ]));
                 let mut new_line = vec![
                     Span::styled("    + ", Style::default().fg(new_color)),
                     Span::styled(
-                        widgets::truncate_str(new_val, area.width as usize - 8),
+                        widgets::truncate_str(new_val, (area.width as usize).saturating_sub(8)),
                         Style::default().fg(new_color),
                     ),
                 ];

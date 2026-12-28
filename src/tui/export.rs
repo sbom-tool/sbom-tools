@@ -7,7 +7,7 @@ use crate::model::NormalizedSbom;
 use crate::reports::{ReportConfig, ReportFormat, ReportType, create_reporter, to_json_with_tool};
 use crate::tui::ViewTab;
 use crate::tui::app::TabKind;
-use std::fs::File;
+use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -121,20 +121,62 @@ pub const fn view_tab_export_scope(tab: ViewTab) -> &'static str {
     }
 }
 
-/// Expand a filename template with placeholders.
+/// Expand a filename template with placeholders using an explicit extension.
 ///
 /// Supported placeholders:
 /// - `{date}` → YYYY-MM-DD
 /// - `{time}` → HHMMSS
-/// - `{format}` → json, md, html, etc.
-/// - `{command}` → diff, view, compliance, matrix
-fn expand_template(template: &str, command: &str, format: &ExportFormat) -> String {
+/// - `{format}` → extension (`json`, `xml`, `md`, `html`, `sarif.json`, `csv`, …)
+/// - `{command}` → diff, view, compliance, matrix, etc.
+fn expand_template_ext(template: &str, command: &str, ext: &str) -> String {
     let now = jiff::ZonedDateTime::now();
     template
         .replace("{date}", &now.strftime("%Y-%m-%d").to_string())
         .replace("{time}", &now.strftime("%H%M%S").to_string())
-        .replace("{format}", format.extension())
+        .replace("{format}", ext)
         .replace("{command}", command)
+}
+
+/// Expand a filename template with placeholders for an [`ExportFormat`].
+fn expand_template(template: &str, command: &str, format: &ExportFormat) -> String {
+    expand_template_ext(template, command, format.extension())
+}
+
+/// Whether `path` already ends with a recognized export format extension
+/// (so dotted basenames like `report-v1.2` still get `.json`/`.csv` appended).
+fn has_known_export_extension(path: &str, expected_ext: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    if lower.ends_with(&format!(".{expected_ext}")) {
+        return true;
+    }
+    matches!(
+        std::path::Path::new(&lower)
+            .extension()
+            .and_then(|e| e.to_str()),
+        Some("json" | "sarif" | "md" | "markdown" | "html" | "htm" | "csv" | "xml" | "txt")
+    )
+}
+
+/// Sanitize a dynamic label (e.g. compliance level name `"EUCC Substantial (Reg. 2024/482)"`
+/// or `"BSI/G7 ..."`) into a single safe filename segment without path separators.
+fn sanitize_filename_segment(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut last_underscore = false;
+    for ch in s.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '-' {
+            out.push(ch.to_ascii_lowercase());
+            last_underscore = false;
+        } else if !last_underscore && !out.is_empty() {
+            out.push('_');
+            last_underscore = true;
+        }
+    }
+    let trimmed = out.trim_matches(['_', '-']);
+    if trimmed.is_empty() {
+        "report".to_string()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 /// Build an export filename from an optional template, falling back to timestamp.
@@ -144,17 +186,17 @@ fn build_export_filename(
     format: &ExportFormat,
     output_dir: Option<&str>,
 ) -> PathBuf {
+    let ext = format.extension();
     let filename = if let Some(tmpl) = template {
         let expanded = expand_template(tmpl, command, format);
-        // Append extension if the template doesn't already have one
-        if std::path::Path::new(&expanded).extension().is_some() {
+        if has_known_export_extension(&expanded, ext) {
             expanded
         } else {
-            format!("{expanded}.{}", format.extension())
+            format!("{expanded}.{ext}")
         }
     } else {
         let timestamp = jiff::ZonedDateTime::now().strftime("%Y%m%d_%H%M%S");
-        format!("sbom_{command}_{timestamp}.{}", format.extension())
+        format!("sbom_{command}_{timestamp}.{ext}")
     };
     output_dir.map_or_else(
         || PathBuf::from(&filename),
@@ -267,33 +309,11 @@ pub fn export_compliance(
 ) -> ExportResult {
     let timestamp = jiff::ZonedDateTime::now().strftime("%Y%m%d_%H%M%S");
     let result = results.get(selected_standard);
-
-    let (ext, content) = match format {
-        ExportFormat::Json => {
-            let json = compliance_to_json(results, selected_standard);
-            ("json", json)
-        }
-        ExportFormat::Sarif => {
-            let sarif = compliance_to_sarif(results, selected_standard);
-            ("sarif.json", sarif)
-        }
-        ExportFormat::Markdown => {
-            let md = compliance_to_markdown(results, selected_standard);
-            ("md", md)
-        }
-        ExportFormat::Html => {
-            let html = compliance_to_html(results, selected_standard);
-            ("html", html)
-        }
-        ExportFormat::Csv => {
-            let csv = compliance_to_csv(results, selected_standard);
-            ("csv", csv)
-        }
-    };
+    let ext = format.extension();
 
     let path = if let Some(tmpl) = template {
         let expanded = expand_template(tmpl, "compliance", &format);
-        let expanded = if std::path::Path::new(&expanded).extension().is_some() {
+        let expanded = if has_known_export_extension(&expanded, ext) {
             expanded
         } else {
             format!("{expanded}.{ext}")
@@ -305,13 +325,39 @@ pub fn export_compliance(
     } else {
         let level_name = result.map_or_else(
             || "all".to_string(),
-            |r| r.level.name().to_lowercase().replace(' ', "_"),
+            |r| sanitize_filename_segment(r.level.name()),
         );
         let filename = format!("compliance_{level_name}_{timestamp}.{ext}");
         output_dir.map_or_else(
             || PathBuf::from(&filename),
             |dir| PathBuf::from(dir).join(&filename),
         )
+    };
+
+    let content = match format {
+        ExportFormat::Json => match compliance_to_json(results, selected_standard) {
+            Ok(json) => json,
+            Err(e) => {
+                return ExportResult {
+                    path,
+                    success: false,
+                    message: format!("Failed to serialize compliance JSON: {e}"),
+                };
+            }
+        },
+        ExportFormat::Sarif => match compliance_to_sarif(results, selected_standard) {
+            Ok(sarif) => sarif,
+            Err(e) => {
+                return ExportResult {
+                    path,
+                    success: false,
+                    message: format!("Failed to generate compliance SARIF: {e}"),
+                };
+            }
+        },
+        ExportFormat::Markdown => compliance_to_markdown(results, selected_standard),
+        ExportFormat::Html => compliance_to_html(results, selected_standard),
+        ExportFormat::Csv => compliance_to_csv(results, selected_standard),
     };
 
     match write_to_file(&path, &content) {
@@ -333,10 +379,13 @@ pub fn export_compliance(
 /// all standards → array). No hand-rolled mirror: field additions to the
 /// result contract (applicability, conformity summary, standard refs)
 /// flow through automatically.
-fn compliance_to_json(results: &[crate::quality::ComplianceResult], selected: usize) -> String {
+fn compliance_to_json(
+    results: &[crate::quality::ComplianceResult],
+    selected: usize,
+) -> Result<String, serde_json::Error> {
     results.get(selected).map_or_else(
-        || serde_json::to_string_pretty(results).unwrap_or_default(),
-        |r| serde_json::to_string_pretty(r).unwrap_or_default(),
+        || serde_json::to_string_pretty(results),
+        serde_json::to_string_pretty,
     )
 }
 
@@ -380,46 +429,46 @@ fn not_applicable_reason(r: &crate::quality::ComplianceResult) -> Option<&str> {
 /// Delegate to the proper SARIF generator in `reports::sarif`.
 /// When `selected` is out of range (export all standards), combines each
 /// standard's SARIF `runs` array into a single SARIF 2.1.0 document.
-fn compliance_to_sarif(results: &[crate::quality::ComplianceResult], selected: usize) -> String {
+fn compliance_to_sarif(
+    results: &[crate::quality::ComplianceResult],
+    selected: usize,
+) -> Result<String, String> {
     if let Some(single) = results.get(selected) {
-        return crate::reports::generate_compliance_sarif(single)
-            .unwrap_or_else(|e| format!(r#"{{"error": "{e}"}}"#));
+        return crate::reports::generate_compliance_sarif(single).map_err(|e| e.to_string());
     }
     if results.is_empty() {
-        return r#"{"error": "no compliance result selected"}"#.to_string();
+        return Err("no compliance result selected".to_string());
     }
     let mut combined_runs = Vec::new();
     let mut base_doc: Option<serde_json::Value> = None;
     for r in results {
-        let Ok(raw) = crate::reports::generate_compliance_sarif(r) else {
-            continue;
-        };
-        if let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(&raw) {
-            if let Some(runs) = doc
-                .get_mut("runs")
-                .and_then(serde_json::Value::as_array_mut)
-            {
-                combined_runs.append(runs);
-            }
-            if base_doc.is_none() {
-                base_doc = Some(doc);
-            }
+        let raw = crate::reports::generate_compliance_sarif(r).map_err(|e| e.to_string())?;
+        let mut doc: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+        if let Some(runs) = doc
+            .get_mut("runs")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            combined_runs.append(runs);
+        }
+        if base_doc.is_none() {
+            base_doc = Some(doc);
         }
     }
     if let Some(mut doc) = base_doc {
         doc["runs"] = serde_json::Value::Array(combined_runs);
-        serde_json::to_string_pretty(&doc).unwrap_or_default()
+        serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())
     } else {
-        r#"{"error": "failed to generate SARIF"}"#.to_string()
+        Err("failed to generate SARIF".to_string())
     }
 }
 
-/// Escape `|` in markdown table cell content so untrusted SBOM values
-/// (component names in `element`, requirement text) cannot shift every
-/// subsequent column of the row. The sibling HTML/CSV exports already
-/// escape via `escape_html`/`csv_escape`.
+/// Escape `|` and line breaks in markdown table cell content so untrusted SBOM
+/// values (component names in `element`, requirement text) cannot shift columns
+/// or break out of the table row.
 fn md_escape_cell(s: &str) -> String {
-    s.replace('|', "\\|")
+    s.replace("\r\n", " ")
+        .replace(['\r', '\n'], " ")
+        .replace('|', "\\|")
 }
 
 fn compliance_to_markdown(results: &[crate::quality::ComplianceResult], selected: usize) -> String {
@@ -609,18 +658,19 @@ th { background: #313244; color: #89b4fa; font-weight: 600; }
 pub fn export_source_content(content: &str, label: &str, template: Option<&str>) -> ExportResult {
     let is_xml = content.trim_start().starts_with('<');
     let ext = if is_xml { "xml" } else { "json" };
+    let safe_label = sanitize_filename_segment(label);
     let path = if let Some(tmpl) = template {
-        let expanded = expand_template(tmpl, label, &ExportFormat::Json);
+        let expanded = expand_template_ext(tmpl, &safe_label, ext);
         let base = if is_xml && expanded.ends_with(".json") {
             format!("{}.xml", &expanded[..expanded.len() - 5])
-        } else if std::path::Path::new(&expanded).extension().is_some() {
+        } else if has_known_export_extension(&expanded, ext) {
             expanded
         } else {
             format!("{expanded}.{ext}")
         };
         PathBuf::from(base)
     } else {
-        PathBuf::from(format!("sbom-source-{label}.{ext}"))
+        PathBuf::from(format!("sbom-source-{safe_label}.{ext}"))
     };
 
     match write_to_file(&path, content) {
@@ -681,7 +731,16 @@ fn export_serde_json_only<T: serde::Serialize>(
             message: format!("{command} export supports JSON only — press j"),
         };
     }
-    let content = to_json_with_tool(result).unwrap_or_default();
+    let content = match to_json_with_tool(result) {
+        Ok(json) => json,
+        Err(e) => {
+            return ExportResult {
+                path,
+                success: false,
+                message: format!("Failed to serialize JSON: {e}"),
+            };
+        }
+    };
     match write_to_file(&path, &content) {
         Ok(actual_path) => ExportResult {
             message: format!("Exported to {}", display_path(&actual_path)),
@@ -705,7 +764,16 @@ pub fn export_matrix(
     let path = build_export_filename(template, "matrix", &format, None);
 
     let content = match format {
-        ExportFormat::Json => matrix_to_json(result),
+        ExportFormat::Json => match matrix_to_json(result) {
+            Ok(json) => json,
+            Err(e) => {
+                return ExportResult {
+                    path,
+                    success: false,
+                    message: format!("Failed to serialize matrix JSON: {e}"),
+                };
+            }
+        },
         ExportFormat::Csv => matrix_to_csv(result),
         ExportFormat::Html => matrix_to_html(result),
         _ => {
@@ -731,8 +799,8 @@ pub fn export_matrix(
     }
 }
 
-fn matrix_to_json(result: &crate::diff::MatrixResult) -> String {
-    to_json_with_tool(result).unwrap_or_default()
+fn matrix_to_json(result: &crate::diff::MatrixResult) -> Result<String, serde_json::Error> {
+    to_json_with_tool(result)
 }
 
 fn matrix_to_csv(result: &crate::diff::MatrixResult) -> String {
@@ -742,13 +810,13 @@ fn matrix_to_csv(result: &crate::diff::MatrixResult) -> String {
     // Header row: empty cell + SBOM names
     let mut header = String::from("\"\"");
     for sbom in &result.sboms {
-        header.push_str(&format!(",\"{}\"", sbom.name.replace('"', "\"\"")));
+        header.push_str(&format!(",\"{}\"", csv_escape(&sbom.name)));
     }
     lines.push(header);
 
     // Data rows: SBOM name + similarity scores
     for i in 0..n {
-        let mut row = format!("\"{}\"", result.sboms[i].name.replace('"', "\"\""));
+        let mut row = format!("\"{}\"", csv_escape(&result.sboms[i].name));
         for j in 0..n {
             if i == j {
                 row.push_str(",1.000");
@@ -824,10 +892,10 @@ th { background: #313244; color: #89b4fa; font-weight: 600; }
     if let Some(ref clustering) = result.clustering {
         html.push_str("<h2>Clusters</h2><ul>");
         for (idx, cluster) in clustering.clusters.iter().enumerate() {
-            let names: Vec<&str> = cluster
+            let names: Vec<String> = cluster
                 .members
                 .iter()
-                .filter_map(|&i| result.sboms.get(i).map(|s| s.name.as_str()))
+                .filter_map(|&i| result.sboms.get(i).map(|s| escape_html(&s.name)))
                 .collect();
             html.push_str(&format!(
                 "<li>Cluster {} (avg similarity: {:.1}%): {}</li>",
@@ -843,24 +911,10 @@ th { background: #313244; color: #89b4fa; font-weight: 600; }
     html
 }
 
-/// Write content to a file, auto-renaming if the path already exists.
-///
-/// Returns the actual path written to (which may differ from `path` if
-/// the original was renamed to avoid overwriting).
-fn write_to_file(path: &Path, content: &str) -> std::io::Result<PathBuf> {
-    let actual_path = find_available_path(path);
-    // Create the parent directory so exports can target a new subdirectory.
-    if let Some(parent) = actual_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut file = File::create(&actual_path)?;
-    file.write_all(content.as_bytes())?;
-    Ok(actual_path)
-}
-
-/// Find an available path by appending `_2`, `_3`, etc. if the path already exists.
-fn find_available_path(path: &Path) -> PathBuf {
-    if !path.exists() {
+/// Build the candidate path for collision attempt `attempt` (`1` = original path,
+/// `2..=99` = `<stem>_<attempt>.<ext>`).
+fn candidate_path(path: &Path, attempt: u32) -> PathBuf {
+    if attempt <= 1 {
         return path.to_path_buf();
     }
 
@@ -878,20 +932,43 @@ fn find_available_path(path: &Path) -> PathBuf {
         (stem, extension)
     };
 
-    for i in 2..=99 {
-        let new_name = if full_ext.is_empty() {
-            format!("{base_stem}_{i}")
-        } else {
-            format!("{base_stem}_{i}.{full_ext}")
-        };
-        let new_path = parent.map_or_else(|| PathBuf::from(&new_name), |p| p.join(&new_name));
-        if !new_path.exists() {
-            return new_path;
+    let new_name = if full_ext.is_empty() {
+        format!("{base_stem}_{attempt}")
+    } else {
+        format!("{base_stem}_{attempt}.{full_ext}")
+    };
+    parent.map_or_else(|| PathBuf::from(&new_name), |p| p.join(&new_name))
+}
+
+/// Write content to a new file atomically (`create_new`), auto-renaming with
+/// `_2`..`_99` if the path already exists and returning an error instead of
+/// silently overwriting when all 99 slots are occupied.
+fn write_to_file(path: &Path, content: &str) -> std::io::Result<PathBuf> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
+    for attempt in 1..=99 {
+        let candidate = candidate_path(path, attempt);
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(mut file) => {
+                file.write_all(content.as_bytes())?;
+                return Ok(candidate);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
         }
     }
-
-    // Fallback: just return the original path (will overwrite)
-    path.to_path_buf()
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        format!(
+            "all 99 export filename slots for '{}' are already occupied",
+            path.display()
+        ),
+    ))
 }
 
 /// Resolve a path to an absolute path for display in status messages.
@@ -956,7 +1033,7 @@ mod compliance_export_tests {
     #[test]
     fn json_export_roundtrips_canonical_serde_result() {
         let results = fixture();
-        let json = compliance_to_json(&results, 0);
+        let json = compliance_to_json(&results, 0).expect("json serialize");
 
         // Must parse back through the canonical serde contract — same shape
         // as `validate -o json` — not a hand-rolled mirror.
@@ -978,7 +1055,7 @@ mod compliance_export_tests {
         let results = fixture();
         // Out-of-range selection = "all standards" → serde array, matching
         // the multi-standard `validate -o json` shape.
-        let json = compliance_to_json(&results, results.len());
+        let json = compliance_to_json(&results, results.len()).expect("json array serialize");
         let parsed: Vec<ComplianceResult> =
             serde_json::from_str(&json).expect("canonical ComplianceResult array");
         assert_eq!(parsed.len(), 2);
@@ -1162,5 +1239,74 @@ mod write_tests {
         assert!(written.exists());
         assert_eq!(std::fs::read_to_string(&written).unwrap(), "hello");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn filename_sanitization_dotted_templates_and_security_escapes() {
+        use super::{
+            ExportFormat, build_export_filename, export_compliance, export_source_content,
+            matrix_to_csv, matrix_to_html, md_escape_cell, sanitize_filename_segment,
+        };
+
+        // Slashes and parentheses in compliance level names must never create subdirs.
+        let eucc = sanitize_filename_segment("EUCC Substantial (Reg. 2024/482)");
+        assert!(!eucc.contains('/') && !eucc.contains('\\'), "{eucc}");
+        let bsi = sanitize_filename_segment("BSI/G7 SBOM-for-AI");
+        assert!(!bsi.contains('/') && !bsi.contains('\\'), "{bsi}");
+
+        // Dotted templates like `report-v1.2` still get `.json` appended.
+        let dotted = build_export_filename(Some("report-v1.2"), "diff", &ExportFormat::Json, None);
+        assert_eq!(dotted.to_string_lossy(), "report-v1.2.json");
+
+        // Markdown cell escaping strips newlines as well as escaping pipes.
+        assert_eq!(md_escape_cell("a\nb|c\r\nd"), "a b\\|c d");
+
+        // Empty compliance SARIF export returns success: false instead of writing an error JSON.
+        let dir = std::env::temp_dir().join(format!("sbom-tools-sarif-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let res = export_compliance(
+            ExportFormat::Sarif,
+            &[],
+            0,
+            Some(dir.to_str().unwrap()),
+            None,
+        );
+        assert!(!res.success, "empty SARIF export must fail");
+        assert!(!res.path.exists(), "failed export must not create a file");
+
+        // XML source template expands `{format}` to `xml`.
+        let xml_tmpl = dir.join("out_{format}_snap");
+        let xml_res = export_source_content("<bom/>", "old/side", Some(xml_tmpl.to_str().unwrap()));
+        assert!(xml_res.success, "{}", xml_res.message);
+        assert!(
+            xml_res.path.to_string_lossy().ends_with("out_xml_snap.xml"),
+            "{:?}",
+            xml_res.path
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Matrix CSV guards spreadsheet formulas and HTML escapes cluster member names.
+        let mut matrix = crate::tui::test_support::demo_matrix();
+        matrix.sboms[0].name = "=cmd|' /C calc'!A0".to_string();
+        matrix.sboms[1].name = "<script>alert(1)</script>".to_string();
+        matrix.clustering = Some(crate::diff::SbomClustering {
+            clusters: vec![crate::diff::SbomCluster {
+                centroid_index: 0,
+                label: None,
+                members: vec![0, 1],
+                internal_similarity: 0.9,
+            }],
+            outliers: vec![],
+            threshold: 0.5,
+            algorithm: "greedy".to_string(),
+        });
+        let csv = matrix_to_csv(&matrix);
+        assert!(csv.contains("\"'=cmd|' /C calc'!A0\""), "{csv}");
+        let html = matrix_to_html(&matrix);
+        assert!(!html.contains("<script>alert(1)</script>"), "{html}");
+        assert!(
+            html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"),
+            "{html}"
+        );
     }
 }

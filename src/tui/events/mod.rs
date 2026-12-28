@@ -26,8 +26,9 @@ mod vulnerabilities;
 use crate::config::TuiPreferences;
 use crate::tui::toggle_theme;
 use crossterm::event::{
-    self, Event as CrosstermEvent, KeyCode, KeyEvent, KeyModifiers, MouseEvent,
+    self, Event as CrosstermEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEvent,
 };
+use std::time::Duration;
 
 pub use mouse::handle_mouse_event;
 
@@ -42,25 +43,39 @@ pub enum Event {
     Tick,
     /// Resize event
     Resize(u16, u16),
+    /// External termination signal (`SIGTERM`, `SIGHUP`, `SIGINT`)
+    Terminate,
 }
 
 /// Event-driven terminal event handler.
 ///
-/// Blocks directly on `crossterm::event::read()` instead of busy-polling on a
-/// timer, so the Diff/Multi TUI performs zero idle wakeups and zero idle redraws.
+/// Polls with a bounded timeout so external termination signals wake the loop
+/// promptly without triggering idle redraws.
 #[derive(Default)]
 pub struct EventHandler;
 
 impl EventHandler {
-    /// Block until the next actionable terminal event arrives.
+    /// Wait until the next actionable terminal event or termination signal arrives.
     pub fn next(&self) -> Result<Event, std::io::Error> {
+        const SIGNAL_POLL: Duration = Duration::from_millis(150);
         loop {
-            match event::read()? {
-                CrosstermEvent::Key(key) => return Ok(Event::Key(key)),
-                CrosstermEvent::Mouse(mouse) => return Ok(Event::Mouse(mouse)),
-                CrosstermEvent::Resize(width, height) => return Ok(Event::Resize(width, height)),
-                // Ignore focus/paste noise without triggering redundant redraws.
-                _ => {}
+            if crate::tui::shared::termination_requested() {
+                return Ok(Event::Terminate);
+            }
+            if event::poll(SIGNAL_POLL)? {
+                match event::read()? {
+                    CrosstermEvent::Key(key)
+                        if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
+                    {
+                        return Ok(Event::Key(key));
+                    }
+                    CrosstermEvent::Mouse(mouse) => return Ok(Event::Mouse(mouse)),
+                    CrosstermEvent::Resize(width, height) => {
+                        return Ok(Event::Resize(width, height));
+                    }
+                    // Ignore key release, focus, and paste noise without redundant redraws.
+                    _ => {}
+                }
             }
         }
     }
