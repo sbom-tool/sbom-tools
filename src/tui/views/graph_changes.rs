@@ -35,7 +35,7 @@ pub fn render_graph_changes(frame: &mut Frame, area: Rect, ctx: &RenderContext) 
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(5), // Summary stats
-            Constraint::Length(2), // Context bar
+            Constraint::Length(1), // Context bar
             Constraint::Min(8),    // Changes table + detail
         ])
         .split(area);
@@ -162,16 +162,16 @@ fn impact_badge(impact: GraphChangeImpact, count: usize) -> Span<'static> {
     }
 
     let scheme = colors();
-    let (fg, bg) = match impact {
-        GraphChangeImpact::Critical => (scheme.badge_fg_light, scheme.critical),
-        GraphChangeImpact::High => (scheme.badge_fg_light, scheme.high),
-        GraphChangeImpact::Medium => (scheme.badge_fg_dark, scheme.medium),
-        GraphChangeImpact::Low => (scheme.badge_fg_dark, scheme.low),
+    let bg = match impact {
+        GraphChangeImpact::Critical => scheme.critical,
+        GraphChangeImpact::High => scheme.high,
+        GraphChangeImpact::Medium => scheme.medium,
+        GraphChangeImpact::Low => scheme.low,
     };
 
     Span::styled(
-        format!(" {} {} ", impact.as_str().to_uppercase(), count),
-        Style::default().fg(fg).bg(bg).bold(),
+        format!(" {}: {} ", impact.as_str().to_uppercase(), count),
+        Style::default().fg(scheme.badge_fg_for(bg)).bg(bg).bold(),
     )
 }
 
@@ -282,7 +282,7 @@ fn render_changes_table(
 
     let table = Table::new(rows, widths.iter().copied())
         .header(header)
-        .row_highlight_style(Style::default().bg(colors().selection));
+        .row_highlight_style(colors().selection_style());
 
     // Create table state with selection
     let mut table_state = TableState::default();
@@ -330,7 +330,7 @@ fn render_change_detail(
     lines.push(Line::from(vec![Span::styled(
         format!(" {type_label} "),
         Style::default()
-            .fg(scheme.badge_fg_dark)
+            .fg(scheme.badge_fg_for(type_color))
             .bg(type_color)
             .bold(),
     )]));

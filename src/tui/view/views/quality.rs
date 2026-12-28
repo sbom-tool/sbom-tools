@@ -290,13 +290,15 @@ fn render_compact_recommendations(
         {
             let is_selected = i == selected;
             let prefix = if is_selected { "> " } else { "  " };
-            let sel_bg = if is_selected {
-                scheme.selection
-            } else {
-                Color::Reset
+            let apply_sel = |s: Style| {
+                if is_selected {
+                    scheme.apply_selection(s)
+                } else {
+                    s
+                }
             };
             let msg_style = if is_selected {
-                Style::default().fg(scheme.text).bold().bg(sel_bg)
+                apply_sel(Style::default().fg(scheme.text).bold())
             } else {
                 Style::default().fg(scheme.text)
             };
@@ -305,14 +307,14 @@ fn render_compact_recommendations(
             let msg_width = (area.width.saturating_sub(2) as usize).saturating_sub(prefix_width);
             let message = crate::tui::widgets::truncate_str(&rec.message, msg_width);
             lines.push(Line::from(vec![
-                Span::styled(prefix, Style::default().fg(scheme.primary).bg(sel_bg)),
+                Span::styled(prefix, apply_sel(Style::default().fg(scheme.primary))),
                 Span::styled(
                     format!("[P{}] ", rec.priority),
-                    shared::priority_style(rec.priority).bg(sel_bg),
+                    apply_sel(shared::priority_style(rec.priority)),
                 ),
                 Span::styled(
                     format!("[{}] ", rec.category.name()),
-                    Style::default().fg(scheme.info).bg(sel_bg),
+                    apply_sel(Style::default().fg(scheme.info)),
                 ),
                 Span::styled(message, msg_style),
             ]));

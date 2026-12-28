@@ -4931,8 +4931,8 @@ fn sidebyside_viewport_measured_from_real_render_and_selection_stays_onscreen() 
     });
     assert_eq!(
         app.side_by_side_state().viewport_rows,
-        15,
-        "the render must measure the real 80x24 window (19 content rows - 2 context bar - 2 borders), not keep the pre-render default of 20"
+        16,
+        "the render must measure the real 80x24 window (19 content rows - 1 context bar - 2 borders), not keep the pre-render default of 20"
     );
 
     // Walk the cursor well past the fold; the scroll window must follow it.
@@ -7697,4 +7697,177 @@ fn timeline_version_diff_modal_steps_over_selected_version() {
     // Pressing Left must skip back over selected_version (1) and land on 0.
     handle_key_event(&mut app, key(KeyCode::Left));
     assert_eq!(app.tabs.timeline.compare_version, Some(0));
+}
+
+/// Regression for Phase 1.2: strict zero-color monochrome across every Diff
+/// tab and all 3 Multi modes, plus explicit canvas background painting for
+/// Light and High-Contrast themes (including over `Clear` popups).
+#[test]
+fn theme_canvas_enforces_zero_color_monochrome_and_explicit_backgrounds() {
+    use crate::tui::test_support::{demo_matrix, demo_multi_diff, demo_timeline};
+    use crate::tui::theme::{Theme, colors, with_scoped_theme};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::style::Color;
+
+    // 1. Monochrome: every rendered cell across every Diff tab + Multi mode
+    // must carry strictly `Color::Reset` for both fg and bg.
+    with_scoped_theme(Theme::monochrome(), || {
+        let mut term = Terminal::new(TestBackend::new(80, 24)).expect("test terminal");
+        let diff_tabs = [
+            TabKind::Summary,
+            TabKind::Components,
+            TabKind::Dependencies,
+            TabKind::Licenses,
+            TabKind::Vulnerabilities,
+            TabKind::Quality,
+            TabKind::Compliance,
+            TabKind::SideBySide,
+            TabKind::GraphChanges,
+            TabKind::Source,
+        ];
+        for tab in diff_tabs {
+            let mut app = demo_app(tab);
+            term.draw(|frame| {
+                app.prepare_render();
+                render(frame, &mut app);
+            })
+            .expect("draw diff tab");
+            for cell in &term.backend().buffer().content {
+                assert_eq!(cell.fg, Color::Reset, "monochrome fg leak on {tab:?}");
+                assert_eq!(cell.bg, Color::Reset, "monochrome bg leak on {tab:?}");
+            }
+        }
+        for mut multi_app in [
+            App::new_multi_diff(demo_multi_diff()),
+            App::new_timeline(demo_timeline()),
+            App::new_matrix(demo_matrix()),
+        ] {
+            term.draw(|frame| {
+                multi_app.prepare_render();
+                render(frame, &mut multi_app);
+            })
+            .expect("draw multi mode");
+            for cell in &term.backend().buffer().content {
+                assert_eq!(cell.fg, Color::Reset, "monochrome fg leak in multi mode");
+                assert_eq!(cell.bg, Color::Reset, "monochrome bg leak in multi mode");
+            }
+        }
+    });
+
+    // 2. Light and High-Contrast themes must leave zero `Color::Reset` bg/fg
+    // cells even when a `Clear`-backed overlay (shortcuts) is open.
+    for theme in [Theme::light(), Theme::high_contrast()] {
+        let name = theme.name;
+        with_scoped_theme(theme, || {
+            let mut term = Terminal::new(TestBackend::new(80, 24)).expect("test terminal");
+            let expected_bg = colors().background;
+            assert_ne!(expected_bg, Color::Reset);
+            let mut app = demo_app(TabKind::Components);
+            app.overlays.shortcuts.visible = true;
+            term.draw(|frame| {
+                app.prepare_render();
+                render(frame, &mut app);
+            })
+            .expect("draw light/hc");
+            for cell in &term.backend().buffer().content {
+                assert_ne!(
+                    cell.bg,
+                    Color::Reset,
+                    "{name}: Reset bg hole in canvas/overlay"
+                );
+                assert_ne!(cell.fg, Color::Reset, "{name}: Reset fg in canvas/overlay");
+            }
+        });
+    }
+}
+
+/// Regression for Phase 1.5 & 2.4: Diff Dependencies mouse bounds/wheel/
+/// viewport height, Multi-mode overlay/search mouse guards, and shortcut
+/// shadowing on Diff Dependencies (`b`) and Source (`h/l`).
+#[test]
+fn diff_deps_and_multi_mouse_respect_bounds_and_overlays() {
+    use crate::tui::events::mouse::handle_mouse_event;
+    use crate::tui::test_support::{demo_matrix, demo_multi_diff, demo_timeline};
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+
+    pin_theme();
+    let mouse = |kind: MouseEventKind, column: u16, row: u16| MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+
+    // Diff Dependencies: real viewport_height recorded, right-pane wheel scrolls
+    // detail_scroll, placeholder row click does not select, and `g` selects first.
+    let mut deps_app = demo_app(TabKind::Dependencies);
+    let _ = render_to_text(100, 24, |frame| {
+        deps_app.prepare_render();
+        render(frame, &mut deps_app);
+    });
+    assert!(
+        deps_app.dependencies_state().viewport_height < 20,
+        "viewport_height must reflect rendered 24-row frame, not hardcoded 30"
+    );
+    let before_detail = deps_app.dependencies_state().detail_scroll;
+    handle_mouse_event(&mut deps_app, mouse(MouseEventKind::ScrollDown, 80, 10));
+    assert!(
+        deps_app.dependencies_state().detail_scroll > before_detail,
+        "wheel over right 40% pane must scroll Dependencies detail_scroll"
+    );
+    // `g` binds to first item on Diff Dependencies.
+    deps_app.dependencies_state_mut().selected =
+        deps_app.dependencies_state().total.saturating_sub(1);
+    handle_key_event(&mut deps_app, key(KeyCode::Char('g')));
+    assert_eq!(deps_app.dependencies_state().selected, 0);
+
+    // Multi-Diff: wheel with global shortcuts overlay open scrolls shortcuts
+    // instead of mutating selected_target; click with search active cancels search.
+    let mut md_app = App::new_multi_diff(demo_multi_diff());
+    let _ = render_to_text(100, 30, |frame| {
+        md_app.prepare_render();
+        render(frame, &mut md_app);
+    });
+    md_app.overlays.shortcuts.visible = true;
+    let target_before = md_app.tabs.multi_diff.selected_target;
+    handle_mouse_event(&mut md_app, mouse(MouseEventKind::ScrollDown, 20, 12));
+    assert_eq!(
+        md_app.tabs.multi_diff.selected_target, target_before,
+        "wheel must not bleed into Multi-Diff targets while shortcuts overlay is open"
+    );
+    md_app.overlays.shortcuts.visible = false;
+    md_app.tabs.multi_diff.search.active = true;
+    handle_mouse_event(
+        &mut md_app,
+        mouse(MouseEventKind::Down(MouseButton::Left), 20, 12),
+    );
+    assert!(
+        !md_app.tabs.multi_diff.search.active,
+        "left-click with Multi-Diff search active must close search instead of clicking behind it"
+    );
+
+    // Timeline: click while jump_mode is active cancels jump_mode.
+    let mut tl_app = App::new_timeline(demo_timeline());
+    let _ = render_to_text(100, 30, |frame| {
+        tl_app.prepare_render();
+        render(frame, &mut tl_app);
+    });
+    tl_app.tabs.timeline.start_jump_mode();
+    handle_mouse_event(
+        &mut tl_app,
+        mouse(MouseEventKind::Down(MouseButton::Left), 15, 16),
+    );
+    assert!(!tl_app.tabs.timeline.jump_mode);
+
+    // Matrix: wheel while shortcuts overlay is open does not move selected_row.
+    let mut mx_app = App::new_matrix(demo_matrix());
+    let _ = render_to_text(100, 30, |frame| {
+        mx_app.prepare_render();
+        render(frame, &mut mx_app);
+    });
+    mx_app.overlays.shortcuts.visible = true;
+    let row_before = mx_app.tabs.matrix.selected_row;
+    handle_mouse_event(&mut mx_app, mouse(MouseEventKind::ScrollDown, 20, 10));
+    assert_eq!(mx_app.tabs.matrix.selected_row, row_before);
 }

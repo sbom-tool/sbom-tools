@@ -65,7 +65,7 @@ pub fn render_depth_badge_spans(
         Span::styled(
             label,
             Style::default()
-                .fg(scheme.badge_fg_dark)
+                .fg(scheme.badge_fg_for(bg_color))
                 .bg(bg_color)
                 .bold(),
         ),
@@ -97,7 +97,7 @@ pub fn render_vex_badge_spans(
         Span::styled(
             label,
             Style::default()
-                .fg(scheme.badge_fg_dark)
+                .fg(scheme.badge_fg_for(bg_color))
                 .bg(bg_color)
                 .bold(),
         ),

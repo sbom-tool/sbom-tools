@@ -13,6 +13,26 @@ use ratatui::{
     widgets::{Block, Borders, Cell, Clear, Gauge, Paragraph, Row, Table, Wrap},
 };
 
+/// Vertical layout constraints for the Multi-Diff dashboard, adapting to 80x24
+/// terminals so Baseline compacts cleanly and the right-pane Gauge survives.
+pub(crate) const fn multi_dashboard_vertical_constraints(height: u16) -> [Constraint; 4] {
+    if height <= 26 {
+        [
+            Constraint::Length(3), // Header
+            Constraint::Length(3), // Compact 1-line Baseline info
+            Constraint::Min(15),   // Main content
+            Constraint::Length(3), // Status bar
+        ]
+    } else {
+        [
+            Constraint::Length(3), // Header
+            Constraint::Length(5), // Baseline info
+            Constraint::Min(15),   // Main content
+            Constraint::Length(3), // Status bar
+        ]
+    }
+}
+
 /// Render the multi-diff dashboard
 pub fn render_multi_dashboard(
     f: &mut Frame,
@@ -23,12 +43,7 @@ pub fn render_multi_dashboard(
 ) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3), // Header
-            Constraint::Length(5), // Baseline info
-            Constraint::Min(15),   // Main content
-            Constraint::Length(3), // Status bar
-        ])
+        .constraints(multi_dashboard_vertical_constraints(area.height))
         .split(area);
 
     // Header with title and filter/sort info
@@ -136,45 +151,74 @@ fn render_header(f: &mut Frame, area: Rect, result: &MultiDiffResult, state: &Mu
 fn render_baseline_info(f: &mut Frame, area: Rect, result: &MultiDiffResult) {
     let scheme = colors();
     let info = &result.baseline;
-    let text = vec![
-        Line::from(vec![
-            Span::styled("Baseline: ", Style::default().fg(scheme.text_muted)),
+    let max_dev_color = if result.summary.max_deviation > 0.3 {
+        scheme.removed
+    } else if result.summary.max_deviation > 0.1 {
+        scheme.warning
+    } else {
+        scheme.added
+    };
+    let text = if area.height <= 3 {
+        vec![Line::from(vec![
+            Span::styled("Base: ", Style::default().fg(scheme.text_muted)),
             Span::styled(
                 &info.name,
                 Style::default()
                     .fg(scheme.text)
                     .add_modifier(Modifier::BOLD),
             ),
+            Span::styled(
+                format!(" ({})", info.format),
+                Style::default().fg(scheme.accent),
+            ),
             Span::raw("  "),
-            Span::styled("Format: ", Style::default().fg(scheme.text_muted)),
-            Span::styled(&info.format, Style::default().fg(scheme.accent)),
-        ]),
-        Line::from(vec![
-            Span::styled("Components: ", Style::default().fg(scheme.text_muted)),
+            Span::styled("Comps: ", Style::default().fg(scheme.text_muted)),
             Span::styled(
                 info.component_count.to_string(),
                 Style::default().fg(scheme.primary),
             ),
             Span::raw("  "),
-            Span::styled("Dependencies: ", Style::default().fg(scheme.text_muted)),
-            Span::styled(
-                info.dependency_count.to_string(),
-                Style::default().fg(scheme.primary),
-            ),
-            Span::raw("  "),
-            Span::styled("Max Deviation: ", Style::default().fg(scheme.text_muted)),
+            Span::styled("Max Dev: ", Style::default().fg(scheme.text_muted)),
             Span::styled(
                 format_deviation(result.summary.max_deviation),
-                Style::default().fg(if result.summary.max_deviation > 0.3 {
-                    scheme.removed
-                } else if result.summary.max_deviation > 0.1 {
-                    scheme.warning
-                } else {
-                    scheme.added
-                }),
+                Style::default().fg(max_dev_color),
             ),
-        ]),
-    ];
+        ])]
+    } else {
+        vec![
+            Line::from(vec![
+                Span::styled("Baseline: ", Style::default().fg(scheme.text_muted)),
+                Span::styled(
+                    &info.name,
+                    Style::default()
+                        .fg(scheme.text)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::raw("  "),
+                Span::styled("Format: ", Style::default().fg(scheme.text_muted)),
+                Span::styled(&info.format, Style::default().fg(scheme.accent)),
+            ]),
+            Line::from(vec![
+                Span::styled("Components: ", Style::default().fg(scheme.text_muted)),
+                Span::styled(
+                    info.component_count.to_string(),
+                    Style::default().fg(scheme.primary),
+                ),
+                Span::raw("  "),
+                Span::styled("Dependencies: ", Style::default().fg(scheme.text_muted)),
+                Span::styled(
+                    info.dependency_count.to_string(),
+                    Style::default().fg(scheme.primary),
+                ),
+                Span::raw("  "),
+                Span::styled("Max Deviation: ", Style::default().fg(scheme.text_muted)),
+                Span::styled(
+                    format_deviation(result.summary.max_deviation),
+                    Style::default().fg(max_dev_color),
+                ),
+            ]),
+        ]
+    };
 
     let block = Block::default()
         .title(" Baseline ")
@@ -321,9 +365,22 @@ fn render_targets_list(
             .map(|raw| (raw, &result.comparisons[raw]))
             .collect();
 
+    let target_name_width = (usize::from(area.width.saturating_sub(2)) * 40 / 100).max(6);
+    let raw_target_names: Vec<&str> = filtered_comparisons
+        .iter()
+        .map(|(_, comp)| comp.target.name.as_str())
+        .collect();
+    let display_target_names =
+        crate::tui::shared::disambiguate_short_labels(&raw_target_names, target_name_width);
+
+    let visible_rows = usize::from(area.height.saturating_sub(4)).max(1);
+    let row_offset = selected.saturating_sub(visible_rows.saturating_sub(1));
+
     let rows: Vec<Row> = filtered_comparisons
         .iter()
         .enumerate()
+        .skip(row_offset)
+        .take(visible_rows)
         .map(|(display_idx, (_, comp))| {
             let deviation = result
                 .summary
@@ -341,9 +398,7 @@ fn render_targets_list(
             };
 
             let style = if display_idx == selected {
-                Style::default()
-                    .bg(scheme.selection)
-                    .add_modifier(Modifier::BOLD)
+                scheme.selection_style().add_modifier(Modifier::BOLD)
             } else if state.heat_map_mode {
                 // Theme-tuned severity tint (pale in light themes, Reset
                 // under monochrome — the glyph below carries the magnitude).
@@ -361,7 +416,7 @@ fn render_targets_list(
             };
 
             Row::new(vec![
-                Cell::from(comp.target.name.clone()).style(name_style),
+                Cell::from(display_target_names[display_idx].clone()).style(name_style),
                 Cell::from(comp.target.component_count.to_string()).style(style),
                 // Glyph LAST: in the narrow 20% column truncation must eat
                 // the magnitude cue, never the digits (a clipped "100.0" that
@@ -426,13 +481,23 @@ fn render_details_panel(
     selected: usize,
     state: &MultiDiffState,
 ) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Percentage(40), // Comparison summary
-            Constraint::Percentage(60), // Variable components
-        ])
-        .split(area);
+    let chunks = if area.height <= 16 {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(9), // Comparison summary (6) + Deviation gauge (3)
+                Constraint::Min(5),    // Variable components
+            ])
+            .split(area)
+    } else {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Percentage(40), // Comparison summary
+                Constraint::Percentage(60), // Variable components
+            ])
+            .split(area)
+    };
 
     if let Some(comp) = result.comparisons.get(selected) {
         render_comparison_details(f, chunks[0], comp, result);
@@ -456,80 +521,97 @@ fn render_comparison_details(
         .unwrap_or(0.0);
 
     let summary = &comp.diff.summary;
-    let text = vec![
-        Line::from(vec![
-            Span::styled("Target: ", Style::default().fg(scheme.text_muted)),
+    // Deviation gauge: keep 3 rows guaranteed even on 80x24 so the gauge never collapses.
+    let gauge_area = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Min(area.height.saturating_sub(3).clamp(4, 8)),
+            Constraint::Length(3),
+        ])
+        .split(area);
+
+    let compact_details = gauge_area[0].height <= 7;
+    let narrow_details = gauge_area[0].width < 56;
+    let total_breakdown = if narrow_details {
+        format!(
+            " ({}c/{}d/{}g/{}m)",
+            summary.components_added + summary.components_removed + summary.components_modified,
+            summary.dependencies_added + summary.dependencies_removed,
+            summary.graph_changes_count,
+            summary.metadata_changes_count,
+        )
+    } else {
+        format!(
+            "  (comps {}, deps {}, graph {}, meta {})",
+            summary.components_added + summary.components_removed + summary.components_modified,
+            summary.dependencies_added + summary.dependencies_removed,
+            summary.graph_changes_count,
+            summary.metadata_changes_count,
+        )
+    };
+    let mut text = vec![Line::from(vec![
+        Span::styled("Target: ", Style::default().fg(scheme.text_muted)),
+        Span::styled(
+            &comp.target.name,
+            Style::default()
+                .fg(scheme.text)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ])];
+    if !compact_details {
+        text.push(Line::from(""));
+    }
+    text.push(Line::from(vec![
+        Span::styled("+ Added: ", Style::default().fg(scheme.added)),
+        Span::raw(summary.components_added.to_string()),
+        Span::raw("  "),
+        Span::styled("- Removed: ", Style::default().fg(scheme.removed)),
+        Span::raw(summary.components_removed.to_string()),
+        Span::raw("  "),
+        Span::styled("~ Modified: ", Style::default().fg(scheme.modified)),
+        Span::raw(summary.components_modified.to_string()),
+    ]));
+    text.push(Line::from(vec![
+        Span::styled("Total Changes: ", Style::default().fg(scheme.text_muted)),
+        Span::styled(
+            summary.total_changes.to_string(),
+            Style::default().fg(scheme.primary),
+        ),
+        Span::styled(total_breakdown, Style::default().fg(scheme.text_muted)),
+    ]));
+    text.push(Line::from(vec![
+        Span::styled("Vulnerabilities: ", Style::default().fg(scheme.text_muted)),
+        Span::styled(
+            format!("+{}", summary.vulnerabilities_introduced),
+            Style::default().fg(scheme.removed),
+        ),
+        Span::raw(" / "),
+        Span::styled(
+            format!("-{}", summary.vulnerabilities_resolved),
+            Style::default().fg(scheme.added),
+        ),
+        if compact_details {
             Span::styled(
-                &comp.target.name,
-                Style::default()
-                    .fg(scheme.text)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        ]),
-        Line::from(""),
-        Line::from(vec![
-            Span::styled("+ Added: ", Style::default().fg(scheme.added)),
-            Span::raw(summary.components_added.to_string()),
-            Span::raw("  "),
-            Span::styled("- Removed: ", Style::default().fg(scheme.removed)),
-            Span::raw(summary.components_removed.to_string()),
-            Span::raw("  "),
-            Span::styled("~ Modified: ", Style::default().fg(scheme.modified)),
-            Span::raw(summary.components_modified.to_string()),
-        ]),
-        // Reconcile the Targets table's "Chg" column with the component
-        // breakdown above: total_changes also counts dependency/graph/
-        // metadata changes that no dashboard panel itemizes. (Kept compact —
-        // the panel has exactly 7 interior rows at 120x40.)
-        Line::from(vec![
-            Span::styled("Total Changes: ", Style::default().fg(scheme.text_muted)),
-            Span::styled(
-                summary.total_changes.to_string(),
+                format!("  Sim: {:.1}%", comp.diff.semantic_score),
                 Style::default().fg(scheme.primary),
-            ),
-            Span::styled(
-                format!(
-                    "  (comps {}, deps {}, graph {}, meta {})",
-                    summary.components_added
-                        + summary.components_removed
-                        + summary.components_modified,
-                    summary.dependencies_added + summary.dependencies_removed,
-                    summary.graph_changes_count,
-                    summary.metadata_changes_count,
-                ),
-                Style::default().fg(scheme.text_muted),
-            ),
-        ]),
-        Line::from(vec![
-            Span::styled("Vulnerabilities: ", Style::default().fg(scheme.text_muted)),
-            Span::styled(
-                format!("+{}", summary.vulnerabilities_introduced),
-                Style::default().fg(scheme.removed),
-            ),
-            Span::raw(" / "),
-            Span::styled(
-                format!("-{}", summary.vulnerabilities_resolved),
-                Style::default().fg(scheme.added),
-            ),
-        ]),
-        Line::from(""),
+            )
+        } else {
+            Span::raw("")
+        },
+    ]));
+    if !compact_details {
+        text.push(Line::from(""));
         // Same metric, same name, same unit as the Matrix mode's
         // "Similarity: NN.N%" (it was previously the unitless
         // "Semantic Score: NN.N").
-        Line::from(vec![
+        text.push(Line::from(vec![
             Span::styled("Similarity: ", Style::default().fg(scheme.text_muted)),
             Span::styled(
                 format!("{:.1}%", comp.diff.semantic_score),
                 Style::default().fg(scheme.primary),
             ),
-        ]),
-    ];
-
-    // Deviation gauge
-    let gauge_area = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(8), Constraint::Length(3)])
-        .split(area);
+        ]));
+    }
 
     let block = Block::default()
         .title(format!(" {} Details ", comp.target.name))
@@ -595,9 +677,7 @@ fn render_variable_components(
         .map(|(i, vc)| {
             let is_selected = i == state.selected_variable_component;
             let base_style = if is_selected {
-                Style::default()
-                    .bg(scheme.selection)
-                    .add_modifier(Modifier::BOLD)
+                scheme.selection_style().add_modifier(Modifier::BOLD)
             } else {
                 Style::default()
             };
@@ -703,7 +783,13 @@ fn render_status_bar(
     if let Some(hints) = modal_hints {
         super::matrix::extend_with_modal_hints(&mut spans, hints);
     } else {
-        crate::tui::views::matrix_status_tail(&mut spans, area, status, "multi");
+        crate::tui::views::matrix_status_tail(
+            &mut spans,
+            area,
+            status,
+            "multi",
+            state.show_view_switcher,
+        );
     }
 
     let block = Block::default().borders(Borders::ALL);

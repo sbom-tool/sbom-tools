@@ -295,6 +295,14 @@ pub fn handle_key_event(app: &mut ViewApp, key: KeyEvent) {
                 app.component_detail_scroll = app.component_detail_scroll.saturating_add(1);
                 return;
             }
+            KeyCode::PageUp => {
+                app.component_detail_scroll = app.component_detail_scroll.saturating_sub(10);
+                return;
+            }
+            KeyCode::PageDown => {
+                app.component_detail_scroll = app.component_detail_scroll.saturating_add(10);
+                return;
+            }
             _ => {}
         }
     }
@@ -308,6 +316,53 @@ pub fn handle_key_event(app: &mut ViewApp, key: KeyEvent) {
             }
             KeyCode::Down | KeyCode::Char('j') => {
                 app.vuln_state.detail_scroll_down();
+                return;
+            }
+            KeyCode::PageUp => {
+                for _ in 0..10 {
+                    app.vuln_state.detail_scroll_up();
+                }
+                return;
+            }
+            KeyCode::PageDown => {
+                for _ in 0..10 {
+                    app.vuln_state.detail_scroll_down();
+                }
+                return;
+            }
+            KeyCode::Char('p') => {
+                app.toggle_focus();
+                return;
+            }
+            _ => {}
+        }
+    }
+
+    // Handle Dependencies detail panel scrolling when right panel is focused
+    if app.focus_panel == FocusPanel::Right && app.active_tab == ViewTab::Dependencies {
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                app.dependency_state.detail_scroll =
+                    app.dependency_state.detail_scroll.saturating_sub(1);
+                return;
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                app.dependency_state.detail_scroll =
+                    app.dependency_state.detail_scroll.saturating_add(1);
+                return;
+            }
+            KeyCode::PageUp => {
+                app.dependency_state.detail_scroll =
+                    app.dependency_state.detail_scroll.saturating_sub(10);
+                return;
+            }
+            KeyCode::PageDown => {
+                app.dependency_state.detail_scroll =
+                    app.dependency_state.detail_scroll.saturating_add(10);
+                return;
+            }
+            KeyCode::Home | KeyCode::Char('g') => {
+                app.dependency_state.detail_scroll = 0;
                 return;
             }
             KeyCode::Char('p') => {
@@ -688,8 +743,8 @@ fn handle_view_key(app: &mut ViewApp, key: KeyEvent) {
                 app.component_detail_scroll = app.component_detail_scroll.saturating_add(1);
             }
             ViewTab::Licenses => {
-                app.license_state
-                    .scroll_components_down(crate::tui::constants::PAGE_SIZE);
+                let visible = app.license_state.component_visible_rows.max(1);
+                app.license_state.scroll_components_down(visible);
             }
             ViewTab::Dependencies => {
                 app.dependency_state.detail_scroll =
@@ -737,6 +792,26 @@ fn handle_view_key(app: &mut ViewApp, key: KeyEvent) {
         KeyCode::Char('d') => {
             if app.active_tab == ViewTab::Vulnerabilities {
                 app.vuln_state.toggle_deduplicate();
+            }
+        }
+        KeyCode::Char('o') if app.active_tab == ViewTab::Vulnerabilities => {
+            let vuln_id = app
+                .vuln_state
+                .cached_data
+                .as_ref()
+                .and_then(|cache| app.vuln_state.get_selected_vuln_row(cache))
+                .map(|v| v.vuln_id.clone());
+            if let Some(id) = vuln_id {
+                if let Some(url) = crate::tui::security::cve_url(&id) {
+                    match crate::tui::security::open_in_browser(&url) {
+                        Ok(()) => app.set_status_message(format!("Opened {url}")),
+                        Err(e) => app.set_status_message(format!("Could not open URL: {e}")),
+                    }
+                } else {
+                    app.set_status_message(format!("No advisory URL for {id}"));
+                }
+            } else {
+                app.set_status_message("Select a vulnerability row to open its advisory");
             }
         }
         KeyCode::Char('i') if app.active_tab == ViewTab::Vulnerabilities => {
@@ -1295,7 +1370,9 @@ pub fn handle_mouse_event(app: &mut ViewApp, mouse: event::MouseEvent) {
     // close on click instead of bleeding behind the modal.
     if app.has_overlay() {
         match mouse.kind {
-            MouseEventKind::Down(_) => app.close_overlays(),
+            MouseEventKind::Down(event::MouseButton::Left | event::MouseButton::Right) => {
+                app.close_overlays();
+            }
             MouseEventKind::ScrollUp => {
                 if app.show_help {
                     app.help_scroll = app.help_scroll.saturating_sub(2);
@@ -1316,7 +1393,7 @@ pub fn handle_mouse_event(app: &mut ViewApp, mouse: event::MouseEvent) {
     }
 
     match mouse.kind {
-        MouseEventKind::Down(_) => {
+        MouseEventKind::Down(event::MouseButton::Left) => {
             // Handle click on list items
             let y = mouse.row;
             let x = mouse.column;
@@ -1327,6 +1404,12 @@ pub fn handle_mouse_event(app: &mut ViewApp, mouse: event::MouseEvent) {
                 handle_tab_click(app, x);
                 return;
             }
+
+            // Enforce bottom Y-bounds: status bar is `height - 2`, footer is
+            // `height - 1`, and the list block's bottom border is `height - 3`.
+            let content_bottom = app
+                .last_frame_area
+                .map_or(u16::MAX, |a| a.height.saturating_sub(3));
 
             // The Source list is read through the rows its last frame
             // drew: its first row is not at a fixed place (a path line may
@@ -1347,7 +1430,11 @@ pub fn handle_mouse_event(app: &mut ViewApp, mouse: event::MouseEvent) {
                 && app.last_frame_width > 0
                 && x >= app.last_frame_width * left_pct / 100
             {
-                if app.active_tab == ViewTab::Tree {
+                if matches!(
+                    app.active_tab,
+                    ViewTab::Tree | ViewTab::Vulnerabilities | ViewTab::Dependencies
+                ) && y < content_bottom
+                {
                     app.focus_panel = FocusPanel::Right;
                 }
                 return;
@@ -1355,6 +1442,7 @@ pub fn handle_mouse_event(app: &mut ViewApp, mouse: event::MouseEvent) {
 
             if let Some(body_start) = view_list_body_start(app.active_tab)
                 && y >= body_start
+                && y < content_bottom
             {
                 let row = (y - body_start) as usize;
                 handle_list_click(app, row, x);
@@ -1387,9 +1475,13 @@ pub fn handle_mouse_event(app: &mut ViewApp, mouse: event::MouseEvent) {
 /// Left master-pane width percentage for split ViewApp tabs (for mouse X-bounds).
 const fn view_left_pane_percent(tab: ViewTab) -> Option<u16> {
     match tab {
-        ViewTab::Tree | ViewTab::Licenses | ViewTab::Dependencies => Some(55),
+        ViewTab::Tree
+        | ViewTab::Vulnerabilities
+        | ViewTab::Licenses
+        | ViewTab::Dependencies
+        | ViewTab::Compliance => Some(55),
         ViewTab::Algorithms | ViewTab::Certificates | ViewTab::Keys | ViewTab::Protocols => {
-            Some(50)
+            Some(45)
         }
         ViewTab::Models | ViewTab::Datasets => Some(40),
         _ => None,
@@ -1414,6 +1506,26 @@ fn handle_view_detail_wheel(app: &mut ViewApp, x: u16, up: bool) -> bool {
             };
             true
         }
+        ViewTab::Vulnerabilities => {
+            for _ in 0..2 {
+                if up {
+                    app.vuln_state.detail_scroll_up();
+                } else {
+                    app.vuln_state.detail_scroll_down();
+                }
+            }
+            true
+        }
+        ViewTab::Compliance => {
+            for _ in 0..2 {
+                if up {
+                    app.compliance_state.affected_scroll_up();
+                } else {
+                    app.compliance_state.affected_scroll_down(500);
+                }
+            }
+            true
+        }
         ViewTab::Dependencies => {
             app.dependency_state.detail_scroll = if up {
                 app.dependency_state.detail_scroll.saturating_sub(2)
@@ -1426,7 +1538,8 @@ fn handle_view_detail_wheel(app: &mut ViewApp, x: u16, up: bool) -> bool {
             if up {
                 app.license_state.scroll_components_up();
             } else {
-                app.license_state.scroll_components_down(500);
+                let visible = app.license_state.component_visible_rows.max(1);
+                app.license_state.scroll_components_down(visible);
             }
             true
         }
@@ -1496,8 +1609,8 @@ fn view_list_body_start(tab: ViewTab) -> Option<u16> {
         ViewTab::Licenses => Some(8),     // + filter/stats (3) + border (1) + table header (1)
         ViewTab::Dependencies => Some(6), // + toolbar (2) + block top border (1)
         // CBOM & AI-BOM split-pane lists: content row 3 + block top border (1)
-        ViewTab::Algorithms => Some(5), // + sort bar (1) + block border (1)
-        ViewTab::Certificates
+        ViewTab::Algorithms
+        | ViewTab::Certificates
         | ViewTab::Keys
         | ViewTab::Protocols
         | ViewTab::Models
@@ -1538,46 +1651,56 @@ fn handle_list_click(app: &mut ViewApp, row: usize, _x: u16) {
             }
         }
         ViewTab::Dependencies => {
+            app.focus_panel = FocusPanel::Left;
             let idx = app.dependency_state.scroll_offset + row;
             if idx < app.dependency_state.total {
+                if app.dependency_state.selected != idx {
+                    app.dependency_state.detail_scroll = 0;
+                }
                 app.dependency_state.selected = idx;
             }
         }
         ViewTab::Algorithms => {
             let total = app.visible_crypto_components(ViewTab::Algorithms).len();
-            if row < total {
-                app.algorithms_selected = row;
+            let idx = app.algorithms_list_offset + row;
+            if idx < total {
+                app.algorithms_selected = idx;
             }
         }
         ViewTab::Certificates => {
             let total = app.visible_crypto_components(ViewTab::Certificates).len();
-            if row < total {
-                app.certificates_selected = row;
+            let idx = app.certificates_list_offset + row;
+            if idx < total {
+                app.certificates_selected = idx;
             }
         }
         ViewTab::Keys => {
             let total = app.visible_crypto_components(ViewTab::Keys).len();
-            if row < total {
-                app.keys_selected = row;
+            let idx = app.keys_list_offset + row;
+            if idx < total {
+                app.keys_selected = idx;
             }
         }
         ViewTab::Protocols => {
             let total = app.visible_crypto_components(ViewTab::Protocols).len();
-            if row < total {
-                app.protocols_selected = row;
+            let idx = app.protocols_list_offset + row;
+            if idx < total {
+                app.protocols_selected = idx;
             }
         }
         ViewTab::Models => {
             let total = app.ml_model_count();
-            if row < total {
-                app.models_selected = row;
+            let idx = app.models_list_offset + row;
+            if idx < total {
+                app.models_selected = idx;
                 app.models_detail_scroll = 0;
             }
         }
         ViewTab::Datasets => {
             let total = app.dataset_count();
-            if row < total {
-                app.datasets_selected = row;
+            let idx = app.datasets_list_offset + row;
+            if idx < total {
+                app.datasets_selected = idx;
                 app.datasets_detail_scroll = 0;
             }
         }

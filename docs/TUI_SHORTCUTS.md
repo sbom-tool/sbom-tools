@@ -21,13 +21,10 @@ because Compliance consumes it first. The single-SBOM view TUI layers the same
 way: `Ctrl+C`, tab-local search input, global search, overlays, focused-panel
 handlers, global keys, then per-tab keys.
 
-Press `?` in either app for the in-app overlay. It is context-aware (it knows
-the current mode and folds in the active tab's own shortcut list), but treat it
-as a convenience rather than an authority: its "Global" rows are not scoped by
-tab, and a tab's own `shortcuts()` list is not checked against that tab's
-handler — the Graph Changes list still advertises `g/G` "First/Last" even
-though only `G` is bound there (see the caveat under "Shortcuts overlay"). This
-file is the checked one. Sources of truth, in dispatch order: `src/tui/events/mod.rs`,
+Press `?` in either app for the in-app overlay. It is context-aware: it knows
+the current mode, folds in the active tab's own shortcut list, and suppresses
+global rows shadowed by keys the active tab claims. This file is the complete
+checked reference. Sources of truth, in dispatch order: `src/tui/events/mod.rs`,
 `src/tui/events/*.rs` plus `src/tui/view_states/*.rs` (diff tabs),
 `src/tui/events/{multi_diff,timeline,matrix}.rs` (multi modes),
 `src/tui/view/events.rs` (view app), and `src/tui/views/overlays.rs` (overlays).
@@ -38,13 +35,13 @@ file is the checked one. Sources of truth, in dispatch order: `src/tui/events/mo
 | --- | --- | --- |
 | `q` | Quit (saves the last active tab) | Any open overlay or modal consumes `q` to close itself instead |
 | `?` | Open the shortcuts overlay | Swallowed by the Components quick-filter picker and by full-swallow modals |
-| `K` | Open the shortcuts overlay | Diff app only, and not on the Side-by-Side tab, which binds `K` to scrolling |
+| `K` | Open the shortcuts overlay | Diff app only, and shadowed on tabs that bind `K` locally: Components (scroll detail up), Vulnerabilities (KEV-only filter), and Side-by-Side (scroll up) |
 | `F1` | Open the shortcuts overlay | Diff app only |
 | `e` | Export dialog | Every tab, every mode, both apps |
 | `l` | Color legend | Diff mode only (never in the multi modes); shadowed on the diff Compliance and Source tabs. View app: all tabs |
 | `T` | Cycle theme (dark → light → high-contrast) | No-op and not persisted whenever monochrome was forced at startup — by the `--no-color` flag *or* a non-empty `NO_COLOR`; either one makes monochrome sticky |
 | `/` | Search | Opens the global search overlay unless the active tab owns `/` (see per-tab tables) |
-| `y` | Copy the selected item to the clipboard | Reports "Nothing selected to copy" only on the tabs that fall through to the global handler. The diff Components and Side-by-Side tabs consume `y` locally and stay **silent** when nothing is selected (Side-by-Side in Grouped mode shows a grouping hint instead); the view app's Source tab answers "Shift+drag to select text, then Cmd/Ctrl+C". `Ctrl+C` always takes the global path, so it always reports |
+| `y` | Copy the selected item to the clipboard | Copies the active tab's selected entity (component PURL/`name@ver`, CVE ID, license expression, dependency edge, source path, or multi-mode target/pair) and reports "Nothing selected to copy" when empty. Side-by-Side in Grouped mode shows a grouping hint instead; the view app's Source tab copies the current path or reports a selection hint |
 | `Ctrl+C` | Copy the selected item to the clipboard | Handled before every other layer, so it works with an overlay or search open |
 | `b` | Navigate back through breadcrumbs | Requires navigation history. On the diff Dependencies tab `b` toggles the breadcrumb bar instead |
 | `Backspace` | Navigate back through breadcrumbs | Requires navigation history |
@@ -56,7 +53,7 @@ file is the checked one. Sources of truth, in dispatch order: `src/tui/events/mo
 | `PageUp` / `PageDown` | Page the list | |
 | `Home` | First item | |
 | `End` / `G` | Last item | |
-| `g` | First item | Diff app only, and **not on every tab**. Licenses, Vulnerabilities and Compliance bind `g` to grouping and Timeline to jump-to-version; Quality and Side-by-Side bind it to "first item" themselves. The global fallback (`App::select_first`) only has arms for Summary, Components, Vulnerabilities, Licenses and Source, so on **Dependencies and Graph Changes `g` is dead** — those tabs bind `Home` instead (see their per-tab tables). In the view app `g` is always the grouping toggle, never "first item" (use `Home`) |
+| `g` | First item | Diff app: Summary, Components, Dependencies, Quality, Side-by-Side, Graph Changes, and Source (`Licenses`, `Vulnerabilities`, and `Compliance` bind `g` to grouping; `Timeline` binds `g` to jump-to-version). View app: toggles grouping on Tree, Vulnerabilities, Licenses, and Compliance, and jumps to the first item on every other tab |
 
 Two more keys are global in the diff app only. `P` exists in the view app too,
 where it means something else entirely (cycle the BOM profile); `D` is not bound
@@ -113,8 +110,10 @@ extra.
 | `Space` | Toggle selection of the current row | Multi-select mode only |
 | `A` | Select all | |
 | `Ctrl+A` | Select all | |
-| `Esc` | Leave multi-select mode | Multi-select mode only; otherwise falls through to the global overlay close |
+| `Esc` | Leave multi-select mode, else clear active change/quick filters | Falls through to overlay close when neither is active |
 | `p` | Toggle panel focus | |
+| `J` / `K` | Scroll the detail panel down / up | Shadows global `K` (shortcuts overlay) on this tab |
+| `j` / `k`, `PageUp` / `PageDown` | Move the list selection, or scroll the detail panel when focused via `p` | |
 | `d` | Jump to the Dependencies tab for the selected component | |
 | `Enter` | Open the component deep dive for the selection | Same modal as `D` |
 | `Q` | Open the quick-filter picker (below) | |
@@ -168,7 +167,7 @@ closes the picker rather than quitting.
 | `Ctrl+D` | Scroll the detail panel down | |
 | `Ctrl+U` | Scroll the detail panel up | |
 | `j` / `k`, `Up` / `Down` | Move the tree cursor (skips placeholder rows) | |
-| `PageUp` / `PageDown`, `Home`, `End` / `G` | Page / jump the tree cursor | |
+| `PageUp` / `PageDown`, `Home` / `g`, `End` / `G` | Page / jump the tree cursor | |
 | `y` | Copy the selected edge (falls through to the global yank) | No copy target on placeholder rows |
 
 While the search input is active: `Esc` cancels, `Enter` confirms, `Backspace`
@@ -194,6 +193,10 @@ the query (including `f`, `n` and `N`).
 | `f` | Cycle the severity filter | |
 | `s` | Cycle the sort order | |
 | `g` | Toggle grouped-by-component view | |
+| `K` | Toggle KEV-only filter | Shadows global `K` (shortcuts overlay) on this tab |
+| `a` | Toggle VEX actionable-only filter (hides `NotAffected`/`Fixed`) | |
+| `o` | Open the selected vulnerability's advisory URL in a browser | |
+| `Esc` | Clear active vulnerability filters | Falls through to overlay close when unfiltered |
 | `E` | Expand all groups | Grouped view only |
 | `C` | Collapse all groups | Grouped view only |
 | `Enter` | Flat view: jump to the affected component. Grouped view: toggle the group, or jump from a vulnerability row | |
@@ -240,7 +243,7 @@ other key is swallowed while it is open.
 | `K` | Scroll both panels up, or move the cursor up in row-selection modes. Shadows the global shortcuts overlay on this tab | |
 | `PageUp` / `PageDown` | Page | |
 | `g` / `Home` | Top | |
-| `G` | Bottom | |
+| `G` / `End` | Bottom | |
 | `s` | Cycle the sync mode | |
 | `/` | Start the tab-local search | |
 | `n` / `N` | Next / previous search match when a search is pinned in Aligned mode, otherwise next / previous change | Grouped mode has no row cursor and shows a hint |
@@ -263,7 +266,7 @@ row detail modal closes on `Esc`, `Enter` or `q` and swallows everything else.
 | --- | --- |
 | `j` / `k`, `Up` / `Down` | Move the selection |
 | `PageUp` / `PageDown` | Page |
-| `Home`, `End` / `G` | First / last change |
+| `Home` / `g`, `End` / `G` | First / last change |
 | `Enter` | Confirms that details are already in the right panel (status message) |
 | `D` | Component deep dive for the selected change |
 
@@ -321,14 +324,11 @@ always copies.
 | `k` / `Up` | Scroll up |
 
 The overlay's content is assembled from the current mode plus the active tab's
-own shortcut list, which is the same list that renders the tab's footer. Its
-"Global" rows are scoped by mode but not by tab, so on tabs that shadow a global
-key (`K` on Side-by-Side, `l` on Compliance and Source) the per-tab tables above
-are the accurate ones. The folded-in per-tab list is not validated against the
-tab's handler either: `GraphChangesView::shortcuts()` advertises `g/G`
-"First/Last" while its `handle_key` binds only `G` and `Home`
-(`src/tui/view_states/graph_changes.rs`), so the overlay offers a dead `g` on
-that tab. In both cases the per-tab tables above are the accurate ones.
+own shortcut list, which is the same list that renders the tab's footer. Global
+and Navigation rows shadowed by keys that the active tab claims (`K` on
+Components, Vulnerabilities, and Side-by-Side; `l` on Compliance and Source;
+`b` on Dependencies; `g` on grouping tabs) are automatically omitted or trimmed
+to their unshadowed alternatives.
 
 ### Export dialog (`e`)
 
@@ -342,9 +342,11 @@ that tab. In both cases the per-tab tables above are the accurate ones.
 | `e` | Close the dialog |
 | `Esc` / `q` | Close the dialog |
 
-On the Compliance tab the export is routed to the compliance exporter. In the
-multi-comparison modes only JSON is supported; other picks close the dialog and
-report an explanatory "Export failed" status instead of writing a file.
+On the Compliance tab the export is routed to the compliance exporter. In
+Multi-Diff and Timeline modes only JSON is supported; in Matrix mode JSON, CSV,
+and HTML are supported (matching the `x` export-options modal). Unsupported
+picks close the dialog and report an explanatory "Export failed" status instead
+of writing a file.
 
 A SARIF export carries no physical location: the TUI does not keep the SBOM
 file, so its results name components only logically, and GitHub code scanning
@@ -538,12 +540,13 @@ digit means a different tab under a different profile.
 
 | Key | Tab | Action |
 | --- | --- | --- |
-| `g` | Tree, Vulnerabilities, Licenses, Compliance | Toggle grouping |
+| `g` | Tree, Vulnerabilities, Licenses, Compliance | Toggle grouping (on every other tab, `g` jumps to the first item) |
 | `f` | Tree, Vulnerabilities, Compliance, Source (tree mode) | Cycle the filter |
 | `s` | Vulnerabilities, Algorithms | Cycle the sort order |
 | `d` | Vulnerabilities | Toggle deduplication |
 | `K` | Vulnerabilities | Toggle the KEV-only filter |
-| `K` / `J` | Licenses, Dependencies, Compliance, Models, Datasets | Scroll the detail panel up / down |
+| `o` | Vulnerabilities | Open the selected vulnerability's advisory URL in a browser |
+| `J` / `K` | Tree, Licenses, Dependencies, Compliance, Models, Datasets | Scroll the detail panel down / up |
 | `E` | Vulnerabilities | Expand all groups (including sub-groups) |
 | `C` | Vulnerabilities | Collapse all groups |
 | `}` / `{` | Vulnerabilities | Jump to the next / previous group header |
@@ -604,9 +607,10 @@ Source).
 | `1` / `2` / `3` / `4` | Tree, right panel, component selected | Select the Overview / Identifiers / Vulnerabilities / Dependencies detail tab |
 | `!` / `@` / `#` / `$` | Tree, right panel, component selected | Same four detail tabs |
 | `[` / `]` | Tree, right panel, component selected | Previous / next detail tab |
-| `j` / `k` | Tree, right panel, component selected | Scroll the detail panel |
-| `j` / `k` | Vulnerabilities, right panel | Scroll the detail panel |
-| `p` | Vulnerabilities / Source, right panel | Return focus to the left panel |
+| `j` / `k`, `PageUp` / `PageDown` | Tree, right panel, component selected | Scroll the detail panel |
+| `j` / `k`, `PageUp` / `PageDown` | Vulnerabilities, right panel | Scroll the detail panel |
+| `j` / `k`, `PageUp` / `PageDown`, `g` / `Home` | Dependencies, right panel | Scroll the detail panel |
+| `p` | Tree / Vulnerabilities / Dependencies / Source, right panel | Return focus to the left panel |
 | `j` / `k` | Source, map panel | Move through the map |
 | `Enter` / `Space` | Source, map panel | Jump to the selected map entry |
 | `t` | Source, map panel | Jump to the Tree tab for the component in the context footer |

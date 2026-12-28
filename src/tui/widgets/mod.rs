@@ -29,6 +29,9 @@ pub const FILTER_BAR_HEIGHT: u16 = 3;
 /// The area should be the inner area (after borders) — typically obtained
 /// via `area.inner(Margin { vertical: 1, horizontal: 0 })`.
 pub fn render_scrollbar(frame: &mut ratatui::Frame, area: Rect, total: usize, position: usize) {
+    if total <= area.height as usize || area.height == 0 {
+        return;
+    }
     let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
         .thumb_style(Style::default().fg(colors().accent))
         .track_style(Style::default().fg(colors().muted))
@@ -231,18 +234,22 @@ pub fn render_no_results_state_with_hint(
 
 /// Render a mode indicator badge for the header.
 pub fn render_mode_indicator(mode: &str) -> Span<'static> {
+    let scheme = colors();
     let (label, color) = match mode.to_lowercase().as_str() {
-        "diff" => ("DIFF", colors().modified),
-        "view" => ("VIEW", colors().primary),
-        "multi-diff" | "multidiff" => ("MULTI", colors().added),
-        "timeline" => ("TIME", colors().secondary),
-        "matrix" => ("MATRIX", colors().high),
-        _ => ("MODE", colors().muted),
+        "diff" => ("DIFF", scheme.modified),
+        "view" => ("VIEW", scheme.primary),
+        "multi-diff" | "multidiff" => ("MULTI", scheme.added),
+        "timeline" => ("TIME", scheme.secondary),
+        "matrix" => ("MATRIX", scheme.high),
+        _ => ("MODE", scheme.muted),
     };
 
     Span::styled(
         format!(" {label} "),
-        Style::default().fg(colors().badge_fg_dark).bg(color).bold(),
+        Style::default()
+            .fg(scheme.badge_fg_for(color))
+            .bg(color)
+            .bold(),
     )
 }
 

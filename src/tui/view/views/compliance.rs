@@ -387,7 +387,7 @@ fn render_standard_selector(frame: &mut Frame, area: Rect, app: &ViewApp) {
     for (i, tab) in tabs.iter().enumerate().take(end + 1).skip(start) {
         let is_selected = i == selected;
         let style = if is_selected {
-            Style::default().fg(scheme.text).bold().bg(scheme.selection)
+            scheme.apply_selection(Style::default().fg(scheme.text).bold())
         } else {
             Style::default().fg(scheme.muted)
         };
@@ -786,7 +786,7 @@ fn render_grouped_violations(
         .map(|(i, group)| {
             let is_selected = i == selected;
             let row_style = if is_selected {
-                Style::default().bg(scheme.selection)
+                scheme.selection_style()
             } else {
                 Style::default()
             };
@@ -1046,7 +1046,7 @@ fn render_affected_elements(
         .collect();
 
     let scroll_hint = if total_lines > viewport_height {
-        " K/J scroll "
+        " J/K scroll "
     } else {
         ""
     };
@@ -1151,7 +1151,7 @@ fn render_flat_violations(
             let is_selected = i == selected_violation;
 
             let row_style = if is_selected {
-                Style::default().bg(scheme.selection)
+                scheme.selection_style()
             } else {
                 Style::default()
             };

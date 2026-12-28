@@ -25,7 +25,7 @@ components: ✓ 1  ⚠ 1  ? 0  │  2 licenses  │  ⚡  1 conflicts       │A
 │                                                                ││incompatible with GPL-2.0                           │
 │                                                                ││                                                    │
 │                                                                ││Components: 1                                       │
-│                                                                ││[Enter] jump to component  [K/J] scroll             │
+│                                                                ││[Enter] jump to component  [J/K] scroll             │
 │                                                                ││L apache-lib@1.0                                    │
 │                                                                ││                                                    │
 │                                                                ││                                                    │
@@ -41,4 +41,4 @@ components: ✓ 1  ⚠ 1  ? 0  │  2 licenses  │  ⚡  1 conflicts       │A
 │                                                                ││                                                    │
 └────────────────────────────────────────────────────────────────┘└────────────────────────────────────────────────────┘
  Components: 2 │ Vulns: 0 │ Licenses: 2
-         g group  Enter inspect  K/J scroll │  Tab switch  / search  e export  ? help  q quit [y] copy Apache-2.0
+         g group  Enter inspect  J/K scroll │  Tab switch  / search  e export  ? help  q quit [y] copy Apache-2.0

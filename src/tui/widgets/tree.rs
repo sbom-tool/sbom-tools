@@ -296,9 +296,7 @@ impl<'a> Tree<'a> {
         Self {
             roots,
             block: None,
-            highlight_style: Style::default()
-                .bg(scheme.selection)
-                .add_modifier(Modifier::BOLD),
+            highlight_style: scheme.selection_style().add_modifier(Modifier::BOLD),
             highlight_symbol: "▶ ",
             group_style: Style::default().fg(scheme.primary).bold(),
             search_query: String::new(),
@@ -546,7 +544,7 @@ impl StatefulWidget for Tree<'_> {
 
                 // Severity badge [C], [H], [M], [L]
                 let badge_style = Style::default()
-                    .fg(scheme.badge_fg_dark)
+                    .fg(scheme.badge_fg_for(sev_color))
                     .bg(sev_color)
                     .bold();
 

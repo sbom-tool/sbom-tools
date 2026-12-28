@@ -358,6 +358,7 @@ impl ViewState for SourceView {
             Shortcut::primary("w", "panel"),
             Shortcut::primary("v", "tree/raw"),
             Shortcut::new("j/k", "Navigate"),
+            Shortcut::new("h/l", "Collapse/Expand or scroll"),
             Shortcut::new("s", "Sync"),
             Shortcut::new("/", "Search"),
             Shortcut::new("H/L", "Collapse/Expand all"),

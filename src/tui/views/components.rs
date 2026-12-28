@@ -306,12 +306,13 @@ fn render_filter_bar(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
 
     // Show multi-selection mode indicator
     if multi_select {
+        let scheme = colors();
         filter_spans.push(Span::raw("  "));
         filter_spans.push(Span::styled(
             format!(" ✓ SELECT: {selection_count} "),
             Style::default()
-                .fg(colors().badge_fg_dark)
-                .bg(colors().secondary)
+                .fg(scheme.badge_fg_for(scheme.secondary))
+                .bg(scheme.secondary)
                 .bold(),
         ));
     }
@@ -319,8 +320,9 @@ fn render_filter_bar(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     // Show quick filter chips
     let security_filter = &ctx.components.security_filter;
     if security_filter.has_active_filters() {
+        let scheme = colors();
         filter_spans.push(Span::raw("  "));
-        filter_spans.push(Span::styled("│", Style::default().fg(colors().border)));
+        filter_spans.push(Span::styled("│", Style::default().fg(scheme.border)));
         filter_spans.push(Span::raw(" "));
 
         for quick_filter in QuickFilter::all() {
@@ -329,8 +331,8 @@ fn render_filter_bar(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
                 filter_spans.push(Span::styled(
                     format!(" {label} "),
                     Style::default()
-                        .fg(colors().badge_fg_dark)
-                        .bg(colors().accent)
+                        .fg(scheme.badge_fg_for(scheme.accent))
+                        .bg(scheme.accent)
                         .bold(),
                 ));
                 filter_spans.push(Span::raw(" "));
@@ -338,8 +340,7 @@ fn render_filter_bar(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
         }
     }
 
-    filter_spans.extend(vec![
-        Span::raw("  │  "),
+    let hint_spans = vec![
         Span::styled("[f]", Style::default().fg(colors().accent)),
         Span::styled(" filter  ", Style::default().fg(colors().text_muted)),
         Span::styled("[s]", Style::default().fg(colors().accent)),
@@ -355,9 +356,22 @@ fn render_filter_bar(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
             },
             Style::default().fg(colors().text_muted),
         ),
-    ]);
+    ];
 
-    let paragraph = Paragraph::new(Line::from(filter_spans))
+    // Keep badges + hints on one line when wide enough; wrap hints onto the
+    // second interior row of the 3-row filter bar when narrow so `[v] multi-select`
+    // is never clipped off at 80 cols.
+    let single_line_w =
+        Line::from(filter_spans.clone()).width() + 5 + Line::from(hint_spans.clone()).width();
+    let lines = if single_line_w <= area.width as usize {
+        filter_spans.push(Span::raw("  │  "));
+        filter_spans.extend(hint_spans);
+        vec![Line::from(filter_spans)]
+    } else {
+        vec![Line::from(filter_spans), Line::from(hint_spans)]
+    };
+
+    let paragraph = Paragraph::new(lines)
         .block(
             Block::default()
                 .borders(Borders::BOTTOM)
@@ -380,9 +394,13 @@ fn filter_color(filter: ComponentFilter) -> Color {
 }
 
 fn status_badge(text: &str, color: Color) -> Span<'static> {
+    let scheme = colors();
     Span::styled(
         format!(" {text} "),
-        Style::default().fg(colors().badge_fg_dark).bg(color).bold(),
+        Style::default()
+            .fg(scheme.badge_fg_for(color))
+            .bg(color)
+            .bold(),
     )
 }
 
@@ -657,11 +675,7 @@ fn render_component_table(
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(table_border_color)),
         )
-        .row_highlight_style(
-            Style::default()
-                .bg(colors().selection)
-                .add_modifier(Modifier::BOLD),
-        )
+        .row_highlight_style(colors().selection_style().add_modifier(Modifier::BOLD))
         .highlight_symbol("▶ ");
 
     let mut state = TableState::default().with_selected(Some(selected_idx));
@@ -1301,35 +1315,35 @@ fn get_diff_rows(
                     " + ADDED    ",
                     " + ",
                     scheme.added,
-                    scheme.badge_fg_dark,
+                    scheme.badge_fg_for(scheme.added),
                     Style::default().fg(scheme.added),
                 ),
                 crate::diff::ChangeType::Removed => (
                     " - REMOVED  ",
                     " - ",
                     scheme.removed,
-                    scheme.badge_fg_light,
+                    scheme.badge_fg_for(scheme.removed),
                     Style::default().fg(scheme.removed),
                 ),
                 crate::diff::ChangeType::Modified if comp.renamed_from.is_some() => (
                     " \u{2192} RENAMED  ",
                     " \u{2192} ",
                     scheme.modified,
-                    scheme.badge_fg_dark,
+                    scheme.badge_fg_for(scheme.modified),
                     Style::default().fg(scheme.modified),
                 ),
                 crate::diff::ChangeType::Modified => (
                     " ~ MODIFIED ",
                     " ~ ",
                     scheme.modified,
-                    scheme.badge_fg_dark,
+                    scheme.badge_fg_for(scheme.modified),
                     Style::default().fg(scheme.modified),
                 ),
                 crate::diff::ChangeType::Unchanged => (
                     " = SAME     ",
                     " = ",
                     scheme.muted,
-                    scheme.badge_fg_light,
+                    scheme.badge_fg_for(scheme.muted),
                     Style::default().fg(scheme.text),
                 ),
             };
@@ -1340,7 +1354,7 @@ fn get_diff_rows(
             };
 
             let row_style = if is_selected {
-                row_style.bg(scheme.selection)
+                scheme.apply_selection(row_style)
             } else {
                 row_style
             };

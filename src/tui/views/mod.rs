@@ -31,6 +31,7 @@ pub(crate) use matrix::extend_with_status_or_hints as matrix_status_tail;
 pub(crate) use matrix::ordered_sbom_indices;
 pub(crate) use matrix::render_multi_search_bar;
 pub use matrix::{MatrixPanel, render_matrix};
+pub(crate) use multi_dashboard::multi_dashboard_vertical_constraints;
 pub(crate) use multi_dashboard::ordered_comparison_indices;
 pub use multi_dashboard::{MultiDashboardPanel, render_multi_dashboard};
 pub use overlays::{
@@ -47,6 +48,7 @@ pub(crate) use timeline::filtered_evolution_entries;
 pub(crate) use timeline::ordered_version_indices;
 #[cfg(test)]
 pub(crate) use timeline::resolve_version_diff;
+pub(crate) use timeline::timeline_vertical_constraints;
 pub use timeline::{TimelinePanel, render_timeline};
 pub(crate) use vulnerabilities::count_grouped_items;
 pub use vulnerabilities::render_vulnerabilities;

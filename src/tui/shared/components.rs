@@ -82,13 +82,14 @@ pub fn render_security_analysis_lines(
     ]));
 
     // Risk level badge
+    let scheme = colors();
     let (risk_level, risk_color) = determine_risk_level(vuln_count, transitive_count);
     lines.push(Line::from(vec![
-        Span::styled("  Risk Level: ", Style::default().fg(colors().text_muted)),
+        Span::styled("  Risk Level: ", Style::default().fg(scheme.text_muted)),
         Span::styled(
             format!(" {risk_level} "),
             Style::default()
-                .fg(colors().badge_fg_dark)
+                .fg(scheme.badge_fg_for(risk_color))
                 .bg(risk_color)
                 .bold(),
         ),
@@ -194,14 +195,15 @@ pub fn render_vulnerability_list_lines(
 ) -> Vec<Line<'static>> {
     let mut lines = vec![];
 
+    let scheme = colors();
     for (severity, id, description) in vulns.iter().take(max_display) {
-        let sev_color = colors().severity_color(severity);
+        let sev_color = scheme.severity_color(severity);
         lines.push(Line::from(vec![
             Span::styled("  ", Style::default()),
             Span::styled(
                 format!(" {} ", severity.chars().next().unwrap_or('?')),
                 Style::default()
-                    .fg(colors().badge_fg_dark)
+                    .fg(scheme.severity_badge_fg(severity))
                     .bg(sev_color)
                     .bold(),
             ),
@@ -253,7 +255,7 @@ pub fn render_flagged_lines(
         Span::styled(
             " ! FLAGGED ",
             Style::default()
-                .fg(scheme.badge_fg_dark)
+                .fg(scheme.badge_fg_for(scheme.warning))
                 .bg(scheme.warning)
                 .bold(),
         ),

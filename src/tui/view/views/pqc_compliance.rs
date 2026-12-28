@@ -278,10 +278,11 @@ pub fn render_pqc_compliance(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
     .header(header_row)
     .block(Block::default().borders(Borders::ALL))
     .row_highlight_style(
-        Style::default()
-            .bg(scheme.selection)
-            .fg(scheme.text)
-            .add_modifier(Modifier::BOLD),
+        scheme.apply_selection(
+            Style::default()
+                .fg(scheme.text)
+                .add_modifier(Modifier::BOLD),
+        ),
     )
     .highlight_symbol("\u{25b6}");
 

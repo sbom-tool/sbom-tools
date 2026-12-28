@@ -81,6 +81,7 @@ pub fn run_view_tui(app: &mut ViewApp, no_color: bool) -> io::Result<()> {
 /// Main render function.
 fn render(frame: &mut Frame, app: &mut ViewApp) {
     render_inner(frame, app);
+    crate::tui::theme::apply_theme_canvas(frame.buffer_mut());
     crate::tui::shared::text::scrub_frame_buffer(frame.buffer_mut());
 }
 
@@ -423,13 +424,15 @@ fn render_footer(frame: &mut Frame, area: Rect, app: &ViewApp) {
 
 fn render_search_overlay(frame: &mut Frame, area: Rect, app: &ViewApp) {
     let search = &app.search_state;
+    let has_error = search.search_error.is_some();
+    let input_height: u16 = if has_error { 4 } else { 3 };
 
-    // Search input at bottom
+    // Anchor strictly inside the content area (above status bar at height-2).
     let input_area = Rect {
         x: area.x + 2,
-        y: area.height.saturating_sub(4),
+        y: area.height.saturating_sub(input_height + 2).max(3),
         width: area.width.saturating_sub(4),
-        height: 3,
+        height: input_height,
     };
 
     frame.render_widget(Clear, input_area);
@@ -440,7 +443,7 @@ fn render_search_overlay(frame: &mut Frame, area: Rect, app: &ViewApp) {
         crate::tui::app_states::SearchMode::Substring => "[substring]",
         crate::tui::app_states::SearchMode::Regex => "[regex]",
     };
-    let search_input = Paragraph::new(Line::from(vec![
+    let mut input_lines = vec![Line::from(vec![
         Span::styled("/ ", Style::default().fg(colors().primary)),
         Span::styled(
             format!("{mode_label} "),
@@ -448,13 +451,19 @@ fn render_search_overlay(frame: &mut Frame, area: Rect, app: &ViewApp) {
         ),
         Span::styled(&search.query, Style::default().fg(colors().text)),
         Span::styled(cursor_char, Style::default().fg(colors().accent)),
-        if search.search_error.is_some() {
+        if has_error {
             Span::styled("  (invalid pattern)", Style::default().fg(colors().error))
         } else {
             Span::raw("")
         },
-    ]))
-    .block(
+    ])];
+    if let Some(ref err) = search.search_error {
+        input_lines.push(Line::from(vec![Span::styled(
+            format!("  {err}"),
+            Style::default().fg(colors().error).italic(),
+        )]));
+    }
+    let search_input = Paragraph::new(input_lines).block(
         Block::default()
             .title(format!(
                 " Search ({} results) [\u{2191}\u{2193}] select [Enter] go [^R] regex [Esc] cancel ",
@@ -467,19 +476,23 @@ fn render_search_overlay(frame: &mut Frame, area: Rect, app: &ViewApp) {
 
     frame.render_widget(search_input, input_area);
 
-    // Results popup above
+    // Results popup above the search input, strictly inside content rows (y >= 3).
     if !search.results.is_empty() {
-        let results_height = (search.results.len() + 2).min(15) as u16;
+        let available_above = input_area.y.saturating_sub(3);
+        let results_height = ((search.results.len() + 2).min(15) as u16).min(available_above);
+        if results_height < 3 {
+            return;
+        }
         let results_area = Rect {
             x: area.x + 2,
-            y: area.height.saturating_sub(4 + results_height),
+            y: input_area.y.saturating_sub(results_height),
             width: area.width.saturating_sub(4),
             height: results_height,
         };
 
         frame.render_widget(Clear, results_area);
 
-        let max_visible = 12usize;
+        let max_visible = results_height.saturating_sub(2) as usize;
         let scroll = search
             .selected
             .saturating_sub(max_visible.saturating_sub(1));
@@ -494,7 +507,7 @@ fn render_search_overlay(frame: &mut Frame, area: Rect, app: &ViewApp) {
             let i = scroll + offset;
             let is_selected = i == search.selected;
             let style = if is_selected {
-                Style::default().bg(colors().selection).bold()
+                colors().selection_style().bold()
             } else {
                 Style::default()
             };
@@ -725,8 +738,11 @@ fn view_tab_shortcuts(tab: ViewTab) -> Vec<(String, String)> {
         ViewTab::Overview => vec![pair("P", "Cycle BOM profile (SBOM/CBOM/AI-BOM)")],
         ViewTab::Tree => vec![
             pair("/", "Filter components inline"),
-            pair("f", "Cycle filter (All/Vuln/Bookmarked/EOL)"),
-            pair("g", "Cycle grouping (Ecosystem/Type/License)"),
+            pair("f", "Cycle filter (All/Has Vulns/Critical/Bookmarked)"),
+            pair(
+                "g",
+                "Cycle grouping (Ecosystem/License/VulnStatus/Type/Flat)",
+            ),
             pair("m", "Toggle bookmark"),
             pair("1-4", "Detail sub-tab (when right panel focused)"),
             pair("J/K", "Scroll detail panel"),
@@ -737,6 +753,7 @@ fn view_tab_shortcuts(tab: ViewTab) -> Vec<(String, String)> {
             pair("/", "Filter dependency tree"),
             pair("x/X", "Expand / collapse all"),
             pair("c", "Go to selected component"),
+            pair("p", "Toggle left/right focus"),
             pair("J/K", "Scroll detail panel"),
             pair("g/G", "First / last"),
         ],
@@ -751,10 +768,18 @@ fn view_tab_shortcuts(tab: ViewTab) -> Vec<(String, String)> {
             pair("g", "Toggle grouped view"),
             pair("s", "Cycle sort"),
             pair("d", "Toggle deduplication"),
+            pair("o", "Open advisory URL in browser"),
+            pair("i", "Inspect affected component"),
             pair("E/C", "Expand / collapse all groups"),
             pair("}/{", "Next / previous group"),
         ],
-        ViewTab::Quality => vec![pair("g/G", "First / last recommendation")],
+        ViewTab::Quality => vec![
+            pair(
+                "v",
+                "Cycle view (Summary/Breakdown/Metrics/Recommendations)",
+            ),
+            pair("g/G", "First / last recommendation"),
+        ],
         ViewTab::Compliance => vec![
             pair("←/→", "Switch compliance standard"),
             pair("f", "Cycle severity filter"),
@@ -782,7 +807,7 @@ fn view_tab_shortcuts(tab: ViewTab) -> Vec<(String, String)> {
         ViewTab::Source => vec![
             pair("/", "Search source tree"),
             pair("n/N", "Next / previous match"),
-            pair("r", "Toggle Tree / Raw view"),
+            pair("v", "Toggle Tree / Raw view"),
             pair("p/w", "Toggle SBOM Map panel"),
             pair("L/H", "Expand / collapse all"),
             pair("c", "Copy JSON/XML path"),

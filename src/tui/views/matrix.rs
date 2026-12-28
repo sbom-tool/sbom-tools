@@ -13,6 +13,26 @@ use ratatui::{
     widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table, Wrap},
 };
 
+/// Vertical layout constraints for the Matrix view, adapting to 80x24 terminals
+/// so the Clustering panel keeps interior payload rows without compressing the matrix.
+pub(crate) const fn matrix_vertical_constraints(height: u16) -> [Constraint; 4] {
+    if height <= 26 {
+        [
+            Constraint::Length(3), // Header
+            Constraint::Min(11),   // Main content
+            Constraint::Length(5), // Clustering info (3 interior rows)
+            Constraint::Length(3), // Status bar
+        ]
+    } else {
+        [
+            Constraint::Length(3), // Header
+            Constraint::Min(15),   // Main content
+            Constraint::Length(8), // Clustering info
+            Constraint::Length(3), // Status bar
+        ]
+    }
+}
+
 /// Render the matrix comparison view
 pub fn render_matrix(
     f: &mut Frame,
@@ -23,12 +43,7 @@ pub fn render_matrix(
 ) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3), // Header
-            Constraint::Min(15),   // Main content
-            Constraint::Length(8), // Clustering info
-            Constraint::Length(3), // Status bar
-        ])
+        .constraints(matrix_vertical_constraints(area.height))
         .split(area);
 
     // Header with filter/sort info
@@ -208,14 +223,20 @@ fn render_similarity_matrix(f: &mut Frame, area: Rect, result: &MatrixResult, st
     let col_offset = selected_col.saturating_sub(cols_fit - 1);
     let col_end = (col_offset + cols_fit).min(n);
 
+    // Disambiguate short column/row names so prefix-sharing fleets
+    // (e.g. fleet-v1.cdx, fleet-v2.cdx, fleet-v3.cdx) remain distinct.
+    let ordered_names: Vec<&str> = order
+        .iter()
+        .map(|&raw| result.sboms[raw].name.as_str())
+        .collect();
+    let col_labels =
+        crate::tui::shared::disambiguate_short_labels(&ordered_names, cell_width as usize);
+    let row_labels = crate::tui::shared::disambiguate_short_labels(&ordered_names, 8);
+
     // Header row with SBOM names (display order, viewport window)
     let mut header_cells = vec![Cell::from("").style(Style::default().fg(scheme.primary))];
-    for (j, &raw_j) in order.iter().enumerate().take(col_end).skip(col_offset) {
-        let name: String = result.sboms[raw_j]
-            .name
-            .chars()
-            .take(cell_width as usize)
-            .collect();
+    for (j, label) in col_labels.iter().enumerate().take(col_end).skip(col_offset) {
+        let name = label.clone();
         let header_style = if state.highlight_row_col && j == selected_col {
             Style::default()
                 .fg(scheme.accent)
@@ -231,8 +252,8 @@ fn render_similarity_matrix(f: &mut Frame, area: Rect, result: &MatrixResult, st
     }
     let header = Row::new(header_cells).bottom_margin(1);
 
-    // Matrix rows in display order
-    let rows: Vec<Row> = (0..n)
+    // Visible display rows + vertical scroll window keeping selected_row on screen
+    let visible_row_indices: Vec<usize> = (0..n)
         .filter(|i| {
             if state.focus_mode
                 && let Some(focus_row) = state.focus_row
@@ -242,10 +263,23 @@ fn render_similarity_matrix(f: &mut Frame, area: Rect, result: &MatrixResult, st
             }
             true
         })
+        .collect();
+    let rows_fit = usize::from(area.height.saturating_sub(4)).max(1);
+    let selected_pos = visible_row_indices
+        .iter()
+        .position(|&i| i == selected_row)
+        .unwrap_or(0);
+    let row_offset = selected_pos.saturating_sub(rows_fit.saturating_sub(1));
+
+    // Matrix rows in display order
+    let rows: Vec<Row> = visible_row_indices
+        .iter()
+        .copied()
+        .skip(row_offset)
+        .take(rows_fit)
         .map(|i| {
             let raw_i = order[i];
-            let row_sbom = &result.sboms[raw_i];
-            let row_name: String = row_sbom.name.chars().take(8).collect();
+            let row_name = row_labels[i].clone();
 
             let row_name_style = if state.highlight_row_col && i == selected_row {
                 Style::default()
@@ -324,7 +358,18 @@ fn render_similarity_matrix(f: &mut Frame, area: Rect, result: &MatrixResult, st
     } else {
         scheme.text
     };
-    let title = if n > cols_fit {
+    let title = if area.width < 60 {
+        if n > cols_fit {
+            format!(
+                " Similarity ({}-{}/{}) [Enter: diff] ",
+                col_offset + 1,
+                col_end,
+                n
+            )
+        } else {
+            " Similarity Matrix [Enter: diff] ".to_string()
+        }
+    } else if n > cols_fit {
         format!(
             " Similarity Matrix ({}-{}/{}) [z: focus, r: row, c: col, Enter: diff] ",
             col_offset + 1,
@@ -366,19 +411,29 @@ fn render_pair_details(f: &mut Frame, area: Rect, result: &MatrixResult, state: 
 
     let (sbom_a, sbom_b) = (&result.sboms[row], &result.sboms[col]);
     let similarity = result.get_similarity(row, col);
+    let compact = area.height <= 14;
 
-    let mut text = vec![
-        Line::from(vec![Span::styled(
-            "Comparing: ",
-            Style::default().fg(scheme.text_muted),
-        )]),
-        Line::from(vec![
+    let mut text = if compact {
+        vec![Line::from(vec![
+            Span::styled("Pair: ", Style::default().fg(scheme.text_muted)),
             Span::styled(&sbom_a.name, Style::default().fg(scheme.primary)),
             Span::raw(" ↔ "),
             Span::styled(&sbom_b.name, Style::default().fg(scheme.primary)),
-        ]),
-        Line::from(""),
-    ];
+        ])]
+    } else {
+        vec![
+            Line::from(vec![Span::styled(
+                "Comparing: ",
+                Style::default().fg(scheme.text_muted),
+            )]),
+            Line::from(vec![
+                Span::styled(&sbom_a.name, Style::default().fg(scheme.primary)),
+                Span::raw(" ↔ "),
+                Span::styled(&sbom_b.name, Style::default().fg(scheme.primary)),
+            ]),
+            Line::from(""),
+        ]
+    };
 
     if row == col {
         text.push(Line::from(vec![Span::styled(
@@ -386,17 +441,19 @@ fn render_pair_details(f: &mut Frame, area: Rect, result: &MatrixResult, state: 
             Style::default().fg(scheme.text_muted),
         )]));
     } else {
+        text.push(Line::from(vec![
+            Span::styled("Similarity: ", Style::default().fg(scheme.text_muted)),
+            Span::styled(
+                format!("{:.1}%", similarity * 100.0),
+                Style::default()
+                    .fg(similarity_to_color(similarity))
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]));
+        if !compact {
+            text.push(Line::from(""));
+        }
         text.extend(vec![
-            Line::from(vec![
-                Span::styled("Similarity: ", Style::default().fg(scheme.text_muted)),
-                Span::styled(
-                    format!("{:.1}%", similarity * 100.0),
-                    Style::default()
-                        .fg(similarity_to_color(similarity))
-                        .add_modifier(Modifier::BOLD),
-                ),
-            ]),
-            Line::from(""),
             Line::from(vec![
                 Span::styled(&sbom_a.name, Style::default().fg(scheme.text)),
                 Span::raw(": "),
@@ -419,8 +476,10 @@ fn render_pair_details(f: &mut Frame, area: Rect, result: &MatrixResult, state: 
 
         // Show diff details if available
         if let Some(diff) = result.get_diff(row, col) {
+            if !compact {
+                text.push(Line::from(""));
+            }
             text.extend(vec![
-                Line::from(""),
                 Line::from(vec![Span::styled(
                     "Changes:",
                     Style::default().fg(scheme.text_muted),
@@ -440,7 +499,9 @@ fn render_pair_details(f: &mut Frame, area: Rect, result: &MatrixResult, state: 
             ]);
         }
 
-        text.push(Line::from(""));
+        if !compact {
+            text.push(Line::from(""));
+        }
         text.push(Line::from(vec![
             Span::styled("Press ", Style::default().fg(scheme.text_muted)),
             Span::styled("Enter", Style::default().fg(scheme.primary)),
@@ -525,8 +586,18 @@ fn render_clustering(f: &mut Frame, area: Rect, result: &MatrixResult, state: &M
             }
 
             // Clip with an explicit marker instead of silently dropping the
-            // trailing cluster/outlier rows.
-            if cluster_lines.len() > inner_rows && inner_rows >= 1 {
+            // trailing cluster/outlier rows. When only 1 interior row exists,
+            // render Cluster 1 compactly with a trailing (+N more) summary
+            // rather than hiding every cluster behind a bare elision line.
+            if cluster_lines.len() > inner_rows && inner_rows == 1 {
+                let extra = cluster_lines.len() - 1;
+                let mut first = cluster_lines.remove(0);
+                first.spans.push(Span::styled(
+                    format!("  (+{extra} more \u{2014} C: details)"),
+                    Style::default().fg(scheme.text_muted),
+                ));
+                cluster_lines = vec![first];
+            } else if cluster_lines.len() > inner_rows && inner_rows >= 2 {
                 let hidden = cluster_lines.len() - (inner_rows - 1);
                 cluster_lines.truncate(inner_rows - 1);
                 cluster_lines.push(Line::from(vec![Span::styled(
@@ -613,7 +684,7 @@ fn render_status_bar(
     if let Some(hints) = modal_hints {
         extend_with_modal_hints(&mut spans, hints);
     } else {
-        extend_with_status_or_hints(&mut spans, area, status, "matrix");
+        extend_with_status_or_hints(&mut spans, area, status, "matrix", state.show_view_switcher);
     }
 
     let block = Block::default().borders(Borders::ALL);
@@ -649,6 +720,7 @@ pub(crate) fn extend_with_status_or_hints(
     area: Rect,
     status: Option<&str>,
     mode: &str,
+    show_view_switcher: bool,
 ) {
     let scheme = colors();
     if let Some(msg) = status {
@@ -662,7 +734,7 @@ pub(crate) fn extend_with_status_or_hints(
         ));
         return;
     }
-    let hints = crate::tui::theme::FooterHints::for_multi_mode(mode);
+    let hints = crate::tui::theme::FooterHints::for_multi_mode_with_views(mode, show_view_switcher);
     let counts_width = Line::from(spans.clone()).width() as u16;
     let budget = area
         .width

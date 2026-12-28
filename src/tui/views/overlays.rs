@@ -607,7 +607,8 @@ fn get_shortcuts_for_context(
                 item("P", "Cycle profile (SBOM → CBOM → AI-BOM)"),
                 item("b/Backspace", "Navigate back"),
                 item("T", "Toggle theme"),
-                item("q/Esc", "Quit / close overlay"),
+                item("q", "Quit"),
+                item("Esc", "Back out / close overlay"),
             ],
         }];
         if let Some(p) = profile {
@@ -642,9 +643,9 @@ fn get_shortcuts_for_context(
         ShortcutsContext::MultiDiff | ShortcutsContext::Timeline => vec![item("j/k", "Up/Down")],
         _ => vec![
             item("j/k", "Up/Down"),
-            item("g/G", "First/Last"),
+            item("g/Home", "First"),
+            item("G/End", "Last"),
             item("PgUp/PgDn", "Page up/down"),
-            item("Home/End", "Jump to start/end"),
         ],
     };
     // Tab-switching rows only exist in the tabbed modes; the multi modes bind
@@ -1020,10 +1021,17 @@ mod tests {
                 );
             }
         }
-        // A multi-key row keeps the alternatives the tab did NOT claim.
+        // A multi-key row keeps the alternatives the tab did NOT claim:
+        // `g/Home` becomes `Home` while `G/End` stays intact.
         assert!(
-            rows.iter().any(|(key, _)| key == "G"),
-            "`g/G` should survive as `G` when the tab binds only `g`: {rows:?}"
+            rows.iter()
+                .any(|(key, desc)| key == "Home" && desc == "First"),
+            "`g/Home` should survive as `Home` when the tab binds only `g`: {rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|(key, desc)| key == "G/End" && desc == "Last"),
+            "`G/End` must survive intact when the tab binds only `g`: {rows:?}"
         );
     }
 
@@ -1141,12 +1149,14 @@ mod tests {
             "the unscoped n/N description must be gone"
         );
         // Rows folded in from the deleted prose help overlay.
+        let combined: Vec<_> = flatten(ShortcutsContext::Global, None)
+            .into_iter()
+            .chain(items.iter().cloned())
+            .collect();
         assert!(
-            flatten(ShortcutsContext::Global, None)
-                .iter()
-                .chain(items.iter())
-                .any(|(k, _)| k == "Home/End"),
-            "Home/End must survive the help-overlay deletion"
+            combined.iter().any(|(k, _)| k == "g/Home")
+                && combined.iter().any(|(k, _)| k == "G/End"),
+            "g/Home and G/End must survive the help-overlay deletion"
         );
     }
 
@@ -1206,7 +1216,7 @@ mod tests {
                 !items.iter().any(|(_, d)| d.contains("deduplication")),
                 "{ctx:?} must not advertise deduplication"
             );
-            for key in ["g/G", "PgUp/PgDn", "Home/End"] {
+            for key in ["g/Home", "G/End", "PgUp/PgDn"] {
                 assert!(
                     !items.iter().any(|(k, _)| k == key),
                     "{ctx:?} must not advertise inert '{key}'"

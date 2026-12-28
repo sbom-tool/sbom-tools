@@ -325,17 +325,19 @@ fn render_filter_bar(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     } else {
         "List"
     };
+    let scheme = colors();
+    let view_badge_bg = if ctx.vulnerabilities.group_by_component {
+        scheme.secondary
+    } else {
+        scheme.primary
+    };
     row2.extend(vec![
-        Span::styled("View: ", Style::default().fg(colors().text_muted)),
+        Span::styled("View: ", Style::default().fg(scheme.text_muted)),
         Span::styled(
             format!(" {grouped_label} "),
             Style::default()
-                .fg(colors().badge_fg_dark)
-                .bg(if ctx.vulnerabilities.group_by_component {
-                    colors().secondary
-                } else {
-                    colors().primary
-                })
+                .fg(scheme.badge_fg_for(view_badge_bg))
+                .bg(view_badge_bg)
                 .bold(),
         ),
     ]);
@@ -414,9 +416,13 @@ fn filter_badge(filter: VulnFilter) -> Span<'static> {
         VulnFilter::VexActionable => ("VEX Actionable", colors().primary),
     };
 
+    let scheme = colors();
     Span::styled(
         format!(" {label} "),
-        Style::default().fg(colors().badge_fg_dark).bg(color).bold(),
+        Style::default()
+            .fg(scheme.badge_fg_for(color))
+            .bg(color)
+            .bold(),
     )
 }
 
@@ -585,7 +591,7 @@ fn render_vuln_table(
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(colors().border_focused)),
         )
-        .row_highlight_style(Style::default().bg(colors().selection))
+        .row_highlight_style(colors().selection_style())
         .highlight_symbol("▶ ");
 
     let mut state = TableState::default();

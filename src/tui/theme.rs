@@ -315,9 +315,11 @@ impl ColorScheme {
         }
     }
 
-    /// Monochrome theme honoring the `NO_COLOR` convention: grayscale only —
-    /// no named hue, no RGB. Structure is carried by weight (bold), glyphs, and
-    /// gray levels instead of color.
+    /// Monochrome theme honoring the `NO_COLOR` / `--no-color` convention:
+    /// strictly `Color::Reset` across every slot so zero color SGR codes are
+    /// emitted. Hierarchy and selection are carried by text attributes (`BOLD`,
+    /// `DIM`, `UNDERLINED`, `REVERSED`) and glyphs instead of color, staying
+    /// readable on both dark and light terminals.
     #[must_use]
     pub const fn monochrome() -> Self {
         Self {
@@ -345,16 +347,16 @@ impl ColorScheme {
             primary: Color::Reset,
             secondary: Color::Reset,
             accent: Color::Reset,
-            muted: Color::DarkGray,
-            border: Color::DarkGray,
-            border_focused: Color::White,
+            muted: Color::Reset,
+            border: Color::Reset,
+            border_focused: Color::Reset,
             background: Color::Reset,
             background_alt: Color::Reset,
             text: Color::Reset,
-            text_muted: Color::Gray,
-            // `selection` is a row *background*: DarkGray keeps selected rows
-            // visible (≠ text Reset, ≠ background Reset) without introducing hue.
-            selection: Color::DarkGray,
+            text_muted: Color::Reset,
+            // Selection uses `Modifier::REVERSED` via `selection_style()` /
+            // `apply_selection()` / `Styles::selected()` rather than a color.
+            selection: Color::Reset,
             highlight: Color::Reset,
 
             // Status
@@ -367,7 +369,7 @@ impl ColorScheme {
             badge_fg_light: Color::Reset,
 
             // Side-by-side view colors
-            selection_bg: Color::DarkGray,
+            selection_bg: Color::Reset,
             search_highlight_bg: Color::Reset,
             error_bg: Color::Reset,
             success_bg: Color::Reset,
@@ -376,6 +378,50 @@ impl ColorScheme {
             scope_bg: Color::Reset,
 
             monochrome: true,
+        }
+    }
+
+    /// Style for a selected row or item.
+    ///
+    /// Uses `self.selection` as background in colored themes and
+    /// `Modifier::REVERSED` (inverse video, zero color SGR codes) in strict
+    /// monochrome so the cursor remains visible on both dark and light terminals.
+    #[must_use]
+    pub fn selection_style(&self) -> Style {
+        if self.monochrome {
+            Style::default().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::default().bg(self.selection)
+        }
+    }
+
+    /// Apply selection highlighting onto an existing [`Style`].
+    #[must_use]
+    pub fn apply_selection(&self, style: Style) -> Style {
+        if self.monochrome {
+            style.add_modifier(Modifier::REVERSED)
+        } else {
+            style.bg(self.selection)
+        }
+    }
+
+    /// Style for side-by-side row selection (`selection_bg` in colored themes,
+    /// `Modifier::REVERSED` in monochrome).
+    #[must_use]
+    pub fn side_by_side_selection_style(&self) -> Style {
+        if self.monochrome {
+            Style::default().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::default().bg(self.selection_bg)
+        }
+    }
+
+    /// Apply selection highlighting directly onto a rendered buffer cell.
+    pub fn highlight_cell_selected(&self, cell: &mut ratatui::buffer::Cell) {
+        if self.monochrome {
+            cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
+        } else {
+            cell.set_bg(self.selection);
         }
     }
 
@@ -434,6 +480,11 @@ impl ColorScheme {
         )
     }
 
+    /// Whether the theme is the high-contrast theme (explicit black background).
+    fn is_high_contrast(&self) -> bool {
+        matches!(self.background, Color::Black)
+    }
+
     /// Get color for change status
     #[must_use]
     pub fn change_color(&self, status: &str) -> Color {
@@ -445,48 +496,72 @@ impl ColorScheme {
         }
     }
 
-    /// Get appropriate foreground color for severity badges
-    /// Returns light fg for dark backgrounds (critical, high, info) and dark fg for bright backgrounds
+    /// Get appropriate foreground color for severity badges.
+    ///
+    /// Derives contrast from the active theme's actual background color for
+    /// that severity via [`Self::badge_fg_for`], so badges stay legible across
+    /// dark, light, high-contrast, and monochrome themes.
     #[must_use]
     pub fn severity_badge_fg(&self, severity: &str) -> Color {
-        match severity.to_lowercase().as_str() {
-            "critical" | "high" | "info" | "informational" => self.badge_fg_light,
-            _ => self.badge_fg_dark,
+        if self.monochrome {
+            return Color::Reset;
         }
+        let bg = match severity.to_lowercase().as_str() {
+            "critical" => self.critical,
+            "high" => self.high,
+            "medium" | "moderate" => self.medium,
+            "low" => self.low,
+            "info" | "informational" => self.info,
+            _ => self.muted,
+        };
+        self.badge_fg_for(bg)
     }
 
-    /// Get KEV (Known Exploited Vulnerabilities) badge color
-    /// Returns a bright red/orange color to indicate active exploitation
+    /// Get KEV (Known Exploited Vulnerabilities) badge color, adapted to the active theme.
     #[must_use]
     pub fn kev(&self) -> Color {
         if self.monochrome {
             Color::Reset
+        } else if self.is_light() {
+            Color::Rgb(200, 50, 15) // Deep vermilion with crisp white text on light bg
+        } else if self.is_high_contrast() {
+            Color::LightRed
         } else {
-            Color::Rgb(255, 100, 50) // Bright orange-red for urgency
+            Color::Rgb(255, 100, 50) // Bright orange-red for urgency on dark bg
         }
     }
 
-    /// Get KEV badge foreground color
+    /// Get KEV badge foreground color, matching luminance of [`Self::kev`].
     #[must_use]
-    pub const fn kev_badge_fg(&self) -> Color {
-        self.badge_fg_dark
+    pub fn kev_badge_fg(&self) -> Color {
+        self.badge_fg_for(self.kev())
     }
 
-    /// Get direct dependency badge background color (green - easy to fix)
+    /// Get direct dependency badge background color (green - easy to fix),
+    /// adapted to the active theme.
     #[must_use]
     pub fn direct_dep(&self) -> Color {
         if self.monochrome {
             Color::Reset
+        } else if self.is_light() {
+            Color::Rgb(24, 128, 56) // Darker green for white text on light bg
+        } else if self.is_high_contrast() {
+            Color::LightGreen
         } else {
             Color::Rgb(46, 160, 67) // GitHub green
         }
     }
 
-    /// Get transitive dependency badge background color (gray - harder to fix)
+    /// Get transitive dependency badge background color (gray - harder to fix),
+    /// adapted to the active theme.
     #[must_use]
     pub fn transitive_dep(&self) -> Color {
         if self.monochrome {
             Color::Reset
+        } else if self.is_light() {
+            Color::Rgb(95, 105, 115) // Darker slate for white text on light bg
+        } else if self.is_high_contrast() {
+            Color::Gray
         } else {
             Color::Rgb(110, 118, 129) // Muted gray
         }
@@ -551,6 +626,32 @@ impl ColorScheme {
 
 /// Global theme instance (runtime switchable)
 static THEME: RwLock<Theme> = RwLock::new(Theme::dark_const());
+
+// Thread-local theme override for parallel unit tests so tests exercising
+// `monochrome`, `light`, or `high-contrast` cannot race with sibling tests
+// calling `pin_theme()` / `set_theme()`.
+#[cfg(test)]
+thread_local! {
+    static TEST_THEME_OVERRIDE: std::cell::RefCell<Option<Theme>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` with a thread-local theme override active (test-only).
+///
+/// Restores the previous thread-local override on return or panic unwind so
+/// parallel tests never race on the global `THEME` lock.
+#[cfg(test)]
+pub(crate) fn with_scoped_theme<R>(theme: Theme, f: impl FnOnce() -> R) -> R {
+    struct Guard(Option<Theme>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            TEST_THEME_OVERRIDE.with(|slot| *slot.borrow_mut() = self.0.take());
+        }
+    }
+    let prev = TEST_THEME_OVERRIDE.with(|slot| slot.borrow_mut().replace(theme));
+    let _guard = Guard(prev);
+    f()
+}
 
 /// Theme configuration
 #[derive(Debug, Clone)]
@@ -632,6 +733,10 @@ impl Theme {
 
 /// Get the current theme name
 pub fn current_theme_name() -> &'static str {
+    #[cfg(test)]
+    if let Some(name) = TEST_THEME_OVERRIDE.with(|slot| slot.borrow().as_ref().map(|t| t.name)) {
+        return name;
+    }
     THEME
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -683,10 +788,45 @@ pub fn toggle_theme() -> &'static str {
 
 /// Convenience function to get current colors
 pub fn colors() -> ColorScheme {
+    #[cfg(test)]
+    if let Some(c) = TEST_THEME_OVERRIDE.with(|slot| slot.borrow().as_ref().map(|t| t.colors)) {
+        return c;
+    }
     THEME
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .colors
+}
+
+/// Apply theme-level canvas guarantees to a finished ratatui [`ratatui::buffer::Buffer`].
+///
+/// - **Monochrome (`NO_COLOR` / `--no-color`)**: forces every cell's `fg` and
+///   `bg` to `Color::Reset` so no widget, chart, or gradient can leak a color
+///   SGR escape code to the terminal.
+/// - **Explicit-background themes (`light`, `high-contrast`)**: fills every
+///   cell still carrying `Color::Reset` background (including empty canvas and
+///   `Clear` popup regions) with `scheme.background`, and fills `Color::Reset`
+///   foregrounds (e.g. unstyled `Span::raw`) with `scheme.text`, so switching
+///   to Light on a dark terminal or High-Contrast on a light terminal is
+///   uniformly legible without transparent holes.
+/// - **Dark theme (`background == Color::Reset`)**: no-op.
+pub fn apply_theme_canvas(buf: &mut ratatui::buffer::Buffer) {
+    let scheme = colors();
+    if scheme.monochrome {
+        for cell in &mut buf.content {
+            cell.set_fg(Color::Reset);
+            cell.set_bg(Color::Reset);
+        }
+    } else if scheme.background != Color::Reset {
+        for cell in &mut buf.content {
+            if cell.bg == Color::Reset {
+                cell.set_bg(scheme.background);
+            }
+            if cell.fg == Color::Reset {
+                cell.set_fg(scheme.text);
+            }
+        }
+    }
 }
 
 // ============================================================================
@@ -724,13 +864,25 @@ impl Styles {
     /// Muted/secondary text style
     #[must_use]
     pub fn text_muted() -> Style {
-        Style::default().fg(colors().text_muted)
+        let scheme = colors();
+        let style = Style::default().fg(scheme.text_muted);
+        if scheme.monochrome {
+            style.dim()
+        } else {
+            style
+        }
     }
 
     /// Label text style
     #[must_use]
     pub fn label() -> Style {
-        Style::default().fg(colors().muted)
+        let scheme = colors();
+        let style = Style::default().fg(scheme.muted);
+        if scheme.monochrome {
+            style.dim()
+        } else {
+            style
+        }
     }
 
     /// Value text style (for data values)
@@ -748,10 +900,8 @@ impl Styles {
     /// Selection style (for selected items)
     #[must_use]
     pub fn selected() -> Style {
-        Style::default()
-            .bg(colors().selection)
-            .fg(colors().text)
-            .bold()
+        let scheme = colors();
+        scheme.apply_selection(Style::default().fg(scheme.text).bold())
     }
 
     /// Border style (unfocused)
@@ -763,7 +913,13 @@ impl Styles {
     /// Border style (focused)
     #[must_use]
     pub fn border_focused() -> Style {
-        Style::default().fg(colors().border_focused)
+        let scheme = colors();
+        let style = Style::default().fg(scheme.border_focused);
+        if scheme.monochrome {
+            style.bold()
+        } else {
+            style
+        }
     }
 
     /// Status bar background style
@@ -775,13 +931,25 @@ impl Styles {
     /// Keyboard shortcut style
     #[must_use]
     pub fn shortcut_key() -> Style {
-        Style::default().fg(colors().accent)
+        let scheme = colors();
+        let style = Style::default().fg(scheme.accent);
+        if scheme.monochrome {
+            style.bold()
+        } else {
+            style
+        }
     }
 
     /// Shortcut description style
     #[must_use]
     pub fn shortcut_desc() -> Style {
-        Style::default().fg(colors().text_muted)
+        let scheme = colors();
+        let style = Style::default().fg(scheme.text_muted);
+        if scheme.monochrome {
+            style.dim()
+        } else {
+            style
+        }
     }
 
     /// Success style
@@ -863,7 +1031,7 @@ pub fn status_badge(status: &str) -> Span<'static> {
     Span::styled(
         format!(" {symbol} {label} "),
         Style::default()
-            .fg(scheme.change_badge_fg())
+            .fg(scheme.badge_fg_for(color))
             .bg(color)
             .bold(),
     )
@@ -939,7 +1107,7 @@ pub fn filter_badge(label: &str, value: &str) -> Vec<Span<'static>> {
         Span::styled(
             format!(" {value} "),
             Style::default()
-                .fg(scheme.badge_fg_dark)
+                .fg(scheme.badge_fg_for(scheme.accent))
                 .bg(scheme.accent)
                 .bold(),
         ),
@@ -965,7 +1133,10 @@ pub fn mode_badge(mode: &str) -> Span<'static> {
 
     Span::styled(
         format!(" {} ", mode.to_uppercase()),
-        Style::default().fg(scheme.badge_fg_dark).bg(color).bold(),
+        Style::default()
+            .fg(scheme.badge_fg_for(color))
+            .bg(color)
+            .bold(),
     )
 }
 
@@ -977,11 +1148,22 @@ pub fn mode_badge(mode: &str) -> Span<'static> {
 pub struct FooterHints;
 
 impl FooterHints {
-    /// Hints for the multi-comparison modes. The tail is exactly
-    /// `GLOBAL_COUNT` honest globals — the multi modes have no diff tab bar,
-    /// help overlay, or export dialog, so the tabbed globals don't apply.
+    /// Hints for the multi-comparison modes. The tail is honest globals — the
+    /// multi modes have no diff tab bar, help overlay, or export dialog, so the
+    /// tabbed globals don't apply.
     #[must_use]
     pub fn for_multi_mode(mode: &str) -> Vec<(&'static str, &'static str)> {
+        Self::for_multi_mode_with_views(mode, true)
+    }
+
+    /// Hints for the multi-comparison modes, omitting `V views` when the
+    /// current session has only one multi-view loaded (e.g. standalone
+    /// `diff-multi`, `timeline`, or `matrix`).
+    #[must_use]
+    pub fn for_multi_mode_with_views(
+        mode: &str,
+        show_view_switcher: bool,
+    ) -> Vec<(&'static str, &'static str)> {
         let mut hints: Vec<(&'static str, &'static str)> = match mode {
             "matrix" => vec![
                 ("t", "threshold"),
@@ -1006,13 +1188,13 @@ impl FooterHints {
                 ("x", "cross-target"),
             ],
         };
-        hints.extend([
-            ("Tab", "panel"),
-            ("/", "search"),
-            ("V", "views"),
-            ("K", "keys"),
-            ("q", "quit"),
-        ]);
+        hints.push(("Tab", "panel"));
+        hints.push(("/", "search"));
+        if show_view_switcher {
+            hints.push(("V", "views"));
+        }
+        hints.push(("K", "keys"));
+        hints.push(("q", "quit"));
         hints
     }
 
@@ -1050,7 +1232,7 @@ impl FooterHints {
             "licenses" => {
                 hints.insert(0, ("g", "group"));
                 hints.insert(1, ("Enter", "inspect"));
-                hints.insert(2, ("K/J", "scroll"));
+                hints.insert(2, ("J/K", "scroll"));
             }
             "dependencies" => {
                 hints.insert(0, ("Enter", "expand/inspect"));
@@ -1089,7 +1271,7 @@ impl FooterHints {
             }
             "models" | "datasets" => {
                 hints.insert(0, ("↑↓", "select"));
-                hints.insert(1, ("K/J", "scroll detail"));
+                hints.insert(1, ("J/K", "scroll detail"));
             }
             "ai-readiness" => {
                 hints.insert(0, ("↑↓", "scroll"));
@@ -1188,14 +1370,16 @@ pub fn render_footer_hints(hints: &[(&str, &str)], elided: bool) -> Vec<Span<'st
         spans.push(Span::styled(
             format!(" {key} "),
             Style::default()
-                .fg(scheme.badge_fg_dark)
+                .fg(scheme.badge_fg_for(scheme.accent))
                 .bg(scheme.accent)
                 .bold(),
         ));
-        spans.push(Span::styled(
-            desc.to_string(),
-            Style::default().fg(scheme.text_muted),
-        ));
+        let desc_style = if scheme.monochrome {
+            Style::default().fg(scheme.text_muted).dim()
+        } else {
+            Style::default().fg(scheme.text_muted)
+        };
+        spans.push(Span::styled(desc.to_string(), desc_style));
     }
 
     spans
@@ -1329,14 +1513,8 @@ mod a11y_tests {
     }
 
     #[test]
-    fn monochrome_scheme_is_hue_free() {
+    fn monochrome_scheme_is_strictly_zero_color() {
         let s = ColorScheme::monochrome();
-        let grayscale = |c: Color| {
-            matches!(
-                c,
-                Color::Reset | Color::Gray | Color::DarkGray | Color::White | Color::Black
-            )
-        };
         for (name, c) in [
             ("added", s.added),
             ("removed", s.removed),
@@ -1375,7 +1553,11 @@ mod a11y_tests {
             ("success_bg", s.success_bg),
             ("scope_bg", s.scope_bg),
         ] {
-            assert!(grayscale(c), "monochrome slot {name} carries hue: {c:?}");
+            assert_eq!(
+                c,
+                Color::Reset,
+                "monochrome slot {name} must be Color::Reset (zero color SGR), got {c:?}"
+            );
         }
     }
 
@@ -1519,12 +1701,29 @@ mod hardcoded_color_guard {
 #[cfg(test)]
 mod selection_contrast_tests {
     use super::ColorScheme;
+    use ratatui::style::{Color, Modifier};
 
     /// `selection` is always applied as a row *background* (paired with `.fg(text)`),
-    /// so in every theme it must differ from both `text` (else the selected row's text
-    /// is invisible) and `background` (else the selection bar itself is invisible).
+    /// so in every colored theme it must differ from both `text` (else the selected row's
+    /// text is invisible) and `background` (else the selection bar itself is invisible).
     /// Regression guard for the high-contrast White-on-White selection bug.
     fn assert_selection_visible(name: &str, s: &ColorScheme) {
+        if s.monochrome {
+            assert_eq!(s.selection, Color::Reset);
+            assert!(
+                s.selection_style()
+                    .add_modifier
+                    .contains(Modifier::REVERSED),
+                "{name}: monochrome selection_style must use Modifier::REVERSED"
+            );
+            assert!(
+                s.side_by_side_selection_style()
+                    .add_modifier
+                    .contains(Modifier::REVERSED),
+                "{name}: monochrome side_by_side_selection_style must use Modifier::REVERSED"
+            );
+            return;
+        }
         assert_ne!(
             s.selection, s.text,
             "{name}: selection == text — selected rows would be invisible"

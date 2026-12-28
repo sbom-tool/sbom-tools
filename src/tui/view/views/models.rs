@@ -43,9 +43,7 @@ pub fn render_models(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         .enumerate()
         .map(|(i, comp)| {
             let style = if i == selected {
-                Style::default()
-                    .bg(scheme.selection)
-                    .add_modifier(Modifier::BOLD)
+                scheme.selection_style().add_modifier(Modifier::BOLD)
             } else {
                 Style::default()
             };
@@ -69,14 +67,16 @@ pub fn render_models(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
             .borders(Borders::ALL)
             .title(format!(" Models ({}) ", models.len())),
     );
-    let mut list_state = ratatui::widgets::ListState::default();
+    let mut list_state = ratatui::widgets::ListState::default().with_offset(app.models_list_offset);
     if !models.is_empty() {
         list_state.select(Some(selected));
     }
     frame.render_stateful_widget(list, panels[0], &mut list_state);
+    let list_offset = list_state.offset();
 
     // ── Right: detail panel ──
     let Some(comp) = models.get(selected) else {
+        app.models_list_offset = list_offset;
         return;
     };
     let mut lines: Vec<Line> = vec![
@@ -252,7 +252,7 @@ pub fn render_models(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         .title(" Model Detail ");
     if max_scroll > 0 {
         block = block.title_bottom(Line::styled(
-            " [K/J] scroll ",
+            " [J/K] scroll ",
             Style::default().fg(scheme.text_muted),
         ));
     }
@@ -261,5 +261,6 @@ pub fn render_models(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         .wrap(Wrap { trim: true })
         .scroll((scroll, 0));
     frame.render_widget(detail, panels[1]);
+    app.models_list_offset = list_offset;
     app.models_detail_scroll = scroll;
 }

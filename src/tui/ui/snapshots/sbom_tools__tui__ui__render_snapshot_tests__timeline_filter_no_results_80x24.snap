@@ -6,23 +6,23 @@ expression: text
 │ Timeline: v1 → v3 (3 versions)  │ Sort: Chronological ↑ │ Filter: All        │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌ Components Evolution (1-3/3) [m: metric, +/-: zoom, h/l: scroll] ────────────┐
-│▃▃▃9▃▃▃ ▃▃▃9▃▃▃ ▁▁▁3▁▁▁                                                       │
+│                                                                              │
+│                                                                              │
+│▇▇▇▇▇▇▇ ▇▇▇▇▇▇▇                                                               │
+│███9███ ███9███ ▅▅▅3▅▅▅                                                       │
+│ 24-01   24-06   26-06                                                        │
 └──────────────────────────────────────────────────────────────────────────────┘
-┌ Versions [g: jump, d: diff] ─┐┌──────────────────────────────────────────────┐
-│#   Version  Comps Changes CRA││                                              │
-│                              ││                    (empty)                   │
-│1.  v1       9     initial ✗  ││                                              │
-│2.  v2       9     +4 -4   ✗  ││               No results found               │
-│3.  v3       3     +3 -9   ✗  ││                                              │
-│                              ││             Filter: Filter = All             │
-│                              ││                                              │
-│                              ││ Press [f] to change filter or [Esc] to clear │
-│                              ││                                              │
-│                              ││                                              │
-│                              ││                                              │
-│                              ││                                              │
-│                              ││                                              │
-└──────────────────────────────┘└──────────────────────────────────────────────┘
+┌ Versions [g: jump, d: diff] ─┐ ┌─────────────────────────────────────────────┐
+│#   Version  Comps Changes CRA│ │                                             │
+│                              │ │                   (empty)                   │
+│1.  v1       9     initial ✗  │ │                                             │
+│2.  v2       9     +4 -4   ✗  │ │              No results found               │
+│3.  v3       3     +3 -9   ✗  │ │                                             │
+│                              │ │            Filter: Filter = All             │
+│                              │ │                                             │
+│                              │ │Press [f] to change filter or [Esc] to clear │
+│                              │ │                                             │
+└──────────────────────────────┘ └─────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│Changes across versions: +7 -13  │  …  / search  V views  K keys  q quit      │
+│Changes across versions: +7 -13  │  …  Tab panel  / search  K keys  q quit    │
 └──────────────────────────────────────────────────────────────────────────────┘

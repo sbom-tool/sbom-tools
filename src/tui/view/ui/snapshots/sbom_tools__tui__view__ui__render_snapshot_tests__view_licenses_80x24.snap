@@ -20,8 +20,8 @@ components: ✓ 8  ⚠ 0  ? 1  │  3 licenses    │MIT                        
 │                                          ││✗ Patent grant                    █
 │                                          ││✗ Copyleft/Share-alike            █
 │                                          ││                                  ║
-│                                          ││Components: 6 (1/7)               ║
-│                                          ││[Enter] jump to component  [K/J]  ║
+│                                          ││Components: 6 (1/6)               ║
+│                                          ││[Enter] jump to component  [J/K]  ║
 │                                          ││scroll                            ▼
 └──────────────────────────────────────────┘└──────────────────────────────────┘
  Components: 9 │ Vulns: 2 (1C/1H) │ Licenses: 2

@@ -34,6 +34,8 @@ pub struct MatrixState {
     pub selected_cluster: usize,
     /// Total clusters
     pub total_clusters: usize,
+    /// Whether the view switcher (`V views`) has >1 loaded view to switch between.
+    pub show_view_switcher: bool,
 }
 
 impl MatrixState {
@@ -57,6 +59,7 @@ impl MatrixState {
             highlight_row_col: true,
             selected_cluster: 0,
             total_clusters: 0,
+            show_view_switcher: true,
         }
     }
 
@@ -80,6 +83,7 @@ impl MatrixState {
             highlight_row_col: true,
             selected_cluster: 0,
             total_clusters: 0,
+            show_view_switcher: true,
         }
     }
 

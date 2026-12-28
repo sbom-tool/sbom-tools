@@ -12,7 +12,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, Wrap};
 
 /// Render the algorithms tab (CBOM mode).
-pub fn render_algorithms(frame: &mut Frame, area: Rect, app: &ViewApp) {
+pub fn render_algorithms(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
     let scheme = crate::tui::theme::colors();
     let algorithms: Vec<_> = app
         .sbom
@@ -150,11 +150,13 @@ pub fn render_algorithms(frame: &mut Frame, area: Rect, app: &ViewApp) {
                 panels[0].width.saturating_sub(2),
             )),
     );
-    let mut list_state = ratatui::widgets::ListState::default();
+    let mut list_state =
+        ratatui::widgets::ListState::default().with_offset(app.algorithms_list_offset);
     if !algorithms.is_empty() {
         list_state.select(Some(app.algorithms_selected.min(algorithms.len() - 1)));
     }
     frame.render_stateful_widget(list, panels[0], &mut list_state);
+    app.algorithms_list_offset = list_state.offset();
 
     // ── Right: detail panel ──
     let selected = app

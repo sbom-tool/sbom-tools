@@ -25,4 +25,4 @@ Group:  Ecosystem   Filter:  All   │  [/] filter  [g] group  [f] filter …
 │                                          ││Data:      ████░░ 4/6 fields      │
 └──────────────────────────────────────────┘└──────────────────────────────────┘
  Components: 9 │ Vulns: 2 (1C/1H) │ Licenses: 2
- …  Tab switch  / filter  e export  ? help  q quit [y] copy pkg:npm/axios@1.4.0
+   …  p panel  Enter select │  Tab switch  / filter  e export  ? help  q quit

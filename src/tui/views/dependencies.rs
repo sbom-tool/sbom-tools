@@ -51,9 +51,9 @@ fn update_diff_mode_cache(deps: &mut DependenciesState, data: &DataContext) {
     } else if deps.selected >= total {
         deps.selected = total - 1;
     }
-    // Auto-adjust scroll_offset to keep selection visible
-    // Use a viewport estimate (will be refined during render)
-    let viewport_est = 30usize; // reasonable estimate
+    // Auto-adjust scroll_offset to keep selection visible using the last
+    // rendered viewport height (falling back to 30 before the first frame).
+    let viewport_est = deps.viewport_height.max(1);
     if deps.selected >= deps.scroll_offset + viewport_est {
         deps.scroll_offset = deps.selected.saturating_sub(viewport_est / 2);
     } else if deps.selected < deps.scroll_offset {
@@ -601,7 +601,7 @@ fn render_dependency_tree(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
                 Line::from(
                     line.spans
                         .into_iter()
-                        .map(|span| Span::styled(span.content, span.style.bg(scheme.selection)))
+                        .map(|span| Span::styled(span.content, scheme.apply_selection(span.style)))
                         .collect::<Vec<_>>(),
                 )
             } else if is_match {
