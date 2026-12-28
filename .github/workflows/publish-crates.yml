@@ -418,59 +418,149 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Wait for release assets to be available
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          TAG="${{ github.ref_name }}"
-          # Verify the source tarball is downloadable
-          for i in $(seq 1 10); do
-            if gh api "repos/${{ github.repository }}/tarball/${TAG}" \
-                 --method HEAD 2>/dev/null; then
-              echo "Source tarball available"
-              exit 0
-            fi
-            echo "Waiting for source tarball... (attempt ${i}/10)"
-            sleep 5
-          done
-          echo "::error::Source tarball not available after 50s"
-          exit 1
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Verify tagged commit is on main
-        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        shell: bash
         run: |
           set -euo pipefail
-          COMMIT="${{ github.sha }}"
           # Double-check ancestry even though publish (which we depend on) already verified
-          ANCESTORS=$(gh api "repos/${{ github.repository }}/compare/main...${COMMIT}" --jq '.status')
+          ANCESTORS=$(gh api "repos/${REPO}/compare/main...${COMMIT}" --jq '.status')
           if [[ "${ANCESTORS}" != "identical" && "${ANCESTORS}" != "behind" ]]; then
             echo "::error::Tagged commit ${COMMIT} is not on main (status: ${ANCESTORS})"
             exit 1
           fi
 
-      - name: Download source tarball and compute SHA256
-        id: sha
+      - name: Wait for release assets to be available
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="${{ needs.publish.outputs.version }}"
-          COMMIT="${{ github.sha }}"
-          # Pin to immutable commit SHA, not the mutable tag ref
-          URL="https://github.com/${{ github.repository }}/archive/${COMMIT}.tar.gz"
+          REQUIRED_ASSETS=(
+            "release-manifest.sha256"
+            "release-manifest.sha256.bundle"
+            "sbom-tools-macos-aarch64.tar.gz"
+            "sbom-tools-macos-x86_64.tar.gz"
+            "sbom-tools-linux-aarch64.tar.gz"
+            "sbom-tools-linux-x86_64.tar.gz"
+          )
+          for i in $(seq 1 12); do
+            ASSETS="$(gh release view "${TAG}" --repo "${REPO}" --json assets --jq '.assets[].name' 2>/dev/null || true)"
+            MISSING=()
+            for asset in "${REQUIRED_ASSETS[@]}"; do
+              if ! grep -Fxq "${asset}" <<< "${ASSETS}"; then
+                MISSING+=("${asset}")
+              fi
+            done
+            if [[ ${#MISSING[@]} -eq 0 ]]; then
+              echo "All required release assets available for ${TAG}"
+              exit 0
+            fi
+            echo "Waiting for release assets (${MISSING[*]})... (attempt ${i}/12)"
+            sleep 5
+          done
+          echo "::error::Release assets not available after 60s"
+          exit 1
 
-          curl -sSL -o source.tar.gz "${URL}"
-          SHA256="$(shasum -a 256 source.tar.gz | awk '{print $1}')"
+      - name: Verify signed release manifest and archive SHA256s
+        id: sha
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "${WORK_DIR}"' EXIT
 
-          echo "url=${URL}" >> "$GITHUB_OUTPUT"
-          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Source tarball SHA256: ${SHA256} (pinned to commit ${COMMIT})"
+          gh release download "${TAG}" \
+            --repo "${REPO}" \
+            --pattern "release-manifest.sha256" \
+            --pattern "release-manifest.sha256.bundle" \
+            --dir "${WORK_DIR}"
+
+          MANIFEST="${WORK_DIR}/release-manifest.sha256"
+          BUNDLE="${WORK_DIR}/release-manifest.sha256.bundle"
+
+          # Verify Sigstore signature pinned to this workflow at the exact release tag
+          cosign verify-blob \
+            --bundle "${BUNDLE}" \
+            --certificate-identity "https://github.com/${REPO}/.github/workflows/publish-crates.yml@refs/tags/${TAG}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "${MANIFEST}"
+
+          # Bind the signed manifest to this exact tagged commit and workflow run
+          if ! grep -Fxq "# Commit: ${COMMIT}" "${MANIFEST}"; then
+            echo "::error::Signed manifest commit does not match ${COMMIT}"
+            exit 1
+          fi
+          if ! grep -Fxq "# Workflow: ${RUN_ID}" "${MANIFEST}"; then
+            echo "::error::Signed manifest workflow run does not match ${RUN_ID}"
+            exit 1
+          fi
+
+          extract_and_verify() {
+            local archive="$1"
+            local matches expected url actual
+            matches="$(awk -v target="${archive}" '
+              !/^#/ && NF >= 2 {
+                path = $2
+                sub(/^.*\//, "", path)
+                if (path == target) print $1
+              }
+            ' "${MANIFEST}")"
+
+            if [[ -z "${matches}" ]] || [[ "$(printf '%s\n' "${matches}" | wc -l | tr -d ' ')" != "1" ]]; then
+              echo "::error::Expected exactly 1 manifest entry for ${archive}" >&2
+              exit 1
+            fi
+            expected="${matches}"
+            if [[ ! "${expected}" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::Malformed SHA256 for ${archive}: ${expected}" >&2
+              exit 1
+            fi
+
+            url="https://github.com/${REPO}/releases/download/${TAG}/${archive}"
+            curl --fail --silent --show-error --location --output "${WORK_DIR}/${archive}" "${url}"
+            actual="$(shasum -a 256 "${WORK_DIR}/${archive}" | awk '{print $1}')"
+            if [[ "${actual}" != "${expected}" ]]; then
+              echo "::error::Downloaded ${archive} SHA256 (${actual}) does not match signed manifest (${expected})" >&2
+              exit 1
+            fi
+            printf '%s\n' "${expected}"
+          }
+
+          MACOS_ARM64_SHA="$(extract_and_verify "sbom-tools-macos-aarch64.tar.gz")"
+          MACOS_X86_64_SHA="$(extract_and_verify "sbom-tools-macos-x86_64.tar.gz")"
+          LINUX_ARM64_SHA="$(extract_and_verify "sbom-tools-linux-aarch64.tar.gz")"
+          LINUX_X86_64_SHA="$(extract_and_verify "sbom-tools-linux-x86_64.tar.gz")"
+
+          {
+            echo "version=${VERSION}"
+            echo "tag=${TAG}"
+            echo "macos_arm64_sha=${MACOS_ARM64_SHA}"
+            echo "macos_x86_64_sha=${MACOS_X86_64_SHA}"
+            echo "linux_arm64_sha=${LINUX_ARM64_SHA}"
+            echo "linux_x86_64_sha=${LINUX_X86_64_SHA}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Verified all 4 prebuilt archives against cosign-signed release manifest (${TAG} @ ${COMMIT}):"
+          echo "  macos-aarch64: ${MACOS_ARM64_SHA}"
+          echo "  macos-x86_64:  ${MACOS_X86_64_SHA}"
+          echo "  linux-aarch64: ${LINUX_ARM64_SHA}"
+          echo "  linux-x86_64:  ${LINUX_X86_64_SHA}"
 
       - name: Checkout Homebrew tap
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -480,33 +570,55 @@ jobs:
           path: tap
 
       - name: Update formula
+        env:
+          REPO: ${{ github.repository }}
+          VERSION: ${{ steps.sha.outputs.version }}
+          TAG: ${{ steps.sha.outputs.tag }}
+          MACOS_ARM64_SHA: ${{ steps.sha.outputs.macos_arm64_sha }}
+          MACOS_X86_64_SHA: ${{ steps.sha.outputs.macos_x86_64_sha }}
+          LINUX_ARM64_SHA: ${{ steps.sha.outputs.linux_arm64_sha }}
+          LINUX_X86_64_SHA: ${{ steps.sha.outputs.linux_x86_64_sha }}
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="${{ steps.sha.outputs.version }}"
-          URL="${{ steps.sha.outputs.url }}"
-          SHA256="${{ steps.sha.outputs.sha256 }}"
+          BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
 
-          cat > tap/Formula/sbom-tools.rb << 'FORMULA_EOF'
+          cat > tap/Formula/sbom-tools.rb << FORMULA_EOF
           class SbomTools < Formula
             desc "Semantic SBOM diff and analysis tool"
-            homepage "https://github.com/sbom-tool/sbom-tools"
-          FORMULA_EOF
-
-          cat >> tap/Formula/sbom-tools.rb << FORMULA_EOF
-            # URL pinned to immutable commit SHA (not mutable tag) for supply chain safety
-            url "${URL}"
+            homepage "https://github.com/${REPO}"
             version "${VERSION}"
-            sha256 "${SHA256}"
+            license "MIT"
+
+            on_macos do
+              on_arm do
+                url "${BASE_URL}/sbom-tools-macos-aarch64.tar.gz"
+                sha256 "${MACOS_ARM64_SHA}"
+              end
+
+              on_intel do
+                url "${BASE_URL}/sbom-tools-macos-x86_64.tar.gz"
+                sha256 "${MACOS_X86_64_SHA}"
+              end
+            end
+
+            on_linux do
+              on_arm do
+                url "${BASE_URL}/sbom-tools-linux-aarch64.tar.gz"
+                sha256 "${LINUX_ARM64_SHA}"
+              end
+
+              on_intel do
+                url "${BASE_URL}/sbom-tools-linux-x86_64.tar.gz"
+                sha256 "${LINUX_X86_64_SHA}"
+              end
+            end
           FORMULA_EOF
 
           cat >> tap/Formula/sbom-tools.rb << 'FORMULA_EOF'
-            license "MIT"
-
-            depends_on "rust" => :build
 
             def install
-              system "cargo", "install", *std_cargo_args
+              bin.install "sbom-tools"
               generate_completions_from_executable(bin/"sbom-tools", "completions")
               (man1/"sbom-tools.1").write Utils.safe_popen_read(bin/"sbom-tools", "man")
             end
@@ -545,17 +657,18 @@ jobs:
 
       - name: Install and test formula
         run: |
-          brew install --build-from-source sbom-tool/tap/sbom-tools
+          brew install sbom-tool/tap/sbom-tools
           brew test sbom-tool/tap/sbom-tools
           sbom-tools --version
-        timeout-minutes: 15
+        timeout-minutes: 5
 
       - name: Commit and push
+        env:
+          VERSION: ${{ steps.sha.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
           cd tap
-          VERSION="${{ steps.sha.outputs.version }}"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
