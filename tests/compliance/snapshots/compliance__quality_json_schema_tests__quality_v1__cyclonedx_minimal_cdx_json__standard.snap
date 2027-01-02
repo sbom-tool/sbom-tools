@@ -247,7 +247,7 @@ source: tests/compliance/quality_json_schema_tests.rs
         "priority": 5
       }
     ],
-    "scoring_engine_version": "2.1",
+    "scoring_engine_version": "2.2",
     "vulnerability_metrics": {
       "components_with_vulns": 0,
       "total_vulnerabilities": 0,

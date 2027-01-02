@@ -348,7 +348,7 @@ recommendations [ai-readiness]:
   - {"affected_count":1,"category":"Completeness","impact":4.8387094,"message":"[AI-003] Training datasets referenced","priority":3}
   - {"affected_count":1,"category":"Completeness","impact":4.0322576,"message":"[AI-006] Energy consumption disclosed","priority":3}
 
-scoring_engine_version [every profile]: "2.1"
+scoring_engine_version [every profile]: "2.2"
 
 vulnerability_metrics [every profile]:
   components_with_vulns: 0

@@ -4,8 +4,9 @@
 //! and have no dependency on App or `ViewApp` state.
 
 use crate::quality::{
-    ComplexityLevel, CryptographyMetrics, DependencyMetrics, QualityGrade, QualityReport,
-    RecommendationCategory, SCORING_ENGINE_VERSION, ScoringProfile,
+    ComplexityLevel, DependencyMetrics, PASSING_SCORE, QualityGrade, QualityReport,
+    RecommendationCategory, SCORING_ENGINE_VERSION, ScoreCategory, ScoreContribution,
+    ScoringProfile,
 };
 use crate::tui::theme::colors;
 use ratatui::{
@@ -17,71 +18,53 @@ use ratatui::{
 // Helper functions
 // ---------------------------------------------------------------------------
 
-/// Returns display weights for the 8 scoring categories.
-///
-/// Order: (completeness, identifiers, licenses, vulnerabilities, dependencies,
-///          integrity, provenance, lifecycle)
-pub const fn get_profile_weights(
-    profile: ScoringProfile,
-) -> (f32, f32, f32, f32, f32, f32, f32, f32) {
-    match profile {
-        ScoringProfile::Minimal => (0.35, 0.20, 0.10, 0.05, 0.10, 0.05, 0.10, 0.05),
-        ScoringProfile::Standard => (0.25, 0.20, 0.12, 0.08, 0.10, 0.08, 0.10, 0.07),
-        ScoringProfile::Security => (0.12, 0.18, 0.05, 0.20, 0.10, 0.15, 0.10, 0.10),
-        ScoringProfile::LicenseCompliance => (0.15, 0.12, 0.35, 0.05, 0.10, 0.05, 0.10, 0.08),
-        ScoringProfile::Cra => (0.12, 0.18, 0.08, 0.15, 0.12, 0.12, 0.15, 0.08),
-        ScoringProfile::BsiTr03183_2 => (0.10, 0.22, 0.08, 0.10, 0.12, 0.18, 0.12, 0.08),
-        ScoringProfile::Comprehensive => (0.15, 0.13, 0.13, 0.10, 0.12, 0.12, 0.13, 0.12),
-        ScoringProfile::Cbom => (0.15, 0.15, 0.22, 0.10, 0.13, 0.15, 0.08, 0.02),
-        // AiReadiness uses its own scoring path; neutral weights here keep the
-        // standard category bar chart from rendering misleading values.
-        ScoringProfile::AiReadiness => (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+/// On-screen name of a scoring category: one category, one name.
+pub(crate) const fn category_label(category: ScoreCategory) -> &'static str {
+    match category {
+        ScoreCategory::Completeness => "Completeness",
+        ScoreCategory::Identifiers => "Identifiers",
+        ScoreCategory::Licenses => "Licenses",
+        ScoreCategory::Vulnerabilities => "VulnDocs",
+        ScoreCategory::Dependencies => "Dependencies",
+        ScoreCategory::Integrity => "Hashes",
+        ScoreCategory::Provenance => "Provenance",
+        ScoreCategory::Lifecycle => "Lifecycle",
+        ScoreCategory::CryptoCompleteness => "Crypto Compl",
+        ScoreCategory::CryptoIdentifiers => "OIDs",
+        ScoreCategory::AlgorithmStrength => "Algo Strength",
+        ScoreCategory::CryptoReferences => "Crypto Refs",
+        ScoreCategory::CryptoLifecycle => "Crypto Life",
+        ScoreCategory::PqcReadiness => "PQC Readiness",
     }
 }
 
-/// Per-profile `(label, score, weight)` rows for the category panels.
-///
-/// The CBOM engine substitutes crypto-specific scores into the 8 weight
-/// slots (scorer.rs: completeness→CryptoCompl, identifiers→OIDs,
-/// licenses→AlgoStrength, vulnerabilities→CryptoRefs, dependencies→
-/// CryptoLifecycle, integrity→PQCReadiness, provenance/lifecycle→standard
-/// Provenance/Licenses), so pairing the generic category labels with those
-/// weights produced a panel whose weighted sum could not reproduce the
-/// headline score. This returns the labels the engine's arithmetic actually
-/// used — the same crypto category names the View app shows.
+/// The name that fits below a bar of the category chart.
+const fn category_short_label(category: ScoreCategory) -> &'static str {
+    match category {
+        ScoreCategory::Completeness => "Cmpl",
+        ScoreCategory::Identifiers => "IDs",
+        ScoreCategory::Licenses => "Lic",
+        ScoreCategory::Vulnerabilities => "VDoc",
+        ScoreCategory::Dependencies => "Deps",
+        ScoreCategory::Integrity => "Hash",
+        ScoreCategory::Provenance => "Prov",
+        ScoreCategory::Lifecycle | ScoreCategory::CryptoLifecycle => "Life",
+        ScoreCategory::CryptoCompleteness => "Crpt",
+        ScoreCategory::CryptoIdentifiers => "OIDs",
+        ScoreCategory::AlgorithmStrength => "Algo",
+        ScoreCategory::CryptoReferences => "Refs",
+        ScoreCategory::PqcReadiness => "PQC",
+    }
+}
+
+/// `(label, score, weight)` rows for the category panels: what the engine
+/// scored, with the weights that it used. Categories without data have no row.
 ///
 /// `AiReadiness` has its own check-based scoring path; its rows are the
 /// per-check pass/fail results (score 100/0) with the real check weights.
 pub fn profile_category_rows(report: &QualityReport) -> Vec<(String, f32, f32)> {
-    let w = get_profile_weights(report.profile);
-    match report.profile {
-        ScoringProfile::Cbom => {
-            let cm = &report.cryptography_metrics;
-            let mut rows = vec![
-                (
-                    "Crypto Compl".to_string(),
-                    cm.crypto_completeness_score(),
-                    w.0,
-                ),
-                ("OIDs".to_string(), cm.crypto_identifier_score(), w.1),
-                (
-                    "Algo Strength".to_string(),
-                    cm.algorithm_strength_score(),
-                    w.2,
-                ),
-                ("Crypto Refs".to_string(), cm.crypto_dependency_score(), w.3),
-                ("Crypto Life".to_string(), cm.crypto_lifecycle_score(), w.4),
-            ];
-            // `None` (no algorithms) means the engine reweighted PQC away —
-            // omit the row, same as VulnDocs/Lifecycle below.
-            if let Some(pqc) = cm.pqc_readiness_score() {
-                rows.push(("PQC Readiness".to_string(), pqc, w.5));
-            }
-            rows.push(("Provenance".to_string(), report.provenance_score, w.6));
-            rows.push(("Licenses".to_string(), report.license_score, w.7));
-            rows
-        }
-        ScoringProfile::AiReadiness => report
+    if report.profile == ScoringProfile::AiReadiness {
+        return report
             .ai_readiness_metrics
             .as_ref()
             .map(|m| {
@@ -90,23 +73,128 @@ pub fn profile_category_rows(report: &QualityReport) -> Vec<(String, f32, f32)> 
                     .map(|c| (format!("{}: {}", c.id, c.name), c.pass_rate_pct(), c.weight))
                     .collect()
             })
-            .unwrap_or_default(),
-        _ => {
-            let mut rows = vec![
-                ("Completeness".to_string(), report.completeness_score, w.0),
-                ("Identifiers".to_string(), report.identifier_score, w.1),
-                ("Licenses".to_string(), report.license_score, w.2),
-                ("Dependencies".to_string(), report.dependency_score, w.4),
-                ("Hashes".to_string(), report.integrity_score, w.5),
-                ("Provenance".to_string(), report.provenance_score, w.6),
-            ];
-            if let Some(v) = report.vulnerability_score {
-                rows.push(("VulnDocs".to_string(), v, w.3));
+            .unwrap_or_default();
+    }
+    scored_categories(report)
+        .map(|(label, score, weight)| (label.to_string(), score, weight))
+        .collect()
+}
+
+/// The categories that have a score, as `(label, score, weight)`.
+fn scored_categories(report: &QualityReport) -> impl Iterator<Item = (&'static str, f32, f32)> {
+    report
+        .contributions
+        .iter()
+        .filter_map(|c| Some((category_label(c.category), c.score?, c.weight)))
+}
+
+/// The `Best: … Focus: …` line of the score headers. Only a category that does
+/// not pass is worth a focus.
+pub(crate) fn best_and_focus_line(report: &QualityReport) -> Line<'static> {
+    let scheme = colors();
+    let by_score = |a: &(&str, f32, f32), b: &(&str, f32, f32)| a.1.total_cmp(&b.1);
+    let mut spans = Vec::new();
+    let mut push = |title: &'static str, color, (label, score, _): (&str, f32, f32)| {
+        spans.push(Span::styled(title, Style::default().fg(color)));
+        spans.push(Span::styled(
+            format!("{label} ({:.0}%)", score.round()),
+            Style::default().fg(scheme.text),
+        ));
+    };
+    if let Some(best) = scored_categories(report).max_by(by_score) {
+        push(" Best: ", scheme.success, best);
+    }
+    if let Some(weakest) = scored_categories(report)
+        .min_by(by_score)
+        .filter(|weakest| weakest.1 < PASSING_SCORE)
+    {
+        push("  Focus: ", scheme.warning, weakest);
+    }
+    Line::from(spans)
+}
+
+/// Why a category has the score it has, in a few words.
+pub(crate) fn explain_category(category: ScoreCategory, report: &QualityReport) -> String {
+    let crypto = &report.cryptography_metrics;
+    let missing = |have: usize, of: usize, what: &str, none: &str| match of.saturating_sub(have) {
+        _ if of == 0 => "No algorithms".to_string(),
+        0 => none.to_string(),
+        n => format!("{n} without {what}"),
+    };
+    match category {
+        ScoreCategory::Completeness => explain_completeness_score(report),
+        ScoreCategory::Identifiers => explain_identifier_score(report),
+        ScoreCategory::Licenses => explain_license_score(report),
+        ScoreCategory::Vulnerabilities => explain_vulnerability_score(report),
+        ScoreCategory::Dependencies => explain_dependency_score(report),
+        ScoreCategory::Integrity => explain_integrity_score(report),
+        ScoreCategory::Provenance => explain_provenance_score(report),
+        ScoreCategory::Lifecycle => explain_lifecycle_score(report),
+        ScoreCategory::CryptoCompleteness => {
+            let of = crypto.algorithms_count;
+            if crypto.algorithms_with_family < of {
+                missing(crypto.algorithms_with_family, of, "family", "")
+            } else if crypto.algorithms_with_primitive < of {
+                missing(crypto.algorithms_with_primitive, of, "primitive", "")
+            } else {
+                missing(
+                    crypto.algorithms_with_security_level,
+                    of,
+                    "security level",
+                    "All described",
+                )
             }
-            if let Some(l) = report.lifecycle_score {
-                rows.push(("Lifecycle".to_string(), l, w.7));
+        }
+        ScoreCategory::CryptoIdentifiers => missing(
+            crypto.algorithms_with_oid,
+            crypto.algorithms_count,
+            "OID",
+            "All have OIDs",
+        ),
+        ScoreCategory::AlgorithmStrength => {
+            if crypto.algorithms_count == 0 {
+                "No algorithms".to_string()
+            } else if crypto.weak_algorithm_count > 0 {
+                format!("{} broken or weak", crypto.weak_algorithm_count)
+            } else if crypto.inadequate_key_sizes > 0 {
+                format!("{} key(s) too short", crypto.inadequate_key_sizes)
+            } else if crypto.quantum_vulnerable_count > 0 {
+                format!("{} quantum-vulnerable", crypto.quantum_vulnerable_count)
+            } else {
+                "No weak algorithms".to_string()
             }
-            rows
+        }
+        ScoreCategory::CryptoReferences => {
+            let linkable = crypto.certificates_count + crypto.keys_count + crypto.protocols_count;
+            let linked = crypto.certs_with_signature_algo_ref
+                + crypto.keys_with_algorithm_ref
+                + crypto.protocols_with_algorithm_refs;
+            match linkable.saturating_sub(linked) {
+                _ if linkable == 0 => "Nothing to link".to_string(),
+                0 => "All linked to algorithms".to_string(),
+                n => format!("{n} not linked"),
+            }
+        }
+        ScoreCategory::CryptoLifecycle => {
+            if crypto.compromised_keys > 0 {
+                format!("{} compromised key(s)", crypto.compromised_keys)
+            } else if crypto.expired_certificates > 0 {
+                format!("{} expired cert(s)", crypto.expired_certificates)
+            } else if crypto.expiring_soon_certificates > 0 {
+                format!("{} cert(s) expire soon", crypto.expiring_soon_certificates)
+            } else if crypto.keys_count + crypto.certificates_count == 0 {
+                "No keys or certificates".to_string()
+            } else if crypto.crypto_lifecycle_score() < 100.0 {
+                "Key or cert data missing".to_string()
+            } else {
+                "Healthy lifecycle".to_string()
+            }
+        }
+        ScoreCategory::PqcReadiness => {
+            format!(
+                "{} of {} quantum-safe",
+                crypto.quantum_safe_count, crypto.algorithms_count
+            )
         }
     }
 }
@@ -652,107 +740,33 @@ pub fn render_quality_summary(
         .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
         .split(chunks[2]);
 
-    // Bar chart with 8 category scores (CBOM-aware)
+    // Bar chart of the categories that the engine scored.
     // Use max(1) so even 0% bars have a stub for the text_value to render on
     let is_cbom = report.profile == ScoringProfile::Cbom;
-    let bars: Vec<Bar> = if is_cbom {
-        let cm = &report.cryptography_metrics;
-        let labels = CryptographyMetrics::cbom_category_labels();
-        // PQC is `None` (reweighted away) when no algorithms exist; render
-        // an N/A bar exactly like VulnDocs/Lifecycle in the standard chart.
-        let pqc = cm.pqc_readiness_score();
-        let scores = [
-            cm.crypto_completeness_score(),
-            cm.crypto_identifier_score(),
-            cm.algorithm_strength_score(),
-            cm.crypto_dependency_score(),
-            cm.crypto_lifecycle_score(),
-            pqc.unwrap_or(0.0),
-            report.provenance_score,
-            report.license_score,
-        ];
-        let na_flags = [
-            false,
-            false,
-            false,
-            false,
-            false,
-            pqc.is_none(),
-            false,
-            false,
-        ];
-        labels
-            .iter()
-            .zip(scores.iter())
-            .zip(na_flags.iter())
-            .map(|((label, &score), &is_na)| {
-                if is_na {
-                    Bar::default()
-                        .value(1)
-                        .label(Line::styled(*label, Style::default().fg(scheme.muted)))
-                        .style(Style::default().fg(scheme.muted))
-                        .text_value("N/A".to_string())
-                } else {
-                    Bar::default()
-                        .value((score.round() as u64).max(1))
-                        .label(Line::from(*label))
-                        .style(bar_grade_style(score))
-                        .text_value(format!("{}", score.round() as u64))
-                }
-            })
-            .collect()
-    } else {
-        let vuln_val = report.vulnerability_score.unwrap_or(0.0);
-        let vuln_is_na = report.vulnerability_score.is_none();
-        let lifecycle_val = report.lifecycle_score.unwrap_or(0.0);
-        let lifecycle_is_na = report.lifecycle_score.is_none();
-        let sbom_labels = ["Cmpl", "IDs", "Lic", "VDoc", "Deps", "Hash", "Prov", "Life"];
-        let sbom_scores = [
-            report.completeness_score,
-            report.identifier_score,
-            report.license_score,
-            vuln_val,
-            report.dependency_score,
-            report.integrity_score,
-            report.provenance_score,
-            lifecycle_val,
-        ];
-        let na_flags = [
-            false,
-            false,
-            false,
-            vuln_is_na,
-            false,
-            false,
-            false,
-            lifecycle_is_na,
-        ];
-        sbom_labels
-            .iter()
-            .zip(sbom_scores.iter())
-            .zip(na_flags.iter())
-            .map(|((label, &score), &is_na)| {
-                if is_na {
-                    Bar::default()
-                        .value(1)
-                        .label(Line::styled(*label, Style::default().fg(scheme.muted)))
-                        .style(Style::default().fg(scheme.muted))
-                        .text_value("N/A".to_string())
-                } else {
-                    Bar::default()
-                        .value((score.round() as u64).max(1))
-                        .label(Line::from(*label))
-                        .style(bar_grade_style(score))
-                        .text_value(format!("{}", score.round() as u64))
-                }
-            })
-            .collect()
-    };
+    let bars: Vec<Bar> = report
+        .contributions
+        .iter()
+        .map(|c| {
+            let label = category_short_label(c.category);
+            match c.score {
+                None => Bar::default()
+                    .value(1)
+                    .label(Line::styled(label, Style::default().fg(scheme.muted)))
+                    .style(Style::default().fg(scheme.muted))
+                    .text_value("N/A".to_string()),
+                Some(score) => Bar::default()
+                    .value((score.round() as u64).max(1))
+                    .label(Line::from(label))
+                    .style(bar_grade_style(score))
+                    .text_value(format!("{}", score.round() as u64)),
+            }
+        })
+        .collect();
 
     let chart_title = if is_cbom {
-        " CBOM Category Scores (passing: 70) "
+        format!(" CBOM Category Scores (passing: {PASSING_SCORE}) ")
     } else {
-        " Category Scores (passing: 70) "
+        format!(" Category Scores (passing: {PASSING_SCORE}) ")
     };
     let bar_chart = BarChart::default()
         .block(
@@ -956,55 +970,6 @@ fn render_compact_header(frame: &mut Frame, area: Rect, report: &QualityReport) 
     let empty = bar_max.saturating_sub(filled);
     let bar_str: String = "\u{2588}".repeat(filled) + &"\u{2591}".repeat(empty);
 
-    // Identify strongest and weakest across all 8 categories
-    let is_cbom = report.profile == ScoringProfile::Cbom;
-    let scores: Vec<(&str, f32)> = if is_cbom {
-        let cm = &report.cryptography_metrics;
-        let mut s = vec![
-            ("Crypto Compl", cm.crypto_completeness_score()),
-            ("OIDs", cm.crypto_identifier_score()),
-            ("Algo Strength", cm.algorithm_strength_score()),
-            ("Crypto Refs", cm.crypto_dependency_score()),
-            ("Crypto Life", cm.crypto_lifecycle_score()),
-        ];
-        // `None` (no algorithms) is excluded from Best/Focus, matching the
-        // Vuln Docs / Lifecycle treatment below.
-        if let Some(pqc) = cm.pqc_readiness_score() {
-            s.push(("PQC Readiness", pqc));
-        }
-        s.push(("Provenance", report.provenance_score));
-        s.push(("Licenses", report.license_score));
-        s
-    } else {
-        // Names must agree with the chart's short labels below ("Hash") and
-        // the checklist's "Hashes": one category, one name — a header saying
-        // "Focus: Integrity (0%)" over a bar labeled "Hash" reads as two
-        // different metrics.
-        let mut s = vec![
-            ("Completeness", report.completeness_score),
-            ("Identifiers", report.identifier_score),
-            ("Licenses", report.license_score),
-            ("Dependencies", report.dependency_score),
-            ("Hashes", report.integrity_score),
-            ("Provenance", report.provenance_score),
-        ];
-        if let Some(vs) = report.vulnerability_score {
-            s.push(("Vuln Docs", vs));
-        }
-        if let Some(lc) = report.lifecycle_score {
-            s.push(("Lifecycle", lc));
-        }
-        s
-    };
-    let strongest = scores
-        .iter()
-        .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-        .unwrap_or(&scores[0]);
-    let weakest = scores
-        .iter()
-        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-        .unwrap_or(&scores[0]);
-
     // Line 1: grade + label + bar + score + profile
     let line1 = Line::from(vec![
         Span::styled(
@@ -1028,27 +993,9 @@ fn render_compact_header(frame: &mut Frame, area: Rect, report: &QualityReport) 
         ),
     ]);
 
-    // Line 2: strongest + weakest
-    let mut line2_spans = vec![
-        Span::styled(" Best: ", Style::default().fg(scheme.success)),
-        Span::styled(
-            format!("{} ({:.0}%)", strongest.0, strongest.1),
-            Style::default().fg(scheme.text),
-        ),
-    ];
-    if weakest.1 < 70.0 {
-        line2_spans.push(Span::styled(
-            "  Focus: ",
-            Style::default().fg(scheme.warning),
-        ));
-        line2_spans.push(Span::styled(
-            format!("{} ({:.0}%)", weakest.0, weakest.1),
-            Style::default().fg(scheme.text),
-        ));
-    }
-    let line2 = Line::from(line2_spans);
+    let line2 = best_and_focus_line(report);
 
-    let header_title = if is_cbom {
+    let header_title = if report.profile == ScoringProfile::Cbom {
         " CBOM Quality Score "
     } else {
         " SBOM Quality Score "
@@ -1198,19 +1145,19 @@ fn render_insights_panel(frame: &mut Frame, area: Rect, report: &QualityReport) 
     }
 
     // Hash strength summary after separator
-    let total_with_hash = hq.components_with_any_hash;
-    if total_with_hash > 0 || cm.total_components > 0 {
+    let hashable = report.hashable_components;
+    if hashable > 0 {
         line2.push(Span::styled(
             "  \u{2502}  ",
             Style::default().fg(scheme.border),
         ));
-        let strong_pct = if cm.total_components > 0 {
-            (hq.components_with_strong_hash as f32 / cm.total_components as f32) * 100.0
+        let strong_pct = if hashable > 0 {
+            (hq.components_with_strong_hash as f32 / hashable as f32) * 100.0
         } else {
             0.0
         };
-        let weak_pct = if cm.total_components > 0 {
-            (hq.components_with_weak_only as f32 / cm.total_components as f32) * 100.0
+        let weak_pct = if hashable > 0 {
+            (hq.components_with_weak_only as f32 / hashable as f32) * 100.0
         } else {
             0.0
         };
@@ -1509,6 +1456,18 @@ pub fn render_score_breakdown(frame: &mut Frame, area: Rect, report: &QualityRep
         ])
         .split(area);
 
+    // A critical finding caps the score below what its rows add up to.
+    let uncapped: f32 = report
+        .contributions
+        .iter()
+        .map(ScoreContribution::points)
+        .sum();
+    let capped = if uncapped - report.overall_score > 0.05 {
+        format!(" | Capped from {uncapped:.0}")
+    } else {
+        String::new()
+    };
+
     // Header with overall score
     let (_, grade_label) = grade_color_and_label(report.grade);
     let header = Paragraph::new(Line::from(vec![
@@ -1526,6 +1485,7 @@ pub fn render_score_breakdown(frame: &mut Frame, area: Rect, report: &QualityRep
             profile_display_label(report.profile),
             Style::default().fg(scheme.primary),
         ),
+        Span::styled(capped, Style::default().fg(scheme.warning)),
     ]))
     .block(
         Block::default()
@@ -1536,67 +1496,11 @@ pub fn render_score_breakdown(frame: &mut Frame, area: Rect, report: &QualityRep
     frame.render_widget(header, chunks[0]);
 
     // Weighted breakdown table (8 categories)
-    let weights = get_profile_weights(report.profile);
-    let vuln_val = report.vulnerability_score.unwrap_or(0.0);
-    let lifecycle_val = report.lifecycle_score.unwrap_or(0.0);
-    let rows = vec![
-        create_breakdown_row(
-            "Completeness",
-            report.completeness_score,
-            weights.0,
-            &explain_completeness_score(report),
-        ),
-        create_breakdown_row(
-            "Identifiers",
-            report.identifier_score,
-            weights.1,
-            &explain_identifier_score(report),
-        ),
-        create_breakdown_row(
-            "Licenses",
-            report.license_score,
-            weights.2,
-            &explain_license_score(report),
-        ),
-        create_breakdown_row(
-            "Vuln Docs",
-            vuln_val,
-            if report.vulnerability_score.is_some() {
-                weights.3
-            } else {
-                0.0
-            },
-            &explain_vulnerability_score(report),
-        ),
-        create_breakdown_row(
-            "Dependencies",
-            report.dependency_score,
-            weights.4,
-            &explain_dependency_score(report),
-        ),
-        create_breakdown_row(
-            "Integrity",
-            report.integrity_score,
-            weights.5,
-            &explain_integrity_score(report),
-        ),
-        create_breakdown_row(
-            "Provenance",
-            report.provenance_score,
-            weights.6,
-            &explain_provenance_score(report),
-        ),
-        create_breakdown_row(
-            "Lifecycle",
-            lifecycle_val,
-            if report.lifecycle_score.is_some() {
-                weights.7
-            } else {
-                0.0
-            },
-            &explain_lifecycle_score(report),
-        ),
-    ];
+    let rows: Vec<Row> = report
+        .contributions
+        .iter()
+        .map(|c| create_breakdown_row(c, report))
+        .collect();
 
     let widths = [
         Constraint::Length(15),
@@ -1691,18 +1595,32 @@ fn render_ai_readiness_breakdown(frame: &mut Frame, area: Rect, report: &Quality
     frame.render_widget(table, area);
 }
 
-fn create_breakdown_row(name: &str, score: f32, weight: f32, explanation: &str) -> Row<'static> {
-    let contribution = score * weight;
-    let sc = score_color(score);
+fn create_breakdown_row(contribution: &ScoreContribution, report: &QualityReport) -> Row<'static> {
+    let label = category_label(contribution.category);
+    let Some(score) = contribution.score else {
+        let reason = match contribution.category {
+            ScoreCategory::Licenses => "N/A (no packages)".to_string(),
+            ScoreCategory::PqcReadiness => "N/A (no algorithms)".to_string(),
+            category => explain_category(category, report),
+        };
+        return Row::new(vec![
+            label.to_string(),
+            "N/A".to_string(),
+            "-".to_string(),
+            "-".to_string(),
+            reason,
+        ])
+        .style(Style::default().fg(colors().muted));
+    };
 
     Row::new(vec![
-        name.to_string(),
-        format!("{:.0}%", score),
-        format!("{:.0}%", weight * 100.0),
-        format!("+{:.1}pts", contribution),
-        explanation.to_string(),
+        label.to_string(),
+        format!("{score:.0}%"),
+        format!("{:.0}%", contribution.weight * 100.0),
+        format!("+{:.1}pts", contribution.points()),
+        explain_category(contribution.category, report),
     ])
-    .style(Style::default().fg(sc))
+    .style(Style::default().fg(score_color(score)))
 }
 
 pub fn render_quality_metrics(frame: &mut Frame, area: Rect, report: &QualityReport) {
@@ -2307,6 +2225,128 @@ mod bar_style_tests {
         match bar_grade_style_for(85.0, "dark").fg {
             Some(Color::Rgb(..)) => {}
             other => panic!("dark theme keeps the RGB ramp, got {other:?}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod score_breakdown_tests {
+    use super::*;
+    use crate::quality::QualityScorer;
+
+    const PROFILES: [ScoringProfile; 8] = [
+        ScoringProfile::Minimal,
+        ScoringProfile::Standard,
+        ScoringProfile::Security,
+        ScoringProfile::LicenseCompliance,
+        ScoringProfile::Cra,
+        ScoringProfile::BsiTr03183_2,
+        ScoringProfile::Comprehensive,
+        ScoringProfile::Cbom,
+    ];
+
+    fn breakdown(report: &QualityReport) -> String {
+        crate::tui::test_support::pin_theme();
+        crate::tui::test_support::render_to_text(120, 40, |frame| {
+            render_score_breakdown(frame, frame.area(), report);
+        })
+    }
+
+    /// The `+12.3pts` cells of the table, in points.
+    fn points(screen: &str) -> Vec<f32> {
+        screen
+            .lines()
+            .filter_map(|line| line.split_once("pts"))
+            .filter_map(|(left, _)| left.rsplit_once('+')?.1.trim().parse().ok())
+            .collect()
+    }
+
+    /// The contributions on screen add up to the score above them. They used
+    /// weights of their own, which neither left out the categories without
+    /// data nor knew the categories of a CBOM.
+    #[test]
+    fn contributions_add_up_to_the_score() {
+        let mut wrong = Vec::new();
+        for name in [
+            "demo-new.cdx.json",
+            "cyclonedx/minimal.cdx.json",
+            "cyclonedx/cbom-1.7.cdx.json",
+            "cyclonedx/cbom-weak-crypto.cdx.json",
+            "cyclonedx/cbom-quantum-ready.cdx.json",
+        ] {
+            let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+            let sbom = crate::parsers::parse_sbom(std::path::Path::new(&path)).expect("parses");
+            for profile in PROFILES {
+                let report = QualityScorer::new(profile).score(&sbom);
+                let sum: f32 = points(&breakdown(&report)).iter().sum();
+                if (sum - report.overall_score).abs() > 0.5 {
+                    wrong.push(format!(
+                        "{name} {profile:?}: rows {sum:.1}, score {:.1}",
+                        report.overall_score
+                    ));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    fn cbom_report() -> QualityReport {
+        let text = include_str!("../../../tests/fixtures/cyclonedx/cbom-1.7.cdx.json");
+        let sbom = crate::parsers::parse_sbom_str(text).expect("parses");
+        QualityScorer::new(ScoringProfile::Cbom).score(&sbom)
+    }
+
+    /// A cap is the one thing that the rows cannot show: the header says so.
+    #[test]
+    fn a_capped_score_says_what_it_was() {
+        let mut report = cbom_report();
+        assert!(!breakdown(&report).contains("Capped"));
+        let uncapped = report.overall_score;
+        report.overall_score = 69.0;
+        let screen = breakdown(&report);
+        assert!(
+            screen.contains(&format!("| Capped from {uncapped:.0}")),
+            "{screen}"
+        );
+    }
+
+    /// The names on screen are those of the diff's category deltas: the
+    /// comparison table finds the delta of a row by its name.
+    #[test]
+    fn cbom_labels_match_the_names_in_the_reports() {
+        let report = cbom_report();
+        let labels = |label: fn(ScoreCategory) -> &'static str| -> Vec<&str> {
+            report
+                .contributions
+                .iter()
+                .map(|c| label(c.category))
+                .collect()
+        };
+        use crate::quality::CryptographyMetrics;
+        assert_eq!(
+            labels(category_label),
+            CryptographyMetrics::cbom_category_names()
+        );
+        assert_eq!(
+            labels(category_short_label),
+            CryptographyMetrics::cbom_category_labels()
+        );
+    }
+
+    /// Categories without data say so instead of showing 0%.
+    #[test]
+    fn categories_without_data_are_not_applicable() {
+        let text = include_str!("../../../tests/fixtures/cyclonedx/minimal.cdx.json");
+        let sbom = crate::parsers::parse_sbom_str(text).expect("parses");
+        let report = QualityScorer::new(ScoringProfile::Standard).score(&sbom);
+        assert!(report.lifecycle_score.is_none() && report.vulnerability_score.is_none());
+        let screen = breakdown(&report);
+        for name in ["VulnDocs", "Lifecycle"] {
+            let row = screen.lines().find(|line| line.contains(name));
+            assert!(
+                row.is_some_and(|row| row.contains("N/A") && !row.contains("pts")),
+                "{screen}"
+            );
         }
     }
 }

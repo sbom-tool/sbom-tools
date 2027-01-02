@@ -316,7 +316,7 @@ recommendations [cbom]:
   - {"affected_count":3,"category":"Dependencies","impact":5.0,"message":"Review orphan components that have no dependency relationships","priority":4}
 recommendations [ai-readiness]: []
 
-scoring_engine_version [every profile]: "2.1"
+scoring_engine_version [every profile]: "2.2"
 
 vulnerability_metrics [every profile]:
   components_with_vulns: 0

@@ -278,7 +278,7 @@ recommendations [cbom]:
   - {"affected_count":1,"category":"Compliance","impact":20.0,"message":"Fix 1 compliance error(s) to meet NIST PQC Readiness requirements","priority":1}
 recommendations [ai-readiness]: []
 
-scoring_engine_version [every profile]: "2.1"
+scoring_engine_version [every profile]: "2.2"
 
 vulnerability_metrics [every profile]:
   components_with_vulns: 0

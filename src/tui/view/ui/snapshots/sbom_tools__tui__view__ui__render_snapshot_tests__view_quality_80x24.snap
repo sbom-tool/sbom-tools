@@ -6,8 +6,8 @@ sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
 « [5] Vulnerabilities  │ [6] Quality  │ [7] Compliance  │ [8] Source
 ────────────────────────────────────────────────────────────────────────────────
 ┌ SBOM Quality Score ──────────────────────────────────────────────────────────┐
-│ F Failing ██████████░░░░░░░░░░ 51/100  Profile: Standard  Engine v2.1        │
-│ Best: Identifiers (89%)  Focus: Integrity (0%)                               │
+│ F Failing ██████████░░░░░░░░░░ 51/100  Profile: Standard  Engine v2.2        │
+│ Best: Identifiers (89%)  Focus: Hashes (0%)                                  │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌ Top Recommendations (6) [↑↓ select, Enter→detail] ───────────────────────────┐
 │> [P1] [Compliance] Fix 1 compliance error(s) to meet Standard requirements   │

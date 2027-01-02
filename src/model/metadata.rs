@@ -409,6 +409,13 @@ impl ComponentType {
     pub const fn is_package_scoped(&self) -> bool {
         !matches!(self, Self::File | Self::Cryptographic | Self::Service)
     }
+
+    /// Whether a missing hash is a gap: for a package and for a file, which
+    /// have content to hash, but not for a cryptographic asset (an algorithm,
+    /// a key, a protocol) or a service.
+    pub(crate) const fn is_hashable(&self) -> bool {
+        !matches!(self, Self::Cryptographic | Self::Service)
+    }
 }
 
 impl std::fmt::Display for ComponentType {

@@ -273,11 +273,19 @@ pub struct HashQualityMetrics {
     pub vendor_components_with_strong_hash: usize,
 }
 
+/// The components that [`HashQualityMetrics::from_sbom`] judges.
+pub(crate) fn hashable_components(sbom: &NormalizedSbom) -> impl Iterator<Item = &Component> {
+    sbom.components
+        .values()
+        .filter(|c| c.component_type.is_hashable())
+}
+
 impl HashQualityMetrics {
-    /// Calculate hash quality metrics from an SBOM
+    /// Calculate hash quality metrics from an SBOM, over its packages and
+    /// files: a cryptographic asset or a service has no content to hash.
     #[must_use]
     pub fn from_sbom(sbom: &NormalizedSbom) -> Self {
-        Self::from_components(sbom.components.values())
+        Self::from_components(hashable_components(sbom))
     }
 
     /// Calculate hash quality metrics over `components`, such as the
@@ -387,7 +395,8 @@ impl HashQualityMetrics {
     /// Calculate integrity quality score (0-100)
     ///
     /// Base 60% for any-hash coverage + 40% bonus for strong-hash coverage,
-    /// with a penalty for weak-only components.
+    /// with a penalty for weak-only components. `total_components` is the
+    /// number of components that the metrics were calculated over.
     #[must_use]
     pub fn quality_score(&self, total_components: usize) -> f32 {
         if total_components == 0 {

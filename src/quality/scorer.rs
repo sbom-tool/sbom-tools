@@ -3,7 +3,9 @@
 //! Main scoring engine that combines metrics and compliance checking
 //! into an overall quality assessment.
 
-use crate::model::{BomProfile, CompletenessDeclaration, NormalizedSbom, SbomFormat};
+use crate::model::{
+    BomProfile, CompletenessDeclaration, ExternalRefType, NormalizedSbom, SbomFormat,
+};
 use crate::utils::NamedValue;
 use serde::{Deserialize, Serialize};
 
@@ -12,11 +14,11 @@ use super::metrics::{
     AiCheck, AiReadinessMetrics, AuditabilityMetrics, CompletenessMetrics, CompletenessWeights,
     CryptographyMetrics, DependencyMetrics, HashQualityMetrics, IdentifierMetrics, LicenseMetrics,
     LifecycleMetrics, ProvenanceMetrics, VulnerabilityMetrics, ai_readiness_components,
-    ai_readiness_results,
+    ai_readiness_results, hashable_components,
 };
 
 /// Quality scoring engine version
-pub const SCORING_ENGINE_VERSION: &str = "2.1";
+pub const SCORING_ENGINE_VERSION: &str = "2.2";
 
 /// Scoring profile determines weights and thresholds.
 ///
@@ -353,6 +355,10 @@ pub enum QualityGrade {
     F,
 }
 
+/// The lowest score of grade C: a category below it needs attention.
+#[cfg(feature = "tui")]
+pub(crate) const PASSING_SCORE: f32 = 70.0;
+
 impl QualityGrade {
     /// Create grade from score
     #[must_use]
@@ -446,6 +452,46 @@ impl RecommendationCategory {
     }
 }
 
+/// A category that an overall score is made of. A CBOM with crypto assets is
+/// scored by its cryptography, every other SBOM by the first eight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScoreCategory {
+    Completeness,
+    Identifiers,
+    Licenses,
+    Vulnerabilities,
+    Dependencies,
+    Integrity,
+    Provenance,
+    Lifecycle,
+    CryptoCompleteness,
+    CryptoIdentifiers,
+    AlgorithmStrength,
+    CryptoReferences,
+    CryptoLifecycle,
+    PqcReadiness,
+}
+
+/// One category as it entered the overall score.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ScoreContribution {
+    // Only the terminal UI reads the category back.
+    #[cfg_attr(not(feature = "tui"), allow(dead_code))]
+    pub(crate) category: ScoreCategory,
+    /// 0-100, or `None` when the SBOM has nothing that the category judges.
+    pub(crate) score: Option<f32>,
+    /// Share of the overall score, after the weight of the categories without
+    /// a score went to the others: 0 for those, and 1 in total.
+    pub(crate) weight: f32,
+}
+
+impl ScoreContribution {
+    /// The points that the category adds to the overall score.
+    pub(crate) fn points(&self) -> f32 {
+        self.score.unwrap_or(0.0) * self.weight
+    }
+}
+
 /// Complete quality report for an SBOM
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[must_use]
@@ -508,6 +554,18 @@ pub struct QualityReport {
     pub recommendations: Vec<Recommendation>,
     /// AI/ML readiness metrics (`Some` only when profile is `AiReadiness`)
     pub ai_readiness_metrics: Option<AiReadinessMetrics>,
+
+    /// What the overall score was summed from, in the order of the weights.
+    /// Their points add up to the score before its caps. Not serialized, and
+    /// empty for AI readiness, which is scored by its checks.
+    #[serde(skip)]
+    #[cfg_attr(not(feature = "tui"), allow(dead_code))]
+    pub(crate) contributions: Vec<ScoreContribution>,
+    /// The components that `hash_quality_metrics` was calculated over. Not
+    /// serialized.
+    #[serde(skip)]
+    #[cfg_attr(not(feature = "tui"), allow(dead_code))]
+    pub(crate) hashable_components: usize,
 }
 
 impl QualityReport {
@@ -631,7 +689,8 @@ impl QualityScorer {
         let license_score = license_metrics.quality_score(total_components);
         let vulnerability_score = vulnerability_metrics.documentation_score();
         let dependency_score = dependency_metrics.quality_score(total_components);
-        let integrity_score = hash_quality_metrics.quality_score(total_components);
+        let hashable_components = hashable_components(sbom).count();
+        let integrity_score = hash_quality_metrics.quality_score(hashable_components);
         let provenance_raw = provenance_metrics.quality_score(is_cyclonedx);
         let auditability_raw = auditability_metrics.quality_score(total_components);
         // Combine provenance and auditability (60/40 split)
@@ -641,13 +700,8 @@ impl QualityScorer {
 
         // For CBOM profile, substitute crypto-specific scores into the 8 slots
         let is_cbom = self.profile == ScoringProfile::Cbom;
-        let (available, scores) = if is_cbom && cryptography_metrics.has_data() {
+        let categories = if is_cbom && cryptography_metrics.has_data() {
             let cm = &cryptography_metrics;
-            // PQC readiness is `None` when no algorithms exist; its weight is
-            // proportionally redistributed (same treatment as
-            // `vulnerability_score` below) so a zero-algorithm CBOM neither
-            // earns a free 100-weighted category nor a punitive 0.
-            let pqc_score = cm.pqc_readiness_score();
             // License coverage only means something for package components;
             // a pure CBOM (all crypto assets) has none, so the slot is N/A
             // and reweighted away rather than scored 0.
@@ -655,61 +709,68 @@ impl QualityScorer {
                 .components
                 .values()
                 .any(|c| c.component_type.is_package_scoped());
-            (
-                [
-                    true,                // Crpt
-                    true,                // OIDs
-                    true,                // Algo
-                    true,                // Refs
-                    true,                // Life
-                    pqc_score.is_some(), // PQC
-                    true,                // Prov
-                    has_packages,        // Lic
-                ],
-                [
-                    cm.crypto_completeness_score(), // slot 1: Crpt
-                    cm.crypto_identifier_score(),   // slot 2: OIDs
-                    cm.algorithm_strength_score(),  // slot 3: Algo
-                    cm.crypto_dependency_score(),   // slot 4: Refs
-                    cm.crypto_lifecycle_score(),    // slot 5: Life
-                    pqc_score.unwrap_or(0.0),       // slot 6: PQC (N/A reweighted away)
-                    provenance_score,               // slot 7: Prov (standard)
-                    license_score,                  // slot 8: Lic  (standard)
-                ],
-            )
+            [
+                (
+                    ScoreCategory::CryptoCompleteness,
+                    Some(cm.crypto_completeness_score()),
+                ),
+                (
+                    ScoreCategory::CryptoIdentifiers,
+                    Some(cm.crypto_identifier_score()),
+                ),
+                (
+                    ScoreCategory::AlgorithmStrength,
+                    Some(cm.algorithm_strength_score()),
+                ),
+                (
+                    ScoreCategory::CryptoReferences,
+                    Some(cm.crypto_dependency_score()),
+                ),
+                (
+                    ScoreCategory::CryptoLifecycle,
+                    Some(cm.crypto_lifecycle_score()),
+                ),
+                // `None` when no algorithms exist; its weight is
+                // proportionally redistributed (same treatment as
+                // `vulnerability_score` below) so a zero-algorithm CBOM
+                // neither earns a free 100-weighted category nor a punitive 0.
+                (ScoreCategory::PqcReadiness, cm.pqc_readiness_score()),
+                (ScoreCategory::Provenance, Some(provenance_score)),
+                (
+                    ScoreCategory::Licenses,
+                    has_packages.then_some(license_score),
+                ),
+            ]
         } else {
             // Standard SBOM scoring
-            let vuln_available = vulnerability_score.is_some();
-            let lifecycle_available = lifecycle_score.is_some();
-            (
-                [
-                    true,                // completeness
-                    true,                // identifiers
-                    true,                // licenses
-                    vuln_available,      // vulnerabilities
-                    true,                // dependencies
-                    true,                // integrity
-                    true,                // provenance
-                    lifecycle_available, // lifecycle
-                ],
-                [
-                    completeness_score,
-                    identifier_score,
-                    license_score,
-                    vulnerability_score.unwrap_or(0.0),
-                    dependency_score,
-                    integrity_score,
-                    provenance_score,
-                    lifecycle_score.unwrap_or(0.0),
-                ],
-            )
+            [
+                (ScoreCategory::Completeness, Some(completeness_score)),
+                (ScoreCategory::Identifiers, Some(identifier_score)),
+                (ScoreCategory::Licenses, Some(license_score)),
+                (ScoreCategory::Vulnerabilities, vulnerability_score),
+                (ScoreCategory::Dependencies, Some(dependency_score)),
+                (ScoreCategory::Integrity, Some(integrity_score)),
+                (ScoreCategory::Provenance, Some(provenance_score)),
+                (ScoreCategory::Lifecycle, lifecycle_score),
+            ]
         };
 
         // Calculate weighted overall score with N/A renormalization
-        let weights = self.profile.weights();
-        let norm = weights.renormalize(&available);
+        let norm = self
+            .profile
+            .weights()
+            .renormalize(&categories.map(|(_, score)| score.is_some()));
+        let contributions: Vec<ScoreContribution> = categories
+            .into_iter()
+            .zip(norm)
+            .map(|((category, score), weight)| ScoreContribution {
+                category,
+                score,
+                weight,
+            })
+            .collect();
 
-        let mut overall_score: f32 = scores.iter().zip(norm.iter()).map(|(s, w)| s * w).sum();
+        let mut overall_score: f32 = contributions.iter().map(ScoreContribution::points).sum();
         overall_score = overall_score.min(100.0);
 
         // Apply hard penalty caps for critical issues
@@ -719,7 +780,7 @@ impl QualityScorer {
             &dependency_metrics,
             &hash_quality_metrics,
             &cryptography_metrics,
-            total_components,
+            hashable_components,
         );
 
         // Run compliance check with the run's inputs (clock, sidecar,
@@ -727,6 +788,17 @@ impl QualityScorer {
         let compliance = self.compliance.check(self.profile.compliance_level(), sbom);
 
         // Generate recommendations
+        let packages_without_vcs = sbom
+            .components
+            .values()
+            .filter(|c| {
+                c.component_type.is_package_scoped()
+                    && !c
+                        .external_refs
+                        .iter()
+                        .any(|r| r.ref_type == ExternalRefType::Vcs)
+            })
+            .count();
         let recommendations = self.generate_recommendations(
             &completeness_metrics,
             &identifier_metrics,
@@ -735,7 +807,7 @@ impl QualityScorer {
             &hash_quality_metrics,
             &provenance_metrics,
             &lifecycle_metrics,
-            &auditability_metrics,
+            packages_without_vcs,
             &compliance,
             total_components,
         );
@@ -767,6 +839,8 @@ impl QualityScorer {
             compliance,
             recommendations,
             ai_readiness_metrics: None,
+            contributions,
+            hashable_components,
         }
     }
 
@@ -830,6 +904,8 @@ impl QualityScorer {
             compliance: compliance.clone(),
             recommendations,
             ai_readiness_metrics: Some(metrics),
+            contributions: Vec::new(),
+            hashable_components: hashable_components(sbom).count(),
         };
 
         let ml_components = ai_readiness_components(sbom);
@@ -998,7 +1074,7 @@ impl QualityScorer {
         deps: &DependencyMetrics,
         hashes: &HashQualityMetrics,
         crypto: &CryptographyMetrics,
-        total_components: usize,
+        hashable_components: usize,
     ) -> f32 {
         let is_security_profile =
             matches!(self.profile, ScoringProfile::Security | ScoringProfile::Cra);
@@ -1020,7 +1096,7 @@ impl QualityScorer {
 
         // No hashes at all: cap at C grade for Security profile
         if matches!(self.profile, ScoringProfile::Security)
-            && total_components > 0
+            && hashable_components > 0
             && hashes.components_with_any_hash == 0
         {
             score = score.min(79.0);
@@ -1060,7 +1136,7 @@ impl QualityScorer {
         hashes: &HashQualityMetrics,
         provenance: &ProvenanceMetrics,
         lifecycle: &LifecycleMetrics,
-        auditability: &AuditabilityMetrics,
+        packages_without_vcs: usize,
         compliance: &ComplianceResult,
         total_components: usize,
     ) -> Vec<Recommendation> {
@@ -1204,14 +1280,15 @@ impl QualityScorer {
         }
 
         // Priority 3: Missing licenses
-        let missing_licenses = total_components - licenses.with_declared;
-        if missing_licenses > 0 && (missing_licenses as f32 / total_components.max(1) as f32) > 0.2
-        {
+        let missing_licenses = completeness
+            .package_components
+            .saturating_sub(licenses.with_declared);
+        if missing_licenses > 0 && (missing_licenses as f32 / packages) > 0.2 {
             recommendations.push(Recommendation {
                 priority: 3,
                 category: RecommendationCategory::Licenses,
                 message: "Add license information to components".to_string(),
-                impact: (missing_licenses as f32 / total_components.max(1) as f32) * 12.0,
+                impact: (missing_licenses as f32 / packages) * 12.0,
                 affected_count: missing_licenses,
             });
         }
@@ -1229,17 +1306,14 @@ impl QualityScorer {
 
         // Priority 3: VCS URL coverage — derived from the actual VCS
         // reference count, not hash coverage (an unrelated field).
-        if total_components > 0 {
-            let missing_vcs = total_components.saturating_sub(auditability.components_with_vcs);
-            if missing_vcs > total_components / 2 {
-                recommendations.push(Recommendation {
-                    priority: 3,
-                    category: RecommendationCategory::Provenance,
-                    message: "Add VCS (source repository) URLs to components".to_string(),
-                    impact: 5.0,
-                    affected_count: missing_vcs,
-                });
-            }
+        if packages_without_vcs > completeness.package_components / 2 {
+            recommendations.push(Recommendation {
+                priority: 3,
+                category: RecommendationCategory::Provenance,
+                message: "Add VCS (source repository) URLs to components".to_string(),
+                impact: 5.0,
+                affected_count: packages_without_vcs,
+            });
         }
 
         // Priority 4: Non-standard licenses
@@ -1458,6 +1532,96 @@ mod tests {
         }
     }
 
+    /// What a report says its score was summed from is what it was summed
+    /// from: the weights make a whole, and only a cap lowers the sum.
+    #[test]
+    fn contributions_add_up_to_the_score_before_its_caps() {
+        for text in [
+            include_str!("../../tests/fixtures/cyclonedx/minimal.cdx.json"),
+            include_str!("../../tests/fixtures/cyclonedx/cbom-1.7.cdx.json"),
+            include_str!("../../tests/fixtures/cyclonedx/cbom-weak-crypto.cdx.json"),
+        ] {
+            let sbom = crate::parsers::parse_sbom_str(text).expect("the fixture parses");
+            for profile in [
+                ScoringProfile::Standard,
+                ScoringProfile::Security,
+                ScoringProfile::Cbom,
+            ] {
+                let scorer = QualityScorer::new(profile);
+                let report = scorer.score(&sbom);
+                let weights: f32 = report.contributions.iter().map(|c| c.weight).sum();
+                assert!((weights - 1.0).abs() < 1e-5, "{profile:?}: {weights}");
+                assert!(
+                    report
+                        .contributions
+                        .iter()
+                        .all(|c| c.score.is_some() || c.weight == 0.0)
+                );
+                let points: f32 = report
+                    .contributions
+                    .iter()
+                    .map(ScoreContribution::points)
+                    .sum();
+                let capped = scorer.apply_score_caps(
+                    points.min(100.0),
+                    &report.lifecycle_metrics,
+                    &report.dependency_metrics,
+                    &report.hash_quality_metrics,
+                    &report.cryptography_metrics,
+                    report.hashable_components,
+                );
+                assert_eq!(capped, report.overall_score, "{profile:?}");
+            }
+        }
+    }
+
+    /// What is no package does not lower the scores of the packages. Two
+    /// algorithms or services halved the integrity score of two packages with
+    /// a hash, and two recommendations asked for their license and source.
+    #[test]
+    fn components_without_content_do_not_dilute_integrity() {
+        use crate::model::{Component, ComponentType, Hash, HashAlgorithm};
+        let scored = |extra: Option<ComponentType>| {
+            let mut sbom = NormalizedSbom::default();
+            for name in ["a", "b"] {
+                let mut package = Component::new(name.to_string(), name.to_string());
+                package.component_type = ComponentType::Library;
+                package
+                    .hashes
+                    .push(Hash::new(HashAlgorithm::Sha256, "ab".repeat(32)));
+                package
+                    .licenses
+                    .add_declared(crate::model::LicenseExpression::new("MIT".to_string()));
+                sbom.add_component(package);
+            }
+            for name in ["x", "y"].iter().filter(|_| extra.is_some()) {
+                let mut other = Component::new((*name).to_string(), (*name).to_string());
+                other.component_type = extra.clone().expect("filtered");
+                sbom.add_component(other);
+            }
+            QualityScorer::new(ScoringProfile::Security).score(&sbom)
+        };
+        let recommended = |report: &QualityReport, start: &str| {
+            report
+                .recommendations
+                .iter()
+                .find(|r| r.message.starts_with(start))
+                .map(|r| r.affected_count)
+        };
+        for (extra, integrity) in [
+            (None, 100.0),
+            (Some(ComponentType::Cryptographic), 100.0),
+            (Some(ComponentType::Service), 100.0),
+            // A file has content: without a hash, nothing vouches for it.
+            (Some(ComponentType::File), 50.0),
+        ] {
+            let report = scored(extra.clone());
+            assert_eq!(report.integrity_score, integrity, "{extra:?}");
+            assert_eq!(recommended(&report, "Add license"), None, "{extra:?}");
+            assert_eq!(recommended(&report, "Add VCS"), Some(2), "{extra:?}");
+        }
+    }
+
     #[test]
     fn test_renormalize_all_available() {
         let w = ScoringProfile::Standard.weights();
@@ -1480,7 +1644,7 @@ mod tests {
 
     #[test]
     fn test_scoring_engine_version() {
-        assert_eq!(SCORING_ENGINE_VERSION, "2.1");
+        assert_eq!(SCORING_ENGINE_VERSION, "2.2");
     }
 
     #[test]

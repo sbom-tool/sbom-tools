@@ -6,7 +6,7 @@ sbom-tools  VIEW  │ bsi-aibom-complete-app │ CycloneDX 1.6 │ [AI-BOM]
 [1] Overview  │ [2] Models  │ [3] Datasets  │ [4] AI-Readiness  │ [5] Compliance  │ [6] Source
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ┌ AI Readiness Score ──────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ D Poor █████████████░░░░░░░ 66/100  Profile: AI Readiness  Engine v2.1                                               │
+│ D Poor █████████████░░░░░░░ 66/100  Profile: AI Readiness  Engine v2.2                                               │
 │ ML Components: 1  │  Fully documented: 0                                                                             │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌ AI Readiness Checks (PASS = every ML component passes) ──────────────────────────────────────────────────────────────┐

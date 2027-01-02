@@ -342,7 +342,7 @@ source: tests/compliance/quality_json_schema_tests.rs
       "with_swid": 0
     },
     "identifier_score": 100.0,
-    "integrity_score": 5.263157844543457,
+    "integrity_score": 33.333335876464844,
     "license_metrics": {
       "copyleft_license_ids": [],
       "deprecated_licenses": 0,
@@ -396,14 +396,14 @@ source: tests/compliance/quality_json_schema_tests.rs
         "priority": 1
       },
       {
-        "affected_count": 18,
+        "affected_count": 2,
         "category": "Licenses",
-        "impact": 11.36842155456543,
+        "impact": 8.0,
         "message": "Add license information to components",
         "priority": 3
       },
       {
-        "affected_count": 19,
+        "affected_count": 3,
         "category": "Provenance",
         "impact": 5.0,
         "message": "Add VCS (source repository) URLs to components",
@@ -417,7 +417,7 @@ source: tests/compliance/quality_json_schema_tests.rs
         "priority": 5
       }
     ],
-    "scoring_engine_version": "2.1",
+    "scoring_engine_version": "2.2",
     "vulnerability_metrics": {
       "components_with_vulns": 0,
       "total_vulnerabilities": 0,
