@@ -1,0 +1,448 @@
+---
+source: tests/compliance/quality_json_schema_tests.rs
+---
+{
+  "applicable": true,
+  "as_of": "2026-10-12T00:00:00Z",
+  "profile": "cbom",
+  "report": {
+    "ai_readiness_metrics": null,
+    "auditability_metrics": {
+      "components_with_advisories": 0,
+      "components_with_any_external_ref": 0,
+      "components_with_vcs": 0,
+      "components_with_website": 0,
+      "has_security_contact": false,
+      "has_vuln_disclosure_url": false
+    },
+    "completeness_metrics": {
+      "components_with_cpe": 0.0,
+      "components_with_description": 0.0,
+      "components_with_hashes": 33.333335876464844,
+      "components_with_licenses": 33.333335876464844,
+      "components_with_purl": 100.0,
+      "components_with_supplier": 0.0,
+      "components_with_version": 100.0,
+      "has_creator_info": true,
+      "has_serial_number": true,
+      "has_timestamp": true,
+      "missing_hashes": 2,
+      "missing_supplier": 3,
+      "missing_version": 0,
+      "package_components": 3,
+      "total_components": 19
+    },
+    "completeness_score": 55.721397399902344,
+    "compliance": {
+      "applicability": {
+        "status": "applicable"
+      },
+      "error_count": 3,
+      "evaluated": [
+        {
+          "reason": "the federal TLS 1.3 deadline is checked only under --pqc-mode deadline --pqc-profile federal",
+          "rule_id": "SBOM-PQC-PROTO-003",
+          "status": "not_evaluated"
+        }
+      ],
+      "info_count": 0,
+      "is_compliant": false,
+      "level": "NistPqc",
+      "passed": [
+        {
+          "component_id": "crypto/algorithm/ml-kem-1024",
+          "element": "ML-KEM-1024",
+          "message": "'ML-KEM-1024' uses NIST-approved PQC algorithm (FIPS 203/204/205)",
+          "requirement": "FIPS 203/204/205: approved",
+          "rule_id": "SBOM-PQC-009",
+          "sarif_rule_id": "SBOM-PQC-009",
+          "standard_refs": [
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "FIPS 203/204/205",
+              "standard": "NistPqc"
+            },
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "SP 800-208",
+              "standard": "NistPqc"
+            }
+          ]
+        },
+        {
+          "component_id": "crypto/algorithm/ml-kem-768",
+          "element": "ML-KEM-768",
+          "message": "'ML-KEM-768' uses NIST-approved PQC algorithm (FIPS 203/204/205)",
+          "requirement": "FIPS 203/204/205: approved",
+          "rule_id": "SBOM-PQC-009",
+          "sarif_rule_id": "SBOM-PQC-009",
+          "standard_refs": [
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "FIPS 203/204/205",
+              "standard": "NistPqc"
+            },
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "SP 800-208",
+              "standard": "NistPqc"
+            }
+          ]
+        },
+        {
+          "component_id": "crypto/algorithm/ml-dsa-87",
+          "element": "ML-DSA-87",
+          "message": "'ML-DSA-87' uses NIST-approved PQC algorithm (FIPS 203/204/205)",
+          "requirement": "FIPS 203/204/205: approved",
+          "rule_id": "SBOM-PQC-009",
+          "sarif_rule_id": "SBOM-PQC-009",
+          "standard_refs": [
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "FIPS 203/204/205",
+              "standard": "NistPqc"
+            },
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "SP 800-208",
+              "standard": "NistPqc"
+            }
+          ]
+        },
+        {
+          "component_id": "crypto/algorithm/ml-dsa-65",
+          "element": "ML-DSA-65",
+          "message": "'ML-DSA-65' uses NIST-approved PQC algorithm (FIPS 203/204/205)",
+          "requirement": "FIPS 203/204/205: approved",
+          "rule_id": "SBOM-PQC-009",
+          "sarif_rule_id": "SBOM-PQC-009",
+          "standard_refs": [
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "FIPS 203/204/205",
+              "standard": "NistPqc"
+            },
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "SP 800-208",
+              "standard": "NistPqc"
+            }
+          ]
+        },
+        {
+          "component_id": "crypto/algorithm/slh-dsa-shake-256s",
+          "element": "SLH-DSA-SHAKE-256s",
+          "message": "'SLH-DSA-SHAKE-256s' uses NIST-approved PQC algorithm (FIPS 203/204/205)",
+          "requirement": "FIPS 203/204/205: approved",
+          "rule_id": "SBOM-PQC-009",
+          "sarif_rule_id": "SBOM-PQC-009",
+          "standard_refs": [
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "FIPS 203/204/205",
+              "standard": "NistPqc"
+            },
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "SP 800-208",
+              "standard": "NistPqc"
+            }
+          ]
+        },
+        {
+          "component_id": "crypto/algorithm/hybrid-kem",
+          "element": "X25519-ML-KEM-768",
+          "message": "'X25519-ML-KEM-768' is a PQ/T hybrid (X25519 + ML-KEM-768) whose post-quantum part is NIST-approved (FIPS 203); SP 800-227 §4.6.2 approves the key combination",
+          "requirement": "SP 800-227 / IR 8547: PQ/T hybrid",
+          "rule_id": "SBOM-PQC-010",
+          "sarif_rule_id": "SBOM-PQC-010",
+          "standard_refs": [
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "SP 800-227",
+              "standard": "NistPqc"
+            },
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "IR 8547",
+              "standard": "NistPqc"
+            }
+          ]
+        },
+        {
+          "component_id": "crypto/algorithm/xmss",
+          "element": "XMSS",
+          "message": "'XMSS' uses NIST-approved PQC algorithm (SP 800-208 stateful hash-based signature)",
+          "requirement": "FIPS 203/204/205: approved",
+          "rule_id": "SBOM-PQC-009",
+          "sarif_rule_id": "SBOM-PQC-009",
+          "standard_refs": [
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "FIPS 203/204/205",
+              "standard": "NistPqc"
+            },
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "SP 800-208",
+              "standard": "NistPqc"
+            }
+          ]
+        }
+      ],
+      "violations": [
+        {
+          "category": "CryptographyInfo",
+          "component_id": "crypto/algorithm/x25519",
+          "element": "X25519",
+          "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+          "message": "'X25519' (ECDH) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0",
+          "observed": "ECDH",
+          "remediation": "Migrate quantum-vulnerable algorithms per NIST IR 8547 (Transition to Post-Quantum Cryptography Standards): adopt ML-KEM (FIPS 203), ML-DSA (FIPS 204), SLH-DSA (FIPS 205) or SP 800-208 stateful hash-based signatures, and retire algorithms disallowed by SP 800-131A Rev. 2.",
+          "requirement": "IR 8547: quantum-vulnerable",
+          "rule_id": "SBOM-PQC-001",
+          "sarif_rule_id": "SBOM-PQC-001",
+          "severity": "Error",
+          "standard_refs": [
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "IR 8547",
+              "standard": "NistPqc"
+            },
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "SP 800-131A Rev. 2",
+              "standard": "NistPqc"
+            }
+          ]
+        },
+        {
+          "category": "CryptographyInfo",
+          "component_id": "crypto/algorithm/ecdsa-p521",
+          "element": "ECDSA-P521",
+          "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+          "message": "'ECDSA-P521' (ECDSA-P-521) is quantum-vulnerable and must migrate to PQC (IR 8547); implemented by quantum-crypto-lib 1.5.0",
+          "observed": "ECDSA-P-521",
+          "remediation": "Migrate quantum-vulnerable algorithms per NIST IR 8547 (Transition to Post-Quantum Cryptography Standards): adopt ML-KEM (FIPS 203), ML-DSA (FIPS 204), SLH-DSA (FIPS 205) or SP 800-208 stateful hash-based signatures, and retire algorithms disallowed by SP 800-131A Rev. 2.",
+          "requirement": "IR 8547: quantum-vulnerable",
+          "rule_id": "SBOM-PQC-001",
+          "sarif_rule_id": "SBOM-PQC-001",
+          "severity": "Error",
+          "standard_refs": [
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "IR 8547",
+              "standard": "NistPqc"
+            },
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "SP 800-131A Rev. 2",
+              "standard": "NistPqc"
+            }
+          ]
+        },
+        {
+          "category": "CryptographyInfo",
+          "component_id": "crypto/protocol/tls13-pqc",
+          "element": "TLS 1.3 (PQC Hybrid)",
+          "finding_detail": "TLS_AES_256_GCM_SHA384",
+          "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+          "message": "Protocol 'TLS 1.3 (PQC Hybrid)' cipher suite 'TLS_AES_256_GCM_SHA384' includes broken or quantum-vulnerable algorithms: ECDH (quantum-vulnerable)",
+          "observed": "ECDH (quantum-vulnerable)",
+          "remediation": "Disable SSL and TLS versions below 1.2 (SP 800-52 Rev. 2) and remove broken (SP 800-131A) or quantum-vulnerable (IR 8547) algorithms from negotiated cipher suites and IKEv2 transforms.",
+          "requirement": "IR 8547 / SP 800-131A: protocol algorithms",
+          "rule_id": "SBOM-PQC-PROTO-002",
+          "sarif_rule_id": "SBOM-PQC-PROTO-002",
+          "severity": "Error",
+          "standard_refs": [
+            {
+              "help_uri": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+              "id": "SP 800-131A / IR 8547",
+              "standard": "NistPqc"
+            }
+          ]
+        }
+      ],
+      "warning_count": 0
+    },
+    "cryptography_metrics": {
+      "algorithms_count": 11,
+      "algorithms_with_family": 11,
+      "algorithms_with_oid": 11,
+      "algorithms_with_primitive": 11,
+      "algorithms_with_security_level": 11,
+      "certificates_count": 1,
+      "certs_with_signature_algo_ref": 1,
+      "certs_with_validity_dates": 1,
+      "compromised_keys": 0,
+      "expired_certificates": 0,
+      "expiring_soon_certificates": 0,
+      "hybrid_pqc_count": 1,
+      "inadequate_key_sizes": 1,
+      "keys_count": 2,
+      "keys_with_algorithm_ref": 2,
+      "keys_with_lifecycle_dates": 2,
+      "keys_with_protection": 2,
+      "keys_with_state": 2,
+      "protocols_count": 2,
+      "protocols_with_algorithm_refs": 2,
+      "protocols_with_cipher_suites": 1,
+      "quantum_safe_count": 9,
+      "quantum_vulnerable_count": 2,
+      "total_crypto_components": 16,
+      "weak_algorithm_count": 0,
+      "weak_algorithm_names": []
+    },
+    "cryptography_score": 81.0,
+    "dependency_metrics": {
+      "avg_depth": 1.7222222089767456,
+      "complexity_factors": {
+        "cycle_ratio": 0.0,
+        "dependency_volume": 0.29515400528907776,
+        "fanout_concentration": 1.0,
+        "fragmentation": 0.0555555559694767,
+        "normalized_depth": 0.20000000298023224
+      },
+      "complexity_level": "Moderate",
+      "components_with_deps": 6,
+      "cycle_count": 0,
+      "graph_analysis_skipped": false,
+      "island_count": 2,
+      "max_depth": 3,
+      "max_out_degree": 11,
+      "orphan_components": 1,
+      "root_components": 1,
+      "software_complexity_index": 66.5898208618164,
+      "total_dependencies": 27
+    },
+    "dependency_score": 99.47368621826172,
+    "grade": "B",
+    "hash_quality_metrics": {
+      "algorithm_distribution": {
+        "SHA-256": 1
+      },
+      "components_with_any_hash": 1,
+      "components_with_strong_hash": 1,
+      "components_with_weak_only": 0,
+      "total_hashes": 1,
+      "vendor_components_total": 0,
+      "vendor_components_with_hash": 0,
+      "vendor_components_with_strong_hash": 0
+    },
+    "identifier_metrics": {
+      "components_with_valid_id": 3,
+      "ecosystems": [
+        "cargo"
+      ],
+      "invalid_cpes": 0,
+      "invalid_purls": 0,
+      "missing_all_identifiers": 0,
+      "valid_cpes": 0,
+      "valid_purls": 3,
+      "with_swid": 0
+    },
+    "identifier_score": 100.0,
+    "integrity_score": 5.263157844543457,
+    "license_metrics": {
+      "copyleft_license_ids": [],
+      "deprecated_licenses": 0,
+      "noassertion_count": 0,
+      "non_standard_licenses": 0,
+      "restrictive_licenses": 0,
+      "unique_licenses": [
+        "Apache-2.0"
+      ],
+      "valid_spdx_expressions": 1,
+      "with_concluded": 0,
+      "with_declared": 1
+    },
+    "license_score": 50.0,
+    "lifecycle_metrics": {
+      "archived_components": 0,
+      "deprecated_components": 0,
+      "enriched_components": 0,
+      "enrichment_coverage": 0.0,
+      "eol_components": 0,
+      "outdated_components": 0,
+      "stale_components": 0
+    },
+    "lifecycle_score": null,
+    "overall_score": 88.7471923828125,
+    "profile": "Cbom",
+    "provenance_metrics": {
+      "citations_count": 1,
+      "completeness_declaration": "Complete",
+      "has_citations": true,
+      "has_contact_email": false,
+      "has_document_name": true,
+      "has_org_creator": false,
+      "has_primary_component": true,
+      "has_serial_number": true,
+      "has_signature": false,
+      "has_tool_creator": true,
+      "has_tool_version": true,
+      "is_fresh": false,
+      "lifecycle_phase": null,
+      "timestamp_age_days": 193,
+      "timestamp_known": true
+    },
+    "provenance_score": 37.41935729980469,
+    "recommendations": [
+      {
+        "affected_count": 3,
+        "category": "Compliance",
+        "impact": 20.0,
+        "message": "Fix 3 compliance error(s) to meet NIST PQC Readiness requirements",
+        "priority": 1
+      },
+      {
+        "affected_count": 18,
+        "category": "Licenses",
+        "impact": 11.36842155456543,
+        "message": "Add license information to components",
+        "priority": 3
+      },
+      {
+        "affected_count": 19,
+        "category": "Provenance",
+        "impact": 5.0,
+        "message": "Add VCS (source repository) URLs to components",
+        "priority": 3
+      },
+      {
+        "affected_count": 3,
+        "category": "Completeness",
+        "impact": 8.0,
+        "message": "Add supplier information to components",
+        "priority": 5
+      }
+    ],
+    "scoring_engine_version": "2.1",
+    "vulnerability_metrics": {
+      "components_with_vulns": 0,
+      "total_vulnerabilities": 0,
+      "with_cvss": 0,
+      "with_cwe": 0,
+      "with_remediation": 0,
+      "with_vex_status": 0
+    },
+    "vulnerability_score": null
+  },
+  "sbom": "cbom-1.7.cdx.json",
+  "schema": "sbom-tools/quality/v1",
+  "subject": {
+    "components": 19,
+    "duplicates": {
+      "components": 0,
+      "conflicts": [],
+      "entries": 0
+    },
+    "file_name": "cbom-1.7.cdx.json",
+    "format": "CycloneDX",
+    "sha256": "97b4195d754e26ef6db0406f488dfa1c08f68dd576ea51b30a4bd189170986a9",
+    "spec_version": "1.7",
+    "timestamp_unparsed": false
+  },
+  "tool": "sbom-tools",
+  "version": "[VERSION]"
+}

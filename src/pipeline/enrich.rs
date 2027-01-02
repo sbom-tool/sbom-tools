@@ -71,6 +71,21 @@ impl EnrichmentSource {
         }
     }
 
+    /// How a machine-readable report names the source (`enriched_by` in
+    /// `quality -o json`).
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Osv => "osv",
+            Self::Kev => "kev",
+            Self::Epss => "epss",
+            Self::Eol => "eol",
+            Self::Staleness => "staleness",
+            Self::HuggingFace => "huggingface",
+            Self::Vex => "vex",
+        }
+    }
+
     /// The server `config` names for this source, when that is another one
     /// than the public server the source asks by default. It is given as a
     /// message may show it, without a user name, a password and a query. A
@@ -207,6 +222,32 @@ pub struct AggregatedEnrichmentStats {
 }
 
 impl AggregatedEnrichmentStats {
+    /// The sources that ran to the end, in the order they ran: those whose
+    /// data the SBOM has now. A source that failed is not one of them, and
+    /// its failure is in `warnings`.
+    #[must_use]
+    pub fn sources(&self) -> Vec<EnrichmentSource> {
+        #[cfg(feature = "enrichment")]
+        {
+            EnrichmentSource::ALL
+                .into_iter()
+                .filter(|source| match source {
+                    EnrichmentSource::Osv => self.osv.is_some(),
+                    EnrichmentSource::Kev => self.kev.is_some(),
+                    EnrichmentSource::Epss => self.epss.is_some(),
+                    EnrichmentSource::Eol => self.eol.is_some(),
+                    EnrichmentSource::Staleness => self.staleness.is_some(),
+                    EnrichmentSource::HuggingFace => self.huggingface.is_some(),
+                    EnrichmentSource::Vex => self.vex.is_some(),
+                })
+                .collect()
+        }
+        #[cfg(not(feature = "enrichment"))]
+        {
+            Vec::new()
+        }
+    }
+
     /// Extract the OSV `EnrichmentStats` if available (for backwards compat with TUI).
     #[cfg(feature = "enrichment")]
     #[must_use]

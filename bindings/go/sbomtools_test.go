@@ -491,6 +491,21 @@ func TestScoreWithOptions(t *testing.T) {
 	}
 }
 
+func TestScoreWithOptionsStatesTheContentItScored(t *testing.T) {
+	content := readFixture(t, filepath.Join("cyclonedx", "minimal.cdx.json"))
+	output, err := ScoreWithOptions(content, ScoreOptions{RunOptions: RunOptions{AsOf: "2027-01-01"}})
+	if err != nil {
+		t.Fatalf("ScoreWithOptions() failed: %v", err)
+	}
+	digest := sha256.Sum256([]byte(content))
+	if output.Subject.SHA256 != hex.EncodeToString(digest[:]) || output.Subject.FileName != "" {
+		t.Fatalf("expected the digest of the content and no file name, got %+v", output.Subject)
+	}
+	if output.Schema != "sbom-tools/quality/v1" || output.AsOf != "2027-01-01T00:00:00Z" {
+		t.Fatalf("unexpected schema %q or instant %q", output.Schema, output.AsOf)
+	}
+}
+
 func TestScoreWithOptionsReportsAProfileThatDoesNotApply(t *testing.T) {
 	content := readFixture(t, filepath.Join("cyclonedx", "minimal.cdx.json"))
 	output, err := ScoreWithOptions(content, ScoreOptions{

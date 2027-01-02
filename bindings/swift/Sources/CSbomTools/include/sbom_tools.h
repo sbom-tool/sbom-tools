@@ -140,9 +140,11 @@ SbomToolsStringResult sbom_tools_rule_catalog_json(const char *filter_json);
 
 /**
  * Score a raw SBOM document (any format the parse functions read) with
- * options. Returns the document `sbom-tools quality -o json` prints, byte for
- * byte what `sbom-tools quality - -o json` writes for the same document and
- * inputs (`quality <FILE>` when "file_name" names the file).
+ * options. Returns the "sbom-tools/quality/v1" document `sbom-tools quality
+ * -o json` prints, byte for byte what `sbom-tools quality - -o json` writes
+ * for the same document and inputs (`quality <FILE>` when "file_name" names
+ * the file). Its "subject" gives the SHA-256 of exactly the bytes passed in,
+ * and "as_of" the instant they were judged at.
  *
  * options_json keys (all optional; an unknown key is an error):
  *   "profile"                a `quality --profile` name (default: "cbom" for

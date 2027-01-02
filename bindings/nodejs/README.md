@@ -75,7 +75,8 @@ invalid option throws `SbomToolsNativeError` with `ErrorCode.Validation`.
 `scoreWithOptionsJson(content, { profile, file_name, as_of, ... })` returns
 what `sbom-tools quality - -o json` prints for the same content and options
 (`quality <FILE>` with `file_name`), typed as `QualityOutput`, with a pinned
-clock and the same run options. An AI-readiness profile that does not apply
+clock and the same run options. Its `as_of` and `subject` are those of the
+envelope. An AI-readiness profile that does not apply
 has `applicable: false`, a `null` score and the grade `N/A`. `scoreJson`
 keeps its old behaviour for compatibility.
 

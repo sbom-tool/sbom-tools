@@ -437,7 +437,7 @@ if output.Applicable && output.Report.OverallScore != nil {
 }
 ```
 
-**Returns** a `QualityOutput`: `Tool`, `Version`, `Sbom` (the file name, `-` without `FileName`), `Profile` (the `--profile` name), `Applicable` and the `Report`. For a profile that did not apply (`ai-readiness` on an SBOM without ML components), `Applicable` is false, `Report.OverallScore` is nil and `Report.Grade` is `N/A`. `Report.Compliance` is the profile's compliance result as the report serializes it; `Validate` returns typed results with finding ids.
+**Returns** a `QualityOutput`, the `sbom-tools/quality/v1` document: `Schema`, `Tool`, `Version`, `AsOf` (the instant it was judged at), `Subject` (the SBOM, with the SHA-256 of `content`), `Sbom` (the file name, `-` without `FileName`), `Profile` (the `--profile` name), `Applicable` and the `Report`. For a profile that did not apply (`ai-readiness` on an SBOM without ML components), `Applicable` is false, `Report.OverallScore` is nil and `Report.Grade` is `N/A`. `Report.Compliance` is the profile's compliance result as the report serializes it; `Validate` returns typed results with finding ids.
 
 ---
 
