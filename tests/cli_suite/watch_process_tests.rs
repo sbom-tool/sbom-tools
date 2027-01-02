@@ -152,3 +152,61 @@ fn an_sbom_with_a_common_name_is_watched() {
     assert_eq!(run.code, Some(3), "{}", run.stderr);
     assert!(run.stderr.contains("app.cdx.json"), "{}", run.stderr);
 }
+
+/// A hangup ends a watch like Ctrl-C does, but not one that `nohup` started:
+/// that one has to outlive its terminal.
+#[cfg(unix)]
+#[test]
+fn a_watch_outlives_its_terminal_under_nohup() {
+    let signal = |child: &Child, name: &str| {
+        let sent = std::process::Command::new("kill")
+            .args([name, &child.id().to_string()])
+            .status()
+            .expect("send the signal");
+        assert!(sent.success());
+    };
+    for ignored in [false, true] {
+        let sandbox = Sandbox::new();
+        sandbox.sbom("app.cdx.json", &[LODASH], "");
+        let watch = sandbox.command();
+        // What `nohup` does, without its handling of the output.
+        let mut command = std::process::Command::new("sh");
+        command
+            .arg("-c")
+            .arg(if ignored {
+                "trap '' HUP; exec \"$@\""
+            } else {
+                "exec \"$@\""
+            })
+            .arg("sh")
+            .arg(watch.get_program())
+            .args(["watch", "--dir", ".", "--interval", "1h"])
+            .current_dir(sandbox.path())
+            .stderr(Stdio::piped());
+        for (name, value) in watch.get_envs() {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        let mut child = command.spawn().expect("start the watch");
+        let mut log = BufReader::new(child.stderr.take().expect("stderr"));
+        read_until(&mut log, "Watching 1 SBOM file(s)");
+        std::thread::sleep(Duration::from_millis(250));
+
+        signal(&child, "-HUP");
+        if ignored {
+            std::thread::sleep(Duration::from_millis(500));
+            assert!(
+                child.try_wait().expect("the watch's status").is_none(),
+                "the hangup ended a watch that ignores it"
+            );
+            // The other signals still end it.
+            signal(&child, "-TERM");
+        }
+        assert_eq!(wait_for_the_end(&mut child).code(), Some(0), "{ignored}");
+        let mut rest = String::new();
+        log.read_to_string(&mut rest).expect("the end of the log");
+        assert!(rest.contains("Shutting down gracefully"), "{rest}");
+    }
+}
