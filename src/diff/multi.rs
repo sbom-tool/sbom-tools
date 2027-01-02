@@ -133,6 +133,7 @@ pub struct VariableComponent {
     pub name: String,
     pub ecosystem: Option<String>,
     pub version_spread: VersionSpread,
+    /// The SBOMs that have it: the baseline, then the targets as they were given
     pub targets_with_component: Vec<String>,
     pub security_impact: SecurityImpact,
 }
@@ -142,11 +143,12 @@ pub struct VariableComponent {
 pub struct VersionSpread {
     /// Baseline version
     pub baseline: Option<String>,
-    /// Lowest version seen (as string, parsed if semver)
+    /// Lowest version seen: the first of `unique_versions`
     pub min_version: Option<String>,
-    /// Highest version seen
+    /// Highest version seen: the last of `unique_versions`
     pub max_version: Option<String>,
-    /// All unique versions
+    /// All unique versions, oldest first; those that are no version numbers
+    /// lead, by their text
     pub unique_versions: Vec<String>,
     /// True if all targets have same version
     pub is_consistent: bool,

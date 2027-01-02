@@ -288,6 +288,15 @@ impl MultiDiffEngine {
                 .all(|set| set.contains(comp_id.as_str()))
         });
 
+        // The baseline, then the targets in the order they were given. Two
+        // SBOMs with one name share their entry in `versions`.
+        let mut sbom_names: Vec<&str> = vec![&baseline_info.name];
+        for (_, name, _) in targets {
+            if !sbom_names.contains(name) {
+                sbom_names.push(name);
+            }
+        }
+
         // Find variable components (different versions across targets)
         let mut variable_components: Vec<VariableComponent> = vec![];
         for (comp_id, versions) in all_versions {
@@ -304,7 +313,9 @@ impl MultiDiffEngine {
                     .map_or_else(|| comp_id.clone(), str::to_string);
 
                 let baseline_version = versions.get(&baseline_info.name.clone()).cloned();
-                let all_versions_vec: Vec<_> = unique_versions.into_iter().cloned().collect();
+                let mut all_versions_vec: Vec<String> =
+                    unique_versions.into_iter().cloned().collect();
+                all_versions_vec.sort_unstable_by(|a, b| version_order(a, b));
 
                 // Calculate major version spread
                 let major_spread = calculate_major_version_spread(&all_versions_vec);
@@ -315,13 +326,17 @@ impl MultiDiffEngine {
                     ecosystem: None,
                     version_spread: VersionSpread {
                         baseline: baseline_version,
-                        min_version: all_versions_vec.iter().min().cloned(),
-                        max_version: all_versions_vec.iter().max().cloned(),
+                        min_version: all_versions_vec.first().cloned(),
+                        max_version: all_versions_vec.last().cloned(),
                         unique_versions: all_versions_vec,
                         is_consistent: false,
                         major_version_spread: major_spread,
                     },
-                    targets_with_component: versions.keys().cloned().collect(),
+                    targets_with_component: sbom_names
+                        .iter()
+                        .filter(|name| versions.contains_key(**name))
+                        .map(ToString::to_string)
+                        .collect(),
                     security_impact: classify_security_impact(&name),
                 });
             }
@@ -933,6 +948,15 @@ fn classify_security_impact(name: &str) -> SecurityImpact {
     }
 }
 
+/// Oldest version first. What is no version number sorts by its text, before
+/// those that are: a total order, which a sort needs, and which comparing
+/// some pairs as numbers and others as text would not be.
+fn version_order(a: &str, b: &str) -> std::cmp::Ordering {
+    parse_semver_lenient(a)
+        .cmp(&parse_semver_lenient(b))
+        .then_with(|| a.cmp(b))
+}
+
 /// Calculate major version spread from a list of version strings
 fn calculate_major_version_spread(versions: &[String]) -> u32 {
     let mut major_versions: HashSet<u64> = HashSet::new();
@@ -1412,6 +1436,48 @@ mod tests {
             (deviation - (1.0 - pair_score / 100.0)).abs() < 1e-9,
             "deviation ({deviation}) must equal 1 - semantic_score/100"
         );
+    }
+
+    /// A variable component lists its versions from old to new and its SBOMs
+    /// in the order of the command line. Both came in hash order, so no two
+    /// reports were the same, and the range was that of the text: glob 9 to
+    /// 11 read as 10 to 9.
+    #[test]
+    fn variable_component_lists_have_a_fixed_order() {
+        let sboms: Vec<_> = [
+            "9.0.0",
+            "11.1.0",
+            "",
+            "10.0.0",
+            "r12",
+            "10.0.0-rc.1",
+            "v9.5",
+        ]
+        .iter()
+        .map(|version| purl_sbom(&[("glob", version)]))
+        .collect();
+        let names = ["zeta", "beta", "eta", "alpha", "theta", "gamma", "beta"];
+        let targets: Vec<_> = sboms[1..]
+            .iter()
+            .zip(&names[1..])
+            .map(|(sbom, name)| (sbom, *name, "target.json"))
+            .collect();
+        let result = MultiDiffEngine::new()
+            .diff_multi(&sboms[0], names[0], "baseline.json", &targets)
+            .expect("diff_multi");
+
+        let glob = &result.summary.variable_components[0];
+        // The second `beta` takes the place of the first one.
+        assert_eq!(
+            glob.targets_with_component,
+            ["zeta", "beta", "eta", "alpha", "theta", "gamma"]
+        );
+        let spread = &glob.version_spread;
+        assert_eq!(
+            spread.unique_versions,
+            ["", "r12", "9.0.0", "v9.5", "10.0.0-rc.1", "10.0.0"]
+        );
+        assert_eq!(spread.max_version.as_deref(), Some("10.0.0"));
     }
 
     /// A version bump must be ONE variable component, never TWO inconsistent
