@@ -548,15 +548,18 @@ fn render_metrics_comparison(
     // When both reports are available, render the unified Score Factors table
     // plus detailed SBOM metrics comparison when vertical space permits.
     if let (Some(old), Some(new)) = (old_report, new_report) {
-        if area.height >= 20 {
+        let factors = score_factors(old, new);
+        // Borders, header and the space below it.
+        let table_height = factors.len() as u16 + 4;
+        if area.height >= table_height + 8 {
             let chunks = Layout::default()
                 .direction(Direction::Vertical)
-                .constraints([Constraint::Length(12), Constraint::Min(8)])
+                .constraints([Constraint::Length(table_height), Constraint::Min(8)])
                 .split(area);
-            render_unified_metrics_table(frame, chunks[0], old, new, quality_delta);
+            render_unified_metrics_table(frame, chunks[0], &factors, quality_delta);
             render_detailed_metrics_comparison(frame, chunks[1], old, new);
         } else {
-            render_unified_metrics_table(frame, area, old, new, quality_delta);
+            render_unified_metrics_table(frame, area, &factors, quality_delta);
         }
         return;
     }
@@ -580,128 +583,122 @@ fn render_metrics_comparison(
     }
 }
 
+/// One row of the Score Factors table: a category that made up the score of
+/// at least one side. The score of a side that does not have it is `None`.
+struct ScoreFactor {
+    name: String,
+    old: Option<f32>,
+    new: Option<f32>,
+    weight: f32,
+}
+
+/// The categories behind both scores, with the names and weights that the
+/// profile of each report uses: a CBOM is scored by its cryptography and an
+/// AI-BOM by its checks, not by the categories of an ordinary SBOM.
+fn score_factors(old: &QualityReport, new: &QualityReport) -> Vec<ScoreFactor> {
+    let mut old_rows = shared::profile_category_rows(old);
+    let mut factors: Vec<ScoreFactor> = shared::profile_category_rows(new)
+        .into_iter()
+        .map(|(name, score, weight)| {
+            let old = old_rows
+                .iter()
+                .position(|(old_name, _, _)| *old_name == name)
+                .map(|at| old_rows.remove(at).1);
+            ScoreFactor {
+                name,
+                old,
+                new: Some(score),
+                weight,
+            }
+        })
+        .collect();
+    // What only the old score had carries no weight in the new one.
+    factors.extend(old_rows.into_iter().map(|(name, score, _)| ScoreFactor {
+        name,
+        old: Some(score),
+        new: None,
+        weight: 0.0,
+    }));
+    factors
+}
+
 /// Render a single unified table showing all categories with Old, New, and
 /// Delta columns. The delta column uses colored arrows for quick scanning.
 fn render_unified_metrics_table(
     frame: &mut Frame,
     area: Rect,
-    old: &QualityReport,
-    new: &QualityReport,
+    factors: &[ScoreFactor],
     quality_delta: Option<&QualityDelta>,
 ) {
     let scheme = colors();
-    let weights = shared::get_profile_weights(new.profile);
 
-    // Build rows from the 8 categories, using CategoryDelta for the delta
-    // value when available (it covers optional categories too).
-    let categories: Vec<(&str, f32, f32, f32)> = vec![
-        (
-            "Completeness",
-            old.completeness_score,
-            new.completeness_score,
-            weights.0,
-        ),
-        (
-            "Identifiers",
-            old.identifier_score,
-            new.identifier_score,
-            weights.1,
-        ),
-        ("Licenses", old.license_score, new.license_score, weights.2),
-        (
-            "VulnDocs",
-            old.vulnerability_score.unwrap_or(0.0),
-            new.vulnerability_score.unwrap_or(0.0),
-            if new.vulnerability_score.is_some() {
-                weights.3
-            } else {
-                0.0
-            },
-        ),
-        (
-            "Dependencies",
-            old.dependency_score,
-            new.dependency_score,
-            weights.4,
-        ),
-        (
-            "Integrity",
-            old.integrity_score,
-            new.integrity_score,
-            weights.5,
-        ),
-        (
-            "Provenance",
-            old.provenance_score,
-            new.provenance_score,
-            weights.6,
-        ),
-        (
-            "Lifecycle",
-            old.lifecycle_score.unwrap_or(0.0),
-            new.lifecycle_score.unwrap_or(0.0),
-            if new.lifecycle_score.is_some() {
-                weights.7
-            } else {
-                0.0
-            },
-        ),
-    ];
-
-    let rows: Vec<ratatui::widgets::Row> = categories
+    // The names of the AI checks are sentences: give them the room that the
+    // other columns leave, and cut them where it ends.
+    let other_columns: u16 = 2 + 7 + 7 + 10 + 6 + 4;
+    let name_width = factors
         .iter()
-        .map(|(name, old_s, new_s, w)| {
-            // Look up delta from CategoryDelta if available, else compute.
-            let delta = quality_delta
-                .and_then(|qd| qd.category_deltas.iter().find(|cd| cd.category == *name))
-                .map_or(new_s - old_s, |cd| cd.delta);
+        .map(|factor| factor.name.chars().count())
+        .max()
+        .unwrap_or(0)
+        .min(area.width.saturating_sub(other_columns) as usize)
+        .max(14);
 
-            let (arrow, delta_color) = if delta > 0.5 {
-                ("\u{25b2}", scheme.added) // up-pointing triangle
-            } else if delta < -0.5 {
-                ("\u{25bc}", scheme.removed) // down-pointing triangle
-            } else {
-                ("\u{2014}", scheme.muted) // em-dash
-            };
+    // Say so when not every row fits, as the Category Scores panel does.
+    let visible_rows = area.height.saturating_sub(4) as usize;
+    let shown = if factors.len() > visible_rows {
+        visible_rows.saturating_sub(1)
+    } else {
+        factors.len()
+    };
 
-            let is_na = (*name == "VulnDocs"
-                && old.vulnerability_score.is_none()
-                && new.vulnerability_score.is_none())
-                || (*name == "Lifecycle"
-                    && old.lifecycle_score.is_none()
-                    && new.lifecycle_score.is_none());
-
-            let old_str = if is_na {
-                "N/A".to_string()
+    let score_cell = |score: Option<f32>| {
+        ratatui::widgets::Cell::from(score.map_or("N/A".to_string(), |s| format!("{s:.0}%")))
+    };
+    let mut rows: Vec<ratatui::widgets::Row> = factors
+        .iter()
+        .take(shown)
+        .map(|factor| {
+            let delta_cell = if let (Some(old), Some(new)) = (factor.old, factor.new) {
+                // The engine's delta when there is one, else the difference.
+                let delta = quality_delta
+                    .and_then(|qd| {
+                        qd.category_deltas
+                            .iter()
+                            .find(|cd| shared::category_display_name(&cd.category) == factor.name)
+                    })
+                    .map_or(new - old, |cd| cd.delta);
+                let (arrow, color) = if delta > 0.5 {
+                    ("\u{25b2}", scheme.added) // up-pointing triangle
+                } else if delta < -0.5 {
+                    ("\u{25bc}", scheme.removed) // down-pointing triangle
+                } else {
+                    ("\u{2014}", scheme.muted) // em-dash
+                };
+                Span::styled(format!("{arrow} {delta:+.1}"), Style::default().fg(color))
             } else {
-                format!("{old_s:.0}%")
-            };
-            let new_str = if is_na {
-                "N/A".to_string()
-            } else {
-                format!("{new_s:.0}%")
-            };
-            let delta_cell = if is_na {
                 Span::styled("\u{2014}", Style::default().fg(scheme.muted))
-            } else {
-                Span::styled(
-                    format!("{arrow} {delta:+.1}"),
-                    Style::default().fg(delta_color),
-                )
             };
 
             ratatui::widgets::Row::new(vec![
-                ratatui::widgets::Cell::from(name.to_string()),
-                ratatui::widgets::Cell::from(old_str),
-                ratatui::widgets::Cell::from(new_str),
+                ratatui::widgets::Cell::from(
+                    widgets::truncate_str(&factor.name, name_width).to_string(),
+                ),
+                score_cell(factor.old),
+                score_cell(factor.new),
                 ratatui::widgets::Cell::from(delta_cell),
-                ratatui::widgets::Cell::from(format!("\u{00d7}{:.0}%", w * 100.0)),
+                ratatui::widgets::Cell::from(format!("\u{00d7}{:.0}%", factor.weight * 100.0)),
             ])
         })
         .collect();
+    if shown < factors.len() {
+        rows.push(
+            ratatui::widgets::Row::new(vec![format!("\u{2026} +{} more", factors.len() - shown)])
+                .style(Style::default().fg(scheme.warning)),
+        );
+    }
 
     let widths = [
-        Constraint::Length(14),
+        Constraint::Length(name_width as u16),
         Constraint::Length(7),
         Constraint::Length(7),
         Constraint::Length(10),

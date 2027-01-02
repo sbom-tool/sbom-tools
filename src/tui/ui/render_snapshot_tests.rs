@@ -7562,6 +7562,91 @@ fn diff_quality_all_four_view_modes_are_distinct_and_labeled() {
     assert_ne!(frames[2], frames[3]);
 }
 
+/// The Score Factors of the Metrics mode are the categories that made up the
+/// score. They were those of an ordinary SBOM for every profile, next to the
+/// weights of the profile on screen: a CBOM showed `Licenses` with the weight
+/// of its algorithm strength, and an AI-BOM eight rows that weighed nothing.
+#[test]
+fn diff_quality_metrics_lists_the_categories_of_the_profile() {
+    use crate::diff::DiffEngine;
+    use crate::model::{Component, ComponentType, MlModelInfo, NormalizedSbom};
+    use crate::quality::ScoringProfile;
+    use crate::tui::shared::quality::profile_category_rows;
+
+    pin_theme();
+    let metrics = |app: &mut App, width: u16, height: u16| {
+        app.active_tab = TabKind::Quality;
+        app.quality_state_mut().view_mode = crate::tui::app_states::QualityViewMode::Metrics;
+        let text = render_to_text(width, height, |frame| {
+            app.prepare_render();
+            render(frame, app);
+        });
+        assert!(text.contains("Score Factors (Old vs New)"), "{text}");
+        text
+    };
+
+    // A CBOM: every category that the score used, each with its own weight.
+    let cbom = |text: &str| crate::parsers::parse_sbom_str(text).expect("the fixture parses");
+    let (old_text, new_text) = (
+        include_str!("../../../tests/fixtures/cyclonedx/cbom-1.6.cdx.json"),
+        include_str!("../../../tests/fixtures/cyclonedx/cbom-1.7.cdx.json"),
+    );
+    let (old, new) = (cbom(old_text), cbom(new_text));
+    let diff = DiffEngine::new().diff(&old, &new).expect("diff cboms");
+    let mut app = App::new_diff(diff, old, new, old_text, new_text);
+    let report = app.data.new_quality.clone().expect("a quality report");
+    assert_eq!(report.profile, ScoringProfile::Cbom);
+    let text = metrics(&mut app, 120, 40);
+    let rows = profile_category_rows(&report);
+    assert!(rows.iter().any(|(name, _, _)| name == "Algo Strength"));
+    for (name, score, weight) in &rows {
+        let weight = format!("\u{00d7}{:.0}%", weight * 100.0);
+        assert!(
+            text.lines().any(|line| line.contains(name.as_str())
+                && line.contains(&format!("{score:.0}%"))
+                && line.contains(&weight)),
+            "no row for {name}, {score:.0}%, {weight}:\n{text}"
+        );
+    }
+    assert!(!text.contains("Completeness"), "{text}");
+
+    // An AI-BOM: its checks, and none that weighs nothing.
+    let ai_bom = |version: &str| {
+        let mut sbom = NormalizedSbom::default();
+        let mut model = Component::new("llm-core".to_string(), "model-1".to_string());
+        model.component_type = ComponentType::MachineLearningModel;
+        model.version = Some(version.to_string());
+        model.ml_model = Some(Box::new(MlModelInfo::default()));
+        sbom.add_component(model);
+        sbom
+    };
+    let (old, new) = (ai_bom("1.0.0"), ai_bom("2.0.0"));
+    let diff = DiffEngine::new().diff(&old, &new).expect("diff aiboms");
+    let mut app = App::new_diff(diff, old, new, "{}", "{}");
+    let report = app.data.new_quality.clone().expect("a quality report");
+    assert_eq!(report.profile, ScoringProfile::AiReadiness);
+    let checks = profile_category_rows(&report).len();
+    // With the weight, to leave out the footer: it names the selected one.
+    let listed = |text: &str| {
+        text.lines()
+            .filter(|line| line.contains("AI-0") && line.contains('\u{00d7}'))
+            .count()
+    };
+    let text = metrics(&mut app, 120, 50);
+    assert_eq!(listed(&text), checks, "{text}");
+    assert!(!text.contains("\u{00d7}0%"), "{text}");
+    assert!(text.contains("Coverage Metrics (Old vs New)"), "{text}");
+
+    // Rows that do not fit are counted, not dropped in silence.
+    let text = metrics(&mut app, 80, 24);
+    let shown = listed(&text);
+    assert!(shown < checks, "{text}");
+    assert!(
+        text.contains(&format!("+{} more", checks - shown)),
+        "{text}"
+    );
+}
+
 /// Regression for Phase 1.4: cross-tab jumps (`Components -> d -> Dependencies`,
 /// global search `Enter`) push non-empty breadcrumbs and `Backspace` restores the
 /// origin tab and selection.
