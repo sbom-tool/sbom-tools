@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 /// config files (`format: Json`) keep loading.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
-#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
+#[cfg_attr(feature = "cli-headless", derive(clap::ValueEnum))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum ReportFormat {
@@ -26,7 +26,7 @@ pub enum ReportFormat {
     #[serde(alias = "Tui")]
     Tui,
     /// Side-by-side terminal diff (like difftastic)
-    #[cfg_attr(feature = "cli", value(alias = "side-by-side"))]
+    #[cfg_attr(feature = "cli-headless", value(alias = "side-by-side"))]
     #[serde(alias = "SideBySide")]
     SideBySide,
     /// Structured JSON output
@@ -85,7 +85,7 @@ impl std::fmt::Display for ReportFormat {
 /// Types of reports that can be generated
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
-#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
+#[cfg_attr(feature = "cli-headless", derive(clap::ValueEnum))]
 pub enum ReportType {
     /// All report types
     #[default]

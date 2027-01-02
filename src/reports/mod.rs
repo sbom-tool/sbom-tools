@@ -59,7 +59,7 @@ pub use sidebyside::SideBySideReporter;
 pub use streaming::{NdjsonReportGenerator, NdjsonReporter, NdjsonWriter};
 pub use summary::{SummaryReporter, TableReporter};
 pub(crate) use tool::Tool;
-#[cfg(feature = "tui")]
+#[cfg(any(feature = "tui", feature = "cli-headless"))]
 pub(crate) use tool::to_json_with_tool;
 pub use types::{MinSeverity, ReportConfig, ReportFormat, ReportMetadata, ReportType};
 

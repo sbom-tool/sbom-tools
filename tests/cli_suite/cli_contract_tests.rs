@@ -3150,6 +3150,7 @@ fn view_json_writes_the_vex_status_as_an_object() {
     }
 }
 
+#[cfg(feature = "tui")]
 #[test]
 fn explicit_tui_output_without_tty_fails_cleanly_without_escape_output() {
     use std::process::Stdio;

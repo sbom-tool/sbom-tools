@@ -332,6 +332,7 @@ fn controls_assertion_serde_roundtrip_preserves_btreemap() {
 // P5.7 — TUI presets
 // ============================================================================
 
+#[cfg(feature = "tui")]
 #[test]
 fn tui_policy_preset_includes_eucc_and_oss_steward() {
     use sbom_tools::tui::PolicyPreset;
@@ -344,6 +345,7 @@ fn tui_policy_preset_includes_eucc_and_oss_steward() {
     assert!(oss.is_standards_based());
 }
 
+#[cfg(feature = "tui")]
 #[test]
 fn tui_policy_preset_cycle_visits_eucc_and_oss_steward() {
     use sbom_tools::tui::PolicyPreset;

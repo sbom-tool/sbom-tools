@@ -129,9 +129,14 @@ cargo build --release
 
 # Without enrichment (lightweight CLI binary, no network code; `--no-default-features` alone builds the library only)
 cargo build --release --no-default-features --features cli
+
+# Headless, for servers, containers and CI: every command, no terminal UI
+cargo build --release --no-default-features --features cli-headless,enrichment
 ```
 
 The binary is placed at `target/release/sbom-tools`.
+
+The headless build has the same commands, options, reports and exit codes. What needs the terminal UI is refused: `-o tui` ends with exit code 3, and the error names the formats the command has. `auto`, the default of `-o`, is what it is off a terminal in the default build: the summary for `diff` and `view`, JSON for `diff-multi`, `timeline` and `matrix`. `tui` as `output.format` in a config file means `auto` in both builds, so they can share the file. Leave out `enrichment` for a binary without network code. The same features work with `cargo install sbom-tools --no-default-features --features …`; the pre-built binaries and the Homebrew formula are the default build.
 
 ### Go, Swift, Python, and Node.js bindings MVP
 

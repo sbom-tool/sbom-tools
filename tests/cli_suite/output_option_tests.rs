@@ -82,6 +82,7 @@ const fn report(
 
 const REPORT: &[&str] = &[
     "auto",
+    #[cfg(feature = "tui")]
     "tui",
     "side-by-side",
     "json",
@@ -93,7 +94,12 @@ const REPORT: &[&str] = &[
     "csv",
     "ndjson",
 ];
-const MULTI: &[&str] = &["auto", "tui", "json"];
+const MULTI: &[&str] = &[
+    "auto",
+    #[cfg(feature = "tui")]
+    "tui",
+    "json",
+];
 const VEX: &[&str] = &["auto", "json", "summary", "table"];
 const TABLE_JSON: &[&str] = &["table", "json"];
 const RULES: &[&str] = &["text", "json", "markdown"];
@@ -468,7 +474,12 @@ fn help_says_what_auto_is() {
             .lines()
             .find(|line| line.trim_start().starts_with("- auto:"))
             .unwrap_or_else(|| panic!("{command}: no line for auto:\n{}", help.stdout));
-        assert!(auto.contains("TUI"), "{command}: {auto}");
+        // A headless build has none to offer.
+        assert_eq!(
+            auto.contains("TUI"),
+            cfg!(feature = "tui"),
+            "{command}: {auto}"
+        );
     }
 }
 

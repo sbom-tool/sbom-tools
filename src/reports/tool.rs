@@ -21,7 +21,7 @@ impl Tool {
 }
 
 /// A document with `tool` in front of its own keys.
-#[cfg(feature = "tui")]
+#[cfg(any(feature = "tui", feature = "cli-headless"))]
 #[derive(Serialize)]
 struct WithTool<'a, T> {
     tool: Tool,
@@ -33,7 +33,7 @@ struct WithTool<'a, T> {
 ///
 /// For the results that are library types too: what they hold is not the
 /// place to say which program printed them.
-#[cfg(feature = "tui")]
+#[cfg(any(feature = "tui", feature = "cli-headless"))]
 pub(crate) fn to_json_with_tool<T: Serialize>(document: &T) -> serde_json::Result<String> {
     serde_json::to_string_pretty(&WithTool {
         tool: Tool::THIS,
@@ -41,7 +41,7 @@ pub(crate) fn to_json_with_tool<T: Serialize>(document: &T) -> serde_json::Resul
     })
 }
 
-#[cfg(all(test, feature = "tui"))]
+#[cfg(all(test, any(feature = "tui", feature = "cli-headless")))]
 mod tests {
     use super::*;
 

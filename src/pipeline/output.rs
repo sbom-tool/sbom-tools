@@ -59,9 +59,10 @@ pub fn auto_detect_format(format: ReportFormat, target: &OutputTarget) -> Report
 }
 
 /// What `auto` stands for: the TUI needs a terminal for its screen and for
-/// its keys, and without both the run prints the summary.
+/// its keys, and without both, or in a build without the TUI, the run prints
+/// the summary.
 const fn auto_format(output_is_terminal: bool, input_is_terminal: bool) -> ReportFormat {
-    if output_is_terminal && input_is_terminal {
+    if cfg!(feature = "tui") && output_is_terminal && input_is_terminal {
         ReportFormat::Tui
     } else {
         ReportFormat::Summary
@@ -296,7 +297,12 @@ mod tests {
     /// by the output alone, and the TUI then refused to start (exit 3).
     #[test]
     fn auto_is_the_tui_only_with_a_terminal_for_the_screen_and_for_the_keys() {
-        assert_eq!(auto_format(true, true), ReportFormat::Tui);
+        let on_a_terminal = if cfg!(feature = "tui") {
+            ReportFormat::Tui
+        } else {
+            ReportFormat::Summary
+        };
+        assert_eq!(auto_format(true, true), on_a_terminal);
         assert_eq!(auto_format(true, false), ReportFormat::Summary);
         assert_eq!(auto_format(false, true), ReportFormat::Summary);
         assert_eq!(auto_format(false, false), ReportFormat::Summary);
