@@ -109,6 +109,43 @@ jobs:
         if: runner.os != 'Windows'
         run: python3 scripts/test_tui_pty.py --bin target/debug/sbom-tools
 
+  # ── Static Linux build ─────────────────────────────────────────
+  # The release waits for every one of its builds, so a musl build that stopped
+  # working has to show here and not at the tag.
+  musl:
+    name: musl (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - name: Cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install the musl C compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+      - name: Build (all features)
+        run: cargo build --locked --all-features --target ${{ matrix.target }}
+      - name: Check that the binary is static and runs on Alpine
+        run: scripts/smoke-test-musl.sh "target/${{ matrix.target }}/debug/sbom-tools"
+
   # ── Dependency audit ───────────────────────────────────────────
   deny:
     name: cargo-deny (${{ matrix.checks }})
@@ -149,7 +186,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [lint, msrv, test, deny, audit]
+    needs: [lint, msrv, test, musl, deny, audit]
     runs-on: ubuntu-latest
     steps:
       - name: Require every job to succeed

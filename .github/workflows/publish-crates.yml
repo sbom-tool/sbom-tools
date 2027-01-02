@@ -154,6 +154,17 @@ jobs:
             os: ubuntu-latest
             cross: true
             archive_name: linux-aarch64
+          # Static builds, for Alpine and for a glibc older than the
+          # runner's. Each is built on its own architecture, where musl-tools
+          # has the C compiler aws-lc needs.
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            musl: true
+            archive_name: linux-x86_64-musl
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+            musl: true
+            archive_name: linux-aarch64-musl
           - target: x86_64-apple-darwin
             os: macos-latest
             archive_name: macos-x86_64
@@ -200,11 +211,21 @@ jobs:
           linker = "aarch64-linux-gnu-gcc"
           EOF
 
+      - name: Install the musl C compiler
+        if: matrix.musl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Build release binary
         run: cargo build --release --locked --all-features --target ${{ matrix.target }}
+
+      - name: Check that the musl binary is static and runs on Alpine
+        if: matrix.musl
+        run: scripts/smoke-test-musl.sh "target/${{ matrix.target }}/release/sbom-tools"
 
       - name: Package binary (unix)
         if: runner.os != 'Windows'

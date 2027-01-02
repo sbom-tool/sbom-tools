@@ -77,6 +77,10 @@ Download from [GitHub Releases](https://github.com/sbom-tool/sbom-tools/releases
 curl -sSL https://github.com/sbom-tool/sbom-tools/releases/latest/download/sbom-tools-linux-x86_64.tar.gz | tar xz
 sudo mv sbom-tools /usr/local/bin/
 
+# Linux (x86_64), static: Alpine and other musl systems, or an older glibc
+curl -sSL https://github.com/sbom-tool/sbom-tools/releases/latest/download/sbom-tools-linux-x86_64-musl.tar.gz | tar xz
+sudo mv sbom-tools /usr/local/bin/
+
 # macOS (Apple Silicon)
 curl -sSL https://github.com/sbom-tool/sbom-tools/releases/latest/download/sbom-tools-macos-aarch64.tar.gz | tar xz
 sudo mv sbom-tools /usr/local/bin/
@@ -85,6 +89,8 @@ sudo mv sbom-tools /usr/local/bin/
 curl -sSL https://github.com/sbom-tool/sbom-tools/releases/latest/download/sbom-tools-macos-x86_64.tar.gz | tar xz
 sudo mv sbom-tools /usr/local/bin/
 ```
+
+On ARM64 Linux, take `linux-aarch64` or `linux-aarch64-musl` instead. The builds without `-musl` need glibc 2.39 or newer (Ubuntu 24.04, Debian 13). The `-musl` builds need no C library and are published from the release after v0.5.0 on.
 
 Each pre-built archive is signed with [Sigstore](https://www.sigstore.dev/) and has a [GitHub build attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations). To verify a download:
 
