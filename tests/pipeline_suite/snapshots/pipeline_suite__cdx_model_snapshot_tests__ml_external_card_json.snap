@@ -1,0 +1,182 @@
+---
+source: tests/pipeline_suite/cdx_model_snapshot_tests.rs
+expression: model(& content)
+---
+{
+  "document": {
+    "format": "CycloneDx",
+    "format_version": "1.6",
+    "spec_version": "1.6",
+    "serial_number": null,
+    "doc_version": 1,
+    "created": "2026-03-27T00:00:00Z",
+    "creators": [
+      {
+        "creator_type": "Tool",
+        "name": "sbom-tools 0.1.17",
+        "email": null
+      }
+    ],
+    "name": "classifier-service",
+    "security_contact": null,
+    "vulnerability_disclosure_url": null,
+    "support_end_date": null,
+    "lifecycle_phase": null,
+    "completeness_declaration": "Unknown",
+    "signature": null,
+    "distribution_classification": null,
+    "citations_count": 0
+  },
+  "components": [
+    {
+      "canonical_id": {
+        "value": "root",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "root",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "root",
+          "aliases": []
+        },
+        "name": "classifier-service",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "Application",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 6774688464039310197,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:huggingface/example/sentiment-classifier@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:huggingface/example/sentiment-classifier@1.0.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:huggingface/example/sentiment-classifier@1.0.0",
+          "cpe": [],
+          "swid": null,
+          "format_id": "model-1",
+          "aliases": []
+        },
+        "name": "sentiment-classifier",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "MachineLearningModel",
+        "ecosystem": "HuggingFace",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "Apache-2.0",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [
+          {
+            "algorithm": "Sha256",
+            "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "external_refs": [
+          {
+            "ref_type": "ModelCard",
+            "url": "https://huggingface.co/example/sentiment-classifier",
+            "comment": null,
+            "hashes": []
+          }
+        ],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 18171796242174990555,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": "Transformer encoder for English text classification",
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": {
+          "approach": null,
+          "architecture_family": null,
+          "architecture_name": null,
+          "task": null,
+          "quantization": null,
+          "limitations": null,
+          "training_datasets": [],
+          "energy_kwh_training": null,
+          "model_card_url": "https://huggingface.co/example/sentiment-classifier",
+          "fairness": [],
+          "ethical_considerations": [],
+          "use_cases": [],
+          "performance_metrics": [],
+          "data_preprocessing": []
+        },
+        "dataset": null
+      }
+    }
+  ],
+  "edges": [],
+  "extensions": {
+    "cyclonedx": null,
+    "spdx": null
+  },
+  "content_hash": 11360359180730985299,
+  "primary_component_id": {
+    "value": "root",
+    "source": "FormatSpecific",
+    "stable": true
+  },
+  "collision_count": 0
+}

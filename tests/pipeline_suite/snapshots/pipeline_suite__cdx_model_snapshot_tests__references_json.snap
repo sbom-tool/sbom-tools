@@ -1,0 +1,1232 @@
+---
+source: tests/pipeline_suite/cdx_model_snapshot_tests.rs
+expression: model(REFERENCES_JSON)
+---
+{
+  "document": {
+    "format": "CycloneDx",
+    "format_version": "1.6",
+    "spec_version": "1.6",
+    "serial_number": null,
+    "doc_version": 3,
+    "created": "2026-01-15T10:00:00Z",
+    "creators": [],
+    "name": "shop",
+    "security_contact": "mailto:security@example.org",
+    "vulnerability_disclosure_url": null,
+    "support_end_date": "2031-12-31T00:00:00Z",
+    "lifecycle_phase": null,
+    "completeness_declaration": "Unknown",
+    "signature": null,
+    "distribution_classification": null,
+    "citations_count": 0
+  },
+  "components": [
+    {
+      "canonical_id": {
+        "value": "pkg:generic/shop@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:generic/shop@1.0.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:generic/shop@1.0.0",
+          "cpe": [],
+          "swid": null,
+          "format_id": "app",
+          "aliases": []
+        },
+        "name": "shop",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "Application",
+        "ecosystem": "Generic",
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [
+          {
+            "ref_type": "SecurityContact",
+            "url": "mailto:security@example.org",
+            "comment": null,
+            "hashes": []
+          }
+        ],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 17428709099499298155,
+        "extensions": {
+          "properties": [
+            {
+              "name": "support:endOfSupport",
+              "value": "2031-12-31"
+            }
+          ],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "app-part",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "app-part",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "app-part",
+          "aliases": []
+        },
+        "name": "shop-part",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "Library",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [
+          {
+            "id": "UNKNOWN-2",
+            "source": "Cve",
+            "severity": null,
+            "cvss": [],
+            "affected_versions": [],
+            "remediation": null,
+            "description": "anonymous",
+            "cwes": [],
+            "published": null,
+            "modified": null,
+            "is_kev": false,
+            "kev_info": null
+          }
+        ],
+        "vex_status": null,
+        "content_hash": 7327662383141996936,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:cargo/alpha@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:cargo/alpha@1.0.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:cargo/alpha@1.0.0",
+          "cpe": [],
+          "swid": null,
+          "format_id": "a",
+          "aliases": []
+        },
+        "name": "alpha",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "Library",
+        "ecosystem": "Cargo",
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [
+          {
+            "id": "CVE-2026-0001",
+            "source": "Nvd",
+            "severity": "High",
+            "cvss": [
+              {
+                "version": "V31",
+                "base_score": 5.0,
+                "vector": null,
+                "exploitability_score": null,
+                "impact_score": null
+              }
+            ],
+            "affected_versions": [],
+            "remediation": null,
+            "description": null,
+            "cwes": [],
+            "published": null,
+            "modified": null,
+            "is_kev": false,
+            "kev_info": null,
+            "vex_status": {
+              "status": "NotAffected",
+              "justification": "VulnerableCodeNotInExecutePath",
+              "action_statement": null,
+              "impact_statement": null,
+              "detail": null
+            }
+          }
+        ],
+        "vex_status": {
+          "status": "NotAffected",
+          "justification": "VulnerableCodeNotInExecutePath",
+          "action_statement": null,
+          "impact_statement": null,
+          "detail": null
+        },
+        "content_hash": 9505468118481567242,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "a-part",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "a-part",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "a-part",
+          "aliases": []
+        },
+        "name": "alpha-part",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "Library",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 13594653585940604584,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "scope": "Optional"
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:cargo/beta@2.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:cargo/beta@2.0.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:cargo/beta@2.0.0",
+          "cpe": [],
+          "swid": null,
+          "format_id": "beta",
+          "aliases": []
+        },
+        "name": "beta",
+        "version": "2.0.0",
+        "semver": "2.0.0",
+        "component_type": "Library",
+        "ecosystem": "Cargo",
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [
+          {
+            "id": "CVE-2026-0001",
+            "source": "Nvd",
+            "severity": "High",
+            "cvss": [
+              {
+                "version": "V31",
+                "base_score": 5.0,
+                "vector": null,
+                "exploitability_score": null,
+                "impact_score": null
+              }
+            ],
+            "affected_versions": [],
+            "remediation": null,
+            "description": null,
+            "cwes": [],
+            "published": null,
+            "modified": null,
+            "is_kev": false,
+            "kev_info": null,
+            "vex_status": {
+              "status": "NotAffected",
+              "justification": "VulnerableCodeNotInExecutePath",
+              "action_statement": null,
+              "impact_statement": null,
+              "detail": null
+            }
+          }
+        ],
+        "vex_status": {
+          "status": "NotAffected",
+          "justification": "VulnerableCodeNotInExecutePath",
+          "action_statement": null,
+          "impact_statement": null,
+          "detail": null
+        },
+        "content_hash": 7470776162033235972,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "scope": "Excluded"
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "gamma",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "gamma",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "gamma",
+          "aliases": []
+        },
+        "name": "gamma",
+        "version": "3.0.0",
+        "semver": "3.0.0",
+        "component_type": "Library",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 13777600291294250024,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:cargo/beta@2.0.0#pkg:cargo/beta@2.0.0",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:cargo/beta@2.0.0#pkg:cargo/beta@2.0.0",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "pkg:cargo/beta@2.0.0",
+          "aliases": []
+        },
+        "name": "shadow",
+        "version": "9.0.0",
+        "semver": "9.0.0",
+        "component_type": "Library",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 10723866218197393098,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "twice",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "twice",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "twice",
+          "aliases": []
+        },
+        "name": "first",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "Library",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 4614833522884443627,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "twice#twice",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "twice#twice",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "twice",
+          "aliases": []
+        },
+        "name": "second",
+        "version": "2.0.0",
+        "semver": "2.0.0",
+        "component_type": "Library",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 13407582193090809236,
+        "extensions": {
+          "properties": [
+            {
+              "name": "sbom-tools:declared-no-dependencies",
+              "value": "true"
+            }
+          ],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:cargo/delta@4.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:cargo/delta@4.0.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:cargo/delta@4.0.0",
+          "cpe": [],
+          "swid": null,
+          "format_id": "d1",
+          "aliases": []
+        },
+        "name": "delta",
+        "version": "4.0.0",
+        "semver": "4.0.0",
+        "component_type": "Library",
+        "ecosystem": "Cargo",
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [
+          {
+            "algorithm": "Sha256",
+            "value": "aa"
+          },
+          {
+            "algorithm": "Sha512",
+            "value": "bb"
+          }
+        ],
+        "external_refs": [],
+        "vulnerabilities": [
+          {
+            "id": "GHSA-0001",
+            "aliases": [
+              "CVE-2026-0002"
+            ],
+            "source": "Ghsa",
+            "severity": null,
+            "cvss": [],
+            "affected_versions": [
+              "4.0.0"
+            ],
+            "remediation": {
+              "remediation_type": "Upgrade",
+              "description": "Update to 4.0.1",
+              "fixed_version": null
+            },
+            "description": null,
+            "cwes": [],
+            "published": null,
+            "modified": null,
+            "is_kev": false,
+            "kev_info": null,
+            "vex_status": {
+              "status": "Affected",
+              "justification": null,
+              "action_statement": null,
+              "impact_statement": null,
+              "responses": [
+                "Update"
+              ],
+              "detail": null
+            }
+          }
+        ],
+        "vex_status": {
+          "status": "Affected",
+          "justification": null,
+          "action_statement": null,
+          "impact_statement": null,
+          "responses": [
+            "Update"
+          ],
+          "detail": null
+        },
+        "content_hash": 8227468645499256600,
+        "extensions": {
+          "properties": [
+            {
+              "name": "k",
+              "value": ""
+            }
+          ],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "empty-purl",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "empty-purl",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "empty-purl",
+          "aliases": []
+        },
+        "name": "epsilon",
+        "version": "5.0.0",
+        "semver": "5.0.0",
+        "component_type": "Library",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 2231978570242686763,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "svc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "svc",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "svc",
+          "aliases": []
+        },
+        "name": "api",
+        "version": "1",
+        "semver": null,
+        "component_type": "Service",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": {
+          "name": "https://example.org",
+          "urls": [
+            "https://example.org"
+          ],
+          "contacts": []
+        },
+        "hashes": [],
+        "external_refs": [
+          {
+            "ref_type": {
+              "Other": "endpoint"
+            },
+            "url": "https://example.org/api",
+            "comment": null,
+            "hashes": []
+          }
+        ],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 10138544602497956433,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "svc-part",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "svc-part",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "svc-part",
+          "aliases": []
+        },
+        "name": "api-part",
+        "version": null,
+        "semver": null,
+        "component_type": "Service",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 5262143208109161924,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": {
+        "value": "pkg:generic/shop@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "app-part",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "Contains",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/alpha@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "a-part",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "Contains",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "svc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "svc-part",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "Contains",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:generic/shop@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:cargo/alpha@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:generic/shop@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:cargo/alpha@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:generic/shop@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:cargo/beta@2.0.0#pkg:cargo/beta@2.0.0",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:generic/shop@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "gamma",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:generic/shop@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "twice#twice",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:generic/shop@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "svc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/alpha@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "a-part",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "OptionalDependsOn",
+      "scope": "Optional"
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/alpha@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:cargo/delta@4.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/alpha@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:cargo/delta@4.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "gamma",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:cargo/beta@2.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "Provides",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "svc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "svc-part",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    }
+  ],
+  "extensions": {
+    "cyclonedx": null,
+    "spdx": null,
+    "declarations": {
+      "assessors": [
+        {
+          "bom_ref": "assessor",
+          "third_party": true,
+          "organization": {
+            "name": "Assessor GmbH",
+            "urls": [],
+            "contacts": []
+          }
+        }
+      ],
+      "attestations": [
+        {
+          "assessor": {
+            "raw": "assessor",
+            "resolution": "Assessor"
+          },
+          "map": [
+            {
+              "requirement": {
+                "raw": "req",
+                "resolution": "Requirement"
+              },
+              "claims": [
+                {
+                  "raw": "claim-purl",
+                  "resolution": "Claim"
+                },
+                {
+                  "raw": "nowhere",
+                  "resolution": "Dangling"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "claims": [
+        {
+          "bom_ref": "claim-purl",
+          "target": {
+            "raw": "pkg:cargo/alpha@1.0.0",
+            "resolution": {
+              "Inventory": {
+                "value": "pkg:cargo/alpha@1.0.0",
+                "source": "Purl",
+                "stable": true
+              }
+            }
+          },
+          "predicate": "by purl",
+          "evidence": [
+            {
+              "raw": "proof",
+              "resolution": "Evidence"
+            }
+          ]
+        },
+        {
+          "bom_ref": "claim-shadowed",
+          "target": {
+            "raw": "pkg:cargo/beta@2.0.0",
+            "resolution": {
+              "Inventory": {
+                "value": "pkg:cargo/beta@2.0.0#pkg:cargo/beta@2.0.0",
+                "source": "FormatSpecific",
+                "stable": true
+              }
+            }
+          },
+          "predicate": "by a bom-ref that is a purl"
+        },
+        {
+          "bom_ref": "a",
+          "target": {
+            "raw": "a",
+            "resolution": "Claim"
+          },
+          "predicate": "a claim's own reference comes first"
+        },
+        {
+          "bom_ref": "claim-lost",
+          "target": {
+            "raw": "nowhere",
+            "resolution": "Dangling"
+          },
+          "predicate": "to nothing",
+          "evidence": [
+            {
+              "raw": "nowhere",
+              "resolution": "Dangling"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "bom_ref": "proof",
+          "property_name": "scan",
+          "created": "2026-01-01T00:00:00Z"
+        }
+      ],
+      "standards": [
+        {
+          "bom_ref": "std",
+          "name": "Standard",
+          "requirements": [
+            {
+              "bom_ref": "req",
+              "identifier": "R1"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "content_hash": 9043745011575101475,
+  "primary_component_id": {
+    "value": "pkg:generic/shop@1.0.0",
+    "source": "Purl",
+    "stable": true
+  },
+  "duplicate_components": [
+    {
+      "canonical_id": {
+        "value": "pkg:cargo/delta@4.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "entries": 2,
+      "format_ids": [
+        "d1",
+        "d2"
+      ]
+    }
+  ],
+  "collision_count": 1
+}

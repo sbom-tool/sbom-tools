@@ -1,0 +1,230 @@
+---
+source: tests/pipeline_suite/cdx_model_snapshot_tests.rs
+expression: model(& content)
+---
+{
+  "document": {
+    "format": "CycloneDx",
+    "format_version": "1.5",
+    "spec_version": "1.5",
+    "serial_number": "urn:uuid:8f0c3247-6a4c-4d3b-bd5e-5c9af6e5d3a2",
+    "doc_version": 1,
+    "created": "2024-01-15T10:00:00Z",
+    "creators": [
+      {
+        "creator_type": "Tool",
+        "name": "example-generator 2.1.0",
+        "email": null
+      }
+    ],
+    "name": "acme-app",
+    "security_contact": null,
+    "vulnerability_disclosure_url": null,
+    "support_end_date": null,
+    "lifecycle_phase": null,
+    "completeness_declaration": "Unknown",
+    "signature": null,
+    "distribution_classification": null,
+    "citations_count": 0
+  },
+  "components": [
+    {
+      "canonical_id": {
+        "value": "acme-app",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "acme-app",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "acme-app",
+          "aliases": []
+        },
+        "name": "acme-app",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "Application",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 7086130513283656123,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1",
+          "cpe": [
+            "cpe:2.3:a:apache:log4j:2.14.1:*:*:*:*:*:*:*"
+          ],
+          "swid": null,
+          "format_id": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1",
+          "aliases": []
+        },
+        "name": "log4j-core",
+        "version": "2.14.1",
+        "semver": "2.14.1",
+        "component_type": "Library",
+        "ecosystem": "Maven",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "Apache-2.0",
+              "is_valid_spdx": true
+            },
+            {
+              "expression": "Apache-2.0 OR MIT",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": {
+          "name": "Apache Software Foundation",
+          "urls": [
+            "https://www.apache.org"
+          ],
+          "contacts": []
+        },
+        "hashes": [
+          {
+            "algorithm": "Sha256",
+            "value": "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592"
+          }
+        ],
+        "external_refs": [
+          {
+            "ref_type": "Website",
+            "url": "https://logging.apache.org/log4j",
+            "comment": null,
+            "hashes": []
+          },
+          {
+            "ref_type": "Vcs",
+            "url": "https://github.com/apache/logging-log4j2",
+            "comment": null,
+            "hashes": []
+          }
+        ],
+        "vulnerabilities": [
+          {
+            "id": "CVE-2021-44228",
+            "source": "Nvd",
+            "severity": "Critical",
+            "cvss": [
+              {
+                "version": "V31",
+                "base_score": 10.0,
+                "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+                "exploitability_score": null,
+                "impact_score": null
+              }
+            ],
+            "affected_versions": [
+              "2.14.1"
+            ],
+            "remediation": null,
+            "description": null,
+            "cwes": [],
+            "published": null,
+            "modified": null,
+            "is_kev": false,
+            "kev_info": null
+          }
+        ],
+        "vex_status": null,
+        "content_hash": 6177238741036517982,
+        "extensions": {
+          "properties": [
+            {
+              "name": "internal:team",
+              "value": "platform"
+            }
+          ],
+          "annotations": [],
+          "raw": null
+        },
+        "description": "Apache Log4j core implementation",
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": "org.apache.logging.log4j",
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": {
+        "value": "acme-app",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    }
+  ],
+  "extensions": {
+    "cyclonedx": null,
+    "spdx": null
+  },
+  "content_hash": 4361706189690405557,
+  "primary_component_id": {
+    "value": "acme-app",
+    "source": "FormatSpecific",
+    "stable": true
+  },
+  "collision_count": 0
+}

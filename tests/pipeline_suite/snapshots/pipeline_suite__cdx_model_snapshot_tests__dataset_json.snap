@@ -1,0 +1,294 @@
+---
+source: tests/pipeline_suite/cdx_model_snapshot_tests.rs
+expression: model(& content)
+---
+{
+  "document": {
+    "format": "CycloneDx",
+    "format_version": "1.6",
+    "spec_version": "1.6",
+    "serial_number": null,
+    "doc_version": 1,
+    "created": "2026-03-27T00:00:00Z",
+    "creators": [
+      {
+        "creator_type": "Tool",
+        "name": "sbom-tools 0.1.17",
+        "email": null
+      }
+    ],
+    "name": "test-dataset-app",
+    "security_contact": null,
+    "vulnerability_disclosure_url": null,
+    "support_end_date": null,
+    "lifecycle_phase": null,
+    "completeness_declaration": "Unknown",
+    "signature": null,
+    "distribution_classification": null,
+    "citations_count": 0
+  },
+  "components": [
+    {
+      "canonical_id": {
+        "value": "root",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "root",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "root",
+          "aliases": []
+        },
+        "name": "test-dataset-app",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "Application",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 10796634794743310551,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "dataset-training-1",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "dataset-training-1",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "dataset-training-1",
+          "aliases": []
+        },
+        "name": "training-dataset-v1",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "Data",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 13585133275078362688,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": "Primary training dataset for model development",
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": {
+          "dataset_type": "dataset",
+          "sensitivity_classifications": [
+            "pii",
+            "phi"
+          ],
+          "governance_owners": [
+            "Data Platform Team",
+            "Jane Doe",
+            "ML Ops",
+            "steward@example.com"
+          ],
+          "intended_use": null,
+          "confidentiality_level": null,
+          "preprocessing": [],
+          "anonymization": []
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "dataset-validation-1",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "dataset-validation-1",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "dataset-validation-1",
+          "aliases": []
+        },
+        "name": "validation-dataset-v1",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "Data",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 418263848895837626,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": "Validation dataset for model evaluation",
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": {
+          "dataset_type": "dataset",
+          "sensitivity_classifications": [
+            "pii"
+          ],
+          "governance_owners": [],
+          "intended_use": null,
+          "confidentiality_level": null,
+          "preprocessing": [],
+          "anonymization": []
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "dataset-legacy-1",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "dataset-legacy-1",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "dataset-legacy-1",
+          "aliases": []
+        },
+        "name": "legacy-dataset-v1",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "Data",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 5590034335189143168,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": "Legacy emitter: single-object data, sensitivityData, string owners (tolerated)",
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": {
+          "dataset_type": "dataset",
+          "sensitivity_classifications": [
+            "confidential"
+          ],
+          "governance_owners": [
+            "legacy-team@example.com"
+          ],
+          "intended_use": null,
+          "confidentiality_level": null,
+          "preprocessing": [],
+          "anonymization": []
+        }
+      }
+    }
+  ],
+  "edges": [],
+  "extensions": {
+    "cyclonedx": null,
+    "spdx": null
+  },
+  "content_hash": 4418652232441634467,
+  "primary_component_id": {
+    "value": "root",
+    "source": "FormatSpecific",
+    "stable": true
+  },
+  "collision_count": 0
+}
