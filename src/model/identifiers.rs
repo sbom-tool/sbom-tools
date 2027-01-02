@@ -217,10 +217,11 @@ impl CanonicalId {
     fn normalize_purl(purl: &str) -> String {
         let lower = purl.to_lowercase();
 
-        // Maven (groupId/artifactId) and Go (module paths) are case-sensitive
-        // per the PURL spec and `PurlNormalizer`; normalize only the `pkg:<type>/`
-        // prefix to lowercase while preserving path case.
-        if lower.starts_with("pkg:maven/") || lower.starts_with("pkg:golang/") {
+        // Maven is case-sensitive for groupId and artifactId, so only the
+        // `pkg:maven/` prefix is lowercased. Every other type is lowercased as
+        // a whole, Go included: the PURL spec has the namespace and the name
+        // of a `golang` PURL in lowercase, although module paths are not.
+        if lower.starts_with("pkg:maven/") {
             if let Some(slash) = purl.find('/') {
                 return format!("{}{}", purl[..slash].to_lowercase(), &purl[slash..]);
             }
@@ -1310,12 +1311,26 @@ mod swhid_tests {
         assert_ne!(mvn_a, mvn_lower, "Maven artifactId case must be preserved");
         assert_eq!(mvn_a.value(), "pkg:maven/org.Example/MyLib@1.0");
 
+        // The PURL spec lowercases the namespace and the name of a Go module:
+        // two tools that differ in that must not make two components of one.
         let go_a = CanonicalId::from_purl("pkg:golang/github.com/Azure/go-autorest@v1.0.0");
         let go_lower = CanonicalId::from_purl("pkg:golang/github.com/azure/go-autorest@v1.0.0");
-        assert_ne!(go_a, go_lower, "Go module path case must be preserved");
+        assert_eq!(go_a, go_lower);
         assert_eq!(
             go_a.value(),
-            "pkg:golang/github.com/Azure/go-autorest@v1.0.0"
+            "pkg:golang/github.com/azure/go-autorest@v1.0.0"
         );
+
+        let normalizer = crate::matching::PurlNormalizer::new();
+        for purl in [
+            "pkg:maven/org.Example/MyLib@1.0",
+            "pkg:golang/github.com/Azure/go-autorest@v1.0.0",
+        ] {
+            assert_eq!(
+                CanonicalId::from_purl(purl).value(),
+                normalizer.normalize(purl),
+                "{purl}"
+            );
+        }
     }
 }
