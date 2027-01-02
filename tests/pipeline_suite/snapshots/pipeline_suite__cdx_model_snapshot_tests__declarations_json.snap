@@ -1,0 +1,365 @@
+---
+source: tests/pipeline_suite/cdx_model_snapshot_tests.rs
+expression: model(& content)
+---
+{
+  "document": {
+    "format": "CycloneDx",
+    "format_version": "1.6",
+    "spec_version": "1.6",
+    "serial_number": "urn:uuid:7e3f9a4c-2f6d-4a08-9b1e-4d2c5e8f1a23",
+    "doc_version": 1,
+    "created": "2026-02-01T00:00:00Z",
+    "creators": [
+      {
+        "creator_type": "Tool",
+        "name": "acme-sbom-gen 2.1.0",
+        "email": null
+      }
+    ],
+    "name": "acme-app",
+    "security_contact": null,
+    "vulnerability_disclosure_url": null,
+    "support_end_date": null,
+    "lifecycle_phase": null,
+    "completeness_declaration": "Unknown",
+    "signature": null,
+    "distribution_classification": null,
+    "citations_count": 0
+  },
+  "components": [
+    {
+      "canonical_id": {
+        "value": "acme-app",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "acme-app",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "acme-app",
+          "aliases": []
+        },
+        "name": "acme-app",
+        "version": "3.0.0",
+        "semver": "3.0.0",
+        "component_type": "Application",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 3939793360728380244,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:npm/libalpha@1.2.3",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:npm/libalpha@1.2.3",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:npm/libalpha@1.2.3",
+          "cpe": [],
+          "swid": null,
+          "format_id": "comp-libalpha",
+          "aliases": []
+        },
+        "name": "libalpha",
+        "version": "1.2.3",
+        "semver": "1.2.3",
+        "component_type": "Library",
+        "ecosystem": "Npm",
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 10617014956243754718,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    }
+  ],
+  "edges": [],
+  "extensions": {
+    "cyclonedx": null,
+    "spdx": null,
+    "declarations": {
+      "assessors": [
+        {
+          "bom_ref": "assessor-1",
+          "third_party": true,
+          "organization": {
+            "name": "Auditors Inc",
+            "urls": [],
+            "contacts": []
+          }
+        }
+      ],
+      "attestations": [
+        {
+          "summary": "SSDF conformance attestation for acme-app 3.0.0",
+          "assessor": {
+            "raw": "assessor-1",
+            "resolution": "Assessor"
+          },
+          "map": [
+            {
+              "requirement": {
+                "raw": "req-ps1",
+                "resolution": "Requirement"
+              },
+              "claims": [
+                {
+                  "raw": "claim-provenance",
+                  "resolution": "Claim"
+                },
+                {
+                  "raw": "claim-purl-target",
+                  "resolution": "Claim"
+                }
+              ],
+              "conformance_score": 1.0,
+              "conformance_rationale": "All code repositories enforce least privilege",
+              "confidence_score": 0.9,
+              "confidence_rationale": "Third-party audited"
+            },
+            {
+              "requirement": {
+                "raw": "req-po3",
+                "resolution": "Requirement"
+              },
+              "claims": [
+                {
+                  "raw": "claim-dangling",
+                  "resolution": "Claim"
+                }
+              ],
+              "conformance_score": 1.0
+            },
+            {
+              "requirement": {
+                "raw": "req-unknown",
+                "resolution": "Dangling"
+              },
+              "claims": [
+                {
+                  "raw": "claim-provenance",
+                  "resolution": "Claim"
+                }
+              ],
+              "conformance_score": 1.0
+            }
+          ]
+        }
+      ],
+      "claims": [
+        {
+          "bom_ref": "claim-provenance",
+          "target": {
+            "raw": "acme-app",
+            "resolution": {
+              "Inventory": {
+                "value": "acme-app",
+                "source": "FormatSpecific",
+                "stable": true
+              }
+            }
+          },
+          "predicate": "Build provenance is generated and archived for every release build",
+          "reasoning": "CI provenance archive reviewed during the 2026-01 audit",
+          "evidence": [
+            {
+              "raw": "ev-provenance",
+              "resolution": "Evidence"
+            }
+          ],
+          "signature": {
+            "algorithm": "ES256",
+            "signer_count": 1
+          }
+        },
+        {
+          "bom_ref": "claim-purl-target",
+          "target": {
+            "raw": "pkg:npm/libalpha@1.2.3",
+            "resolution": {
+              "Inventory": {
+                "value": "pkg:npm/libalpha@1.2.3",
+                "source": "Purl",
+                "stable": true
+              }
+            }
+          },
+          "predicate": "Component integrity hashes are verified at ingest",
+          "evidence": [
+            {
+              "raw": "ev-provenance",
+              "resolution": "Evidence"
+            }
+          ]
+        },
+        {
+          "bom_ref": "claim-dangling",
+          "target": {
+            "raw": "no-such-target",
+            "resolution": "Dangling"
+          },
+          "predicate": "Toolchain hardening is enforced",
+          "evidence": [
+            {
+              "raw": "ev-missing",
+              "resolution": "Dangling"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "bom_ref": "ev-provenance",
+          "property_name": "internal:build:provenance",
+          "description": "Provenance archive for release builds",
+          "data": [
+            {
+              "name": "provenance-2026-01.json",
+              "url": "https://evidence.acme.example/provenance/2026-01.json",
+              "classification": "internal"
+            }
+          ],
+          "created": "2026-01-10T00:00:00Z",
+          "expires": "2027-01-10T00:00:00Z",
+          "author": {
+            "name": "Jane Builder",
+            "email": "jane@acme.example",
+            "phone": null
+          },
+          "signature": {
+            "algorithm": "ES256",
+            "signer_count": 1
+          }
+        }
+      ],
+      "targets": {
+        "organizations": [
+          {
+            "bom_ref": "target-org-1",
+            "name": "Acme Product BU"
+          }
+        ]
+      },
+      "affirmation": {
+        "statement": "I certify, to the best of my knowledge, that all information is correct.",
+        "signatories": [
+          {
+            "name": "Jane Doe",
+            "role": "CISO",
+            "signature": {
+              "algorithm": "ES256",
+              "signer_count": 1
+            }
+          },
+          {
+            "name": "No Complete Identity",
+            "organization": {
+              "name": "Acme",
+              "urls": [],
+              "contacts": []
+            }
+          }
+        ]
+      },
+      "standards": [
+        {
+          "bom_ref": "std-ssdf",
+          "name": "NIST Secure Software Development Framework",
+          "version": "1.1",
+          "owner": "NIST",
+          "requirements": [
+            {
+              "bom_ref": "req-ps1",
+              "identifier": "PS.1",
+              "title": "Protect All Forms of Code from Unauthorized Access and Tampering",
+              "text": "Store all forms of code based on the principle of least privilege.",
+              "descriptions": [
+                "Helps prevent unauthorized changes to code, both inadvertent and intentional."
+              ],
+              "open_cre": [
+                "CRE:764-507"
+              ]
+            },
+            {
+              "bom_ref": "req-po3",
+              "identifier": "PO.3",
+              "title": "Implement Supporting Toolchains",
+              "descriptions": [
+                "Automate build pipelines where practical."
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "content_hash": 16362853622124321292,
+  "primary_component_id": {
+    "value": "acme-app",
+    "source": "FormatSpecific",
+    "stable": true
+  },
+  "collision_count": 0
+}

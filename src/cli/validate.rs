@@ -109,11 +109,6 @@ pub fn run_validate(
         pqc,
         rules,
     )?;
-    // One instant for the whole run: `--as-of`, else the wall clock now, to
-    // the second. Every standard is judged at it, and the machine outputs
-    // state it (`as_of` in -o json, the OSCAL timestamps).
-    let judged_at = compliance.judged_at();
-    let compliance = compliance.with_as_of(judged_at);
     anyhow::ensure!(
         !standards.is_empty(),
         "no compliance standard selected; pass --standard (valid values: {})",
@@ -124,6 +119,13 @@ pub fn run_validate(
     warn_on_untrippable_fail_on(fail_on, &levels, &compliance);
 
     let parsed = parse_sbom_with_context(&sbom_path, false)?;
+    // One instant for the whole run: `--as-of`, else the wall clock now, to
+    // the second. Every standard is judged at it, and the machine outputs
+    // state it (`as_of` in -o json, the OSCAL timestamps). It is read after
+    // the SBOM: a generator that pipes into this run stamps its document when
+    // it is done, and this run started before that.
+    let judged_at = compliance.judged_at();
+    let compliance = compliance.with_as_of(judged_at);
     let results = compliance.check_levels(&levels, parsed.sbom());
 
     // Inputs that make machine output reproducible: -o json, SARIF and

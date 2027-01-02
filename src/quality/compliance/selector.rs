@@ -146,7 +146,7 @@ impl NamedValue for StandardSelector {
     }
 }
 
-#[cfg(feature = "cli")]
+#[cfg(feature = "cli-headless")]
 impl clap::ValueEnum for StandardSelector {
     fn value_variants<'a>() -> &'a [Self] {
         Self::ALL

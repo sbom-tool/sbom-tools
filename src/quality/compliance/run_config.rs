@@ -419,7 +419,7 @@ impl ComplianceRunConfig {
     /// (see [`RuleSettings::unmatched`]): it changes nothing in this run.
     /// `what` names the levels, e.g. `the selected standards`. Only the CLI
     /// commands warn, so a build without them does not call it.
-    #[cfg_attr(not(feature = "cli"), allow(dead_code))]
+    #[cfg_attr(not(feature = "cli-headless"), allow(dead_code))]
     pub(crate) fn warn_on_unmatched_rules(&self, levels: &[ComplianceLevel], what: &str) {
         for (rule_id, setting, source) in self.rule_settings.unmatched(levels) {
             tracing::warn!(

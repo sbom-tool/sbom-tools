@@ -15,17 +15,24 @@ use crate::pipeline::{
     graph_diff_config_from, parse_sbom_with_context, validate_post_diff_filters, write_output,
 };
 use crate::reports::{ReportFormat, to_json_with_tool};
+#[cfg(feature = "tui")]
 use crate::tui::{App, run_tui};
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 
-/// The formats `diff-multi`, `timeline` and `matrix` render.
-pub const MULTI_OUTPUT_FORMATS: &[ReportFormat] =
-    &[ReportFormat::Auto, ReportFormat::Tui, ReportFormat::Json];
+/// The formats `diff-multi`, `timeline` and `matrix` render. A build without
+/// the `tui` feature has no `tui`.
+pub const MULTI_OUTPUT_FORMATS: &[ReportFormat] = &[
+    ReportFormat::Auto,
+    #[cfg(feature = "tui")]
+    ReportFormat::Tui,
+    ReportFormat::Json,
+];
 
 /// How a multi-SBOM command should emit its result.
 enum MultiOutput {
     /// Launch the interactive TUI.
+    #[cfg(feature = "tui")]
     Tui,
     /// Serialize to pretty JSON and write to the resolved target.
     Json(OutputTarget),
@@ -47,6 +54,7 @@ fn resolve_multi_output(
     // Off a terminal, `auto` is the summary of a single diff. There is none
     // of several, so it is JSON here.
     Ok(match auto_detect_format(output.format, &target) {
+        #[cfg(feature = "tui")]
         ReportFormat::Tui => MultiOutput::Tui,
         _ => MultiOutput::Json(target),
     })
@@ -91,7 +99,9 @@ pub fn run_diff_multi(config: MultiDiffConfig) -> Result<i32> {
 
     // Parse baseline
     let mut baseline_parsed = parse_sbom_with_context(&config.baseline, quiet)?;
-    // Parse and optionally enrich targets
+    // Parse and optionally enrich targets. A source that failed has said so on
+    // stderr; the TUI says it again in its footer.
+    #[cfg_attr(not(feature = "tui"), allow(unused_variables))]
     let (target_sboms, target_stats) =
         parse_and_enrich_sboms(&config.targets, &config.enrichment, gates, quiet)?;
 
@@ -164,35 +174,39 @@ pub fn run_diff_multi(config: MultiDiffConfig) -> Result<i32> {
         )
     };
 
-    if let MultiOutput::Json(ref output_target) = output_mode {
-        let json = to_json_with_tool(&result)?;
-        write_output(&json, output_target, quiet)?;
-        Ok(judge(&result))
-    } else {
-        let exit_code = judge(&result);
-        let mut app = App::new_multi_diff(result);
-        app.export_template = config.output.export_template.clone();
-        app.sla_policy = config.output.sla_days;
-
-        // Show enrichment warnings if any
-        let all_warnings: Vec<_> = std::iter::once(&baseline_stats)
-            .chain(target_stats.iter())
-            .flat_map(|s| s.warnings.iter())
-            .collect();
-        if !all_warnings.is_empty() {
-            app.set_status_message(format!(
-                "Warning: {}",
-                all_warnings
-                    .iter()
-                    .map(|s| s.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
-            app.status_sticky = true;
+    match output_mode {
+        MultiOutput::Json(ref output_target) => {
+            let json = to_json_with_tool(&result)?;
+            write_output(&json, output_target, quiet)?;
+            Ok(judge(&result))
         }
+        #[cfg(feature = "tui")]
+        MultiOutput::Tui => {
+            let exit_code = judge(&result);
+            let mut app = App::new_multi_diff(result);
+            app.export_template = config.output.export_template.clone();
+            app.sla_policy = config.output.sla_days;
 
-        run_tui(&mut app, config.output.no_color)?;
-        Ok(exit_code)
+            // Show enrichment warnings if any
+            let all_warnings: Vec<_> = std::iter::once(&baseline_stats)
+                .chain(target_stats.iter())
+                .flat_map(|s| s.warnings.iter())
+                .collect();
+            if !all_warnings.is_empty() {
+                app.set_status_message(format!(
+                    "Warning: {}",
+                    all_warnings
+                        .iter()
+                        .map(|s| s.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+                app.status_sticky = true;
+            }
+
+            run_tui(&mut app, config.output.no_color)?;
+            Ok(exit_code)
+        }
     }
 }
 
@@ -302,17 +316,21 @@ pub fn run_timeline(config: TimelineConfig) -> Result<i32> {
         )
     };
 
-    if let MultiOutput::Json(ref output_target) = output_mode {
-        let json = to_json_with_tool(&result)?;
-        write_output(&json, output_target, quiet)?;
-        Ok(judge(&result))
-    } else {
-        let exit_code = judge(&result);
-        let mut app = App::new_timeline(result);
-        app.export_template = config.output.export_template.clone();
-        app.sla_policy = config.output.sla_days;
-        run_tui(&mut app, config.output.no_color)?;
-        Ok(exit_code)
+    match output_mode {
+        MultiOutput::Json(ref output_target) => {
+            let json = to_json_with_tool(&result)?;
+            write_output(&json, output_target, quiet)?;
+            Ok(judge(&result))
+        }
+        #[cfg(feature = "tui")]
+        MultiOutput::Tui => {
+            let exit_code = judge(&result);
+            let mut app = App::new_timeline(result);
+            app.export_template = config.output.export_template.clone();
+            app.sla_policy = config.output.sla_days;
+            run_tui(&mut app, config.output.no_color)?;
+            Ok(exit_code)
+        }
     }
 }
 
@@ -387,17 +405,21 @@ pub fn run_matrix(config: MatrixConfig) -> Result<i32> {
         )
     };
 
-    if let MultiOutput::Json(ref output_target) = output_mode {
-        let json = to_json_with_tool(&result)?;
-        write_output(&json, output_target, quiet)?;
-        Ok(judge(&result))
-    } else {
-        let exit_code = judge(&result);
-        let mut app = App::new_matrix(result);
-        app.export_template = config.output.export_template.clone();
-        app.sla_policy = config.output.sla_days;
-        run_tui(&mut app, config.output.no_color)?;
-        Ok(exit_code)
+    match output_mode {
+        MultiOutput::Json(ref output_target) => {
+            let json = to_json_with_tool(&result)?;
+            write_output(&json, output_target, quiet)?;
+            Ok(judge(&result))
+        }
+        #[cfg(feature = "tui")]
+        MultiOutput::Tui => {
+            let exit_code = judge(&result);
+            let mut app = App::new_matrix(result);
+            app.export_template = config.output.export_template.clone();
+            app.sla_policy = config.output.sla_days;
+            run_tui(&mut app, config.output.no_color)?;
+            Ok(exit_code)
+        }
     }
 }
 
@@ -586,11 +608,12 @@ mod tests {
     }
 
     #[test]
-    fn resolve_multi_output_accepts_tui_and_json() {
-        assert!(matches!(
-            resolve_multi_output("matrix", &output_config(ReportFormat::Tui, None)).unwrap(),
-            MultiOutput::Tui
-        ));
+    fn resolve_multi_output_accepts_json_and_the_tui_where_there_is_one() {
+        let tui = resolve_multi_output("matrix", &output_config(ReportFormat::Tui, None));
+        #[cfg(feature = "tui")]
+        assert!(matches!(tui.unwrap(), MultiOutput::Tui));
+        #[cfg(not(feature = "tui"))]
+        assert!(tui.is_err_and(|e| e.to_string().contains("headless build")));
         assert!(matches!(
             resolve_multi_output("matrix", &output_config(ReportFormat::Json, None)).unwrap(),
             MultiOutput::Json(_)
@@ -627,7 +650,12 @@ mod tests {
                 msg.contains("not supported by `sbom-tools matrix`"),
                 "{msg}"
             );
-            assert!(msg.contains("auto, tui, json"), "{msg}");
+            let supported = if cfg!(feature = "tui") {
+                "auto, tui, json"
+            } else {
+                "auto, json"
+            };
+            assert!(msg.contains(supported), "{msg}");
         }
     }
 }

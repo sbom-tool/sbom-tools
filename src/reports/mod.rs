@@ -45,7 +45,7 @@ pub use csv::CsvReporter;
 pub use html::HtmlReporter;
 pub use json::JsonReporter;
 pub use markdown::MarkdownReporter;
-pub use quality_json::generate_quality_json;
+pub use quality_json::{QUALITY_JSON_SCHEMA, generate_quality_json, generate_quality_json_at};
 pub use rule_catalog_json::{RULE_CATALOG_JSON_SCHEMA, generate_rule_catalog_json};
 pub use sarif::SarifReporter;
 pub use sarif::{
@@ -59,7 +59,7 @@ pub use sidebyside::SideBySideReporter;
 pub use streaming::{NdjsonReportGenerator, NdjsonReporter, NdjsonWriter};
 pub use summary::{SummaryReporter, TableReporter};
 pub(crate) use tool::Tool;
-#[cfg(feature = "tui")]
+#[cfg(any(feature = "tui", feature = "cli-headless"))]
 pub(crate) use tool::to_json_with_tool;
 pub use types::{MinSeverity, ReportConfig, ReportFormat, ReportMetadata, ReportType};
 

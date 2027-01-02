@@ -127,7 +127,7 @@ json`), every rule or those of the standards given, and
 `score_with_options_json(content, profile="cra", file_name=..., as_of=...)`
 returns what `sbom-tools quality - -o json` prints for the same content and
 options (`quality <FILE>` with `file_name`), with a pinned clock and the
-same run options. An AI-readiness profile that does not apply has
+same run options. Its `as_of` and `subject` are those of the envelope. An AI-readiness profile that does not apply has
 `applicable` false, a `None` score and the grade `N/A`. `score_json` keeps
 its old behaviour for compatibility. `ComplianceEnvelope`,
 `ComplianceSubject`, `ComplianceResult`, `RuleCatalog`, `RuleCatalogEntry`

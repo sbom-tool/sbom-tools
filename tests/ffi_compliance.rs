@@ -720,6 +720,39 @@ fn score_with_options_picks_the_default_profile_from_the_document() {
     }
 }
 
+/// A program that uses the library gets the same bytes from
+/// `sbom_tools::assessment`, for software, a CBOM and an AI-BOM, with the
+/// profile left to the document and with one it does not fit.
+#[test]
+fn the_library_writes_the_same_document() {
+    use sbom_tools::assessment::{QualityOptions, SbomInput, assess_quality};
+    use sbom_tools::quality::ScoringProfile;
+    let as_of = sbom_tools::utils::time::parse_rfc3339("2027-01-01T00:00:00Z").expect("instant");
+    for name in [
+        "demo-new.cdx.json",
+        "cyclonedx/cbom-pqc-calendar.cdx.json",
+        "cyclonedx/aibom-complete.cdx.json",
+        "cra/bsi-compliant.cdx.xml",
+        "spdx3/security-profile.spdx3.json",
+    ] {
+        let input = SbomInput::parse(fixture(name).as_bytes()).expect("parses");
+        for profile in [None, Some(ScoringProfile::AiReadiness)] {
+            let options = QualityOptions::at(as_of).with_profile(profile);
+            let library = assess_quality(input.sbom(), &options)
+                .to_json(&input.assessed())
+                .expect("renders");
+            let mut flags = vec!["--as-of", "2027-01-01"];
+            let mut abi = json!({"as_of": "2027-01-01"});
+            if profile.is_some() {
+                flags.extend(["--profile", "ai-readiness"]);
+                abi["profile"] = json!("ai-readiness");
+            }
+            assert_eq!(library, cli_quality("-", name, &flags), "{name} {flags:?}");
+            assert_eq!(library, score(&fixture(name), &abi).expect("scores"));
+        }
+    }
+}
+
 /// An AI-readiness profile that does not apply has no score, as in
 /// `quality -o json`, rather than a failing 0.0 and F.
 #[test]
@@ -777,6 +810,123 @@ fn score_with_options_reads_the_pinned_clock() {
         json(&early)["report"]["provenance_metrics"],
         json(&late)["report"]["provenance_metrics"]
     );
+}
+
+/// SHA-256 of [`SUBJECT`], from `shasum -a 256`.
+const SUBJECT_SHA256: &str = "b182d43739c6609db3697ced67183010859c5de4e4810f7387e0912252f751c5";
+
+/// A document written out here, so that no checkout changes its bytes.
+const SUBJECT: &str = r#"{"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":[{"type":"library","name":"é","version":"1"}]}
+"#;
+
+/// The quality document states the digest of the bytes the SBOM was read
+/// from, whichever way they came in.
+#[test]
+fn score_and_quality_state_the_bytes_they_scored() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let quality = |file: &std::path::Path, stdin: &[u8]| {
+        let file = file.to_string_lossy().into_owned();
+        let output = cli(&["quality", &file, "-o", "json"], stdin);
+        assert!(output.status.success(), "{file}");
+        json(std::str::from_utf8(&output.stdout).expect("UTF-8"))
+    };
+    let write = |folder: &str, text: &str| {
+        let folder = dir.path().join(folder);
+        std::fs::create_dir_all(&folder).expect("folder");
+        let file = folder.join("app.cdx.json");
+        std::fs::write(&file, text).expect("SBOM written");
+        file
+    };
+
+    let before = jiff::Timestamp::now().trunc_subsecs();
+    let from_file = quality(&write("a", SUBJECT), b"");
+    let from_stdin = quality(std::path::Path::new("-"), SUBJECT.as_bytes());
+    let from_abi = json(&score(SUBJECT, &json!({})).expect("scores"));
+    let after = jiff::Timestamp::now();
+    for (document, name) in [
+        (&from_file, Some("app.cdx.json")),
+        (&from_stdin, None),
+        (&from_abi, None),
+    ] {
+        assert_eq!(document["schema"], "sbom-tools/quality/v1");
+        assert_eq!(document["subject"]["sha256"], SUBJECT_SHA256);
+        assert_eq!(document["subject"]["file_name"].as_str(), name);
+        assert_eq!(document["sbom"], name.unwrap_or("-"));
+        assert!(document.get("enriched_by").is_none(), "{document}");
+        let as_of = document["as_of"].as_str().expect("as_of");
+        let judged = sbom_tools::utils::time::parse_rfc3339(as_of).expect("RFC 3339");
+        assert!(before <= judged && judged <= after, "{as_of}");
+    }
+
+    // Another document of the same name, and the same document with other
+    // white space, line ends or a byte order mark, are other subjects.
+    let pretty = serde_json::to_string_pretty(&json(SUBJECT)).expect("JSON");
+    let mut digests = std::collections::BTreeSet::from([SUBJECT_SHA256.to_string()]);
+    for (folder, text) in [
+        ("b", SUBJECT.replace("\"1\"}", "\"2\"}")),
+        ("c", pretty),
+        ("d", SUBJECT.replace('\n', "\r\n")),
+        ("e", format!("\u{feff}{SUBJECT}")),
+    ] {
+        let document = quality(&write(folder, &text), b"");
+        assert_eq!(document["sbom"], "app.cdx.json");
+        let digest = document["subject"]["sha256"].as_str().expect("digest");
+        assert!(digests.insert(digest.to_string()), "{folder}: same digest");
+        let abi = json(&score(&text, &json!({})).expect("scores"));
+        assert_eq!(abi["subject"]["sha256"], digest, "{folder}");
+    }
+}
+
+/// The number of worker threads does not change a byte.
+#[test]
+fn quality_does_not_depend_on_the_number_of_threads() {
+    for (name, profile) in [
+        ("demo-new.cdx.json", "cra"),
+        ("cyclonedx/cbom-pqc-calendar.cdx.json", "cbom"),
+        ("cyclonedx/aibom-complete.cdx.json", "ai-readiness"),
+    ] {
+        let path = fixture_path(name);
+        let run = |threads: &str| {
+            let output = Command::new(env!("CARGO_BIN_EXE_sbom-tools"))
+                .env("RAYON_NUM_THREADS", threads)
+                .args(["quality", "--as-of", "2027-01-01", "-o", "json"])
+                .args(["--profile", profile])
+                .arg(&path)
+                .output()
+                .expect("quality runs");
+            assert!(output.status.success(), "{name}");
+            output.stdout
+        };
+        let one = run("1");
+        assert_eq!(one, run("1"), "{name}: two runs");
+        assert_eq!(one, run("7"), "{name}: 1 and 7 threads");
+    }
+}
+
+/// Data added to the SBOM before it is scored is named, since the digest is
+/// of the document as it was read.
+#[cfg(feature = "enrichment")]
+#[test]
+fn quality_names_the_sources_that_enriched_the_sbom() {
+    let sbom = fixture_path("demo-new.cdx.json");
+    let sbom = sbom.to_string_lossy();
+    let vex = fixture_path("vex/openvex-sample.json");
+    let quality = |flags: &[&str]| {
+        let mut args = vec!["quality", &*sbom, "--as-of", "2027-01-01", "-o", "json"];
+        args.extend_from_slice(flags);
+        let output = cli(&args, b"");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        json(std::str::from_utf8(&output.stdout).expect("UTF-8"))
+    };
+    let plain = quality(&[]);
+    let enriched = quality(&["--vex", &vex.to_string_lossy()]);
+    assert!(plain.get("enriched_by").is_none(), "{plain}");
+    assert_eq!(enriched["enriched_by"], json!(["vex"]));
+    assert_eq!(enriched["subject"]["sha256"], plain["subject"]["sha256"]);
 }
 
 #[test]

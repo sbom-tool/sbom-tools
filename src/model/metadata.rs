@@ -323,7 +323,7 @@ pub enum ComponentType {
 }
 
 /// The types a user can name. The command line judges a name by them.
-#[cfg(feature = "cli")]
+#[cfg(feature = "cli-headless")]
 impl ComponentType {
     /// The types the model has a variant for.
     const TYPED: [Self; 14] = [

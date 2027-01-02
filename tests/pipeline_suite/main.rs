@@ -5,6 +5,7 @@ mod clock;
 
 mod cdx_completeness_tests;
 mod cdx_license_acknowledgement_tests;
+mod cdx_model_snapshot_tests;
 mod cdx_vulnerability_dates_tests;
 mod component_field_tests;
 mod determinism_tests;
@@ -30,5 +31,6 @@ mod proptest_types;
 mod qualified_name_tests;
 mod quality_complexity;
 mod quality_recommendation_tests;
+mod quality_report_snapshots;
 mod rename_reporting_tests;
 mod vuln_classification_tests;

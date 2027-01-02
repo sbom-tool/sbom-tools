@@ -211,7 +211,10 @@ pub(crate) fn sanitize_line(s: &str) -> Cow<'_, str> {
 /// commands and the enrichment's VEX loader call it, so a build with neither
 /// does not.
 #[must_use]
-#[cfg_attr(not(any(feature = "cli", feature = "enrichment")), allow(dead_code))]
+#[cfg_attr(
+    not(any(feature = "cli-headless", feature = "enrichment")),
+    allow(dead_code)
+)]
 pub(crate) fn sanitize_path(path: &std::path::Path) -> String {
     sanitize_line(&path.display().to_string()).into_owned()
 }
@@ -489,7 +492,7 @@ pub(crate) fn markdown_link_destination(url: &str) -> String {
 /// becomes an autolink (see [`markdown_link_destination`]), so it stays
 /// clickable and byte-exact; anything else is escaped as inline text. Only
 /// the `cra-docs` dossier calls it, so a build without the CLI does not.
-#[cfg_attr(not(feature = "cli"), allow(dead_code))]
+#[cfg_attr(not(feature = "cli-headless"), allow(dead_code))]
 pub(crate) fn markdown_url_or_text(s: &str) -> String {
     let trimmed = s.trim();
     if trimmed.starts_with("https://") || trimmed.starts_with("http://") {

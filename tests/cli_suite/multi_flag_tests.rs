@@ -9,6 +9,13 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+/// How the multi-SBOM commands list their formats.
+const MULTI_FORMATS: &str = if cfg!(feature = "tui") {
+    "auto, tui, json"
+} else {
+    "auto, json"
+};
+
 const FIXTURES_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
 
 fn fixture_path(name: &str) -> PathBuf {
@@ -132,7 +139,7 @@ fn diff_multi_rejects_unsupported_output_format() {
         "error should name the rejected value: {err}"
     );
     assert!(
-        err.contains("auto, tui, json"),
+        err.contains(MULTI_FORMATS),
         "error should list the supported formats: {err}"
     );
     assert!(!err.contains("Parsing SBOM"), "refused first: {err}");
@@ -158,7 +165,7 @@ fn matrix_rejects_unsupported_output_format() {
         stderr(&output)
     );
     assert!(
-        stderr(&output).contains("auto, tui, json"),
+        stderr(&output).contains(MULTI_FORMATS),
         "error should list the supported formats: {}",
         stderr(&output)
     );

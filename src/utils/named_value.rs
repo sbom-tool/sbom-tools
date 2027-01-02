@@ -100,7 +100,7 @@ mod tests {
     /// The command line reads these types through clap's table; the config
     /// file, `FromStr` and the C ABI read them through this one. The two
     /// hold the same values, in the same order, under the same spellings.
-    #[cfg(feature = "cli")]
+    #[cfg(feature = "cli-headless")]
     #[test]
     fn the_command_line_and_the_library_agree_on_every_name() {
         fn check<T: NamedValue + clap::ValueEnum + std::fmt::Debug + PartialEq>() {

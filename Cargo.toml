@@ -64,13 +64,14 @@ name = "sbom_tools"
 crate-type = ["rlib"]
 bench = false
 
-# The binary drives the interactive TUI and parses arguments, so it needs both
-# heavy feature sets. Building with `--no-default-features` (e.g. for the FFI or
-# fuzz consumers) skips the bin target instead of failing to compile it.
+# The binary needs the command handlers, and has the interactive TUI when `tui`
+# is on too, as it is by default. Building with `--no-default-features` (e.g.
+# for the FFI or fuzz consumers) skips the bin target instead of failing to
+# compile it.
 [[bin]]
 name = "sbom-tools"
 path = "src/main.rs"
-required-features = ["cli", "tui"]
+required-features = ["cli-headless"]
 bench = false
 
 [dependencies]
@@ -130,13 +131,16 @@ enrichment = ["dep:reqwest", "dep:flate2"]
 schema = ["dep:schemars"]
 # Interactive terminal UI (ratatui + crossterm). ~60K LOC of render/event code.
 tui = ["dep:ratatui", "dep:crossterm", "dep:unicode-width", "dep:ctrlc"]
-# Command handlers + binary support. The `cli` module calls into `crate::tui`,
-# and `watch` calls into `crate::cli`, so `cli` pulls in `tui`. `clap` (the
-# argument parser), `clap_complete`/`clap_mangen` (shell completions, man page),
-# `schema` (`config-schema`), and `tracing-subscriber` (binary logging init)
-# are only ever reached through `cli` / the binary target. A library built
-# without `cli` has none of them.
-cli = ["tui", "schema", "dep:clap", "dep:clap_complete", "dep:clap_mangen", "dep:ctrlc", "dep:tracing-subscriber"]
+# The command handlers and the binary, without the TUI: `-o tui` is refused, and
+# `-o auto` is the format it is off a terminal. `clap` (the argument parser),
+# `clap_complete`/`clap_mangen` (shell completions, man page), `schema`
+# (`config-schema`), and `tracing-subscriber` (binary logging init) are only ever
+# reached through this feature / the binary target. A library built without it
+# has none of them. `ctrlc` is for the watch loop here.
+cli-headless = ["schema", "dep:clap", "dep:clap_complete", "dep:clap_mangen", "dep:ctrlc", "dep:tracing-subscriber"]
+# The commands with the TUI, which `diff`, `view` and the multi-SBOM commands
+# open on a terminal.
+cli = ["cli-headless", "tui"]
 ffi = []
 
 [dev-dependencies]
@@ -181,7 +185,7 @@ required-features = ["ffi"]
 # Compares the ABI's compliance calls with the CLI binary, so it needs both.
 [[test]]
 name = "ffi_compliance"
-required-features = ["ffi", "cli"]
+required-features = ["ffi", "cli-headless"]
 
 [package.metadata.binstall]
 bin-dir = "{ bin }{ binary-ext }"

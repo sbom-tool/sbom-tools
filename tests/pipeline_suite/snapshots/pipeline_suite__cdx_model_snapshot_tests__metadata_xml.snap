@@ -1,0 +1,299 @@
+---
+source: tests/pipeline_suite/cdx_model_snapshot_tests.rs
+expression: model(& content)
+---
+{
+  "document": {
+    "format": "CycloneDx",
+    "format_version": "1.5",
+    "spec_version": "1.5",
+    "serial_number": "urn:uuid:9c3d5e7f-1a2b-4c6d-8e0f-a1b2c3d4e5f6",
+    "doc_version": 2,
+    "created": "2026-09-21T16:45:00Z",
+    "creators": [
+      {
+        "creator_type": "Tool",
+        "name": "example-sbom-gen 4.3.0",
+        "email": null
+      },
+      {
+        "creator_type": "Tool",
+        "name": "example-enrichment-api 2026.09",
+        "email": null
+      },
+      {
+        "creator_type": "Person",
+        "name": "Platform Team",
+        "email": "platform@example.org"
+      },
+      {
+        "creator_type": "Organization",
+        "name": "Example Org",
+        "email": "sbom@example.org"
+      }
+    ],
+    "name": "ledger",
+    "security_contact": null,
+    "vulnerability_disclosure_url": null,
+    "support_end_date": null,
+    "lifecycle_phase": "build",
+    "completeness_declaration": "Complete",
+    "signature": null,
+    "distribution_classification": null,
+    "citations_count": 0
+  },
+  "components": [
+    {
+      "canonical_id": {
+        "value": "pkg:generic/example/ledger@2.4.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:generic/example/ledger@2.4.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:generic/example/ledger@2.4.0",
+          "cpe": [],
+          "swid": null,
+          "format_id": "ledger",
+          "aliases": []
+        },
+        "name": "ledger",
+        "version": "2.4.0",
+        "semver": "2.4.0",
+        "component_type": "Application",
+        "ecosystem": "Generic",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "Apache-2.0",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": {
+          "name": "Example Org",
+          "urls": [],
+          "contacts": []
+        },
+        "hashes": [
+          {
+            "algorithm": "Sha512",
+            "value": "be3d60841149486aa79a0133eadff4371885760f350e793c63109eadf4ed3c12fb32ed8a6cfd351c95e3e8331b60b78e4df8ebff59a27b80559ad5c7293148f2"
+          }
+        ],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 9330359856154438513,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": "Copyright 2026 Example Org",
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:generic/openssl@3.0.15",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:generic/openssl@3.0.15",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:generic/openssl@3.0.15",
+          "cpe": [],
+          "swid": null,
+          "format_id": "openssl",
+          "aliases": []
+        },
+        "name": "openssl",
+        "version": "3.0.15",
+        "semver": "3.0.15",
+        "component_type": "Library",
+        "ecosystem": "Generic",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "Apache-2.0",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": {
+          "name": "OpenSSL Foundation",
+          "urls": [],
+          "contacts": []
+        },
+        "hashes": [
+          {
+            "algorithm": "Sha512",
+            "value": "dfbc695fa1aa3a3de3fc308c063ee18f906227fc66df810903b38702a484368ca0089c1ebcb8fb8183a6d29e84e68a652b5adc488679c9141dd76f6dc06da4c7"
+          }
+        ],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 17829397684215356585,
+        "extensions": {
+          "properties": [
+            {
+              "name": "sbom-tools:declared-no-dependencies",
+              "value": "true"
+            }
+          ],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": "Copyright (c) 1998-2024 The OpenSSL Project Authors",
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:generic/pcre2@10.44",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:generic/pcre2@10.44",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:generic/pcre2@10.44",
+          "cpe": [],
+          "swid": null,
+          "format_id": "pcre2",
+          "aliases": []
+        },
+        "name": "pcre2",
+        "version": "10.44",
+        "semver": null,
+        "component_type": "Library",
+        "ecosystem": "Generic",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "BSD-3-Clause",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": {
+          "name": "PCRE2 project",
+          "urls": [],
+          "contacts": []
+        },
+        "hashes": [
+          {
+            "algorithm": "Sha512",
+            "value": "b0d50a8c76687bb4d0c4716aa10d6320436c08db63229a508d7fe6bd6e103a0c48f8d44aa1b0c5560bb5d5675af3e2cf708e8f3b67bfcb0353c2783196ecd719"
+          }
+        ],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 1394241806056835186,
+        "extensions": {
+          "properties": [
+            {
+              "name": "sbom-tools:declared-no-dependencies",
+              "value": "true"
+            }
+          ],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": "Copyright (c) 1997-2024 University of Cambridge",
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": {
+        "value": "pkg:generic/example/ledger@2.4.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:generic/openssl@3.0.15",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:generic/example/ledger@2.4.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:generic/pcre2@10.44",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    }
+  ],
+  "extensions": {
+    "cyclonedx": null,
+    "spdx": null
+  },
+  "content_hash": 4402450669258992706,
+  "primary_component_id": {
+    "value": "pkg:generic/example/ledger@2.4.0",
+    "source": "Purl",
+    "stable": true
+  },
+  "collision_count": 0
+}

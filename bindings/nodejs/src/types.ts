@@ -262,14 +262,19 @@ export interface QualityOutputReport {
 }
 
 /**
- * The document `scoreWithOptionsJson` returns, as
+ * The `sbom-tools/quality/v1` document `scoreWithOptionsJson` returns, as
  * `sbom-tools quality -o json` prints it: the tool and its version, the
  * SBOM's file name (`-` without `file_name`), the profile as `--profile`
  * names it, whether the profile applied, and the report.
  */
 export interface QualityOutput {
+  readonly schema: "sbom-tools/quality/v1";
   readonly tool: string;
   readonly version: string;
+  /** The instant the SBOM was judged at (RFC 3339, UTC). */
+  readonly as_of: string;
+  /** The SBOM, with the SHA-256 of the content passed in. */
+  readonly subject: ComplianceSubject;
   readonly sbom: string;
   readonly profile: string;
   readonly applicable: boolean;

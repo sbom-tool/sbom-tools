@@ -391,13 +391,14 @@ public struct ComplianceEnvelope: Codable, Equatable {
     }
 }
 
-/// The SBOM a compliance envelope judges, and how its document was read.
+/// The SBOM a compliance envelope or a quality document judges, and how its
+/// document was read.
 public struct ComplianceSubject: Codable, Equatable {
     /// Lowercase hex SHA-256 of the content passed in.
     public let sha256: String
     public let format: String
     public let specVersion: String
-    /// `ValidateOptions.fileName` without its directory.
+    /// The `fileName` of the options without its directory.
     public let fileName: String?
     public let components: Int
     public let duplicates: DuplicateSummary
@@ -649,17 +650,37 @@ public struct RuleFormatAdvice: Codable, Equatable {
     public let field: String?
 }
 
-/// The document `SbomTools.scoreWithOptions` returns, as
-/// `sbom-tools quality -o json` prints it: the tool and its version, the
+/// The `sbom-tools/quality/v1` document `SbomTools.scoreWithOptions` returns,
+/// as `sbom-tools quality -o json` prints it: the tool and its version, the
 /// SBOM's file name (`-` without `ScoreOptions.fileName`), the profile as
 /// `--profile` names it, whether the profile applied, and the report.
+///
+/// `schema`, `asOf` and `subject` are always there in what this library
+/// returns. They are `nil` in a stored document of v0.5.0 or older.
 public struct QualityOutput: Codable, Equatable {
+    public let schema: String?
     public let tool: String
     public let version: String
+    /// The instant the SBOM was judged at (RFC 3339, UTC).
+    public let asOf: String?
+    /// The SBOM, with the SHA-256 of the content passed in.
+    public let subject: ComplianceSubject?
     public let sbom: String
     public let profile: String
     public let applicable: Bool
     public let report: QualityOutputReport
+
+    enum CodingKeys: String, CodingKey {
+        case schema
+        case tool
+        case version
+        case asOf = "as_of"
+        case subject
+        case sbom
+        case profile
+        case applicable
+        case report
+    }
 }
 
 /// The quality report inside a `QualityOutput`. For a profile that did not

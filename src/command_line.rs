@@ -37,6 +37,21 @@ use std::io::{self, IsTerminal as _, Write as _};
 use std::path::PathBuf;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
+/// What `--help` and `--version` say of the TUI: `with` in a build that has
+/// it, `without` in a headless one.
+#[cfg(feature = "tui")]
+macro_rules! tui_text {
+    ($with:literal, $without:literal) => {
+        $with
+    };
+}
+#[cfg(not(feature = "tui"))]
+macro_rules! tui_text {
+    ($with:literal, $without:literal) => {
+        $without
+    };
+}
+
 /// Build long version string with format support info
 const fn build_long_version() -> &'static str {
     concat!(
@@ -45,7 +60,9 @@ const fn build_long_version() -> &'static str {
         "\n  CycloneDX: 1.4, 1.5, 1.6, 1.7 (JSON, XML)",
         "\n  SPDX:      2.2, 2.3 (JSON, tag-value), 3.0 (JSON-LD)",
         "\n\nOutput Formats:",
-        "\n  tui, json, ndjson, sarif, oscal-json, sbomqs-json, markdown, html, csv,",
+        "\n  ",
+        tui_text!("tui, ", ""),
+        "json, ndjson, sarif, oscal-json, sbomqs-json, markdown, html, csv,",
         "\n  summary, table, side-by-side",
         "\n\nFeatures:",
         "\n  Semantic diff, fuzzy matching, vulnerability tracking, license analysis"
@@ -57,7 +74,7 @@ const fn build_long_version() -> &'static str {
 #[command(author = "Binarly.io")]
 #[command(version, long_version = build_long_version())]
 #[command(about = "Semantic SBOM diff and analysis tool", long_about = None)]
-#[command(after_help = "EXIT CODES:
+#[command(after_help = concat!("EXIT CODES:
     0  Success / gate passed
     1  Gate failed: --fail-on-change, --min-score, --fail-on-noncompliant,
        validate errors or --fail-on findings (or N/A under
@@ -80,7 +97,7 @@ const fn build_long_version() -> &'static str {
 
 EXAMPLES:
   Comparing SBOMs:
-    sbom-tools diff old.cdx.json new.cdx.json                     # Interactive TUI
+    sbom-tools diff old.cdx.json new.cdx.json                     # ", tui_text!("Interactive TUI", "Terminal summary"), "
     sbom-tools diff old.cdx.json new.cdx.json -o summary           # Terminal summary
     sbom-tools diff old.cdx.json new.cdx.json -o json > diff.json  # JSON export
     sbom-tools diff old.cdx.json new.cdx.json -o sarif             # CI/CD SARIF
@@ -96,7 +113,7 @@ EXAMPLES:
     sbom-tools diff old.json new.json --fail-on-vex-gap --vex vex.json
     sbom-tools quality app.cdx.json --min-score 70
 
-  Fleet / multi-SBOM analysis (interactive TUI or -o json):
+  Fleet / multi-SBOM analysis (", tui_text!("interactive TUI or ", ""), "-o json):
     sbom-tools diff-multi baseline.json device-*.json -o json
     sbom-tools timeline v1.json v2.json v3.json --enrich-vulns
     sbom-tools matrix *.cdx.json --cluster-threshold 0.9
@@ -125,7 +142,7 @@ EXAMPLES:
     sbom-tools watch --dir ./sboms --enrich-vulns --exit-on-change
     sbom-tools verify hash app.cdx.json --hash-file app.cdx.json.sha256
 
-For more details on any command: sbom-tools <command> --help")]
+For more details on any command: sbom-tools <command> --help"))]
 struct Cli {
     /// Enable verbose output (wins over --quiet)
     #[arg(short, long, global = true)]
@@ -144,6 +161,7 @@ struct Cli {
     ///
     /// Placeholders: {date}, {time}, {format}, {command}
     #[arg(long, global = true)]
+    #[cfg_attr(not(feature = "tui"), arg(hide = true))]
     export_template: Option<String>,
 
     /// Path to configuration file (without it, the folders that
@@ -738,7 +756,7 @@ struct CraSidecarArgs {
 
 /// Arguments for the `diff` subcommand
 #[derive(Parser)]
-#[command(after_help = "EXIT CODES:
+#[command(after_help = concat!("EXIT CODES:
     0  Success (changes alone exit 0 without --fail-on-change)
     1  Changes detected (--fail-on-change)
     2  Vulnerabilities introduced (--fail-on-vuln)
@@ -752,12 +770,12 @@ struct CraSidecarArgs {
        (--fail-on-crypto-regression)
 
 EXAMPLES:
-    sbom-tools diff old.cdx.json new.cdx.json                    # Interactive TUI
+    sbom-tools diff old.cdx.json new.cdx.json                    # ", tui_text!("Interactive TUI", "Terminal summary"), "
     sbom-tools diff old.json new.json -o summary --fail-on-vuln   # CI gate
     sbom-tools diff old.json new.json --enrich-vulns -o sarif     # Enriched SARIF
     sbom-tools diff old.json new.json --graph-diff --graph-max-depth 3
     sbom-tools diff old.json new.json --enrich-vulns --kev --fail-on-kev
-    sbom-tools diff old.json new.json --vex vex.json --fail-on-vex-gap")]
+    sbom-tools diff old.json new.json --vex vex.json --fail-on-vex-gap"))]
 struct DiffArgs {
     /// Path to the old/baseline SBOM
     old: PathBuf,
@@ -877,11 +895,11 @@ struct DiffArgs {
 
 /// Arguments for the `view` subcommand
 #[derive(Parser)]
-#[command(after_help = "EXAMPLES:
-    sbom-tools view app.cdx.json                                  # Interactive TUI
+#[command(after_help = concat!("EXAMPLES:
+    sbom-tools view app.cdx.json                                  # ", tui_text!("Interactive TUI", "Terminal summary"), "
     sbom-tools view app.cdx.json --enrich-vulns --fail-on-vuln    # CI vuln check
     sbom-tools view app.cdx.json -o json > components.json        # Export
-    sbom-tools view app.cdx.json --vulnerable-only --severity high")]
+    sbom-tools view app.cdx.json --vulnerable-only --severity high"))]
 struct ViewArgs {
     /// Path to the SBOM file
     sbom: PathBuf,

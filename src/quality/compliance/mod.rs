@@ -21,9 +21,10 @@ use crate::model::{NormalizedSbom, SbomFormat};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
-// `pub(crate)` so the AI-readiness scorer (quality/scorer.rs) shares the exact
-// ML-component applicability semantics of the AI compliance profiles instead
-// of re-deriving them (and drifting, as the type-only filter once did).
+// `pub(crate)` so the AI-readiness metrics (quality/metrics/ai_readiness.rs)
+// share the exact ML-component applicability semantics of the AI compliance
+// profiles instead of re-deriving them (and drifting, as the type-only filter
+// once did).
 pub(crate) mod ai_shared;
 mod bsi;
 mod bsi_sbom_for_ai;
@@ -93,14 +94,14 @@ pub use run_config::{ComplianceRunConfig, PqcInputsError, parse_as_of};
 pub use selector::StandardSelector;
 pub use standard_ref::{StandardKind, StandardRef};
 // The vendor-hash metric behind SBOM-CRA-PRE-7-RQ-07-RE
-// (quality/metrics.rs) classifies vendor components with the same
+// (quality/metrics/) classifies vendor components with the same
 // sentinel-aware producer test the checks use.
 pub(crate) use shared::has_known_producer;
 // The same metric counts only plausible digests, as every hash rule does.
 pub(crate) use shared::plausible_digest;
 // The `cra-docs` dossier names the manufacturer the Art. 13(16) check
 // accepts.
-#[cfg(feature = "cli")]
+#[cfg(feature = "cli-headless")]
 pub(crate) use shared::manufacturer_name;
 use shared::{
     SPDX2_NO_SIGNATURE, SPEC_VERSION_UNPARSED, ValueState, creator_contacts, digest_problems,

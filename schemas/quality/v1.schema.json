@@ -1,0 +1,434 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "quality/v1",
+  "title": "QualityDocument",
+  "description": "Output of `sbom-tools quality -o json` and of the C ABI's sbom_tools_score_sbom_with_options_json. Later releases may add fields without changing `schema`, so consumers must ignore fields they do not know. A `null` score is no score: neither a zero nor a pass. Reference: docs/quality-output.md.",
+  "type": "object",
+  "required": ["schema", "tool", "version", "sbom", "profile", "applicable", "report"],
+  "properties": {
+    "schema": {"const": "sbom-tools/quality/v1", "description": "The version of this layout. Changes when a field is removed, renamed or given another type or meaning."},
+    "tool": {"const": "sbom-tools"},
+    "version": {"type": "string", "minLength": 1, "description": "The sbom-tools release that wrote the document."},
+    "as_of": {"type": "string", "format": "date-time", "description": "The instant the SBOM was judged at: --as-of, else the wall clock when the SBOM had been read, to the second. RFC 3339 in UTC. `quality` and the C ABI always write it."},
+    "subject": {"$ref": "#/$defs/subject"},
+    "enriched_by": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}, "description": "The sources whose data was added to the SBOM before it was scored, in the order they ran: osv, kev, epss, eol, staleness, huggingface, vex. `subject.sha256` does not cover that data. Absent when the SBOM was scored as it was read; a source that failed is not listed, and one that answered only some of its lookups is."},
+    "sbom": {"type": "string", "description": "The SBOM file's name, without its directory; `-` for standard input, and from the C ABI unless its `file_name` option names the file."},
+    "profile": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "The scoring profile, as --profile names it: the one asked for, else `cbom` for a CBOM and `standard` for anything else."},
+    "applicable": {"type": "boolean", "description": "Whether the profile applied. `ai-readiness` does not apply to an SBOM without ML components: `report.overall_score` is then null and `report.grade` `N/A`."},
+    "report": {"$ref": "#/$defs/report"}
+  },
+  "oneOf": [
+    {"properties": {"applicable": {"const": true}, "report": {"properties": {"overall_score": {"type": "number"}, "grade": {"enum": ["A", "B", "C", "D", "F"]}}}}},
+    {"properties": {"applicable": {"const": false}, "report": {"properties": {"overall_score": {"type": "null"}, "grade": {"const": "N/A"}}}}}
+  ],
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "score": {"type": "number", "minimum": 0, "maximum": 100},
+    "score_or_null": {"type": ["number", "null"], "minimum": 0, "maximum": 100},
+    "subject": {
+      "type": "object",
+      "description": "The SBOM that was scored, and how its document was read: the `subject` of the sbom-tools/compliance/v2 envelope. `quality` and the C ABI always write it. Absent from a document the library wrote without the SBOM's bytes, which is then bound to no input. What the tool measured, not a proof: verify the digest against the document yourself.",
+      "required": ["sha256", "format", "spec_version", "components", "duplicates", "timestamp_unparsed"],
+      "properties": {
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Lowercase hex SHA-256 of the bytes read, before anything normalized or enriched the SBOM."},
+        "format": {"enum": ["CycloneDX", "SPDX"]},
+        "spec_version": {"type": "string", "description": "The specification version the document declares, e.g. `1.6`, `2.3`, `3.0.1`."},
+        "file_name": {"type": "string", "minLength": 1, "description": "The SBOM file's name, without its directory. Absent for an SBOM read from standard input, and from the C ABI unless its `file_name` option names the file."},
+        "components": {"$ref": "#/$defs/count", "description": "The components the document lists, after the entries of a component listed more than once were merged into one."},
+        "duplicates": {
+          "type": "object",
+          "description": "The components the document lists more than once, whose entries were merged.",
+          "required": ["components", "entries", "conflicts"],
+          "properties": {
+            "components": {"$ref": "#/$defs/count", "description": "Components listed more than once."},
+            "entries": {"$ref": "#/$defs/count", "description": "Their entries, before the merge."},
+            "conflicts": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}, "description": "The fields the entries give two different real values, each once, sorted (e.g. `description`, `licenses.concluded`). The merged component keeps the value that sorts first."}
+          }
+        },
+        "timestamp_unparsed": {"type": "boolean", "description": "Whether the document has a creation timestamp that is no RFC 3339 date-time. The checks then count it as absent and quote it."}
+      }
+    },
+    "report": {
+      "type": "object",
+      "description": "The quality report. Every field is always there; a value that does not exist is null.",
+      "required": ["scoring_engine_version", "overall_score", "grade", "profile", "completeness_score", "identifier_score", "license_score", "vulnerability_score", "dependency_score", "integrity_score", "provenance_score", "lifecycle_score", "completeness_metrics", "identifier_metrics", "license_metrics", "vulnerability_metrics", "dependency_metrics", "hash_quality_metrics", "provenance_metrics", "auditability_metrics", "lifecycle_metrics", "cryptography_score", "cryptography_metrics", "compliance", "recommendations", "ai_readiness_metrics"],
+      "properties": {
+        "scoring_engine_version": {"type": "string", "minLength": 1, "description": "The revision of the scoring rules. Scores of two revisions are not comparable."},
+        "overall_score": {"$ref": "#/$defs/score_or_null", "description": "The overall score. null exactly when `applicable` is false."},
+        "grade": {"enum": ["A", "B", "C", "D", "F", "N/A"], "description": "The grade of `overall_score`. `N/A` exactly when `applicable` is false."},
+        "profile": {"type": "string", "minLength": 1, "description": "The scoring profile as the library names it (`Standard`, `Cbom`); `profile` beside the report has the --profile spelling."},
+        "completeness_score": {"$ref": "#/$defs/score", "description": "Completeness score."},
+        "identifier_score": {"$ref": "#/$defs/score", "description": "Identifier quality score."},
+        "license_score": {"$ref": "#/$defs/score", "description": "License quality score."},
+        "vulnerability_score": {"$ref": "#/$defs/score_or_null", "description": "Vulnerability documentation score; null when the SBOM has no vulnerability data."},
+        "dependency_score": {"$ref": "#/$defs/score", "description": "Dependency graph quality score."},
+        "integrity_score": {"$ref": "#/$defs/score", "description": "Hash/integrity quality score."},
+        "provenance_score": {"$ref": "#/$defs/score", "description": "Provenance quality score (combined provenance + auditability)."},
+        "lifecycle_score": {"$ref": "#/$defs/score_or_null", "description": "Lifecycle quality score; null when no enrichment gave lifecycle data."},
+        "completeness_metrics": {"$ref": "#/$defs/completeness_metrics", "description": "Detailed completeness metrics."},
+        "identifier_metrics": {"$ref": "#/$defs/identifier_metrics", "description": "Detailed identifier metrics."},
+        "license_metrics": {"$ref": "#/$defs/license_metrics", "description": "Detailed license metrics."},
+        "vulnerability_metrics": {"$ref": "#/$defs/vulnerability_metrics", "description": "Detailed vulnerability metrics."},
+        "dependency_metrics": {"$ref": "#/$defs/dependency_metrics", "description": "Detailed dependency metrics."},
+        "hash_quality_metrics": {"$ref": "#/$defs/hash_quality_metrics", "description": "Hash/integrity metrics."},
+        "provenance_metrics": {"$ref": "#/$defs/provenance_metrics", "description": "Provenance metrics."},
+        "auditability_metrics": {"$ref": "#/$defs/auditability_metrics", "description": "Auditability metrics."},
+        "lifecycle_metrics": {"$ref": "#/$defs/lifecycle_metrics", "description": "Lifecycle metrics (enrichment-dependent)."},
+        "cryptography_score": {"$ref": "#/$defs/score_or_null", "description": "Cryptography quality score; null when the SBOM has no cryptographic components."},
+        "cryptography_metrics": {"$ref": "#/$defs/cryptography_metrics", "description": "Cryptography metrics (CBOM)."},
+        "compliance": {"$ref": "#/$defs/compliance", "description": "Compliance check result."},
+        "recommendations": {"type": "array", "items": {"$ref": "#/$defs/recommendation"}, "description": "What to improve, the most urgent first."},
+        "ai_readiness_metrics": {"anyOf": [{"$ref": "#/$defs/ai_readiness_metrics"}, {"type": "null"}], "description": "The model-card checks; null for every profile but `ai-readiness`."}
+      }
+    },
+    "completeness_metrics": {
+      "type": "object",
+      "description": "Overall completeness metrics for an SBOM.",
+      "required": ["components_with_version", "components_with_purl", "components_with_cpe", "components_with_supplier", "components_with_hashes", "components_with_licenses", "components_with_description", "has_creator_info", "has_timestamp", "has_serial_number", "total_components", "package_components", "missing_version", "missing_supplier", "missing_hashes"],
+      "properties": {
+        "components_with_version": {"type": "number", "description": "Percentage of components with versions (0-100)."},
+        "components_with_purl": {"type": "number", "description": "Percentage of components with PURLs (0-100)."},
+        "components_with_cpe": {"type": "number", "description": "Percentage of components with CPEs (0-100)."},
+        "components_with_supplier": {"type": "number", "description": "Percentage of components with suppliers (0-100)."},
+        "components_with_hashes": {"type": "number", "description": "Percentage of components with hashes (0-100)."},
+        "components_with_licenses": {"type": "number", "description": "Percentage of components with licenses (0-100)."},
+        "components_with_description": {"type": "number", "description": "Percentage of components with descriptions (0-100)."},
+        "has_creator_info": {"type": "boolean", "description": "Whether document has creator information."},
+        "has_timestamp": {"type": "boolean", "description": "Whether document has timestamp."},
+        "has_serial_number": {"type": "boolean", "description": "Whether document has serial number/ID."},
+        "total_components": {"$ref": "#/$defs/count", "description": "Total component count."},
+        "package_components": {"$ref": "#/$defs/count", "description": "How many components the percentages are of: the package-scoped ones. File and snippet entries, cryptographic assets and services have no version, supplier or hash to ask for, and are left out."},
+        "missing_version": {"$ref": "#/$defs/count", "description": "Package-scoped components without a version."},
+        "missing_supplier": {"$ref": "#/$defs/count", "description": "Package-scoped components without a supplier."},
+        "missing_hashes": {"$ref": "#/$defs/count", "description": "Package-scoped components without a hash."}
+      }
+    },
+    "identifier_metrics": {
+      "type": "object",
+      "description": "Identifier quality metrics.",
+      "required": ["valid_purls", "invalid_purls", "valid_cpes", "invalid_cpes", "with_swid", "components_with_valid_id", "ecosystems", "missing_all_identifiers"],
+      "properties": {
+        "valid_purls": {"$ref": "#/$defs/count", "description": "Components with valid PURLs."},
+        "invalid_purls": {"$ref": "#/$defs/count", "description": "Components with invalid/malformed PURLs."},
+        "valid_cpes": {"$ref": "#/$defs/count", "description": "Components with at least one valid CPE."},
+        "invalid_cpes": {"$ref": "#/$defs/count", "description": "Components with at least one invalid/malformed CPE."},
+        "with_swid": {"$ref": "#/$defs/count", "description": "Components with SWID tags."},
+        "components_with_valid_id": {"$ref": "#/$defs/count", "description": "Components with at least one valid identifier of any kind. This is the coverage numerator: summing the per-type counts would let one multi-identifier component mask components with no identifier at all."},
+        "ecosystems": {"type": "array", "items": {"type": "string"}, "description": "Unique ecosystems identified."},
+        "missing_all_identifiers": {"$ref": "#/$defs/count", "description": "Components missing all identifiers (only name)."}
+      }
+    },
+    "license_metrics": {
+      "type": "object",
+      "description": "License quality metrics.",
+      "required": ["with_declared", "with_concluded", "valid_spdx_expressions", "non_standard_licenses", "noassertion_count", "deprecated_licenses", "restrictive_licenses", "copyleft_license_ids", "unique_licenses"],
+      "properties": {
+        "with_declared": {"$ref": "#/$defs/count", "description": "Components with at least one real (non-NOASSERTION) declared license."},
+        "with_concluded": {"$ref": "#/$defs/count", "description": "Components with concluded licenses."},
+        "valid_spdx_expressions": {"$ref": "#/$defs/count", "description": "Components whose declared licenses are all valid SPDX expressions (subset of `with_declared`)."},
+        "non_standard_licenses": {"$ref": "#/$defs/count", "description": "Components with at least one non-standard declared license name (subset of `with_declared`; disjoint with `valid_spdx_expressions`)."},
+        "noassertion_count": {"$ref": "#/$defs/count", "description": "Components with at least one NOASSERTION declared entry."},
+        "deprecated_licenses": {"$ref": "#/$defs/count", "description": "Components with at least one deprecated SPDX license identifier."},
+        "restrictive_licenses": {"$ref": "#/$defs/count", "description": "Components with restrictive/copyleft licenses (GPL family)."},
+        "copyleft_license_ids": {"type": "array", "items": {"type": "string"}, "description": "Specific copyleft license identifiers found."},
+        "unique_licenses": {"type": "array", "items": {"type": "string"}, "description": "Unique licenses found."}
+      }
+    },
+    "vulnerability_metrics": {
+      "type": "object",
+      "description": "Vulnerability information quality metrics.",
+      "required": ["components_with_vulns", "total_vulnerabilities", "with_cvss", "with_cwe", "with_remediation", "with_vex_status"],
+      "properties": {
+        "components_with_vulns": {"$ref": "#/$defs/count", "description": "Components with vulnerability information."},
+        "total_vulnerabilities": {"$ref": "#/$defs/count", "description": "Total vulnerabilities reported."},
+        "with_cvss": {"$ref": "#/$defs/count", "description": "Vulnerabilities with CVSS scores."},
+        "with_cwe": {"$ref": "#/$defs/count", "description": "Vulnerabilities with CWE information."},
+        "with_remediation": {"$ref": "#/$defs/count", "description": "Vulnerabilities with remediation info."},
+        "with_vex_status": {"$ref": "#/$defs/count", "description": "Components with VEX status."}
+      }
+    },
+    "dependency_metrics": {
+      "type": "object",
+      "description": "Dependency graph quality metrics.",
+      "required": ["total_dependencies", "components_with_deps", "max_depth", "avg_depth", "orphan_components", "root_components", "cycle_count", "island_count", "graph_analysis_skipped", "max_out_degree", "software_complexity_index", "complexity_level", "complexity_factors"],
+      "properties": {
+        "total_dependencies": {"$ref": "#/$defs/count", "description": "Total dependency relationships."},
+        "components_with_deps": {"$ref": "#/$defs/count", "description": "Components with at least one dependency."},
+        "max_depth": {"type": ["integer", "null"], "minimum": 0, "description": "Maximum dependency depth (computed via BFS from roots)."},
+        "avg_depth": {"type": ["number", "null"], "description": "Average dependency depth across all reachable components."},
+        "orphan_components": {"$ref": "#/$defs/count", "description": "Orphan components (no incoming or outgoing deps)."},
+        "root_components": {"$ref": "#/$defs/count", "description": "Root components (no incoming deps, but has outgoing)."},
+        "cycle_count": {"$ref": "#/$defs/count", "description": "Number of dependency cycles detected (SCCs with more than one node, plus self-loops); 0 when graph analysis was skipped."},
+        "island_count": {"$ref": "#/$defs/count", "description": "Number of disconnected subgraphs (islands)."},
+        "graph_analysis_skipped": {"type": "boolean", "description": "Whether graph analysis was skipped due to size."},
+        "max_out_degree": {"$ref": "#/$defs/count", "description": "Maximum out-degree (most dependencies from a single component)."},
+        "software_complexity_index": {"type": ["number", "null"], "description": "Software complexity index (0–100, higher = simpler). null when graph analysis skipped."},
+        "complexity_level": {"enum": ["Low", "Moderate", "High", "VeryHigh", null], "description": "Complexity level band. null when graph analysis skipped."},
+        "complexity_factors": {"anyOf": [{"$ref": "#/$defs/complexity_factors"}, {"type": "null"}], "description": "Factor breakdown. null when graph analysis skipped."}
+      }
+    },
+    "hash_quality_metrics": {
+      "type": "object",
+      "description": "Hash/integrity quality metrics.",
+      "required": ["components_with_any_hash", "components_with_strong_hash", "components_with_weak_only", "algorithm_distribution", "total_hashes", "vendor_components_total", "vendor_components_with_hash", "vendor_components_with_strong_hash"],
+      "properties": {
+        "components_with_any_hash": {"$ref": "#/$defs/count", "description": "Components with any hash."},
+        "components_with_strong_hash": {"$ref": "#/$defs/count", "description": "Components with at least one strong hash (SHA-256+, SHA-3, BLAKE, Blake3)."},
+        "components_with_weak_only": {"$ref": "#/$defs/count", "description": "Components with only weak hashes (MD5, SHA-1) and no strong backup."},
+        "algorithm_distribution": {"type": "object", "additionalProperties": {"$ref": "#/$defs/count"}, "description": "Distribution of hash algorithms across all components."},
+        "total_hashes": {"$ref": "#/$defs/count", "description": "Total hash entries across all components."},
+        "vendor_components_total": {"$ref": "#/$defs/count", "description": "Vendor-supplied components — a known supplier, manufacturer or author (a `NOASSERTION` or placeholder name names no vendor) AND a PURL, CPE, SWHID or SWID (`has_cra_identifier`), whatever the component's canonical id: one re-keyed after a canonical-id collision keeps its identifiers. Tracks how many such \"upstream\" components exist, used to verify CRA prEN 40000-1-3 `[PRE-7-RQ-07-RE]` (carry-through of vendor hashes)."},
+        "vendor_components_with_hash": {"$ref": "#/$defs/count", "description": "Vendor components that carry at least one hash whose value is a plausible digest (hex, as long as the algorithm's output): the carry-through rule counts no empty or garbage value, as every compliance hash rule does."},
+        "vendor_components_with_strong_hash": {"$ref": "#/$defs/count", "description": "Vendor components that carry at least one strong hash (SHA-256+) with a plausible digest."}
+      }
+    },
+    "provenance_metrics": {
+      "type": "object",
+      "description": "Document provenance and authorship quality metrics.",
+      "required": ["has_tool_creator", "has_tool_version", "has_org_creator", "has_contact_email", "has_serial_number", "has_document_name", "timestamp_age_days", "timestamp_known", "is_fresh", "has_primary_component", "lifecycle_phase", "completeness_declaration", "has_signature", "has_citations", "citations_count"],
+      "properties": {
+        "has_tool_creator": {"type": "boolean", "description": "Whether the SBOM was created by an identified tool."},
+        "has_tool_version": {"type": "boolean", "description": "Whether the tool creator includes version information."},
+        "has_org_creator": {"type": "boolean", "description": "Whether an organization is identified as creator."},
+        "has_contact_email": {"type": "boolean", "description": "Whether any creator has a contact email."},
+        "has_serial_number": {"type": "boolean", "description": "Whether the document has a serial number / namespace."},
+        "has_document_name": {"type": "boolean", "description": "Whether the document has a name."},
+        "timestamp_age_days": {"$ref": "#/$defs/count", "description": "Age of the SBOM in days (since creation timestamp). Meaningful only when `timestamp_known` is true; a missing timestamp is not \"very old\"."},
+        "timestamp_known": {"type": "boolean", "description": "Whether the document carries a real creation timestamp (vs. the epoch sentinel parsers substitute for a missing/invalid one)."},
+        "is_fresh": {"type": "boolean", "description": "Whether the SBOM is considered fresh (< 90 days old). False when the timestamp is unknown — a missing timestamp is not fresh."},
+        "has_primary_component": {"type": "boolean", "description": "Whether a primary/described component is identified."},
+        "lifecycle_phase": {"type": ["string", "null"], "description": "SBOM lifecycle phase (from CycloneDX 1.5+ metadata)."},
+        "completeness_declaration": {"type": "string", "minLength": 1, "description": "What the document says about the completeness of its inventory: Complete, IncompleteFirstPartyOnly, IncompleteThirdPartyOnly, Incomplete, Unknown or NotSpecified."},
+        "has_signature": {"type": "boolean", "description": "Whether the SBOM has a digital signature."},
+        "has_citations": {"type": "boolean", "description": "Whether the SBOM has data provenance citations (CycloneDX 1.7+)."},
+        "citations_count": {"$ref": "#/$defs/count", "description": "Number of data provenance citations."}
+      }
+    },
+    "auditability_metrics": {
+      "type": "object",
+      "description": "External reference and auditability quality metrics.",
+      "required": ["components_with_vcs", "components_with_website", "components_with_advisories", "components_with_any_external_ref", "has_security_contact", "has_vuln_disclosure_url"],
+      "properties": {
+        "components_with_vcs": {"$ref": "#/$defs/count", "description": "Components with VCS (version control) references."},
+        "components_with_website": {"$ref": "#/$defs/count", "description": "Components with website references."},
+        "components_with_advisories": {"$ref": "#/$defs/count", "description": "Components with security advisory references."},
+        "components_with_any_external_ref": {"$ref": "#/$defs/count", "description": "Components with any external reference."},
+        "has_security_contact": {"type": "boolean", "description": "Whether the document has a security contact."},
+        "has_vuln_disclosure_url": {"type": "boolean", "description": "Whether the document has a vulnerability disclosure URL."}
+      }
+    },
+    "lifecycle_metrics": {
+      "type": "object",
+      "description": "Component lifecycle quality metrics (requires enrichment data).",
+      "required": ["eol_components", "stale_components", "deprecated_components", "archived_components", "outdated_components", "enriched_components", "enrichment_coverage"],
+      "properties": {
+        "eol_components": {"$ref": "#/$defs/count", "description": "Components that have reached end-of-life."},
+        "stale_components": {"$ref": "#/$defs/count", "description": "Components classified as stale (no updates for 1+ years)."},
+        "deprecated_components": {"$ref": "#/$defs/count", "description": "Components explicitly marked as deprecated."},
+        "archived_components": {"$ref": "#/$defs/count", "description": "Components with archived repositories."},
+        "outdated_components": {"$ref": "#/$defs/count", "description": "Components with a newer version available."},
+        "enriched_components": {"$ref": "#/$defs/count", "description": "Components that had lifecycle enrichment data."},
+        "enrichment_coverage": {"type": "number", "description": "Enrichment coverage percentage (0-100)."}
+      }
+    },
+    "cryptography_metrics": {
+      "type": "object",
+      "description": "Cryptographic asset metrics for quantum readiness and crypto hygiene assessment.  Computed from components with `component_type == Cryptographic` and populated `crypto_properties`. Returns null for quality score when no crypto components are present (N/A-aware).",
+      "required": ["total_crypto_components", "algorithms_count", "certificates_count", "keys_count", "protocols_count", "quantum_safe_count", "quantum_vulnerable_count", "weak_algorithm_count", "hybrid_pqc_count", "expired_certificates", "expiring_soon_certificates", "compromised_keys", "inadequate_key_sizes", "weak_algorithm_names", "algorithms_with_oid", "algorithms_with_family", "algorithms_with_primitive", "algorithms_with_security_level", "certs_with_signature_algo_ref", "keys_with_algorithm_ref", "protocols_with_cipher_suites", "protocols_with_algorithm_refs", "keys_with_state", "keys_with_protection", "keys_with_lifecycle_dates", "certs_with_validity_dates"],
+      "properties": {
+        "total_crypto_components": {"$ref": "#/$defs/count", "description": "Total number of cryptographic-asset components."},
+        "algorithms_count": {"$ref": "#/$defs/count", "description": "Number of algorithm assets."},
+        "certificates_count": {"$ref": "#/$defs/count", "description": "Number of certificate assets."},
+        "keys_count": {"$ref": "#/$defs/count", "description": "Number of key material assets."},
+        "protocols_count": {"$ref": "#/$defs/count", "description": "Number of protocol assets."},
+        "quantum_safe_count": {"$ref": "#/$defs/count", "description": "Algorithms the NIST PQC check identifies and finds neither broken nor quantum-vulnerable: a standardized post-quantum algorithm, a hybrid by its post-quantum part, a symmetric cipher or a hash. The declared `nistQuantumSecurityLevel` does not decide it."},
+        "quantum_vulnerable_count": {"$ref": "#/$defs/count", "description": "Algorithms the NIST PQC check reports as quantum-vulnerable (`SBOM-PQC-001`)."},
+        "weak_algorithm_count": {"$ref": "#/$defs/count", "description": "Algorithms the NIST PQC check reports as broken or disallowed (`SBOM-PQC-005`: MD5, SHA-1, DES, etc.)."},
+        "hybrid_pqc_count": {"$ref": "#/$defs/count", "description": "Hybrid PQC combiner algorithms."},
+        "expired_certificates": {"$ref": "#/$defs/count", "description": "Certificates past `notValidAfter`."},
+        "expiring_soon_certificates": {"$ref": "#/$defs/count", "description": "Certificates expiring within 90 days."},
+        "compromised_keys": {"$ref": "#/$defs/count", "description": "Key material in `compromised` state."},
+        "inadequate_key_sizes": {"$ref": "#/$defs/count", "description": "Symmetric keys < 128 bits or asymmetric keys below recommended minimum."},
+        "weak_algorithm_names": {"type": "array", "items": {"type": "string"}, "description": "Names of weak/broken algorithms found."},
+        "algorithms_with_oid": {"$ref": "#/$defs/count", "description": "Algorithms with an OID identifier."},
+        "algorithms_with_family": {"$ref": "#/$defs/count", "description": "Algorithms with `algorithm_family` set."},
+        "algorithms_with_primitive": {"$ref": "#/$defs/count", "description": "Algorithms with a recognized primitive (not `Other`)."},
+        "algorithms_with_security_level": {"$ref": "#/$defs/count", "description": "Algorithms with classical or quantum security level set."},
+        "certs_with_signature_algo_ref": {"$ref": "#/$defs/count", "description": "Certificates with `signature_algorithm_ref` set."},
+        "keys_with_algorithm_ref": {"$ref": "#/$defs/count", "description": "Keys with `algorithm_ref` set."},
+        "protocols_with_cipher_suites": {"$ref": "#/$defs/count", "description": "Protocols with at least one cipher suite."},
+        "protocols_with_algorithm_refs": {"$ref": "#/$defs/count", "description": "Protocols linked to the algorithms they use by any means: cipher suites, `cryptoRefArray` / `relatedCryptographicAssets`, or IKEv2 transform types."},
+        "keys_with_state": {"$ref": "#/$defs/count", "description": "Keys with `state` tracked."},
+        "keys_with_protection": {"$ref": "#/$defs/count", "description": "Keys with `secured_by` protection."},
+        "keys_with_lifecycle_dates": {"$ref": "#/$defs/count", "description": "Keys with `creation_date` or `activation_date`."},
+        "certs_with_validity_dates": {"$ref": "#/$defs/count", "description": "Certificates with both `not_valid_before` and `not_valid_after`."}
+      }
+    },
+    "complexity_factors": {
+      "type": "object",
+      "description": "The factors of the complexity index, each 0 to 1, higher is more complex.",
+      "required": ["dependency_volume", "normalized_depth", "fanout_concentration", "cycle_ratio", "fragmentation"],
+      "properties": {
+        "dependency_volume": {"type": "number", "description": "Log-scaled edge density: `min(1.0, ln(1 + edges/components) / ln(20))`."},
+        "normalized_depth": {"type": "number", "description": "Depth ratio: `min(1.0, max_depth / 15.0)`."},
+        "fanout_concentration": {"type": "number", "description": "Hub dominance: `min(1.0, max_out_degree / max(components * 0.25, 4))`."},
+        "cycle_ratio": {"type": "number", "description": "Cycle density: `min(1.0, cycle_count / max(1, components * 0.05))`."},
+        "fragmentation": {"type": "number", "description": "Extra disconnected subgraphs: `(islands - 1) / max(1, components - 1)`."}
+      }
+    },
+    "compliance": {
+      "type": "object",
+      "description": "The compliance check of the profile, as the library serializes it. `sbom-tools validate -o json` has the same findings with their ids, in the sbom-tools/compliance/v2 envelope.",
+      "required": ["is_compliant", "level", "violations", "error_count", "warning_count", "info_count", "applicability"],
+      "properties": {
+        "is_compliant": {"type": "boolean", "description": "No error-severity violations. Meaningful only when `applicability.status` is `applicable`."},
+        "level": {"type": "string", "minLength": 1, "description": "The compliance level of the profile, as the library names it (`Standard`, `CraPhase2`)."},
+        "violations": {"type": "array", "items": {"$ref": "#/$defs/violation"}},
+        "passed": {"type": "array", "description": "Checks the SBOM passed, which no count includes. Absent when there are none.", "items": {"$ref": "#/$defs/passed_check"}, "minItems": 1},
+        "evaluated": {"type": "array", "description": "Checks that did not run on this SBOM, each with the reason. Absent when every check ran.", "minItems": 1, "items": {"$ref": "#/$defs/rule_evaluation"}},
+        "error_count": {"$ref": "#/$defs/count"},
+        "warning_count": {"$ref": "#/$defs/count"},
+        "info_count": {"$ref": "#/$defs/count"},
+        "conformity_summary": {"$ref": "#/$defs/conformity_summary"},
+        "applicability": {
+          "type": "object",
+          "description": "Whether the level evaluated the SBOM. When it did not, `is_compliant` stays true and must not be read as a pass.",
+          "required": ["status"],
+          "properties": {
+            "status": {"enum": ["applicable", "not_applicable"]},
+            "reason": {"type": "string", "description": "Why the level did not apply. Present exactly when it did not."}
+          }
+        },
+        "suppressed": {"type": "array", "minItems": 1, "description": "The rules whose findings the run's rule settings (--rule, the config file's compliance.rules) turned off, by rule id. Their findings count toward no severity, the verdict or the score. Absent when no finding was turned off.", "items": {"$ref": "#/$defs/suppressed_rule"}},
+        "excluded_components": {"type": "integer", "minimum": 1, "description": "Components the package rules left out because their scope is excluded (CycloneDX `scope: excluded`, an SPDX development, build or test dependency). Absent when none, under --include-excluded-scope, and for a standard without package rules (cnsa2, pqc, eucc, ai-act, bsi-ai)."}
+      }
+    },
+    "violation": {
+      "type": "object",
+      "required": ["severity", "category", "message", "element", "requirement", "rule_id", "sarif_rule_id"],
+      "properties": {
+        "severity": {"enum": ["Error", "Warning", "Info"], "description": "The severity the verdict, the counts, the score and the exit code read: the one the run's rule settings give the rule, if they set it."},
+        "default_severity": {"enum": ["Error", "Warning", "Info"], "description": "When the run's rule settings set the finding's rule (--rule, the config file's compliance.rules): the severity the check gave the finding. Present exactly when `severity_source` is."},
+        "severity_source": {"enum": ["config", "cli"], "description": "Where the setting that gives the finding its `severity` comes from: `config` (the config file) or `cli` (set by the invocation: a --rule flag or an ABI option). Present exactly when `default_severity` is."},
+        "category": {"type": "string", "minLength": 1, "description": "Violation category, e.g. DocumentMetadata, ComponentIdentification, SupplierInfo."},
+        "message": {"type": "string"},
+        "element": {"type": ["string", "null"], "description": "Human-readable label of the offending element; not unique."},
+        "component_id": {"type": "string", "description": "Canonical id of the offending component; absent for document-level and aggregate findings."},
+        "finding_detail": {"type": "string", "description": "What tells this finding apart from the rule's other findings on the same subject: a value from the SBOM, such as the vulnerability id or the cipher suite, numbered (`#2`, `#3`, …) where the SBOM lists the entry twice. Absent when the rule reports at most one finding per subject."},
+        "counts": {"$ref": "#/$defs/violation_counts"},
+        "deadline": {"type": "string", "format": "date", "description": "Under --pqc-mode deadline, the migration milestone a cnsa2 or pqc finding is judged against: the last day before its severity rises, or for an error the last day the algorithm was allowed. Absent in readiness mode and for a finding no schedule dates; present exactly when `deadline_source` is."},
+        "deadline_source": {"type": "string", "minLength": 1, "description": "The schedule that sets `deadline`, e.g. `NIST IR 8547 Table 4`. Present exactly when `deadline` is."},
+        "field": {"type": "string", "minLength": 1, "description": "Where the field the rule checks lives in the SBOM's own format, in its JSON shape: `components[].supplier.name` (CycloneDX; `metadata.component.…` for the primary component), `packages[].supplier` (SPDX 2.x), `suppliedBy` (SPDX 3.0). The registry's per-format field, as `sbom-tools rules explain` shows it. Absent when the rule names no field in the document's format."},
+        "observed": {"type": "string", "maxLength": 200, "description": "The value the check read from the SBOM, such as a placeholder supplier, a digest that does not count (`SHA-256:<value>`), a future timestamp or a rejected algorithm. SBOM text kept as read, like `message` and `element`: at most 200 characters, ending in `…` when cut. Absent when the field is missing or the check reads no single value."},
+        "requirement": {"type": "string"},
+        "rule_id": {"type": "string", "minLength": 1, "description": "Stable internal rule key."},
+        "sarif_rule_id": {"type": "string", "minLength": 1, "description": "Rule id the SARIF output reports for this violation."},
+        "standard_refs": {"type": "array", "items": {"$ref": "#/$defs/standard_ref"}},
+        "remediation": {"type": "string", "description": "How to fix the violation, phrased for the SBOM's format."},
+        "help_uri": {"type": "string", "description": "The rule's documentation link: the URL of the first standard reference that has one, else the page of the rule's standard, as `sbom-tools rules` gives it."}
+      },
+      "description": "A finding of the compliance check."
+    },
+    "passed_check": {
+      "type": "object",
+      "description": "A check the SBOM passed.",
+      "required": ["message", "element", "requirement", "rule_id", "sarif_rule_id"],
+      "properties": {
+        "message": {"type": "string"},
+        "element": {"type": ["string", "null"], "description": "Human-readable label of the element the check is about; not unique."},
+        "component_id": {"type": "string", "description": "Canonical id of the component the check is about; absent for document-level checks."},
+        "finding_detail": {"type": "string", "description": "What tells this pass apart from the rule's other passes on the same subject; absent when the rule passes a subject at most once."},
+        "requirement": {"type": "string"},
+        "rule_id": {"type": "string", "minLength": 1, "description": "Stable internal rule key of a pass-only rule."},
+        "sarif_rule_id": {"type": "string", "minLength": 1, "description": "Rule id `--sarif-include-passes` reports this pass under."},
+        "standard_refs": {"type": "array", "items": {"$ref": "#/$defs/standard_ref"}}
+      }
+    },
+    "rule_evaluation": {
+      "type": "object",
+      "description": "A check the standard did not evaluate on the SBOM. It reports no violation and no passed check.",
+      "required": ["rule_id", "status", "reason"],
+      "properties": {
+        "rule_id": {"type": "string", "minLength": 1, "description": "The rule of the check, one of the rules `sbom-tools rules --standard` lists for the standard."},
+        "status": {"enum": ["not_evaluated"], "description": "Always `not_evaluated`."},
+        "reason": {"type": "string", "minLength": 1, "description": "Why the check did not run, in sbom-tools' own words."}
+      }
+    },
+    "violation_counts": {
+      "type": "object",
+      "description": "Affected/total component counts of an aggregate finding.",
+      "required": ["affected", "total"],
+      "properties": {"affected": {"$ref": "#/$defs/count"}, "total": {"$ref": "#/$defs/count"}}
+    },
+    "suppressed_rule": {
+      "type": "object",
+      "description": "A rule whose findings the run turned off (--rule RULE=off).",
+      "required": ["rule_id", "findings", "source"],
+      "properties": {
+        "rule_id": {"type": "string", "minLength": 1, "description": "The rule's id."},
+        "findings": {"type": "integer", "minimum": 1, "description": "How many of its findings the run dropped."},
+        "source": {"enum": ["config", "cli"], "description": "Where the `off` setting comes from: `config` (the config file) or `cli` (set by the invocation: a --rule flag or an ABI option)."}
+      }
+    },
+    "standard_ref": {
+      "type": "object",
+      "required": ["standard", "id"],
+      "properties": {
+        "standard": {"type": "string", "minLength": 1, "description": "Referenced standard, e.g. NtiaMinimum, CraArticle, Pren40000_1_3."},
+        "id": {"type": "string", "description": "Clause or requirement within that standard."},
+        "help_uri": {"type": "string"}
+      }
+    },
+    "conformity_summary": {
+      "type": "object",
+      "description": "CRA Annex VIII conformity-assessment checklist; present for CRA standards once a product class is pinned.",
+      "required": ["product_class", "route", "evidence"],
+      "properties": {
+        "product_class": {"enum": ["default", "important-class-1", "important-class-2", "critical"]},
+        "route": {"enum": ["module-a", "module-b-c", "module-h", "eucc"]},
+        "evidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/conformity_evidence"}}
+      }
+    },
+    "conformity_evidence": {
+      "type": "object",
+      "required": ["label", "detail", "satisfied"],
+      "properties": {"label": {"type": "string"}, "detail": {"type": "string"}, "satisfied": {"type": "boolean"}}
+    },
+    "recommendation": {
+      "type": "object",
+      "description": "One thing to improve.",
+      "required": ["priority", "category", "message", "impact", "affected_count"],
+      "properties": {
+        "priority": {"type": "integer", "minimum": 1, "maximum": 5, "description": "1 is the most urgent."},
+        "category": {"type": "string", "minLength": 1, "description": "The part of the score it is about, e.g. Completeness, Identifiers, Compliance."},
+        "message": {"type": "string", "description": "Human-readable message."},
+        "impact": {"type": "number", "description": "Estimated impact on score (0-100)."},
+        "affected_count": {"$ref": "#/$defs/count", "description": "Affected components (if applicable)."}
+      }
+    },
+    "ai_readiness_metrics": {
+      "type": "object",
+      "description": "AI/ML model-card checks.",
+      "required": ["ml_component_count", "not_applicable", "na_reason", "checks", "components_fully_documented"],
+      "properties": {
+        "ml_component_count": {"$ref": "#/$defs/count", "description": "Number of ML model components found."},
+        "not_applicable": {"type": "boolean", "description": "True when no ML components were found — the score is N/A."},
+        "na_reason": {"type": ["string", "null"], "description": "Human-readable reason for N/A (when `not_applicable` is true)."},
+        "checks": {"type": "array", "items": {"$ref": "#/$defs/ai_check"}, "description": "Per-check results."},
+        "components_fully_documented": {"$ref": "#/$defs/count", "description": "Number of ML components that passed every check."}
+      }
+    },
+    "ai_check": {
+      "type": "object",
+      "description": "One model-card check.",
+      "required": ["id", "name", "passed", "detail", "weight"],
+      "properties": {
+        "id": {"type": "string", "description": "Machine-readable ID, e.g. \"AI-001\"."},
+        "name": {"type": "string", "description": "Human-readable name."},
+        "passed": {"type": "boolean", "description": "Whether the check passed for every ML component."},
+        "detail": {"type": ["string", "null"], "description": "Optional detail message (per-component pass/fail)."},
+        "weight": {"type": "number", "description": "Relative weight of this check (0.0–1.0)."}
+      }
+    }
+  }
+}

@@ -196,6 +196,13 @@ test("scoreWithOptionsJson returns the quality document", () => {
   assert.equal(output.profile, "cra");
   assert.equal(output.sbom, "-");
   assert.equal(output.applicable, true);
+  assert.equal(output.schema, "sbom-tools/quality/v1");
+  assert.equal(output.as_of, "2027-01-01T00:00:00Z");
+  assert.equal(
+    output.subject.sha256,
+    createHash("sha256").update(fixture, "utf8").digest("hex"),
+  );
+  assert.equal(output.subject.file_name, undefined);
   assert.equal(typeof output.report.overall_score, "number");
   assert.equal(typeof output.report.compliance, "object");
   // A pinned clock gives the same document.
@@ -206,6 +213,7 @@ test("scoreWithOptionsJson returns the quality document", () => {
     file_name: fixturePath,
   });
   assert.equal(named.sbom, "minimal.cdx.json");
+  assert.equal(named.subject.file_name, "minimal.cdx.json");
   assert.throws(
     () => scoreWithOptionsJson(fixture, { profile: "strict" }),
     isValidationError,

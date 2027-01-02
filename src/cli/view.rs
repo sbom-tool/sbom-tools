@@ -11,6 +11,7 @@ use crate::pipeline::{
 };
 use crate::quality::{ComplianceLevel, ComplianceRunConfig};
 use crate::reports::{ReportConfig, ReportFormat, create_reporter_with_options};
+#[cfg(feature = "tui")]
 use crate::tui::{ViewApp, run_view_tui};
 use anyhow::Result;
 use std::collections::HashSet;
@@ -107,44 +108,50 @@ pub fn run_view(config: ViewConfig) -> Result<i32> {
         .unwrap_or_else(|| BomProfile::detect(whole.as_ref().unwrap_or_else(|| parsed.sbom())));
     tracing::info!("BOM profile: {bom_profile}");
 
-    if effective_output == ReportFormat::Tui {
-        // The compliance tab, its exports and the quality tab judge the same
-        // run as `validate`: one clock, and the sidecar and product class
-        // only where `validate` applies them.
-        let mut app = view_app(parsed, whole, bom_profile, compliance);
-        app.export_template = config.output.export_template.clone();
-        app.sla_policy = config.output.sla_days;
+    match effective_output {
+        #[cfg(feature = "tui")]
+        ReportFormat::Tui => {
+            // The compliance tab, its exports and the quality tab judge the same
+            // run as `validate`: one clock, and the sidecar and product class
+            // only where `validate` applies them.
+            let mut app = view_app(parsed, whole, bom_profile, compliance);
+            app.export_template = config.output.export_template.clone();
+            app.sla_policy = config.output.sla_days;
 
-        // The sources that gave no data, in the footer
-        if let Some(notice) = super::failed_enrichment_notice(&config.enrichment, &[&enrichment]) {
-            app.set_status_message(notice);
-            app.status_sticky = true;
+            // The sources that gave no data, in the footer
+            if let Some(notice) =
+                super::failed_enrichment_notice(&config.enrichment, &[&enrichment])
+            {
+                app.set_status_message(notice);
+                app.status_sticky = true;
+            }
+
+            run_view_tui(&mut app, config.output.no_color)?;
         }
-
-        run_view_tui(&mut app, config.output.no_color)?;
-    } else {
-        // SARIF results point at the SBOM lines of their components, found
-        // in the text before it is dropped. The CRA findings judge the whole
-        // SBOM, so its components are the ones to locate.
-        let sarif_artifact = if effective_output == ReportFormat::Sarif {
-            Some(super::sarif_artifact(
-                &config.sbom_path,
-                config.output.sarif_base.as_deref(),
+        _ => {
+            // SARIF results point at the SBOM lines of their components, found
+            // in the text before it is dropped. The CRA findings judge the whole
+            // SBOM, so its components are the ones to locate.
+            let sarif_artifact = if effective_output == ReportFormat::Sarif {
+                Some(super::sarif_artifact(
+                    &config.sbom_path,
+                    config.output.sarif_base.as_deref(),
+                    whole.as_ref().unwrap_or_else(|| parsed.sbom()),
+                    parsed.raw_content(),
+                )?)
+            } else {
+                None
+            };
+            parsed.drop_raw_content();
+            output_view_report(
+                &config,
+                &compliance,
+                parsed.sbom(),
                 whole.as_ref().unwrap_or_else(|| parsed.sbom()),
-                parsed.raw_content(),
-            )?)
-        } else {
-            None
-        };
-        parsed.drop_raw_content();
-        output_view_report(
-            &config,
-            &compliance,
-            parsed.sbom(),
-            whole.as_ref().unwrap_or_else(|| parsed.sbom()),
-            &output_target,
-            sarif_artifact,
-        )?;
+                &output_target,
+                sarif_artifact,
+            )?;
+        }
     }
 
     if let Some(reason) = vuln_reason {
@@ -281,6 +288,7 @@ pub(crate) fn filter_view(
 /// the SBOM before filtering (see [`filter_view`]), the compliance tab, its
 /// exports and the quality score judge `whole`, as `validate` does; the
 /// tabs list `parsed`.
+#[cfg(feature = "tui")]
 pub(crate) fn view_app(
     parsed: ParsedSbom,
     whole: Option<NormalizedSbom>,

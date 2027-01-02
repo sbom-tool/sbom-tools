@@ -59,14 +59,14 @@ pub use compliance::{
 };
 // The `cra-docs` dossier names the manufacturer the Art. 13(16) check
 // accepts.
-#[cfg(feature = "cli")]
+#[cfg(feature = "cli-headless")]
 pub(crate) use compliance::manufacturer_name;
 pub use metrics::{
-    AuditabilityMetrics, CompletenessMetrics, ComplexityFactors, ComplexityLevel,
-    CryptographyMetrics, DependencyMetrics, HashQualityMetrics, IdentifierMetrics, LicenseMetrics,
-    LifecycleMetrics, ProvenanceMetrics, VulnerabilityMetrics,
+    AiCheck, AiReadinessMetrics, AuditabilityMetrics, CompletenessMetrics, ComplexityFactors,
+    ComplexityLevel, CryptographyMetrics, DependencyMetrics, HashQualityMetrics, IdentifierMetrics,
+    LicenseMetrics, LifecycleMetrics, ProvenanceMetrics, VulnerabilityMetrics,
 };
 pub use scorer::{
-    AiCheck, AiReadinessMetrics, QualityGrade, QualityReport, QualityScorer, Recommendation,
-    RecommendationCategory, SCORING_ENGINE_VERSION, ScoringProfile,
+    QualityGrade, QualityReport, QualityScorer, Recommendation, RecommendationCategory,
+    SCORING_ENGINE_VERSION, ScoringProfile,
 };

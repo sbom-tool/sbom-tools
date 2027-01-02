@@ -1,0 +1,278 @@
+---
+source: tests/compliance/quality_json_schema_tests.rs
+---
+{
+  "applicable": true,
+  "as_of": "2026-10-12T00:00:00Z",
+  "profile": "ai-readiness",
+  "report": {
+    "ai_readiness_metrics": {
+      "checks": [
+        {
+          "detail": "1/1 components passed; sentiment-classifier: pass",
+          "id": "AI-001",
+          "name": "Model card URL present",
+          "passed": true,
+          "weight": 0.12096773087978363
+        },
+        {
+          "detail": "1/1 components passed; sentiment-classifier: pass",
+          "id": "AI-002",
+          "name": "Architecture family declared",
+          "passed": true,
+          "weight": 0.09677418321371078
+        },
+        {
+          "detail": "1/1 components passed; sentiment-classifier: pass",
+          "id": "AI-003",
+          "name": "Training datasets referenced",
+          "passed": true,
+          "weight": 0.09677418321371078
+        },
+        {
+          "detail": "1/1 components passed; sentiment-classifier: pass",
+          "id": "AI-004",
+          "name": "Quantitative analysis present",
+          "passed": true,
+          "weight": 0.09677418321371078
+        },
+        {
+          "detail": "1/1 components passed; sentiment-classifier: pass",
+          "id": "AI-005",
+          "name": "Fairness assessments included",
+          "passed": true,
+          "weight": 0.08870966732501984
+        },
+        {
+          "detail": "1/1 components passed; sentiment-classifier: pass",
+          "id": "AI-006",
+          "name": "Energy consumption disclosed",
+          "passed": true,
+          "weight": 0.08064515143632889
+        },
+        {
+          "detail": "1/1 components passed; sentiment-classifier: pass",
+          "id": "AI-007",
+          "name": "Use-cases documented",
+          "passed": true,
+          "weight": 0.08064515143632889
+        },
+        {
+          "detail": "1/1 components passed; sentiment-classifier: pass",
+          "id": "AI-008",
+          "name": "Known limitations stated",
+          "passed": true,
+          "weight": 0.07258064299821854
+        },
+        {
+          "detail": "1/1 components passed; sentiment-classifier: pass",
+          "id": "AI-009",
+          "name": "Ethical considerations present",
+          "passed": true,
+          "weight": 0.07258064299821854
+        },
+        {
+          "detail": "1/1 components passed; sentiment-classifier: pass",
+          "id": "AI-010",
+          "name": "Model weight hashes present",
+          "passed": true,
+          "weight": 0.09677418321371078
+        },
+        {
+          "detail": "1/1 components passed; sentiment-classifier: pass",
+          "id": "AI-011",
+          "name": "Exploitability/advisory reference present",
+          "passed": true,
+          "weight": 0.09677418321371078
+        }
+      ],
+      "components_fully_documented": 1,
+      "ml_component_count": 1,
+      "na_reason": null,
+      "not_applicable": false
+    },
+    "auditability_metrics": {
+      "components_with_advisories": 1,
+      "components_with_any_external_ref": 1,
+      "components_with_vcs": 0,
+      "components_with_website": 0,
+      "has_security_contact": false,
+      "has_vuln_disclosure_url": false
+    },
+    "completeness_metrics": {
+      "components_with_cpe": 0.0,
+      "components_with_description": 33.333335876464844,
+      "components_with_hashes": 33.333335876464844,
+      "components_with_licenses": 0.0,
+      "components_with_purl": 0.0,
+      "components_with_supplier": 0.0,
+      "components_with_version": 66.66667175292969,
+      "has_creator_info": true,
+      "has_serial_number": false,
+      "has_timestamp": true,
+      "missing_hashes": 2,
+      "missing_supplier": 3,
+      "missing_version": 1,
+      "package_components": 3,
+      "total_components": 3
+    },
+    "completeness_score": 0.0,
+    "compliance": {
+      "applicability": {
+        "status": "applicable"
+      },
+      "error_count": 0,
+      "info_count": 0,
+      "is_compliant": true,
+      "level": "EuAiAct",
+      "violations": [],
+      "warning_count": 0
+    },
+    "cryptography_metrics": {
+      "algorithms_count": 0,
+      "algorithms_with_family": 0,
+      "algorithms_with_oid": 0,
+      "algorithms_with_primitive": 0,
+      "algorithms_with_security_level": 0,
+      "certificates_count": 0,
+      "certs_with_signature_algo_ref": 0,
+      "certs_with_validity_dates": 0,
+      "compromised_keys": 0,
+      "expired_certificates": 0,
+      "expiring_soon_certificates": 0,
+      "hybrid_pqc_count": 0,
+      "inadequate_key_sizes": 0,
+      "keys_count": 0,
+      "keys_with_algorithm_ref": 0,
+      "keys_with_lifecycle_dates": 0,
+      "keys_with_protection": 0,
+      "keys_with_state": 0,
+      "protocols_count": 0,
+      "protocols_with_algorithm_refs": 0,
+      "protocols_with_cipher_suites": 0,
+      "quantum_safe_count": 0,
+      "quantum_vulnerable_count": 0,
+      "total_crypto_components": 0,
+      "weak_algorithm_count": 0,
+      "weak_algorithm_names": []
+    },
+    "cryptography_score": null,
+    "dependency_metrics": {
+      "avg_depth": null,
+      "complexity_factors": {
+        "cycle_ratio": 0.0,
+        "dependency_volume": 0.0,
+        "fanout_concentration": 0.0,
+        "fragmentation": 1.0,
+        "normalized_depth": 0.0
+      },
+      "complexity_level": "Low",
+      "components_with_deps": 0,
+      "cycle_count": 0,
+      "graph_analysis_skipped": false,
+      "island_count": 3,
+      "max_depth": null,
+      "max_out_degree": 0,
+      "orphan_components": 3,
+      "root_components": 0,
+      "software_complexity_index": 90.0,
+      "total_dependencies": 0
+    },
+    "dependency_score": 0.0,
+    "grade": "A",
+    "hash_quality_metrics": {
+      "algorithm_distribution": {
+        "SHA-256": 1
+      },
+      "components_with_any_hash": 1,
+      "components_with_strong_hash": 1,
+      "components_with_weak_only": 0,
+      "total_hashes": 1,
+      "vendor_components_total": 0,
+      "vendor_components_with_hash": 0,
+      "vendor_components_with_strong_hash": 0
+    },
+    "identifier_metrics": {
+      "components_with_valid_id": 0,
+      "ecosystems": [],
+      "invalid_cpes": 0,
+      "invalid_purls": 0,
+      "missing_all_identifiers": 3,
+      "valid_cpes": 0,
+      "valid_purls": 0,
+      "with_swid": 0
+    },
+    "identifier_score": 0.0,
+    "integrity_score": 0.0,
+    "license_metrics": {
+      "copyleft_license_ids": [],
+      "deprecated_licenses": 0,
+      "noassertion_count": 0,
+      "non_standard_licenses": 0,
+      "restrictive_licenses": 0,
+      "unique_licenses": [],
+      "valid_spdx_expressions": 0,
+      "with_concluded": 0,
+      "with_declared": 0
+    },
+    "license_score": 0.0,
+    "lifecycle_metrics": {
+      "archived_components": 0,
+      "deprecated_components": 0,
+      "enriched_components": 0,
+      "enrichment_coverage": 0.0,
+      "eol_components": 0,
+      "outdated_components": 0,
+      "stale_components": 0
+    },
+    "lifecycle_score": null,
+    "overall_score": 99.99998474121094,
+    "profile": "AiReadiness",
+    "provenance_metrics": {
+      "citations_count": 0,
+      "completeness_declaration": "Unknown",
+      "has_citations": false,
+      "has_contact_email": false,
+      "has_document_name": true,
+      "has_org_creator": false,
+      "has_primary_component": true,
+      "has_serial_number": false,
+      "has_signature": false,
+      "has_tool_creator": true,
+      "has_tool_version": true,
+      "is_fresh": false,
+      "lifecycle_phase": null,
+      "timestamp_age_days": 120,
+      "timestamp_known": true
+    },
+    "provenance_score": 0.0,
+    "recommendations": [],
+    "scoring_engine_version": "2.1",
+    "vulnerability_metrics": {
+      "components_with_vulns": 0,
+      "total_vulnerabilities": 0,
+      "with_cvss": 0,
+      "with_cwe": 0,
+      "with_remediation": 0,
+      "with_vex_status": 0
+    },
+    "vulnerability_score": null
+  },
+  "sbom": "aibom-complete.cdx.json",
+  "schema": "sbom-tools/quality/v1",
+  "subject": {
+    "components": 3,
+    "duplicates": {
+      "components": 0,
+      "conflicts": [],
+      "entries": 0
+    },
+    "file_name": "aibom-complete.cdx.json",
+    "format": "CycloneDX",
+    "sha256": "53e00feed5e200b15242a7e5c589d0d9b21abc5fb49f73132bf87a91514cbdb0",
+    "spec_version": "1.6",
+    "timestamp_unparsed": false
+  },
+  "tool": "sbom-tools",
+  "version": "[VERSION]"
+}

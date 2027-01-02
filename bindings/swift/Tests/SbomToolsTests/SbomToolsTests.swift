@@ -158,6 +158,9 @@ private func fixtureURL(_ name: String) -> URL {
     #expect(output.profile == "cra")
     #expect(output.sbom == "-")
     #expect(output.applicable)
+    #expect(output.schema == "sbom-tools/quality/v1")
+    #expect(output.asOf == "2027-01-01T00:00:00Z")
+    #expect(output.subject?.sha256 == (try SbomTools.validate(content)).subject.sha256)
     #expect((output.report.overallScore ?? 0) > 0)
     #expect(!output.report.compliance.isEmpty)
     // A pinned clock gives the same bytes.

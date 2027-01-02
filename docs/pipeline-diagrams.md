@@ -4,7 +4,7 @@ Conceptual process flows for non-stateful pipelines. These focus on data flow an
 decision points rather than UI states.
 
 ## Ref Resolution (CycloneDX parser)
-Source: `src/parsers/cyclonedx.rs`
+Source: `src/parsers/cyclonedx/normalize.rs`
 
 Every intra-document reference in a CycloneDX BOM resolves through one
 `id_map: HashMap<String, CanonicalId>`, built in a fixed order so that a real
@@ -151,7 +151,7 @@ flowchart TD
     B -->|no| C["Reject up front, listing the supported formats<br/>(no silent text fallback)"]
     B -->|yes| D[QualityScorer::score]
     D --> E{ReportFormat}
-    E -->|Json| F[format_quality_json]
+    E -->|Json| F[generate_quality_json_at]
     E -->|Sarif| G[format_quality_sarif]
     E -->|SbomqsJson| H[sbomqs_compat::render_json]
     E -->|Auto / Summary| I[format_quality_report]

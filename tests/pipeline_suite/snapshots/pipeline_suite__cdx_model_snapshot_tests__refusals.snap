@@ -1,0 +1,57 @@
+---
+source: tests/pipeline_suite/cdx_model_snapshot_tests.rs
+expression: out
+---
+empty
+  detect: confidence 0, variant None, version None, warnings []
+  parse:  Unknown SBOM format: Expected JSON or XML CycloneDX format
+neither JSON nor XML
+  detect: confidence 0, variant None, version None, warnings []
+  parse:  Unknown SBOM format: Expected JSON or XML CycloneDX format
+truncated JSON
+  detect: confidence 1, variant Some("JSON"), version Some("1.6"), warnings []
+  parse:  JSON parse error: EOF while parsing a value at line 4 column 26
+bytes after the JSON document
+  detect: confidence 1, variant Some("JSON"), version Some("1.6"), warnings []
+  parse:  JSON parse error: trailing characters at line 1 column 50
+no specVersion
+  detect: confidence 1, variant Some("JSON"), version None, warnings []
+  parse:  JSON parse error: missing field `specVersion` at line 1 column 26
+a repeated key
+  detect: confidence 1, variant Some("JSON"), version Some("1.6"), warnings []
+  parse:  JSON parse error: duplicate field `specVersion` at line 1 column 62
+  reader: JSON parse error: duplicate field `specVersion` at line 1 column 63
+components is an object
+  detect: confidence 1, variant Some("JSON"), version Some("1.6"), warnings []
+  parse:  JSON parse error: invalid type: map, expected a sequence at line 1 column 63
+  reader: JSON parse error: invalid type: map, expected a sequence at line 1 column 64
+a component without a name
+  detect: confidence 1, variant Some("JSON"), version Some("1.6"), warnings []
+  parse:  JSON parse error: missing field `name` at line 1 column 83
+a dependency without a ref
+  detect: confidence 1, variant Some("JSON"), version Some("1.6"), warnings []
+  parse:  JSON parse error: missing field `ref` at line 1 column 86
+JSON nested too deep
+  detect: confidence 1, variant Some("JSON"), version Some("1.6"), warnings []
+  parse:  JSON parse error: recursion limit exceeded at line 1 column 2768
+JSON of version 2.0
+  detect: confidence 0, variant None, version None, warnings []
+  parse:  Unsupported format version: CycloneDX 2.0 is not supported: sbom-tools reads CycloneDX 1.4 to 1.7
+JSON of version 1.8
+  detect: confidence 1, variant Some("JSON"), version Some("1.8"), warnings []
+  parse:  read as 1.8
+mismatched XML tags
+  detect: confidence 1, variant Some("XML"), version None, warnings []
+  parse:  XML parse error: ill-formed XML
+an XML component without a name
+  detect: confidence 1, variant Some("XML"), version None, warnings []
+  parse:  XML parse error: missing field `name`
+XML nested too deep
+  detect: confidence 1, variant Some("XML"), version None, warnings []
+  parse:  XML parse error: XML nesting depth exceeds the 128 limit
+XML of version 2.0
+  detect: confidence 1, variant Some("XML"), version Some("1"), warnings []
+  parse:  Unsupported format version: CycloneDX 2.0 is not supported: sbom-tools reads CycloneDX 1.4 to 1.7
+XML without a namespace
+  detect: confidence 0.5, variant Some("XML"), version Some("1.4"), warnings ["Missing CycloneDX namespace"]
+  parse:  read as 1.4

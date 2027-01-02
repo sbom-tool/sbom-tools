@@ -30,6 +30,7 @@ mod external_ref_evidence_tests;
 mod finding_identity_tests;
 mod pinned_clock_tests;
 mod producer_attribution_tests;
+mod quality_json_schema_tests;
 mod rule_catalogue_tests;
 mod rule_identity_tests;
 mod rule_settings_tests;

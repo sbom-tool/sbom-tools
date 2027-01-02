@@ -129,9 +129,14 @@ cargo build --release
 
 # Without enrichment (lightweight CLI binary, no network code; `--no-default-features` alone builds the library only)
 cargo build --release --no-default-features --features cli
+
+# Headless, for servers, containers and CI: every command, no terminal UI
+cargo build --release --no-default-features --features cli-headless,enrichment
 ```
 
 The binary is placed at `target/release/sbom-tools`.
+
+The headless build has the same commands, options, reports and exit codes. What needs the terminal UI is refused: `-o tui` ends with exit code 3, and the error names the formats the command has. `auto`, the default of `-o`, is what it is off a terminal in the default build: the summary for `diff` and `view`, JSON for `diff-multi`, `timeline` and `matrix`. `tui` as `output.format` in a config file means `auto` in both builds, so they can share the file. Leave out `enrichment` for a binary without network code. The same features work with `cargo install sbom-tools --no-default-features --features …`; the pre-built binaries and the Homebrew formula are the default build.
 
 ### Go, Swift, Python, and Node.js bindings MVP
 
@@ -652,6 +657,12 @@ Documented quirks live in [`docs/STANDARDS_VERSIONS.md`](docs/STANDARDS_VERSIONS
 
 </details>
 
+`-o json` prints the `sbom-tools/quality/v1` document. Its `subject` holds the
+SHA-256 of the bytes that were scored, and its `as_of` the instant they were
+judged at; [docs/quality-output.md](docs/quality-output.md) describes it, and
+the schema is
+[`schemas/quality/v1.schema.json`](schemas/quality/v1.schema.json).
+
 ### Query
 
 ```sh
@@ -1018,11 +1029,12 @@ Which JSON payloads are a compatibility contract, and how firm it is
 - **No separate schema version.** The payload shape follows the crate version.
   Until 1.0 a breaking change may land in a minor release and is always listed
   under **Upgrade notes** in `CHANGELOG.md`; consumers should pin the crate
-  version and read those notes on each bump. The exception is
-  `validate -o json`, which names its layout (`"schema":
-  "sbom-tools/compliance/v2"`), has a published JSON Schema, and only adds
-  fields within a schema version; see
-  [docs/compliance-output.md](docs/compliance-output.md).
+  version and read those notes on each bump. The exceptions are
+  `validate -o json` and `quality -o json`, which name their layout
+  (`"schema": "sbom-tools/compliance/v2"` and `"sbom-tools/quality/v1"`), have
+  a published JSON Schema, and only add fields within a schema version; see
+  [docs/compliance-output.md](docs/compliance-output.md) and
+  [docs/quality-output.md](docs/quality-output.md).
 - **Known conflation.** In the CycloneDX parser an absent
   `cryptoProperties.algorithmProperties.primitive` and an explicit
   `"unknown"` both normalize to `primitive: "Unknown"`. A consumer that must

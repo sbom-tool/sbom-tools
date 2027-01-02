@@ -119,7 +119,9 @@ pub(crate) fn future_timestamp_violation_of(
     citation: &str,
     requirement: &str,
 ) -> Option<Violation> {
-    let created = created.filter(|created| *created > as_of)?;
+    // A run judges at a whole second, so a document created earlier within
+    // that second, with a fraction in its timestamp, is not of the future.
+    let created = created.filter(|created| created.trunc_subsecs() > as_of)?;
     // The message names only the document's timestamp: the evaluation
     // instant is the wall clock unless pinned, and would make the text
     // differ on every run.
@@ -1128,6 +1130,9 @@ mod tests {
         // missing-timestamp branch instead.
         assert!(dated(Some(as_of)).is_none());
         assert!(dated(Some(ts("2026-01-01T00:00:00Z"))).is_none());
+        // Nor is a fraction of the second the run judges at.
+        assert!(dated(Some(ts("2026-10-12T00:00:00.999Z"))).is_none());
+        assert!(dated(Some(ts("2026-10-12T00:00:01.001Z"))).is_some());
         assert!(dated(Some(jiff::Timestamp::UNIX_EPOCH)).is_none());
         assert!(dated(None).is_none());
     }

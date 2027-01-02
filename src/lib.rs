@@ -143,6 +143,11 @@
 //! }
 //! ```
 //!
+//! To score a document you hold in memory, with the digest of its bytes and
+//! an instant of your own in the report, and with no access to files, the
+//! network, the environment or the clock, use [`assessment`]. It is what
+//! `sbom-tools quality` and the C ABI score through.
+//!
 //! ### Checking for Compliance
 //!
 //! The [`ComplianceChecker`] validates an SBOM against a specific standard, such as the
@@ -189,15 +194,16 @@
 //! ## Feature Flags
 //!
 //! `sbom-tools` uses feature flags to manage optional functionality and dependencies.
-//! All three below are on by default; a library that needs only parsing,
+//! All below but `ffi` are on by default; a library that needs only parsing,
 //! diffing, scoring and reports can turn them off (`default-features = false`).
 //! - `enrichment`: Enables all data enrichment modules, such as OSV and EOL lookups.
 //!   This adds network dependencies like `reqwest`.
 //! - `tui`: The interactive terminal UI (the `tui` module), with `ratatui` and `crossterm`.
-//! - `cli`: The command functions (the `cli` module) and the watch loop, with the argument
-//!   parser `clap`. The enums that are command-line values implement
-//!   `clap::ValueEnum` only with this feature; without it their names are read
-//!   through [`utils::NamedValue`]. The binary needs this feature.
+//! - `cli-headless`: The command functions (the `cli` module) and the watch loop, with the
+//!   argument parser `clap` and without the terminal UI. The enums that are command-line
+//!   values implement `clap::ValueEnum` only with this feature; without it their names are
+//!   read through [`utils::NamedValue`]. The binary needs this feature.
+//! - `cli`: `cli-headless` and `tui`: the commands open the terminal UI on a terminal.
 //! - `ffi`: The C ABI (the `ffi` module). Off by default.
 //!
 //! ## Command-Line Interface (CLI)
@@ -205,7 +211,8 @@
 //! This documentation is for the `sbom-tools` library crate. If you are looking for the
 //! command-line tool, please refer to the project's README or install it via `cargo install sbom-tools`.
 
-#[cfg(feature = "cli")]
+pub mod assessment;
+#[cfg(feature = "cli-headless")]
 pub mod cli;
 pub mod config;
 pub mod diff;
@@ -229,7 +236,7 @@ pub mod utils;
 pub mod verification;
 // `watch` is reached only through the `cli` command handlers and itself calls
 // into `crate::cli`, so it shares the `cli` gate.
-#[cfg(feature = "cli")]
+#[cfg(feature = "cli-headless")]
 pub mod watch;
 
 // Re-export main types for convenience
