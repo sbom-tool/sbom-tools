@@ -1769,6 +1769,15 @@ fn bom_ref_wins_over_colliding_name() {
             .unwrap_or_else(|| panic!("the namesake is {place}: {:?}", sbom.edges));
         assert_eq!(edge.relationship, DependencyType::DependsOn, "{place}");
         assert!(edge.scope.is_none(), "{place}");
+        // Nor does a lookup by format id find the namesake.
+        assert_eq!(libssl.identifiers.format_id, "openssl", "{place}");
+        assert_eq!(component(&sbom, "openssl").identifiers.format_id, "");
+        let index = sbom.build_index();
+        assert_eq!(
+            index.resolve_bom_ref("openssl"),
+            Some(&libssl.canonical_id),
+            "{place}"
+        );
     }
 }
 

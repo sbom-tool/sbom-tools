@@ -1774,7 +1774,7 @@ impl ComplianceChecker {
         // Check for bom-ref on components (important for CycloneDX).
         // All components: every CycloneDX element should carry a bom-ref.
         for comp in ctx.ev.components() {
-            if comp.format_id() == comp.name() {
+            if comp.format_id().is_empty() || comp.format_id() == comp.name() {
                 // Likely missing bom-ref
                 violations.push(Violation {
                     severity: ViolationSeverity::Info,
@@ -1791,7 +1791,7 @@ impl ComplianceChecker {
                     severity_override: None,
                     deadline: None,
                     field: None,
-                    observed: observed(comp.format_id()),
+                    observed: observed(comp.name()),
                 });
             }
         }

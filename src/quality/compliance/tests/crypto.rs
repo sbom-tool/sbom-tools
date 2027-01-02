@@ -800,6 +800,38 @@ fn name_fallback_reports_most_severe_token() {
     }
 }
 
+/// A certificate is judged by the algorithm that its reference names, not by
+/// a component that is only called like the reference.
+#[test]
+fn cert_signature_ref_is_not_taken_over_by_a_name() {
+    const CERT: &str = r#"{"type":"cryptographic-asset","bom-ref":"cert","name":"tls",
+        "cryptoProperties":{"assetType":"certificate","certificateProperties":{
+            "signatureAlgorithmRef":"sig"}}}"#;
+    const BROKEN: &str = r#"{"type":"cryptographic-asset","bom-ref":"sig","name":"SHA1withRSA",
+        "cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"signature"}}}"#;
+    const NAMESAKE: &str = r#"{"type":"library","name":"sig"}"#;
+    for components in [
+        format!("{CERT},{BROKEN}"),
+        format!("{CERT},{BROKEN},{NAMESAKE}"),
+        format!("{NAMESAKE},{CERT},{BROKEN}"),
+    ] {
+        let sbom = crate::parsers::parse_sbom_str(&format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{components}]}}"#
+        ))
+        .expect("parses");
+        for (level, rule) in [
+            (ComplianceLevel::Cnsa2, "SBOM-CNSA2-CERT-001"),
+            (ComplianceLevel::NistPqc, "SBOM-PQC-CERT-001"),
+        ] {
+            let result = checker(level).check(&sbom);
+            assert!(
+                result.violations.iter().any(|v| v.rule_id == rule),
+                "{rule}: {components}"
+            );
+        }
+    }
+}
+
 /// A certificate whose signature-algorithm ref cannot be resolved or
 /// classified fails CNSA 2.0 closed and warns under PQC — previously it
 /// counted as evaluated and passed silently (certificate-only CBOMs

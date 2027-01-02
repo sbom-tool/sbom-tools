@@ -361,6 +361,7 @@ impl Spdx3Parser {
             sbom.add_component_deferred(comp);
         }
 
+        sbom.clear_shadowed_names(name_fallbacks.iter().map(|(name, id)| (name, id)), &id_map);
         for (name, canonical_id) in name_fallbacks {
             id_map.entry(name).or_insert(canonical_id);
         }
@@ -3032,6 +3033,11 @@ mod tests {
                 let sbom = Spdx3Parser::new().parse_str(&json).expect("parses");
                 let affected = |name| spdx3_component(&sbom, name).vulnerabilities.len();
                 assert_eq!((affected("libssl"), affected("openssl")), (1, 0), "{json}");
+                let format_id = |name| &spdx3_component(&sbom, name).identifiers.format_id;
+                assert_eq!(
+                    (format_id("libssl").as_str(), format_id("openssl").as_str()),
+                    ("openssl", "")
+                );
             }
         }
     }

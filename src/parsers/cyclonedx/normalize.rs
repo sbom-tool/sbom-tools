@@ -210,6 +210,11 @@ impl CycloneDxParser {
         // lists more than once (once, here, not at each repeat).
         sbom.settle_duplicates();
 
+        sbom.clear_shadowed_names(
+            name_fallbacks.iter().map(|(name, id, _)| (name, id)),
+            &id_map,
+        );
+
         // Merge the fallback keys now that every bom-ref is registered: a
         // name or a purl must never shadow a real bom-ref, and the earliest
         // component wins among duplicates (deterministic walk order).

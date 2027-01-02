@@ -41,10 +41,12 @@ pub fn preserve_source_json(raw_json: &str, sbom: &mut NormalizedSbom) {
     for component in sbom.components.values_mut() {
         // Tiered lookup mirrors how the parsers derive identity: native id
         // (bom-ref / SPDXID, stored as format_id) first, then PURL, then name.
+        // Without a format id, the name is the id of another component.
+        let format_id = Some(component.identifiers.format_id.as_str()).filter(|id| !id.is_empty());
         let candidates = [
-            Some(component.identifiers.format_id.as_str()),
+            format_id,
             component.identifiers.purl.as_deref(),
-            Some(component.name.as_str()),
+            format_id.and(Some(component.name.as_str())),
         ];
         for key in candidates.into_iter().flatten() {
             if let Some(obj) = by_key.get(key) {
