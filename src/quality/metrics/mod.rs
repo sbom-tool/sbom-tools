@@ -28,8 +28,8 @@ pub use crypto::CryptographyMetrics;
 pub use dependencies::{ComplexityFactors, ComplexityLevel, DependencyMetrics};
 pub use lifecycle::LifecycleMetrics;
 pub use provenance::{AuditabilityMetrics, ProvenanceMetrics};
-pub(super) use software::CompletenessWeights;
 pub use software::{
     CompletenessMetrics, HashQualityMetrics, IdentifierMetrics, LicenseMetrics,
     VulnerabilityMetrics,
 };
+pub(super) use software::{CompletenessWeights, hashable_components};

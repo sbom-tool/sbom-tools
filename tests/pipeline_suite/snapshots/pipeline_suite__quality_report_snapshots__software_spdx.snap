@@ -306,7 +306,7 @@ recommendations [cbom]:
   - {"affected_count":4,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
 recommendations [ai-readiness]: []
 
-scoring_engine_version [every profile]: "2.1"
+scoring_engine_version [every profile]: "2.2"
 
 vulnerability_metrics [every profile]:
   components_with_vulns: 0

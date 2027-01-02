@@ -1145,19 +1145,19 @@ fn render_insights_panel(frame: &mut Frame, area: Rect, report: &QualityReport) 
     }
 
     // Hash strength summary after separator
-    let total_with_hash = hq.components_with_any_hash;
-    if total_with_hash > 0 || cm.total_components > 0 {
+    let hashable = report.hashable_components;
+    if hashable > 0 {
         line2.push(Span::styled(
             "  \u{2502}  ",
             Style::default().fg(scheme.border),
         ));
-        let strong_pct = if cm.total_components > 0 {
-            (hq.components_with_strong_hash as f32 / cm.total_components as f32) * 100.0
+        let strong_pct = if hashable > 0 {
+            (hq.components_with_strong_hash as f32 / hashable as f32) * 100.0
         } else {
             0.0
         };
-        let weak_pct = if cm.total_components > 0 {
-            (hq.components_with_weak_only as f32 / cm.total_components as f32) * 100.0
+        let weak_pct = if hashable > 0 {
+            (hq.components_with_weak_only as f32 / hashable as f32) * 100.0
         } else {
             0.0
         };

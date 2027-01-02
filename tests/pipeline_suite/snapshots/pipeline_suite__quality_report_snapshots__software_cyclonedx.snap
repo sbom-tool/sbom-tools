@@ -305,7 +305,7 @@ recommendations [cbom]:
   - {"affected_count":7,"category":"Completeness","impact":8.0,"message":"Add supplier information to components","priority":5}
 recommendations [ai-readiness]: []
 
-scoring_engine_version [every profile]: "2.1"
+scoring_engine_version [every profile]: "2.2"
 
 vulnerability_metrics [every profile]:
   components_with_vulns: 2

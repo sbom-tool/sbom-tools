@@ -3,7 +3,9 @@
 //! Main scoring engine that combines metrics and compliance checking
 //! into an overall quality assessment.
 
-use crate::model::{BomProfile, CompletenessDeclaration, NormalizedSbom, SbomFormat};
+use crate::model::{
+    BomProfile, CompletenessDeclaration, ExternalRefType, NormalizedSbom, SbomFormat,
+};
 use crate::utils::NamedValue;
 use serde::{Deserialize, Serialize};
 
@@ -12,11 +14,11 @@ use super::metrics::{
     AiCheck, AiReadinessMetrics, AuditabilityMetrics, CompletenessMetrics, CompletenessWeights,
     CryptographyMetrics, DependencyMetrics, HashQualityMetrics, IdentifierMetrics, LicenseMetrics,
     LifecycleMetrics, ProvenanceMetrics, VulnerabilityMetrics, ai_readiness_components,
-    ai_readiness_results,
+    ai_readiness_results, hashable_components,
 };
 
 /// Quality scoring engine version
-pub const SCORING_ENGINE_VERSION: &str = "2.1";
+pub const SCORING_ENGINE_VERSION: &str = "2.2";
 
 /// Scoring profile determines weights and thresholds.
 ///
@@ -559,6 +561,11 @@ pub struct QualityReport {
     #[serde(skip)]
     #[cfg_attr(not(feature = "tui"), allow(dead_code))]
     pub(crate) contributions: Vec<ScoreContribution>,
+    /// The components that `hash_quality_metrics` was calculated over. Not
+    /// serialized.
+    #[serde(skip)]
+    #[cfg_attr(not(feature = "tui"), allow(dead_code))]
+    pub(crate) hashable_components: usize,
 }
 
 impl QualityReport {
@@ -682,7 +689,8 @@ impl QualityScorer {
         let license_score = license_metrics.quality_score(total_components);
         let vulnerability_score = vulnerability_metrics.documentation_score();
         let dependency_score = dependency_metrics.quality_score(total_components);
-        let integrity_score = hash_quality_metrics.quality_score(total_components);
+        let hashable_components = hashable_components(sbom).count();
+        let integrity_score = hash_quality_metrics.quality_score(hashable_components);
         let provenance_raw = provenance_metrics.quality_score(is_cyclonedx);
         let auditability_raw = auditability_metrics.quality_score(total_components);
         // Combine provenance and auditability (60/40 split)
@@ -772,7 +780,7 @@ impl QualityScorer {
             &dependency_metrics,
             &hash_quality_metrics,
             &cryptography_metrics,
-            total_components,
+            hashable_components,
         );
 
         // Run compliance check with the run's inputs (clock, sidecar,
@@ -780,6 +788,17 @@ impl QualityScorer {
         let compliance = self.compliance.check(self.profile.compliance_level(), sbom);
 
         // Generate recommendations
+        let packages_without_vcs = sbom
+            .components
+            .values()
+            .filter(|c| {
+                c.component_type.is_package_scoped()
+                    && !c
+                        .external_refs
+                        .iter()
+                        .any(|r| r.ref_type == ExternalRefType::Vcs)
+            })
+            .count();
         let recommendations = self.generate_recommendations(
             &completeness_metrics,
             &identifier_metrics,
@@ -788,7 +807,7 @@ impl QualityScorer {
             &hash_quality_metrics,
             &provenance_metrics,
             &lifecycle_metrics,
-            &auditability_metrics,
+            packages_without_vcs,
             &compliance,
             total_components,
         );
@@ -821,6 +840,7 @@ impl QualityScorer {
             recommendations,
             ai_readiness_metrics: None,
             contributions,
+            hashable_components,
         }
     }
 
@@ -885,6 +905,7 @@ impl QualityScorer {
             recommendations,
             ai_readiness_metrics: Some(metrics),
             contributions: Vec::new(),
+            hashable_components: hashable_components(sbom).count(),
         };
 
         let ml_components = ai_readiness_components(sbom);
@@ -1053,7 +1074,7 @@ impl QualityScorer {
         deps: &DependencyMetrics,
         hashes: &HashQualityMetrics,
         crypto: &CryptographyMetrics,
-        total_components: usize,
+        hashable_components: usize,
     ) -> f32 {
         let is_security_profile =
             matches!(self.profile, ScoringProfile::Security | ScoringProfile::Cra);
@@ -1075,7 +1096,7 @@ impl QualityScorer {
 
         // No hashes at all: cap at C grade for Security profile
         if matches!(self.profile, ScoringProfile::Security)
-            && total_components > 0
+            && hashable_components > 0
             && hashes.components_with_any_hash == 0
         {
             score = score.min(79.0);
@@ -1115,7 +1136,7 @@ impl QualityScorer {
         hashes: &HashQualityMetrics,
         provenance: &ProvenanceMetrics,
         lifecycle: &LifecycleMetrics,
-        auditability: &AuditabilityMetrics,
+        packages_without_vcs: usize,
         compliance: &ComplianceResult,
         total_components: usize,
     ) -> Vec<Recommendation> {
@@ -1259,14 +1280,15 @@ impl QualityScorer {
         }
 
         // Priority 3: Missing licenses
-        let missing_licenses = total_components - licenses.with_declared;
-        if missing_licenses > 0 && (missing_licenses as f32 / total_components.max(1) as f32) > 0.2
-        {
+        let missing_licenses = completeness
+            .package_components
+            .saturating_sub(licenses.with_declared);
+        if missing_licenses > 0 && (missing_licenses as f32 / packages) > 0.2 {
             recommendations.push(Recommendation {
                 priority: 3,
                 category: RecommendationCategory::Licenses,
                 message: "Add license information to components".to_string(),
-                impact: (missing_licenses as f32 / total_components.max(1) as f32) * 12.0,
+                impact: (missing_licenses as f32 / packages) * 12.0,
                 affected_count: missing_licenses,
             });
         }
@@ -1284,17 +1306,14 @@ impl QualityScorer {
 
         // Priority 3: VCS URL coverage — derived from the actual VCS
         // reference count, not hash coverage (an unrelated field).
-        if total_components > 0 {
-            let missing_vcs = total_components.saturating_sub(auditability.components_with_vcs);
-            if missing_vcs > total_components / 2 {
-                recommendations.push(Recommendation {
-                    priority: 3,
-                    category: RecommendationCategory::Provenance,
-                    message: "Add VCS (source repository) URLs to components".to_string(),
-                    impact: 5.0,
-                    affected_count: missing_vcs,
-                });
-            }
+        if packages_without_vcs > completeness.package_components / 2 {
+            recommendations.push(Recommendation {
+                priority: 3,
+                category: RecommendationCategory::Provenance,
+                message: "Add VCS (source repository) URLs to components".to_string(),
+                impact: 5.0,
+                affected_count: packages_without_vcs,
+            });
         }
 
         // Priority 4: Non-standard licenses
@@ -1549,10 +1568,57 @@ mod tests {
                     &report.dependency_metrics,
                     &report.hash_quality_metrics,
                     &report.cryptography_metrics,
-                    sbom.components.len(),
+                    report.hashable_components,
                 );
                 assert_eq!(capped, report.overall_score, "{profile:?}");
             }
+        }
+    }
+
+    /// What is no package does not lower the scores of the packages. Two
+    /// algorithms or services halved the integrity score of two packages with
+    /// a hash, and two recommendations asked for their license and source.
+    #[test]
+    fn components_without_content_do_not_dilute_integrity() {
+        use crate::model::{Component, ComponentType, Hash, HashAlgorithm};
+        let scored = |extra: Option<ComponentType>| {
+            let mut sbom = NormalizedSbom::default();
+            for name in ["a", "b"] {
+                let mut package = Component::new(name.to_string(), name.to_string());
+                package.component_type = ComponentType::Library;
+                package
+                    .hashes
+                    .push(Hash::new(HashAlgorithm::Sha256, "ab".repeat(32)));
+                package
+                    .licenses
+                    .add_declared(crate::model::LicenseExpression::new("MIT".to_string()));
+                sbom.add_component(package);
+            }
+            for name in ["x", "y"].iter().filter(|_| extra.is_some()) {
+                let mut other = Component::new((*name).to_string(), (*name).to_string());
+                other.component_type = extra.clone().expect("filtered");
+                sbom.add_component(other);
+            }
+            QualityScorer::new(ScoringProfile::Security).score(&sbom)
+        };
+        let recommended = |report: &QualityReport, start: &str| {
+            report
+                .recommendations
+                .iter()
+                .find(|r| r.message.starts_with(start))
+                .map(|r| r.affected_count)
+        };
+        for (extra, integrity) in [
+            (None, 100.0),
+            (Some(ComponentType::Cryptographic), 100.0),
+            (Some(ComponentType::Service), 100.0),
+            // A file has content: without a hash, nothing vouches for it.
+            (Some(ComponentType::File), 50.0),
+        ] {
+            let report = scored(extra.clone());
+            assert_eq!(report.integrity_score, integrity, "{extra:?}");
+            assert_eq!(recommended(&report, "Add license"), None, "{extra:?}");
+            assert_eq!(recommended(&report, "Add VCS"), Some(2), "{extra:?}");
         }
     }
 
@@ -1578,7 +1644,7 @@ mod tests {
 
     #[test]
     fn test_scoring_engine_version() {
-        assert_eq!(SCORING_ENGINE_VERSION, "2.1");
+        assert_eq!(SCORING_ENGINE_VERSION, "2.2");
     }
 
     #[test]

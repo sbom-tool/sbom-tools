@@ -290,43 +290,43 @@ provenance_score [minimal, standard, security, license-compliance, cra, bsi, com
 provenance_score [ai-readiness]: 0.0
 
 recommendations [minimal, standard, license-compliance]:
-  - {"affected_count":3,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
-  - {"affected_count":3,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
+  - {"affected_count":1,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
+  - {"affected_count":1,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
   - {"affected_count":1,"category":"Completeness","impact":8.0,"message":"Add supplier information to components","priority":5}
 recommendations [security]:
   - {"affected_count":1,"category":"Compliance","impact":20.0,"message":"Fix 1 compliance error(s) to meet NTIA Minimum Elements requirements","priority":1}
-  - {"affected_count":3,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
-  - {"affected_count":3,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
+  - {"affected_count":1,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
+  - {"affected_count":1,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
   - {"affected_count":1,"category":"Completeness","impact":8.0,"message":"Add supplier information to components","priority":5}
   - {"affected_count":1,"category":"Integrity","impact":5.0,"message":"Add cryptographic hashes for integrity verification","priority":5}
   - {"affected_count":0,"category":"Integrity","impact":3.0,"message":"Consider adding a digital signature to the SBOM","priority":5}
 recommendations [cra]:
-  - {"affected_count":3,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
-  - {"affected_count":3,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
+  - {"affected_count":1,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
+  - {"affected_count":1,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
   - {"affected_count":0,"category":"Provenance","impact":5.0,"message":"Add compositions section with aggregate completeness declaration","priority":4}
   - {"affected_count":1,"category":"Completeness","impact":8.0,"message":"Add supplier information to components","priority":5}
   - {"affected_count":0,"category":"Integrity","impact":3.0,"message":"Consider adding a digital signature to the SBOM","priority":5}
 recommendations [bsi]:
   - {"affected_count":2,"category":"Compliance","impact":20.0,"message":"Fix 2 compliance error(s) to meet BSI TR-03183-2 requirements","priority":1}
-  - {"affected_count":3,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
-  - {"affected_count":3,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
+  - {"affected_count":1,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
+  - {"affected_count":1,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
   - {"affected_count":1,"category":"Completeness","impact":8.0,"message":"Add supplier information to components","priority":5}
 recommendations [comprehensive]:
   - {"affected_count":1,"category":"Compliance","impact":20.0,"message":"Fix 1 compliance error(s) to meet Comprehensive requirements","priority":1}
-  - {"affected_count":3,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
-  - {"affected_count":3,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
+  - {"affected_count":1,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
+  - {"affected_count":1,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
   - {"affected_count":0,"category":"Provenance","impact":5.0,"message":"Add compositions section with aggregate completeness declaration","priority":4}
   - {"affected_count":1,"category":"Completeness","impact":8.0,"message":"Add supplier information to components","priority":5}
   - {"affected_count":1,"category":"Integrity","impact":5.0,"message":"Add cryptographic hashes for integrity verification","priority":5}
   - {"affected_count":0,"category":"Integrity","impact":3.0,"message":"Consider adding a digital signature to the SBOM","priority":5}
 recommendations [cbom]:
   - {"affected_count":1,"category":"Compliance","impact":20.0,"message":"Fix 1 compliance error(s) to meet NIST PQC Readiness requirements","priority":1}
-  - {"affected_count":3,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
-  - {"affected_count":3,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
+  - {"affected_count":1,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
+  - {"affected_count":1,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
   - {"affected_count":1,"category":"Completeness","impact":8.0,"message":"Add supplier information to components","priority":5}
 recommendations [ai-readiness]: []
 
-scoring_engine_version [every profile]: "2.1"
+scoring_engine_version [every profile]: "2.2"
 
 vulnerability_metrics [every profile]:
   components_with_vulns: 0
