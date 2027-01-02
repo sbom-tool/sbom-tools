@@ -202,6 +202,25 @@ impl NormalizedSbom {
         true
     }
 
+    /// Clear the format id of each component that has only its name for one,
+    /// where `references`, the bom-refs or spdxIds of the document, give that
+    /// name to another component. What looks a component up by its format id
+    /// would take the one for the other.
+    pub(crate) fn clear_shadowed_names<'a>(
+        &mut self,
+        names: impl IntoIterator<Item = (&'a String, &'a CanonicalId)>,
+        references: &std::collections::HashMap<String, CanonicalId>,
+    ) {
+        for (name, id) in names {
+            if references.get(name).is_some_and(|owner| owner != id)
+                && let Some(component) = self.components.get_mut(id)
+                && component.identifiers.format_id == *name
+            {
+                component.identifiers.format_id.clear();
+            }
+        }
+    }
+
     /// Finish the merges [`Self::add_component_deferred`] began: the value
     /// lists of every merged component sorted, each value once, its content
     /// hash computed, and the format ids of its record in order.

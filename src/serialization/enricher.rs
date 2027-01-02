@@ -109,11 +109,11 @@ fn enrichment_properties(vuln: &VulnerabilityRef) -> Vec<Value> {
 }
 
 /// A vulnerability aggregated across every component it affects, with the
-/// bom-ref to emit per component plus that component's other identifiers
-/// (name, purl) for the "already referenced?" check.
+/// bom-ref to emit per component plus what else refers to that component
+/// (its purl) for the "already referenced?" check.
 struct AggregatedVuln<'a> {
     vuln: &'a VulnerabilityRef,
-    /// `(bom-ref to emit, all identifiers of that component)`
+    /// `(bom-ref to emit, every reference to that component)`
     targets: Vec<(String, Vec<String>)>,
 }
 
@@ -132,15 +132,22 @@ fn inject_cyclonedx_vulns(doc: &mut Value, sbom: &NormalizedSbom) {
     let mut agg_index: HashMap<String, usize> = HashMap::new();
 
     for comp in sbom.components.values() {
-        let emit_ref = if comp.identifiers.format_id.is_empty() {
-            comp.name.clone()
-        } else {
-            comp.identifiers.format_id.clone()
-        };
-        let mut aliases = vec![emit_ref.clone(), comp.name.clone()];
-        if let Some(purl) = &comp.identifiers.purl {
-            aliases.push(purl.clone());
+        if comp.vulnerabilities.is_empty() {
+            continue;
         }
+        // Without a format id, the name is the bom-ref of another component,
+        // and only the purl can say which one is meant.
+        let format_id = Some(&comp.identifiers.format_id).filter(|id| !id.is_empty());
+        let purl = comp.identifiers.purl.as_ref();
+        let Some(emit_ref) = format_id.or(purl).cloned() else {
+            tracing::warn!(
+                "no vulnerability written for component '{}': it has neither a bom-ref nor a \
+                 purl, and its name is the bom-ref of another component",
+                comp.name
+            );
+            continue;
+        };
+        let aliases: Vec<String> = format_id.into_iter().chain(purl).cloned().collect();
 
         for vuln in &comp.vulnerabilities {
             let idx = *agg_index.entry(vuln.id.clone()).or_insert_with(|| {
@@ -220,7 +227,7 @@ fn patch_existing_vuln(entry: &mut Value, agg: &AggregatedVuln) {
     }
 
     // Append affects refs only for components not already referenced by ANY
-    // of their identifiers (bom-ref, name, purl) — existing entries (and
+    // of their references (bom-ref, purl) — existing entries (and
     // their `versions`) are left untouched.
     let existing_refs: HashSet<String> = obj
         .get("affects")
@@ -349,10 +356,7 @@ fn inject_cyclonedx_eol(doc: &mut Value, sbom: &NormalizedSbom) {
             let name = comp_val.str_field("name");
 
             // Find matching component in our model
-            let matching = sbom
-                .components
-                .values()
-                .find(|c| c.name == name || c.identifiers.format_id == name);
+            let matching = sbom.components.values().find(|c| c.name == name);
 
             if let Some(comp) = matching
                 && let Some(eol) = &comp.eol
@@ -454,6 +458,45 @@ mod tests {
         let sbom = NormalizedSbom::default();
         let result = enrich_sbom_json(raw, &sbom).unwrap();
         assert!(result.contains("spdxVersion"));
+    }
+
+    /// A CVE found for a component without a bom-ref is written under its
+    /// purl when its name is the bom-ref of another component, and not at all
+    /// without a purl: the other component must not get it.
+    #[test]
+    fn a_namesake_of_a_bom_ref_is_written_by_its_purl() {
+        for (purl, expected) in [
+            (
+                r#","purl":"pkg:generic/openssl@1""#,
+                vec!["pkg:generic/openssl@1"],
+            ),
+            ("", vec![]),
+        ] {
+            let raw = format!(
+                r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","components":[
+                    {{"type":"library","bom-ref":"openssl","name":"libssl"}},
+                    {{"type":"library","name":"openssl"{purl}}}]}}"#
+            );
+            let mut sbom = crate::parsers::parse_sbom_str(&raw).expect("parses");
+            for component in sbom.components.values_mut() {
+                if component.name == "openssl" {
+                    component.vulnerabilities.push(VulnerabilityRef::new(
+                        "CVE-2099-0001".to_string(),
+                        crate::model::VulnerabilitySource::Cve,
+                    ));
+                }
+            }
+            let out: Value =
+                serde_json::from_str(&enrich_sbom_json(&raw, &sbom).expect("enriches")).unwrap();
+            let refs: Vec<&str> = out["vulnerabilities"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|v| v["affects"].as_array().expect("affects"))
+                .map(|a| a["ref"].as_str().expect("ref"))
+                .collect();
+            assert_eq!(refs, expected, "{out}");
+        }
     }
 
     /// A no-flag enrich run (model parsed straight from the input) must

@@ -1,10 +1,10 @@
 //! From a decoded document to the normalized SBOM: the walk over components
 //! and services, and the one map that resolves every reference between them.
 //!
-//! A component or service is registered in `id_map` under its bom-ref (its
-//! name, if it has none) as the walk reaches it. The purl of a component is a
-//! fallback key, merged in when the walk is done, so that a bom-ref always
-//! wins over a purl. Dependencies, vulnerabilities and declarations are
+//! A component or service is registered in `id_map` under its bom-ref as the
+//! walk reaches it. The name of one without a bom-ref and the purl of a
+//! component are fallback keys, merged in when the walk is done, so that a
+//! bom-ref always wins over both. Dependencies, vulnerabilities and declarations are
 //! resolved after that, through the same map: the modules that convert them
 //! borrow it and build none of their own for the inventory.
 
@@ -16,6 +16,11 @@ use crate::model::{
     is_usable_purl,
 };
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
+/// A reference that is no bom-ref, the component it names and the scope of
+/// that component.
+type FallbackKey = (String, CanonicalId, Option<DependencyScope>);
 
 impl CycloneDxParser {
     /// Convert `CycloneDX` BOM to normalized representation
@@ -28,9 +33,11 @@ impl CycloneDxParser {
         // Secondary ref-resolution keys: real-world emitters frequently use a
         // component's purl (not its bom-ref) in dependencies[].ref/dependsOn
         // and vulnerabilities[].affects[].ref — especially when components
-        // declare no bom-ref at all. Collected during the component walk and
-        // merged into `id_map` afterwards so genuine bom-refs always win.
-        let mut purl_fallbacks: Vec<(String, CanonicalId)> = Vec::new();
+        // declare no bom-ref at all. Others then use its name. Both are
+        // collected during the component walk and merged into `id_map`
+        // afterwards so genuine bom-refs always win.
+        let mut name_fallbacks: Vec<FallbackKey> = Vec::new();
+        let mut purl_fallbacks: Vec<FallbackKey> = Vec::new();
 
         // Nested assemblies of the primary component join the component
         // walk below, parented to it.
@@ -46,14 +53,15 @@ impl CycloneDxParser {
             && let Some(meta_comp) = &meta.component
         {
             let mut comp = self.convert_component(meta_comp);
-            let bom_ref = meta_comp
-                .bom_ref
-                .clone()
-                .unwrap_or_else(|| comp.name.clone());
             let canonical_id = sbom.claim_canonical_id(&mut comp);
-            id_map.insert(bom_ref, canonical_id.clone());
+            match &meta_comp.bom_ref {
+                Some(bom_ref) => {
+                    id_map.insert(bom_ref.clone(), canonical_id.clone());
+                }
+                None => name_fallbacks.push((comp.name.clone(), canonical_id.clone(), None)),
+            }
             if let Some(purl) = meta_comp.purl.as_ref().filter(|p| is_usable_purl(p)) {
-                purl_fallbacks.push((purl.clone(), canonical_id.clone()));
+                purl_fallbacks.push((purl.clone(), canonical_id.clone(), None));
             }
             primary_id = Some(canonical_id.clone());
 
@@ -134,18 +142,23 @@ impl CycloneDxParser {
             let parent = parent.clone();
             let children = cdx_comp.components.take();
             let mut comp = self.convert_component(&cdx_comp);
-            let bom_ref = cdx_comp
-                .bom_ref
-                .clone()
-                .unwrap_or_else(|| comp.name.clone());
-            // The component's scope also marks the dependency edges to it.
-            if let Some(scope) = &comp.scope {
-                scope_map.insert(bom_ref.clone(), scope.clone());
-            }
             let canonical_id = sbom.claim_canonical_id(&mut comp);
-            id_map.insert(bom_ref, canonical_id.clone());
+            // The component's scope also marks the dependency edges to it.
+            match &cdx_comp.bom_ref {
+                Some(bom_ref) => {
+                    if let Some(scope) = &comp.scope {
+                        scope_map.insert(bom_ref.clone(), scope.clone());
+                    }
+                    id_map.insert(bom_ref.clone(), canonical_id.clone());
+                }
+                None => name_fallbacks.push((
+                    comp.name.clone(),
+                    canonical_id.clone(),
+                    comp.scope.clone(),
+                )),
+            }
             if let Some(purl) = cdx_comp.purl.as_ref().filter(|p| is_usable_purl(p)) {
-                purl_fallbacks.push((purl.clone(), canonical_id.clone()));
+                purl_fallbacks.push((purl.clone(), canonical_id.clone(), comp.scope.clone()));
             }
             if let Some(parent_id) = parent {
                 sbom.add_edge(DependencyEdge::new(
@@ -173,9 +186,13 @@ impl CycloneDxParser {
         while let Some((parent, mut svc)) = svc_stack.pop() {
             let children = svc.services.take();
             let mut comp = self.convert_service(&svc);
-            let bom_ref = svc.bom_ref.clone().unwrap_or_else(|| comp.name.clone());
             let canonical_id = sbom.claim_canonical_id(&mut comp);
-            id_map.insert(bom_ref, canonical_id.clone());
+            match &svc.bom_ref {
+                Some(bom_ref) => {
+                    id_map.insert(bom_ref.clone(), canonical_id.clone());
+                }
+                None => name_fallbacks.push((comp.name.clone(), canonical_id.clone(), None)),
+            }
             if let Some(parent_id) = parent {
                 sbom.add_edge(DependencyEdge::new(
                     parent_id,
@@ -193,11 +210,21 @@ impl CycloneDxParser {
         // lists more than once (once, here, not at each repeat).
         sbom.settle_duplicates();
 
-        // Merge purl fallback keys now that every bom-ref is registered:
-        // a purl key must never shadow a real bom-ref, and the earliest
-        // component wins among purl duplicates (deterministic walk order).
-        for (purl, cid) in purl_fallbacks {
-            id_map.entry(purl).or_insert(cid);
+        sbom.clear_shadowed_names(
+            name_fallbacks.iter().map(|(name, id, _)| (name, id)),
+            &id_map,
+        );
+
+        // Merge the fallback keys now that every bom-ref is registered: a
+        // name or a purl must never shadow a real bom-ref, and the earliest
+        // component wins among duplicates (deterministic walk order).
+        for (key, canonical_id, scope) in name_fallbacks.into_iter().chain(purl_fallbacks) {
+            if let Entry::Vacant(entry) = id_map.entry(key) {
+                if let Some(scope) = scope {
+                    scope_map.insert(entry.key().clone(), scope);
+                }
+                entry.insert(canonical_id);
+            }
         }
 
         // CDXA (CycloneDX 1.6+): normalize `declarations` and

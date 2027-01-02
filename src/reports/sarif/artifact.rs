@@ -210,12 +210,15 @@ impl SarifArtifact {
                             .then(|| locator.primary_line())
                             .flatten()
                     });
-                let logical_name = component
-                    .identifiers
-                    .purl
-                    .clone()
-                    .filter(|purl| !purl.is_empty())
-                    .unwrap_or_else(|| component.identifiers.format_id.clone());
+                let logical_name = [
+                    component.identifiers.purl.as_ref(),
+                    Some(&component.identifiers.format_id),
+                ]
+                .into_iter()
+                .flatten()
+                .find(|name| !name.is_empty())
+                .unwrap_or(&component.name)
+                .clone();
                 (id.value().to_string(), ComponentSite { line, logical_name })
             })
             .collect();

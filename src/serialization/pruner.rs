@@ -378,6 +378,35 @@ mod tests {
         assert!(!result.contains("vulnerabilities"));
     }
 
+    /// Removing a component without a bom-ref must not remove the one whose
+    /// bom-ref is its name, nor the dependencies on that one.
+    #[test]
+    fn removal_spares_the_component_whose_bom_ref_is_the_name() {
+        let raw = r#"{"bomFormat":"CycloneDX","specVersion":"1.6","components":[
+            {"type":"library","bom-ref":"app","name":"app","purl":"pkg:npm/app@1"},
+            {"type":"library","bom-ref":"openssl","name":"libssl","purl":"pkg:npm/libssl@3"},
+            {"type":"library","name":"openssl","purl":"pkg:pypi/openssl@1"}],
+            "dependencies":[{"ref":"app","dependsOn":["openssl","pkg:pypi/openssl@1"]}]}"#;
+        let sbom = crate::parsers::parse_sbom_str(raw).expect("parses");
+        let config = TailorConfig {
+            exclude_ecosystems: vec!["pypi".to_string()],
+            ..Default::default()
+        };
+        let out: Value =
+            serde_json::from_str(&tailor_sbom_json(raw, &sbom, &config).unwrap()).unwrap();
+        let names: Vec<_> = out["components"]
+            .as_array()
+            .expect("components")
+            .iter()
+            .map(|c| c["name"].as_str().expect("name"))
+            .collect();
+        assert_eq!(names, ["app", "libssl"]);
+        assert_eq!(
+            out["dependencies"],
+            serde_json::json!([{"ref": "app", "dependsOn": ["openssl"]}])
+        );
+    }
+
     /// Excluding an ecosystem must remove only that ecosystem's component,
     /// never a same-named component from another ecosystem.
     #[test]

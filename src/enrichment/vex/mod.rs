@@ -381,6 +381,33 @@ mod tests {
     /// A CycloneDX-VEX statement scoped by an opaque bom-ref (which lands in
     /// the component's format_id, not its PURL) must still apply. Previously
     /// the lookup only tried the PURL, so such statements silently missed.
+    /// A statement about the bom-ref `openssl`, which is libssl's, does not
+    /// silence the CVE of a component that is only called `openssl`.
+    #[test]
+    fn a_bom_ref_statement_does_not_reach_a_namesake() {
+        let mut sbom = crate::parsers::parse_sbom_str(
+            r#"{"bomFormat":"CycloneDX","specVersion":"1.6","components":[
+                {"type":"library","bom-ref":"openssl","name":"libssl","purl":"pkg:generic/libssl@3"},
+                {"type":"library","name":"openssl","purl":"pkg:generic/openssl@1"}],
+                "vulnerabilities":[{"id":"CVE-2099-0001","affects":[
+                    {"ref":"openssl"},{"ref":"pkg:generic/openssl@1"}]}]}"#,
+        )
+        .expect("parses");
+        let statement = ("CVE-2099-0001".to_string(), "openssl".to_string());
+        let mut enricher = VexEnricher {
+            lookup: HashMap::from([(statement, VexStatus::new(VexState::NotAffected))]),
+            vuln_only: HashMap::new(),
+            stats: VexEnrichmentStats::default(),
+        };
+        enricher.enrich_sbom(&mut sbom);
+        let silenced: Vec<_> = sbom
+            .components
+            .values()
+            .map(|c| (c.name.as_str(), c.vulnerabilities[0].vex_status.is_some()))
+            .collect();
+        assert_eq!(silenced, [("libssl", true), ("openssl", false)]);
+    }
+
     #[test]
     fn test_enricher_matches_by_bom_ref_when_purl_absent() {
         let mut sbom = NormalizedSbom::default();

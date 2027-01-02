@@ -523,7 +523,9 @@ pub struct ComponentIdentifiers {
     pub swhid: Vec<SwhidObject>,
     /// Software Identification tag
     pub swid: Option<String>,
-    /// Original format-specific identifier
+    /// The reference of the component in its document: bom-ref, SPDXID or
+    /// spdxId. Its name, if it has none, and empty if that name is the
+    /// reference of another component.
     pub format_id: String,
     /// Known aliases for this component
     pub aliases: Vec<String>,
