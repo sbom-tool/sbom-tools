@@ -1,6 +1,7 @@
 //! Unit tests of the `CycloneDX` parser, most of them end to end: a document in,
 //! the normalized model out.
 
+use super::component::map_cdx_external_ref_type;
 use super::wire::CdxComponent;
 use super::wire_xml::xml_spec_version;
 use super::*;
