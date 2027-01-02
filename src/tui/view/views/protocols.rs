@@ -2,8 +2,7 @@
 //!
 //! Shows protocols with their cipher suites and version information.
 
-use crate::model::{ComponentType, CryptoAssetType};
-use crate::tui::view::app::ViewApp;
+use crate::tui::view::app::{ViewApp, ViewTab};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -13,17 +12,7 @@ use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, Wrap};
 /// Render the protocols tab (CBOM mode).
 pub fn render_protocols(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
     let scheme = crate::tui::theme::colors();
-    let protos: Vec<_> = app
-        .sbom
-        .components
-        .values()
-        .filter(|c| {
-            c.component_type == ComponentType::Cryptographic
-                && c.crypto_properties
-                    .as_ref()
-                    .is_some_and(|cp| cp.asset_type == CryptoAssetType::Protocol)
-        })
-        .collect();
+    let protos = app.visible_crypto_components(ViewTab::Protocols);
 
     if protos.is_empty() {
         crate::tui::widgets::render_empty_state_enhanced(
@@ -107,7 +96,7 @@ pub fn render_protocols(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         list_state.select(Some(app.protocols_selected.min(protos.len() - 1)));
     }
     frame.render_stateful_widget(list, panels[0], &mut list_state);
-    app.protocols_list_offset = list_state.offset();
+    let list_offset = list_state.offset();
 
     // ── Right: detail panel ──
     let selected = app
@@ -119,6 +108,7 @@ pub fn render_protocols(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
                 .block(Block::default().borders(Borders::ALL).title(" Detail ")),
             panels[1],
         );
+        app.protocols_list_offset = list_offset;
         return;
     };
 
@@ -131,10 +121,10 @@ pub fn render_protocols(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
     if let Some(cp) = &comp.crypto_properties
         && let Some(proto) = &cp.protocol_properties
     {
-        let refs = crate::tui::shared::crypto::CryptoRefLookup::new(&app.sbom);
         lines.push(Line::raw(""));
         lines.extend(crate::tui::shared::crypto::protocol_detail_lines(
-            proto, &refs,
+            proto,
+            &app.crypto_refs,
         ));
     }
 
@@ -146,4 +136,5 @@ pub fn render_protocols(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         )
         .wrap(Wrap { trim: true });
     frame.render_widget(detail, panels[1]);
+    app.protocols_list_offset = list_offset;
 }

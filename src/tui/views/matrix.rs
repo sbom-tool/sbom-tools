@@ -55,8 +55,11 @@ pub fn render_matrix(
         .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
         .split(chunks[1]);
 
-    render_similarity_matrix(f, main_chunks[0], result, state);
-    render_pair_details(f, main_chunks[1], result, state);
+    // Compute display order once per render pass and share across sibling panes.
+    let order = ordered_sbom_indices(result, state);
+
+    render_similarity_matrix(f, main_chunks[0], result, state, &order);
+    render_pair_details(f, main_chunks[1], result, state, &order);
 
     // Clustering info
     render_clustering(f, chunks[2], result, state);
@@ -66,7 +69,7 @@ pub fn render_matrix(
 
     // Render overlays
     if state.show_pair_diff {
-        render_pair_diff_modal(f, area, result, state);
+        render_pair_diff_modal(f, area, result, state, &order);
     }
 
     if state.show_export_options {
@@ -194,7 +197,13 @@ pub(crate) fn ordered_sbom_indices(result: &MatrixResult, state: &MatrixState) -
     idx
 }
 
-fn render_similarity_matrix(f: &mut Frame, area: Rect, result: &MatrixResult, state: &MatrixState) {
+fn render_similarity_matrix(
+    f: &mut Frame,
+    area: Rect,
+    result: &MatrixResult,
+    state: &MatrixState,
+    order: &[usize],
+) {
     if result.sboms.len() < 2 {
         crate::tui::widgets::render_empty_state_enhanced(
             f,
@@ -208,9 +217,8 @@ fn render_similarity_matrix(f: &mut Frame, area: Rect, result: &MatrixResult, st
     }
     let scheme = colors();
     let is_active = matches!(state.active_panel, MatrixPanel::Matrix);
-    // selected_row/selected_col/focus_row/focus_col are DISPLAY indices; the
-    // permutation maps display -> raw SBOM index for data lookups.
-    let order = ordered_sbom_indices(result, state);
+    // selected_row/selected_col/focus_row/focus_col are DISPLAY indices; `order`
+    // maps display -> raw SBOM index for data lookups.
     let n = order.len();
     let selected_row = state.selected_row;
     let selected_col = state.selected_col;
@@ -390,9 +398,14 @@ fn render_similarity_matrix(f: &mut Frame, area: Rect, result: &MatrixResult, st
     f.render_widget(table, area);
 }
 
-fn render_pair_details(f: &mut Frame, area: Rect, result: &MatrixResult, state: &MatrixState) {
+fn render_pair_details(
+    f: &mut Frame,
+    area: Rect,
+    result: &MatrixResult,
+    state: &MatrixState,
+    order: &[usize],
+) {
     let scheme = colors();
-    let order = ordered_sbom_indices(result, state);
     let (Some(&row), Some(&col)) = (order.get(state.selected_row), order.get(state.selected_col))
     else {
         // Degenerate selection: keep the chrome instead of a borderless void.
@@ -789,11 +802,12 @@ fn fit_modal_lines_scrolled<'a>(
     lines: Vec<Line<'a>>,
     inner_height: usize,
     footer: Line<'a>,
+    state: &MatrixState,
 ) -> Vec<Line<'a>> {
     let scheme = colors();
     let budget = inner_height.saturating_sub(2); // spacer + footer
     if lines.len() <= budget {
-        crate::tui::events::set_pair_diff_scroll(0);
+        state.pair_diff_scroll.set(0);
         let mut out = lines;
         out.push(Line::from(""));
         out.push(footer);
@@ -802,8 +816,8 @@ fn fit_modal_lines_scrolled<'a>(
     // Clamp so the last page ends exactly at the final line (one row is the
     // "above" marker, the rest content).
     let max_offset = lines.len().saturating_sub(budget.saturating_sub(1));
-    let offset = crate::tui::events::pair_diff_scroll().min(max_offset);
-    crate::tui::events::set_pair_diff_scroll(offset);
+    let offset = state.pair_diff_scroll.get().min(max_offset);
+    state.pair_diff_scroll.set(offset);
 
     let mut content_rows = budget.saturating_sub(usize::from(offset > 0)).max(1);
     let mut below = lines.len().saturating_sub(offset + content_rows);
@@ -838,7 +852,13 @@ fn fit_modal_lines_scrolled<'a>(
 }
 
 /// Render pair diff modal
-fn render_pair_diff_modal(f: &mut Frame, area: Rect, result: &MatrixResult, state: &MatrixState) {
+fn render_pair_diff_modal(
+    f: &mut Frame,
+    area: Rect,
+    result: &MatrixResult,
+    state: &MatrixState,
+    order: &[usize],
+) {
     let scheme = colors();
 
     let modal_width = area.width * 80 / 100;
@@ -849,7 +869,6 @@ fn render_pair_diff_modal(f: &mut Frame, area: Rect, result: &MatrixResult, stat
 
     f.render_widget(Clear, modal_area);
 
-    let order = ordered_sbom_indices(result, state);
     let (Some(&row), Some(&col)) = (order.get(state.selected_row), order.get(state.selected_col))
     else {
         return;
@@ -1025,7 +1044,7 @@ fn render_pair_diff_modal(f: &mut Frame, area: Rect, result: &MatrixResult, stat
             Span::raw(": close"),
         ])
     };
-    let lines = fit_modal_lines_scrolled(lines, inner_height, footer);
+    let lines = fit_modal_lines_scrolled(lines, inner_height, footer, state);
 
     let block = Block::default()
         .title(format!(" Diff: {} \u{2194} {} ", sbom_a.name, sbom_b.name))

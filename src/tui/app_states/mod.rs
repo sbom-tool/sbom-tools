@@ -27,9 +27,11 @@ pub use compliance::{
     ComplianceSeverityFilter, DiffComplianceState, DiffComplianceViewMode, PolicyComplianceState,
     PolicyPreset,
 };
+pub(crate) use components::DiffComponentBucket;
 pub use components::{ComponentFilter, ComponentSort, ComponentsState, sort_component_changes};
 pub use dependencies::{DependenciesState, DependencyChangeFilter, EdgeInfo};
 pub use graph_changes::GraphChangesState;
+pub(crate) use licenses::{CachedLicenseCompatibility, LicenseEntry, LicenseHeaderCounts};
 pub use licenses::{LicenseGroupBy, LicenseRiskFilter, LicenseSort, LicensesState};
 pub use matrix::{MatrixSortBy, MatrixState, SimilarityThreshold};
 pub use multi_diff::{
@@ -52,6 +54,7 @@ pub use sidebyside::{
 pub use source::{SourceDiffState, SourcePanelState, SourceSide, SourceViewMode};
 pub use summary::SummaryState;
 pub use timeline::{TimelineChartMetric, TimelineComponentFilter, TimelineSortBy, TimelineState};
+pub(crate) use vulnerabilities::VulnRenderItem;
 pub use vulnerabilities::{
     DiffVulnItem, DiffVulnStatus, VulnFilter, VulnSort, VulnerabilitiesState,
 };

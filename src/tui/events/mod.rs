@@ -13,9 +13,6 @@ mod helpers;
 mod licenses;
 mod matrix;
 pub mod mouse;
-// Pair-diff modal scroll state: shared with the render side
-// (views::matrix), which clamps the offset against the modal's line count.
-pub(crate) use matrix::{pair_diff_scroll, set_pair_diff_scroll};
 mod multi_diff;
 mod quality;
 mod sidebyside;

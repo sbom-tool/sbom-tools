@@ -2044,19 +2044,26 @@ fn render_all_changes(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
         });
     }
 
-    // Modified components (sorted by version change level)
+    // Modified components (sorted by version change level); tally level counts
+    // in the same pass instead of re-parsing versions three more times below.
+    let mut major = 0usize;
+    let mut minor = 0usize;
+    let mut patch = 0usize;
     for comp in &result.components.modified {
         let level = version_change_level(comp.old_version.as_deref(), comp.new_version.as_deref());
 
         let (priority, name_color, level_label) = match level {
-            VersionLevel::Major => (
-                ChangePriority::MajorBump,
-                scheme.error,
-                Some(Span::styled(
-                    " MAJOR",
-                    Style::default().fg(scheme.error).bold(),
-                )),
-            ),
+            VersionLevel::Major => {
+                major += 1;
+                (
+                    ChangePriority::MajorBump,
+                    scheme.error,
+                    Some(Span::styled(
+                        " MAJOR",
+                        Style::default().fg(scheme.error).bold(),
+                    )),
+                )
+            }
             VersionLevel::Downgrade => (
                 ChangePriority::Downgrade,
                 scheme.error,
@@ -2065,16 +2072,22 @@ fn render_all_changes(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
                     Style::default().fg(scheme.error).bold(),
                 )),
             ),
-            VersionLevel::Minor => (
-                ChangePriority::MinorBump,
-                scheme.warning,
-                Some(Span::styled(" minor", Style::default().fg(scheme.warning))),
-            ),
-            VersionLevel::Patch => (
-                ChangePriority::PatchBump,
-                scheme.success,
-                Some(Span::styled(" patch", Style::default().fg(scheme.success))),
-            ),
+            VersionLevel::Minor => {
+                minor += 1;
+                (
+                    ChangePriority::MinorBump,
+                    scheme.warning,
+                    Some(Span::styled(" minor", Style::default().fg(scheme.warning))),
+                )
+            }
+            VersionLevel::Patch => {
+                patch += 1;
+                (
+                    ChangePriority::PatchBump,
+                    scheme.success,
+                    Some(Span::styled(" patch", Style::default().fg(scheme.success))),
+                )
+            }
             VersionLevel::Unknown => (ChangePriority::Other, scheme.modified, None),
         };
 
@@ -2156,13 +2169,16 @@ fn render_all_changes(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
         });
     }
 
-    // Added components (with vuln warning)
+    // Added components (with vuln warning) — pre-index introduced vuln component IDs
+    // to avoid O(added * introduced_vulns) scanning every frame.
+    let introduced_vuln_comp_ids: std::collections::HashSet<&str> = result
+        .vulnerabilities
+        .introduced
+        .iter()
+        .map(|v| v.component_id.as_str())
+        .collect();
     for comp in &result.components.added {
-        let has_vuln = result
-            .vulnerabilities
-            .introduced
-            .iter()
-            .any(|v| v.component_id == comp.id);
+        let has_vuln = introduced_vuln_comp_ids.contains(comp.id.as_str());
         let icon = if has_vuln { "\u{26a0}" } else { "+" };
         let style = if has_vuln {
             Style::default().fg(scheme.error)
@@ -2210,39 +2226,6 @@ fn render_all_changes(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
             Style::default().fg(scheme.muted),
         ));
     }
-    let major = result
-        .components
-        .modified
-        .iter()
-        .filter(|c| {
-            matches!(
-                version_change_level(c.old_version.as_deref(), c.new_version.as_deref()),
-                VersionLevel::Major
-            )
-        })
-        .count();
-    let minor = result
-        .components
-        .modified
-        .iter()
-        .filter(|c| {
-            matches!(
-                version_change_level(c.old_version.as_deref(), c.new_version.as_deref()),
-                VersionLevel::Minor
-            )
-        })
-        .count();
-    let patch = result
-        .components
-        .modified
-        .iter()
-        .filter(|c| {
-            matches!(
-                version_change_level(c.old_version.as_deref(), c.new_version.as_deref()),
-                VersionLevel::Patch
-            )
-        })
-        .count();
     let added = result.components.added.len();
     let removed = result.components.removed.len();
     let meta = result.metadata_changes.len();

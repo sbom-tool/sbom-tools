@@ -70,12 +70,15 @@ pub fn render_multi_dashboard(
             .split(chunks[2])
     };
 
-    render_targets_list(f, main_chunks[0], result, state);
+    // Compute display order once per render pass and share across targets, details, and modal.
+    let order = ordered_comparison_indices(result, state);
+
+    render_targets_list(f, main_chunks[0], result, state, &order);
 
     // Resolve the selected *display* index to a raw comparison index so the details
     // panel shows the same comparison the Targets list highlights. `usize::MAX` (when
     // the selection is past the filtered set) resolves to no comparison.
-    let selected_raw = ordered_comparison_indices(result, state)
+    let selected_raw = order
         .get(state.selected_target)
         .copied()
         .unwrap_or(usize::MAX);
@@ -92,7 +95,7 @@ pub fn render_multi_dashboard(
 
     // Render overlays
     if state.show_detail_modal {
-        render_detail_modal(f, area, result, state);
+        render_detail_modal(f, area, result, state, &order);
     }
 
     if state.show_variable_drill_down {
@@ -350,22 +353,35 @@ fn render_targets_list(
     area: Rect,
     result: &MultiDiffResult,
     state: &MultiDiffState,
+    order: &[usize],
 ) {
     let scheme = colors();
     let is_active = matches!(state.active_panel, MultiDashboardPanel::Targets);
     let selected = state.selected_target;
 
     // Comparisons in display order (filter + sort + direction), paired with their raw
-    // index. Shared with the details panel, modal, and search via
-    // `ordered_comparison_indices` so the highlighted row and the details always
-    // resolve the same comparison.
-    let filtered_comparisons: Vec<(usize, &crate::diff::ComparisonResult)> =
-        ordered_comparison_indices(result, state)
-            .into_iter()
-            .map(|raw| (raw, &result.comparisons[raw]))
-            .collect();
+    // index. Shared with the details panel, modal, and search via `order` so the
+    // highlighted row and the details always resolve the same comparison.
+    let filtered_comparisons: Vec<(usize, &crate::diff::ComparisonResult)> = order
+        .iter()
+        .map(|&raw| (raw, &result.comparisons[raw]))
+        .collect();
 
-    let target_name_width = (usize::from(area.width.saturating_sub(2)) * 40 / 100).max(6);
+    let widths = [
+        Constraint::Percentage(40),
+        Constraint::Percentage(20),
+        Constraint::Percentage(20),
+        Constraint::Percentage(20),
+    ];
+    let target_name_width = usize::from(
+        Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints(widths)
+            .spacing(1)
+            .split(Rect::new(0, 0, area.width.saturating_sub(2), 1))[0]
+            .width,
+    )
+    .max(4);
     let raw_target_names: Vec<&str> = filtered_comparisons
         .iter()
         .map(|(_, comp)| comp.target.name.as_str())
@@ -442,13 +458,6 @@ fn render_targets_list(
                 .add_modifier(Modifier::BOLD),
         )
         .bottom_margin(1);
-
-    let widths = [
-        Constraint::Percentage(40),
-        Constraint::Percentage(20),
-        Constraint::Percentage(20),
-        Constraint::Percentage(20),
-    ];
 
     let border_color = if is_active {
         scheme.accent
@@ -922,6 +931,7 @@ fn render_detail_modal(
     area: Rect,
     result: &MultiDiffResult,
     state: &MultiDiffState,
+    order: &[usize],
 ) {
     let scheme = colors();
 
@@ -935,7 +945,7 @@ fn render_detail_modal(
     // Clear the area
     f.render_widget(Clear, modal_area);
 
-    let Some(comp) = ordered_comparison_indices(result, state)
+    let Some(comp) = order
         .get(state.selected_target)
         .and_then(|&raw| result.comparisons.get(raw))
     else {

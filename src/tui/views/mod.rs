@@ -50,5 +50,7 @@ pub(crate) use timeline::ordered_version_indices;
 pub(crate) use timeline::resolve_version_diff;
 pub(crate) use timeline::timeline_vertical_constraints;
 pub use timeline::{TimelinePanel, render_timeline};
+pub(crate) use vulnerabilities::build_grouped_render_items_for_diff;
+#[cfg(test)]
 pub(crate) use vulnerabilities::count_grouped_items;
 pub use vulnerabilities::render_vulnerabilities;

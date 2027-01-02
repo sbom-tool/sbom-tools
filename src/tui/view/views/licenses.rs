@@ -27,8 +27,15 @@ pub fn render_licenses(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
         .split(area);
 
-    // Build license data once, not per sub-panel
-    let license_data = build_license_data(app);
+    // Lazily cache the sorted license table (SBOM is immutable in view mode).
+    if app.license_state.cached_license_data.is_none() {
+        app.license_state.cached_license_data = Some(std::sync::Arc::new(build_license_data(app)));
+    }
+    let license_data = app
+        .license_state
+        .cached_license_data
+        .clone()
+        .unwrap_or_default();
 
     // Lazily cache the pairwise compatibility report (SBOM is immutable in
     // view mode; "Unknown" is the synthetic no-license bucket, not an SPDX id).
@@ -580,6 +587,9 @@ fn render_distribution_overview(
 
 /// Build license data from a ViewApp (public for cross-module access).
 pub fn build_license_data_from_app(app: &ViewApp) -> Vec<(String, usize, LicenseCategory)> {
+    if let Some(ref cached) = app.license_state.cached_license_data {
+        return (**cached).clone();
+    }
     build_license_data(app)
 }
 

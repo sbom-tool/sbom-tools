@@ -1,6 +1,7 @@
 //! Licenses view with enhanced categorization, compatibility checking, and risk assessment.
 
 use crate::tui::app::{AppMode, LicenseGroupBy, LicenseRiskFilter, LicenseSort};
+use crate::tui::app_states::{CachedLicenseCompatibility, LicenseEntry, LicenseHeaderCounts};
 use crate::tui::license_conflicts::{ConflictDetector, ConflictSeverity};
 use crate::tui::license_utils::{
     LicenseCategory, LicenseInfo, RiskLevel, SpdxExpression, analyze_license_compatibility,
@@ -255,7 +256,12 @@ fn render_diff_licenses(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(3), Constraint::Min(5)])
         .split(area);
-    render_license_delta_header(frame, header_chunks[0], result);
+    render_license_delta_header(
+        frame,
+        header_chunks[0],
+        result,
+        ctx.licenses.cached_header_counts,
+    );
     let area = header_chunks[1];
 
     // Per-component license churn can exist without any net new/removed license
@@ -305,16 +311,28 @@ fn render_diff_licenses(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     let group = ctx.licenses.group_by;
     let risk_filter = ctx.licenses.risk_filter;
 
-    // Build sorted and filtered license data
-    let new_licenses = build_license_list(&result.licenses.new_licenses, sort, group, risk_filter);
-    let removed_licenses =
-        build_license_list(&result.licenses.removed_licenses, sort, group, risk_filter);
+    // Use the precomputed lists cached by prepare_render when the key matches;
+    // fall back to computing on demand for direct render-only unit tests.
+    let cache_hit = ctx.licenses.cached_list_key == Some((sort, group, risk_filter));
+    let fallback_new;
+    let fallback_removed;
+    let (new_licenses, removed_licenses): (&[LicenseEntry], &[LicenseEntry]) = if cache_hit {
+        (
+            &ctx.licenses.cached_new_licenses,
+            &ctx.licenses.cached_removed_licenses,
+        )
+    } else {
+        fallback_new = build_license_list(&result.licenses.new_licenses, sort, group, risk_filter);
+        fallback_removed =
+            build_license_list(&result.licenses.removed_licenses, sort, group, risk_filter);
+        (&fallback_new, &fallback_removed)
+    };
 
     // Render new licenses table
     render_license_table(
         frame,
         list_area[0],
-        &new_licenses,
+        new_licenses,
         " + New Licenses ",
         true,
         ctx.licenses.focus_left,
@@ -330,7 +348,7 @@ fn render_diff_licenses(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     render_license_table(
         frame,
         list_area[1],
-        &removed_licenses,
+        removed_licenses,
         " - Removed Licenses ",
         false,
         !ctx.licenses.focus_left,
@@ -377,21 +395,91 @@ fn render_diff_licenses(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     }
 }
 
+/// Compute immutable risk-posture header counts once per diff.
+pub(crate) fn compute_license_header_counts(
+    result: &crate::diff::DiffResult,
+) -> LicenseHeaderCounts {
+    let hc_removed = result
+        .licenses
+        .removed_licenses
+        .iter()
+        .filter(|l| LicenseInfo::from_spdx(&l.license).risk_level >= RiskLevel::High)
+        .count();
+
+    let mut hc_new = 0usize;
+    let mut incoming_risk = [0usize; 4]; // [Critical, High, Medium, Low]
+    for l in &result.licenses.new_licenses {
+        let risk = LicenseInfo::from_spdx(&l.license).risk_level;
+        if risk >= RiskLevel::High {
+            hc_new += 1;
+        }
+        match risk {
+            RiskLevel::Critical => incoming_risk[0] += 1,
+            RiskLevel::High => incoming_risk[1] += 1,
+            RiskLevel::Medium => incoming_risk[2] += 1,
+            RiskLevel::Low => incoming_risk[3] += 1,
+        }
+    }
+
+    LicenseHeaderCounts {
+        hc_removed,
+        hc_new,
+        incoming_risk,
+    }
+}
+
+/// Compute immutable SPDX compatibility + conflict analysis once per diff.
+pub(crate) fn compute_license_compatibility(
+    result: &crate::diff::DiffResult,
+) -> CachedLicenseCompatibility {
+    let all_licenses: Vec<&str> = result
+        .licenses
+        .new_licenses
+        .iter()
+        .map(|l| l.license.as_str())
+        .chain(
+            result
+                .licenses
+                .removed_licenses
+                .iter()
+                .map(|l| l.license.as_str()),
+        )
+        .collect();
+    let report = analyze_license_compatibility(&all_licenses);
+
+    let detector = ConflictDetector::new();
+    let mut license_map: HashMap<String, Vec<String>> = HashMap::new();
+    for lic in &result.licenses.new_licenses {
+        license_map
+            .entry(lic.license.clone())
+            .or_default()
+            .extend(lic.components.clone());
+    }
+    for lic in &result.licenses.removed_licenses {
+        license_map
+            .entry(lic.license.clone())
+            .or_default()
+            .extend(lic.components.clone());
+    }
+    let conflicts = detector.detect_conflicts(&license_map);
+
+    CachedLicenseCompatibility { report, conflicts }
+}
+
 /// Before→after license risk posture: counts of incoming/outgoing licenses,
 /// the High/Critical-risk transition, and the incoming risk distribution.
-fn render_license_delta_header(frame: &mut Frame, area: Rect, result: &crate::diff::DiffResult) {
-    use crate::tui::license_utils::{LicenseInfo, RiskLevel};
-
+fn render_license_delta_header(
+    frame: &mut Frame,
+    area: Rect,
+    result: &crate::diff::DiffResult,
+    cached: Option<LicenseHeaderCounts>,
+) {
     let scheme = colors();
     // Counted over the RAW engine lists, not the risk-filtered build —
     // the header must reflect the whole diff regardless of the active filter.
-    let hc = |lics: &[crate::diff::LicenseChange]| {
-        lics.iter()
-            .filter(|l| LicenseInfo::from_spdx(&l.license).risk_level >= RiskLevel::High)
-            .count()
-    };
-    let hc_removed = hc(&result.licenses.removed_licenses);
-    let hc_new = hc(&result.licenses.new_licenses);
+    let header_counts = cached.unwrap_or_else(|| compute_license_header_counts(result));
+    let hc_removed = header_counts.hc_removed;
+    let hc_new = header_counts.hc_new;
 
     let (label, tone) = match hc_new.cmp(&hc_removed) {
         std::cmp::Ordering::Greater => ("regressed", scheme.removed),
@@ -405,16 +493,7 @@ fn render_license_delta_header(frame: &mut Frame, area: Rect, result: &crate::di
         result.licenses.removed_licenses.len(),
     );
 
-    // Incoming risk distribution + component-change count.
-    let mut counts = [0usize; 4]; // [Critical, High, Medium, Low]
-    for l in &result.licenses.new_licenses {
-        match LicenseInfo::from_spdx(&l.license).risk_level {
-            RiskLevel::Critical => counts[0] += 1,
-            RiskLevel::High => counts[1] += 1,
-            RiskLevel::Medium => counts[2] += 1,
-            RiskLevel::Low => counts[3] += 1,
-        }
-    }
+    let counts = header_counts.incoming_risk;
     // Same mapping as the table rows below (risk_color): Critical=error,
     // High=warning, Medium=info, Low=success — one color legend per screen.
     let risk_colors = [scheme.error, scheme.warning, scheme.info, scheme.success];
@@ -519,22 +598,14 @@ fn render_compatibility_panel(frame: &mut Frame, area: Rect, ctx: &RenderContext
         return;
     };
 
-    // Collect all licenses from both new and existing
-    let all_licenses: Vec<&str> = result
-        .licenses
-        .new_licenses
-        .iter()
-        .map(|l| l.license.as_str())
-        .chain(
-            result
-                .licenses
-                .removed_licenses
-                .iter()
-                .map(|l| l.license.as_str()),
-        )
-        .collect();
-
-    let report = analyze_license_compatibility(&all_licenses);
+    let computed_fallback;
+    let compat = if let Some(ref cached) = ctx.licenses.cached_compatibility {
+        cached
+    } else {
+        computed_fallback = compute_license_compatibility(result);
+        &computed_fallback
+    };
+    let report = &compat.report;
 
     let mut lines = vec![];
 
@@ -630,25 +701,8 @@ fn render_compatibility_panel(frame: &mut Frame, area: Rect, ctx: &RenderContext
         }
     }
 
-    // Conflict Detection using the enhanced ConflictDetector
-    let detector = ConflictDetector::new();
-
-    // Build license -> components map for conflict detection
-    let mut license_map: HashMap<String, Vec<String>> = HashMap::new();
-    for lic in &result.licenses.new_licenses {
-        license_map
-            .entry(lic.license.clone())
-            .or_default()
-            .extend(lic.components.clone());
-    }
-    for lic in &result.licenses.removed_licenses {
-        license_map
-            .entry(lic.license.clone())
-            .or_default()
-            .extend(lic.components.clone());
-    }
-
-    let conflicts = detector.detect_conflicts(&license_map);
+    // Conflict Detection (cached alongside compatibility report)
+    let conflicts = &compat.conflicts;
 
     if !conflicts.is_empty() {
         lines.push(Line::from(""));
@@ -734,6 +788,14 @@ fn render_compatibility_panel(frame: &mut Frame, area: Rect, ctx: &RenderContext
 pub(crate) fn selected_license(app: &crate::tui::App) -> Option<String> {
     let result = app.data.diff_result.as_ref()?;
     let state = app.licenses_state();
+    if state.cached_list_key == Some((state.sort_by, state.group_by, state.risk_filter)) {
+        let pane = if state.focus_left {
+            &state.cached_new_licenses
+        } else {
+            &state.cached_removed_licenses
+        };
+        return pane.get(state.selected).map(|entry| entry.license.clone());
+    }
     let pane = if state.focus_left {
         &result.licenses.new_licenses
     } else {
@@ -772,17 +834,7 @@ pub(crate) fn find_license_position(app: &crate::tui::App, license: &str) -> Opt
     .map(|idx| (false, idx))
 }
 
-/// Enhanced license entry with additional metadata
-struct LicenseEntry {
-    license: String,
-    components: Vec<String>,
-    category: LicenseCategory,
-    risk_level: RiskLevel,
-    family: String,
-    is_dual_licensed: bool,
-}
-
-fn build_license_list(
+pub(crate) fn build_license_list(
     licenses: &[crate::diff::LicenseChange],
     sort: LicenseSort,
     group: LicenseGroupBy,

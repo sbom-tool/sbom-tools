@@ -216,11 +216,24 @@ pub struct TreeState {
     pub offset: usize,
     /// Total visible items
     pub visible_count: usize,
+    /// Monotonic version bumped whenever `expanded` changes via `TreeState` methods.
+    expanded_version: u64,
+    /// Monotonic version bumped whenever the backing `TreeNode` slice is rebuilt.
+    structure_version: u64,
+    /// Cached flattened rows reused across frames (e.g. 10 Hz ticks) until tree or expansion changes.
+    cached_flattened: Vec<FlattenedItem>,
+    /// Cache key: `(structure_version, expanded_version, expanded_len, roots_len, roots_ptr)`.
+    cached_flatten_key: Option<(u64, u64, usize, usize, usize)>,
 }
 
 impl TreeState {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn invalidate_flatten_cache(&mut self) {
+        self.structure_version = self.structure_version.wrapping_add(1);
+        self.cached_flatten_key = None;
     }
 
     pub(crate) fn toggle_expand(&mut self, node_id: &str) {
@@ -229,14 +242,19 @@ impl TreeState {
         } else {
             self.expanded.insert(node_id.to_string());
         }
+        self.expanded_version = self.expanded_version.wrapping_add(1);
     }
 
     pub(crate) fn expand(&mut self, node_id: &str) {
-        self.expanded.insert(node_id.to_string());
+        if self.expanded.insert(node_id.to_string()) {
+            self.expanded_version = self.expanded_version.wrapping_add(1);
+        }
     }
 
     pub(crate) fn collapse(&mut self, node_id: &str) {
-        self.expanded.remove(node_id);
+        if self.expanded.remove(node_id) {
+            self.expanded_version = self.expanded_version.wrapping_add(1);
+        }
     }
 
     pub(crate) fn is_expanded(&self, node_id: &str) -> bool {
@@ -318,11 +336,12 @@ impl<'a> Tree<'a> {
         self
     }
 
-    /// Flatten the tree into a list of items for rendering.
-    fn flatten(&self, state: &TreeState) -> Vec<FlattenedItem> {
-        let mut items = Vec::new();
-        self.flatten_nodes(self.roots, 0, state, &mut items, &[]);
-        items
+    /// Flatten the tree into `items` for rendering using a single scratch stack
+    /// (avoiding double `Vec<bool>` allocation per node).
+    fn flatten_into(&self, state: &TreeState, items: &mut Vec<FlattenedItem>) {
+        items.clear();
+        let mut ancestors_last = Vec::with_capacity(8);
+        self.flatten_nodes(self.roots, 0, state, items, &mut ancestors_last);
     }
 
     #[allow(clippy::only_used_in_recursion)]
@@ -332,14 +351,13 @@ impl<'a> Tree<'a> {
         depth: usize,
         state: &TreeState,
         items: &mut Vec<FlattenedItem>,
-        ancestors_last: &[bool],
+        ancestors_last: &mut Vec<bool>,
     ) {
         for (i, node) in nodes.iter().enumerate() {
             let is_last = i == nodes.len() - 1;
             let is_expanded = state.is_expanded(node.id());
 
-            let mut current_ancestors = ancestors_last.to_vec();
-            current_ancestors.push(is_last);
+            ancestors_last.push(is_last);
 
             items.push(FlattenedItem {
                 label: node.label(),
@@ -348,14 +366,16 @@ impl<'a> Tree<'a> {
                 is_expanded,
                 is_last_sibling: is_last,
                 vuln_count: node.vuln_count(),
-                ancestors_last: current_ancestors.clone(),
+                ancestors_last: ancestors_last.clone(),
                 max_severity: node.max_severity().map(std::string::ToString::to_string),
             });
 
             // Recursively add children if expanded
             if is_expanded && let Some(children) = node.children() {
-                self.flatten_nodes(children, depth + 1, state, items, &current_ancestors);
+                self.flatten_nodes(children, depth + 1, state, items, ancestors_last);
             }
+
+            ancestors_last.pop();
         }
     }
 }
@@ -375,9 +395,21 @@ impl StatefulWidget for Tree<'_> {
             return;
         }
 
-        let items = self.flatten(state);
+        let cache_key = (
+            state.structure_version,
+            state.expanded_version,
+            state.expanded.len(),
+            self.roots.len(),
+            self.roots.as_ptr() as usize,
+        );
+        if state.cached_flatten_key != Some(cache_key) {
+            let mut flattened = std::mem::take(&mut state.cached_flattened);
+            self.flatten_into(state, &mut flattened);
+            state.cached_flattened = flattened;
+            state.cached_flatten_key = Some(cache_key);
+        }
         let area = inner_area;
-        state.visible_count = items.len();
+        state.visible_count = state.cached_flattened.len();
 
         // Calculate scroll offset to keep selected item visible
         let visible_height = area.height as usize;
@@ -388,7 +420,8 @@ impl StatefulWidget for Tree<'_> {
         }
 
         // Render visible items
-        for (i, item) in items
+        for (i, item) in state
+            .cached_flattened
             .iter()
             .skip(state.offset)
             .take(visible_height)
@@ -585,12 +618,13 @@ impl StatefulWidget for Tree<'_> {
         }
 
         // Render scrollbar if needed
-        if items.len() > visible_height {
+        if state.cached_flattened.len() > visible_height {
             let scheme = colors();
             let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
                 .thumb_style(Style::default().fg(scheme.accent))
                 .track_style(Style::default().fg(scheme.muted));
-            let mut scrollbar_state = ScrollbarState::new(items.len()).position(state.selected);
+            let mut scrollbar_state =
+                ScrollbarState::new(state.cached_flattened.len()).position(state.selected);
             scrollbar.render(area, buf, &mut scrollbar_state);
         }
     }

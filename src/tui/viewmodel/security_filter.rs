@@ -87,7 +87,7 @@ impl std::fmt::Display for LicenseCategory {
 }
 
 /// Security-focused filter criteria for components
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecurityFilterCriteria {
     /// Minimum risk level to show
     pub min_risk: Option<RiskLevel>,

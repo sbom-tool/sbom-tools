@@ -239,12 +239,12 @@ fn render_inner(frame: &mut Frame, app: &mut App) {
             &["j", "s", "c", "m", "h"],
             app.export_template.as_deref(),
             default_preview,
-            centered_rect,
+            super::widgets::centered_rect,
         );
     }
 
     if app.overlays.show_legend {
-        render_legend_overlay(frame, area);
+        super::shared::render_legend_overlay(frame, area, super::shared::LegendMode::Diff);
     }
 
     // Render threshold tuning overlay
@@ -874,186 +874,6 @@ fn render_search_overlay(frame: &mut Frame, area: Rect, search_state: &DiffSearc
     frame.render_widget(search, popup_area);
 }
 
-fn render_legend_overlay(frame: &mut Frame, area: Rect) {
-    // Legend with accessibility patterns (symbols + colors)
-    let compact = area.height <= 26;
-    let mut legend_text = vec![Line::styled(
-        "━━━ Color & Symbol Legend ━━━",
-        Style::default().fg(colors().accent).bold(),
-    )];
-    if !compact {
-        legend_text.push(Line::from(""));
-    }
-    legend_text.extend([
-        Line::from(vec![Span::styled(
-            "Change Status",
-            Style::default().fg(colors().primary).bold(),
-        )]),
-        Line::from(vec![
-            Span::styled("  + ■ ", Style::default().fg(colors().added)),
-            Span::styled("Added    ", Style::default().fg(colors().text)),
-            Span::styled("(new component)", Style::default().fg(colors().text_muted)),
-        ]),
-        Line::from(vec![
-            Span::styled("  - ■ ", Style::default().fg(colors().removed)),
-            Span::styled("Removed  ", Style::default().fg(colors().text)),
-            Span::styled(
-                "(component deleted)",
-                Style::default().fg(colors().text_muted),
-            ),
-        ]),
-        Line::from(vec![
-            Span::styled("  ~ ■ ", Style::default().fg(colors().modified)),
-            Span::styled("Modified ", Style::default().fg(colors().text)),
-            Span::styled(
-                "(version/deps changed)",
-                Style::default().fg(colors().text_muted),
-            ),
-        ]),
-    ]);
-    if !compact {
-        legend_text.push(Line::from(""));
-    }
-    legend_text.extend([
-        Line::from(vec![Span::styled(
-            "Vulnerability Severity",
-            Style::default().fg(colors().primary).bold(),
-        )]),
-        Line::from(vec![
-            Span::styled("  C ■ ", Style::default().fg(colors().critical)),
-            Span::styled("Critical ", Style::default().fg(colors().text)),
-            Span::styled("(CVSS 9.0-10.0)", Style::default().fg(colors().text_muted)),
-        ]),
-        Line::from(vec![
-            Span::styled("  H ■ ", Style::default().fg(colors().high)),
-            Span::styled("High     ", Style::default().fg(colors().text)),
-            Span::styled("(CVSS 7.0-8.9)", Style::default().fg(colors().text_muted)),
-        ]),
-        Line::from(vec![
-            Span::styled("  M ■ ", Style::default().fg(colors().medium)),
-            Span::styled("Medium   ", Style::default().fg(colors().text)),
-            Span::styled("(CVSS 4.0-6.9)", Style::default().fg(colors().text_muted)),
-        ]),
-        Line::from(vec![
-            Span::styled("  L ■ ", Style::default().fg(colors().low)),
-            Span::styled("Low      ", Style::default().fg(colors().text)),
-            Span::styled("(CVSS 0.1-3.9)", Style::default().fg(colors().text_muted)),
-        ]),
-    ]);
-    if !compact {
-        legend_text.push(Line::from(""));
-    }
-    legend_text.extend([
-        Line::from(vec![Span::styled(
-            "License Categories",
-            Style::default().fg(colors().primary).bold(),
-        )]),
-        Line::from(vec![
-            Span::styled(
-                format!(
-                    "  {} ■ ",
-                    crate::tui::shared::licenses::category_glyph_str("permissive")
-                ),
-                Style::default().fg(colors().permissive),
-            ),
-            Span::styled("Permissive  ", Style::default().fg(colors().text)),
-            Span::styled(
-                "(MIT, Apache, BSD)",
-                Style::default().fg(colors().text_muted),
-            ),
-        ]),
-        Line::from(vec![
-            Span::styled(
-                format!(
-                    "  {} ■ ",
-                    crate::tui::shared::licenses::category_glyph_str("copyleft")
-                ),
-                Style::default().fg(colors().copyleft),
-            ),
-            Span::styled("Copyleft    ", Style::default().fg(colors().text)),
-            Span::styled("(GPL, AGPL)", Style::default().fg(colors().text_muted)),
-        ]),
-        Line::from(vec![
-            Span::styled(
-                format!(
-                    "  {} ■ ",
-                    crate::tui::shared::licenses::category_glyph_str("weak copyleft")
-                ),
-                Style::default().fg(colors().weak_copyleft),
-            ),
-            Span::styled("Weak Copyleft ", Style::default().fg(colors().text)),
-            Span::styled("(LGPL, MPL)", Style::default().fg(colors().text_muted)),
-        ]),
-        Line::from(vec![
-            Span::styled(
-                format!(
-                    "  {} ■ ",
-                    crate::tui::shared::licenses::category_glyph_str("proprietary")
-                ),
-                Style::default().fg(colors().proprietary),
-            ),
-            Span::styled("Proprietary ", Style::default().fg(colors().text)),
-            Span::styled("(Commercial)", Style::default().fg(colors().text_muted)),
-        ]),
-        Line::from(vec![
-            Span::styled("  ? ■ ", Style::default().fg(colors().text_muted)),
-            Span::styled("Unknown     ", Style::default().fg(colors().text)),
-            Span::styled(
-                "(undeclared/unrecognized)",
-                Style::default().fg(colors().text_muted),
-            ),
-        ]),
-    ]);
-    if !compact {
-        legend_text.push(Line::from(""));
-    }
-    legend_text.push(Line::styled(
-        "Press any key to close",
-        Style::default().fg(colors().text_muted),
-    ));
-
-    let popup_h = (legend_text.len() as u16 + 2).min(area.height.saturating_sub(2));
-    let popup_w = 52u16.min(area.width.saturating_sub(4));
-    let popup_area = Rect {
-        x: area.x + area.width.saturating_sub(popup_w) / 2,
-        y: area.y + area.height.saturating_sub(popup_h) / 2,
-        width: popup_w,
-        height: popup_h,
-    };
-    frame.render_widget(Clear, popup_area);
-
-    let legend = Paragraph::new(legend_text).block(
-        Block::default()
-            .title(" Legend ")
-            .title_style(Style::default().fg(colors().accent).bold())
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(colors().accent)),
-    );
-
-    frame.render_widget(legend, popup_area);
-}
-
-/// Helper function to create a centered rectangle
-fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
-    let popup_layout = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Percentage((100 - percent_y) / 2),
-            Constraint::Percentage(percent_y),
-            Constraint::Percentage((100 - percent_y) / 2),
-        ])
-        .split(r);
-
-    Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage((100 - percent_x) / 2),
-            Constraint::Percentage(percent_x),
-            Constraint::Percentage((100 - percent_x) / 2),
-        ])
-        .split(popup_layout[1])[1]
-}
-
 /// Render the export dialog in the multi-comparison modes, advertising only
 /// the formats each mode actually supports (JSON for MultiDiff/Timeline;
 /// JSON/CSV/HTML for Matrix).
@@ -1071,7 +891,7 @@ fn render_multi_mode_export_dialog(frame: &mut Frame, area: Rect, app: &App) {
             allowed,
             app.export_template.as_deref(),
             "./sbom_*.{ext} (current directory)",
-            centered_rect,
+            super::widgets::centered_rect,
         );
     }
 }

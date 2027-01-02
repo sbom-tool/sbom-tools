@@ -64,6 +64,95 @@ fn ctrl_c_ends_a_watch_that_waits() {
     assert!(rest.contains("Shutting down gracefully"), "{rest}");
 }
 
+/// `SIGTERM` shuts down a waiting `watch` cleanly with exit code 0 (same
+/// graceful path as `SIGINT`, enabled by `ctrlc`'s `termination` feature).
+#[cfg(unix)]
+#[test]
+fn sigterm_ends_a_watch_that_waits() {
+    let sandbox = Sandbox::new();
+    sandbox.sbom("app.cdx.json", &[LODASH], "");
+    let mut child = sandbox
+        .command()
+        .args(["watch", "--dir", ".", "--interval", "1h"])
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start the watch");
+    let mut log = BufReader::new(child.stderr.take().expect("stderr"));
+    read_until(&mut log, "Watching 1 SBOM file(s)");
+    std::thread::sleep(Duration::from_millis(250));
+
+    let terminated = std::process::Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .expect("send SIGTERM");
+    assert!(terminated.success());
+
+    assert_eq!(wait_for_the_end(&mut child).code(), Some(0));
+    let mut rest = String::new();
+    log.read_to_string(&mut rest).expect("the end of the log");
+    assert!(rest.contains("Shutting down gracefully"), "{rest}");
+}
+
+/// A first `SIGINT` during an in-flight read lets the watch finish; a second
+/// `SIGINT` terminates immediately with exit code 130.
+#[cfg(unix)]
+#[test]
+fn second_sigint_forces_immediate_exit_130() {
+    let sandbox = Sandbox::new();
+    sandbox.sbom("app.cdx.json", &[LODASH], "");
+    let mut child = sandbox
+        .command()
+        .args([
+            "watch",
+            "--dir",
+            ".",
+            "--interval",
+            "50ms",
+            "--debounce",
+            "0s",
+        ])
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start the watch");
+    let mut log = BufReader::new(child.stderr.take().expect("stderr"));
+    read_until(&mut log, "Watching 1 SBOM file(s)");
+
+    // Create a FIFO named like an SBOM so the next poll blocks inside
+    // `std::fs::read` while the `ctrlc` signal-handler thread stays live.
+    let fifo = sandbox.path().join("blocked.cdx.json");
+    let mkfifo = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("create fifo");
+    assert!(mkfifo.success());
+    // Wait for the 50ms poll to enter the blocking FIFO open.
+    std::thread::sleep(Duration::from_millis(250));
+
+    let pid = child.id().to_string();
+    assert!(
+        std::process::Command::new("kill")
+            .args(["-INT", &pid])
+            .status()
+            .expect("send first SIGINT")
+            .success()
+    );
+    // First SIGINT only requests graceful stop — the blocked read must keep running.
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(
+        child.try_wait().expect("poll child").is_none(),
+        "first SIGINT should not hard-kill an in-flight operation"
+    );
+
+    assert!(
+        std::process::Command::new("kill")
+            .args(["-INT", &pid])
+            .status()
+            .expect("send second SIGINT")
+            .success()
+    );
+    assert_eq!(wait_for_the_end(&mut child).code(), Some(130));
+}
+
 /// The exit code 1 of `--exit-on-change` comes with the file that changed,
 /// in a quiet run too.
 #[test]

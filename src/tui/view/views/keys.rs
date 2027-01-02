@@ -2,8 +2,7 @@
 //!
 //! Shows cryptographic key material grouped by state with size and type info.
 
-use crate::model::{ComponentType, CryptoAssetType};
-use crate::tui::view::app::ViewApp;
+use crate::tui::view::app::{ViewApp, ViewTab};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -13,17 +12,7 @@ use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, Wrap};
 /// Render the keys tab (CBOM mode).
 pub fn render_keys(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
     let scheme = crate::tui::theme::colors();
-    let keys: Vec<_> = app
-        .sbom
-        .components
-        .values()
-        .filter(|c| {
-            c.component_type == ComponentType::Cryptographic
-                && c.crypto_properties
-                    .as_ref()
-                    .is_some_and(|cp| cp.asset_type == CryptoAssetType::RelatedCryptoMaterial)
-        })
-        .collect();
+    let keys = app.visible_crypto_components(ViewTab::Keys);
 
     if keys.is_empty() {
         crate::tui::widgets::render_empty_state_enhanced(
@@ -97,7 +86,7 @@ pub fn render_keys(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         list_state.select(Some(app.keys_selected.min(keys.len() - 1)));
     }
     frame.render_stateful_widget(list, panels[0], &mut list_state);
-    app.keys_list_offset = list_state.offset();
+    let list_offset = list_state.offset();
 
     // ── Right: detail panel ──
     let selected = app
@@ -109,6 +98,7 @@ pub fn render_keys(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
                 .block(Block::default().borders(Borders::ALL).title(" Detail ")),
             panels[1],
         );
+        app.keys_list_offset = list_offset;
         return;
     };
 
@@ -121,10 +111,10 @@ pub fn render_keys(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
     if let Some(cp) = &comp.crypto_properties
         && let Some(mat) = &cp.related_crypto_material_properties
     {
-        let refs = crate::tui::shared::crypto::CryptoRefLookup::new(&app.sbom);
         lines.push(Line::raw(""));
         lines.extend(crate::tui::shared::crypto::key_material_detail_lines(
-            mat, &refs,
+            mat,
+            &app.crypto_refs,
         ));
     }
 
@@ -132,4 +122,5 @@ pub fn render_keys(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         .block(Block::default().borders(Borders::ALL).title(" Key Detail "))
         .wrap(Wrap { trim: true });
     frame.render_widget(detail, panels[1]);
+    app.keys_list_offset = list_offset;
 }

@@ -1,7 +1,10 @@
 //! Vulnerabilities view with master-detail layout.
 
 use crate::diff::SlaStatus;
-use crate::tui::app::{App, AppMode, DiffVulnItem, DiffVulnStatus, VulnFilter};
+#[cfg(test)]
+use crate::tui::app::App;
+use crate::tui::app::{AppMode, DiffVulnItem, DiffVulnStatus, VulnFilter};
+use crate::tui::app_states::VulnRenderItem;
 use crate::tui::render_context::RenderContext;
 use crate::tui::theme::colors;
 use crate::tui::widgets;
@@ -9,24 +12,6 @@ use ratatui::{
     prelude::*,
     widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, Wrap},
 };
-use std::cell::RefCell;
-
-// Thread-local cache for grouped vulnerability render items.
-// Avoids rebuilding the grouped item list every frame when
-// the filter/sort/expand state hasn't changed.
-thread_local! {
-    static GROUPED_ITEMS_CACHE: RefCell<GroupedItemsCache> = const { RefCell::new(GroupedItemsCache {
-        instance_id: 0, // Valid instance IDs start at 1
-        generation: u64::MAX,
-        items: Vec::new(),
-    }) };
-}
-
-struct GroupedItemsCache {
-    instance_id: u64,
-    generation: u64,
-    items: Vec<VulnRenderItem>,
-}
 
 /// Whether the document itself carries any vulnerability entries — the
 /// "scanned (or VEX-embedded) but clean" vs "no data at all" distinction.
@@ -65,19 +50,6 @@ struct VulnDetailInfo {
     days_until_due: Option<i64>,
 }
 
-/// Render item for grouped vulnerability display.
-enum VulnRenderItem {
-    /// A component group header row
-    ComponentHeader {
-        name: String,
-        vuln_count: usize,
-        max_severity: String,
-        expanded: bool,
-    },
-    /// A vulnerability row (index into the underlying vuln list)
-    VulnRow(usize),
-}
-
 /// Pre-built vulnerability list to avoid rebuilding on each render call.
 /// Built once per frame in `render_vulnerabilities` and passed to sub-functions.
 pub enum VulnListData<'a> {
@@ -113,19 +85,19 @@ pub fn render_vulnerabilities(frame: &mut Frame, area: Rect, ctx: &RenderContext
         AppMode::MultiDiff | AppMode::Timeline | AppMode::Matrix => VulnListData::Empty,
     };
 
-    // Pre-compute grouped render items (cached across frames, keyed per state instance)
-    if ctx.vulnerabilities.group_by_component {
-        let instance_id = ctx.vulnerabilities.instance_id;
-        let generation = ctx.vulnerabilities.grouped_cache_generation;
-        GROUPED_ITEMS_CACHE.with(|cache| {
-            let mut cache = cache.borrow_mut();
-            if cache.instance_id != instance_id || cache.generation != generation {
-                cache.items = build_grouped_render_items(ctx, &vuln_data);
-                cache.instance_id = instance_id;
-                cache.generation = generation;
-            }
-        });
-    }
+    // Use pre-built grouped render items stored on `VulnerabilitiesState` (warmed
+    // in `App::prepare_render`); fall back only if rendered without prepare_render.
+    let fallback_grouped;
+    let grouped_items = if ctx.vulnerabilities.group_by_component {
+        if ctx.vulnerabilities.cached_grouped_gen == ctx.vulnerabilities.grouped_cache_generation {
+            Some(ctx.vulnerabilities.cached_grouped_items.as_slice())
+        } else {
+            fallback_grouped = build_grouped_render_items(ctx, &vuln_data);
+            Some(fallback_grouped.as_slice())
+        }
+    } else {
+        None
+    };
 
     // Master-detail layout
     let content_chunks = Layout::default()
@@ -133,28 +105,18 @@ pub fn render_vulnerabilities(frame: &mut Frame, area: Rect, ctx: &RenderContext
         .constraints(widgets::MASTER_DETAIL_SPLIT)
         .split(chunks[1]);
 
-    // Borrow the cached grouped items for the duration of rendering
-    GROUPED_ITEMS_CACHE.with(|cache| {
-        let cache = cache.borrow();
-        let grouped_items = if ctx.vulnerabilities.group_by_component {
-            Some(cache.items.as_slice())
-        } else {
-            None
-        };
+    // Vulnerability table (master)
+    render_vuln_table(
+        frame,
+        content_chunks[0],
+        ctx,
+        &vuln_data,
+        total_unfiltered,
+        grouped_items,
+    );
 
-        // Vulnerability table (master)
-        render_vuln_table(
-            frame,
-            content_chunks[0],
-            ctx,
-            &vuln_data,
-            total_unfiltered,
-            grouped_items,
-        );
-
-        // Detail panel
-        render_detail_panel(frame, content_chunks[1], ctx, &vuln_data, grouped_items);
-    });
+    // Detail panel
+    render_detail_panel(frame, content_chunks[1], ctx, &vuln_data, grouped_items);
 }
 
 /// Resolve the component name of the currently selected vulnerability (for cache keying).
@@ -617,43 +579,49 @@ fn render_vuln_table(
     }
 }
 
+/// Build grouped render items from cached diff items and expanded-group state.
+pub(crate) fn build_grouped_render_items_for_diff(
+    diff_items: &[DiffVulnItem<'_>],
+    is_expanded: impl Fn(&str) -> bool,
+) -> Vec<VulnRenderItem> {
+    let mut items = Vec::new();
+    // The groups and their order are those the cursor is resolved by
+    for (comp_name, members) in vulnerability_groups(diff_items) {
+        let max_sev = members
+            .iter()
+            .filter_map(|&idx| diff_items.get(idx))
+            .map(|item| item.vuln.severity.as_str())
+            .min_by_key(|s| severity_rank(s))
+            .unwrap_or("Unknown")
+            .to_string();
+        let expanded = is_expanded(comp_name);
+
+        items.push(VulnRenderItem::ComponentHeader {
+            name: comp_name.to_string(),
+            vuln_count: members.len(),
+            max_severity: max_sev,
+            expanded,
+        });
+
+        if expanded {
+            items.extend(members.into_iter().map(VulnRenderItem::VulnRow));
+        }
+    }
+    items
+}
+
 /// Build the grouped render items list from vulnerability data.
 /// Groups vulns by component name, renders headers with expand/collapse.
 fn build_grouped_render_items(
     ctx: &RenderContext,
     vuln_data: &VulnListData,
 ) -> Vec<VulnRenderItem> {
-    let mut items = Vec::new();
-
     match vuln_data {
-        VulnListData::Diff(diff_items) => {
-            // The groups and their order are those the cursor is resolved by
-            for (comp_name, members) in vulnerability_groups(diff_items) {
-                let max_sev = members
-                    .iter()
-                    .filter_map(|&idx| diff_items.get(idx))
-                    .map(|item| item.vuln.severity.as_str())
-                    .min_by_key(|s| severity_rank(s))
-                    .unwrap_or("Unknown")
-                    .to_string();
-                let expanded = ctx.vulnerabilities.is_group_expanded(comp_name);
-
-                items.push(VulnRenderItem::ComponentHeader {
-                    name: comp_name.to_string(),
-                    vuln_count: members.len(),
-                    max_severity: max_sev,
-                    expanded,
-                });
-
-                if expanded {
-                    items.extend(members.into_iter().map(VulnRenderItem::VulnRow));
-                }
-            }
-        }
-        VulnListData::Empty => {}
+        VulnListData::Diff(diff_items) => build_grouped_render_items_for_diff(diff_items, |name| {
+            ctx.vulnerabilities.is_group_expanded(name)
+        }),
+        VulnListData::Empty => Vec::new(),
     }
-
-    items
 }
 
 use crate::tui::app_impl_items::vulnerability_groups;
@@ -1407,6 +1375,7 @@ fn compute_attack_paths(
 
 /// Count the number of visible items in grouped mode without building full `VulnListData`.
 /// Each component group adds 1 header + N vulns (if expanded).
+#[cfg(test)]
 pub(crate) fn count_grouped_items(app: &App) -> usize {
     match app.mode {
         AppMode::Diff => {

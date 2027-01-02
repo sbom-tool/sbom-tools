@@ -92,8 +92,11 @@ pub fn render_timeline(
         ])
         .split(main_chunk);
 
+    // Compute filtered evolution entries once per render pass and share with modal.
+    let filtered_evolutions = filtered_evolution_entries(result, state.component_filter);
+
     render_versions_list(f, main_chunks[0], result, state);
-    render_component_history(f, main_chunks[2], result, state);
+    render_component_history(f, main_chunks[2], result, state, &filtered_evolutions);
 
     // Status bar
     render_status_bar(f, status_chunk, result, state, status);
@@ -104,7 +107,7 @@ pub fn render_timeline(
     }
 
     if state.show_component_history {
-        render_component_history_modal(f, area, result, state);
+        render_component_history_modal(f, area, result, state, &filtered_evolutions);
     }
 
     if state.search.active {
@@ -795,12 +798,12 @@ fn render_component_history(
     area: Rect,
     result: &TimelineResult,
     state: &TimelineState,
+    filtered_evolutions: &[(&crate::diff::ComponentEvolution, bool)],
 ) {
     let scheme = colors();
     let is_active = matches!(state.active_panel, TimelinePanel::Components);
     let selected = state.selected_component;
 
-    let filtered_evolutions = filtered_evolution_entries(result, state.component_filter);
     if filtered_evolutions.is_empty() {
         crate::tui::widgets::render_no_results_state(
             f,
@@ -900,8 +903,13 @@ fn render_component_history(
     };
 
     // The total must count what the panel can actually list (the deduped
-    // entry set), not the raw added+removed list lengths.
-    let unfiltered_total = filtered_evolution_entries(result, TimelineComponentFilter::All).len();
+    // entry set), not the raw added+removed list lengths. Avoid recomputing
+    // when the filter is already `All`.
+    let unfiltered_total = if state.component_filter == TimelineComponentFilter::All {
+        filtered_evolutions.len()
+    } else {
+        filtered_evolution_entries(result, TimelineComponentFilter::All).len()
+    };
     // Drop whole title hints when they cannot fit instead of clipping
     // "[f: filter, Enter: detail]" mid-word at 80 cols.
     let full_title = format!(
@@ -1207,13 +1215,13 @@ fn render_component_history_modal(
     area: Rect,
     result: &TimelineResult,
     state: &TimelineState,
+    entries: &[(&crate::diff::ComponentEvolution, bool)],
 ) {
     let scheme = colors();
 
     // Resolve the selection through the SAME filtered list the Components
     // panel displays (the unfiltered list opened the wrong component's
     // history whenever a filter was active).
-    let entries = filtered_evolution_entries(result, state.component_filter);
     let evo = match entries.get(state.selected_component) {
         Some((e, _)) => *e,
         None => return,

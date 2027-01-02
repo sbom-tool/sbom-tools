@@ -2,8 +2,7 @@
 //!
 //! Shows certificates sorted by expiry with validity status coloring.
 
-use crate::model::{ComponentType, CryptoAssetType};
-use crate::tui::view::app::ViewApp;
+use crate::tui::view::app::{ViewApp, ViewTab};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -13,29 +12,7 @@ use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, Wrap};
 /// Render the certificates tab (CBOM mode).
 pub fn render_certificates(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
     let scheme = crate::tui::theme::colors();
-    let certs: Vec<_> = app
-        .sbom
-        .components
-        .values()
-        .filter(|c| {
-            c.component_type == ComponentType::Cryptographic
-                && c.crypto_properties
-                    .as_ref()
-                    .is_some_and(|cp| cp.asset_type == CryptoAssetType::Certificate)
-        })
-        .collect();
-
-    let mut certs = certs;
-    certs.sort_by(|a, b| {
-        let days_remaining = |c: &&crate::model::Component| -> i64 {
-            c.crypto_properties
-                .as_ref()
-                .and_then(|cp| cp.certificate_properties.as_ref())
-                .and_then(|cert| cert.validity_days())
-                .unwrap_or(i64::MAX)
-        };
-        days_remaining(a).cmp(&days_remaining(b)) // most urgent first
-    });
+    let certs = app.visible_crypto_components(ViewTab::Certificates);
 
     if certs.is_empty() {
         crate::tui::widgets::render_empty_state_enhanced(
@@ -112,7 +89,7 @@ pub fn render_certificates(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         list_state.select(Some(app.certificates_selected.min(certs.len() - 1)));
     }
     frame.render_stateful_widget(list, panels[0], &mut list_state);
-    app.certificates_list_offset = list_state.offset();
+    let list_offset = list_state.offset();
 
     // ── Right: detail panel ──
     let selected = app
@@ -124,6 +101,7 @@ pub fn render_certificates(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
                 .block(Block::default().borders(Borders::ALL).title(" Detail ")),
             panels[1],
         );
+        app.certificates_list_offset = list_offset;
         return;
     };
 
@@ -136,10 +114,10 @@ pub fn render_certificates(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
     if let Some(cp) = &comp.crypto_properties
         && let Some(cert) = &cp.certificate_properties
     {
-        let refs = crate::tui::shared::crypto::CryptoRefLookup::new(&app.sbom);
         lines.push(Line::raw(""));
         lines.extend(crate::tui::shared::crypto::certificate_detail_lines(
-            cert, &refs,
+            cert,
+            &app.crypto_refs,
         ));
     }
 
@@ -151,4 +129,5 @@ pub fn render_certificates(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         )
         .wrap(Wrap { trim: true });
     frame.render_widget(detail, panels[1]);
+    app.certificates_list_offset = list_offset;
 }

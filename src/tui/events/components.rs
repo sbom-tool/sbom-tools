@@ -79,6 +79,9 @@ fn handle_data_dependent_keys(app: &mut App, key: KeyEvent) -> bool {
                 let was_flagged = app.security_cache.is_flagged(&comp_name);
                 app.security_cache
                     .toggle_flag(&comp_name, "Flagged for review");
+                // The Flagged quick filter reads the flags, and the key of the
+                // cached list does not hold them.
+                app.components_state_mut().cached_diff_key = None;
                 if was_flagged {
                     app.status_message = Some(format!("Unflagged: {comp_name}"));
                 } else {

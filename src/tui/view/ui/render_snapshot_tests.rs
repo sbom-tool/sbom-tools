@@ -3770,3 +3770,114 @@ fn view_monochrome_mouse_bounds_scroll_offsets_and_shortcut_honesty() {
         "stale 'r' binding must be gone:\n{help_text}"
     );
 }
+
+/// Phase 4 invariant: hostile C0/C1/DEL/OSC52/Bidi/NBSP/Turkish-İ text must
+/// never panic or leak raw control/Bidi chars into any rendered cell across
+/// every SBOM View tab (8), CBOM tab (8), and AI-BOM tab (6).
+#[test]
+fn phase4_hostile_escape_and_bidi_scrubbed_across_all_view_profiles_and_tabs() {
+    use crate::model::{BomProfile, LicenseExpression, NormalizedSbom};
+    use crate::tui::test_support::{aibom_single, cbom_single, demo_single};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    pin_theme();
+    let hostile = "İstanbul-\x1b[31mRED\x1b[0m\x07\u{009B}31m\x7f\x1b]52;c;ZHVtbXk=\x07\u{202E}RLO\u{2066}LRI\u{2069}\u{00A0}x";
+
+    let poison = |mut sbom: NormalizedSbom| -> NormalizedSbom {
+        sbom.document.name = Some(format!("doc-{hostile}"));
+        for comp in sbom.components.values_mut() {
+            comp.name = format!("{}-{hostile}", comp.name);
+            comp.version = Some(format!("1.0-{hostile}"));
+            comp.description = Some(format!("desc-{hostile}"));
+            comp.licenses
+                .declared
+                .push(LicenseExpression::new(format!("MIT-{hostile}")));
+            for vuln in &mut comp.vulnerabilities {
+                vuln.id = format!("{}-{hostile}", vuln.id);
+                vuln.description = Some(format!("vdesc-{hostile}"));
+            }
+        }
+        sbom
+    };
+
+    let raw = format!("{{\"bomFormat\":\"CycloneDX\",\"name\":\"{hostile}\"}}");
+    let mut term = Terminal::new(TestBackend::new(100, 30)).expect("test terminal");
+
+    let fixtures = [
+        (poison(demo_single().0), BomProfile::Sbom),
+        (poison(cbom_single().0), BomProfile::Cbom),
+        (poison(aibom_single().0), BomProfile::AiBom),
+    ];
+
+    for (sbom, profile) in fixtures {
+        let mut app = ViewApp::new(sbom, &raw, profile);
+        let tabs = ViewTab::tabs_for_profile(profile).to_vec();
+        for tab in tabs {
+            app.select_tab(tab);
+            term.draw(|frame| render(frame, &mut app))
+                .expect("draw hostile view tab");
+            for cell in &term.backend().buffer().content {
+                for ch in cell.symbol().chars() {
+                    assert!(
+                        !ch.is_control()
+                            && !matches!(
+                                ch,
+                                '\u{061C}'
+                                    | '\u{200E}'
+                                    | '\u{200F}'
+                                    | '\u{202A}'..='\u{202E}'
+                                    | '\u{2066}'..='\u{2069}'
+                                    | '\u{2028}'
+                                    | '\u{2029}'
+                            ),
+                        "hostile char {ch:?} leaked on {profile:?}/{tab:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Phase 4 invariant: ViewApp cross-tab jumps (`i`, `Enter`, global search)
+/// record breadcrumbs and restore the origin tab on `Backspace`.
+#[test]
+fn phase4_view_breadcrumb_round_trips_restore_origin_tab() {
+    pin_theme();
+    let mut app = demo_view_app(ViewTab::Overview);
+    let _ = render_to_text(100, 30, |f| render(f, &mut app));
+
+    // Global Search from Overview -> jump to matched component in Tree -> Backspace -> Overview.
+    handle_key_event(&mut app, key(KeyCode::Char('/')));
+    for ch in "lodash".chars() {
+        handle_key_event(&mut app, key(KeyCode::Char(ch)));
+    }
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    assert_eq!(app.active_tab, ViewTab::Tree);
+    handle_key_event(&mut app, key(KeyCode::Backspace));
+    assert_eq!(app.active_tab, ViewTab::Overview);
+
+    // Vulnerabilities -> `i` -> Tree -> Backspace -> Vulnerabilities.
+    app.select_tab(ViewTab::Vulnerabilities);
+    let _ = render_to_text(100, 30, |f| render(f, &mut app));
+    handle_key_event(&mut app, key(KeyCode::Char('i')));
+    assert_eq!(app.active_tab, ViewTab::Tree);
+    handle_key_event(&mut app, key(KeyCode::Backspace));
+    assert_eq!(app.active_tab, ViewTab::Vulnerabilities);
+
+    // Licenses -> `Enter` -> Tree -> Backspace -> Licenses.
+    app.select_tab(ViewTab::Licenses);
+    let _ = render_to_text(100, 30, |f| render(f, &mut app));
+    handle_key_event(&mut app, key(KeyCode::Enter));
+    assert_eq!(app.active_tab, ViewTab::Tree);
+    handle_key_event(&mut app, key(KeyCode::Backspace));
+    assert_eq!(app.active_tab, ViewTab::Licenses);
+
+    // Dependencies -> `c` -> Tree -> Backspace -> Dependencies.
+    app.select_tab(ViewTab::Dependencies);
+    let _ = render_to_text(100, 30, |f| render(f, &mut app));
+    handle_key_event(&mut app, key(KeyCode::Char('c')));
+    assert_eq!(app.active_tab, ViewTab::Tree);
+    handle_key_event(&mut app, key(KeyCode::Backspace));
+    assert_eq!(app.active_tab, ViewTab::Dependencies);
+}

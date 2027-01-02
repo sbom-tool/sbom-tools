@@ -25,34 +25,18 @@ pub fn render_source(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
     let scroll = app.source_state.scroll_offset;
     let visible = app.source_state.viewport_height.max(50);
     let mut labels = HashMap::new();
-    // Build bom-ref → component name lookup for dependency resolution
-    let bomref_names: HashMap<String, String> = app
-        .sbom
-        .components
-        .values()
-        .filter_map(|c| {
-            let bomref = &c.identifiers.format_id;
-            if bomref.is_empty() {
-                None
-            } else {
-                let label = c
-                    .version
-                    .as_ref()
-                    .map_or_else(|| c.name.clone(), |v| format!("{}@{v}", c.name));
-                Some((bomref.clone(), label))
-            }
-        })
-        .collect();
+    let bomref_names = &app.source_bomref_names;
 
-    // Resolve dependency previews: replace bom-ref UUIDs with component names
-    // Dependency items have node_ids like "root.dependencies.[N]"
-    for item in &mut app.source_state.cached_flat_items {
-        if item.is_expandable
-            && !item.preview.is_empty()
-            && item.node_id.starts_with("root.dependencies.[")
-        {
-            // Preview format: "uuid → N deps" — resolve the UUID part
-            if let Some(arrow_pos) = item.preview.find(" \u{2192} ") {
+    // Resolve dependency previews once per flat-cache rebuild: replace bom-ref
+    // UUIDs with component names on "root.dependencies.[N]" entries.
+    if app.source_state.dep_previews_resolved_build != app.source_state.flat_cache_builds {
+        for item in &mut app.source_state.cached_flat_items {
+            if item.is_expandable
+                && !item.preview.is_empty()
+                && item.node_id.starts_with("root.dependencies.[")
+                // Preview format: "uuid → N deps" — resolve the UUID part
+                && let Some(arrow_pos) = item.preview.find(" \u{2192} ")
+            {
                 let ref_part = &item.preview[..arrow_pos];
                 if let Some(name) = bomref_names.get(ref_part) {
                     let rest = &item.preview[arrow_pos..];
@@ -60,6 +44,7 @@ pub fn render_source(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
                 }
             }
         }
+        app.source_state.dep_previews_resolved_build = app.source_state.flat_cache_builds;
     }
 
     match app.source_state.view_mode {
@@ -78,18 +63,15 @@ pub fn render_source(frame: &mut Frame, area: Rect, app: &mut ViewApp) {
         SourceViewMode::Raw => {
             let range_end = (scroll + visible + 5).min(app.source_state.raw_lines.len());
             for line_idx in scroll.saturating_sub(2)..range_end {
-                // First try the tree-based resolution
+                // First try the tree-based resolution via O(1) node_id index
                 let mut resolved = false;
                 if let Some(node_id) = app
                     .source_state
                     .raw_line_node_ids
                     .get(line_idx)
                     .filter(|nid| !nid.is_empty())
-                    && let Some(item) = app
-                        .source_state
-                        .cached_flat_items
-                        .iter()
-                        .find(|i| i.node_id == *node_id)
+                    && let Some(&item_idx) = app.source_state.cached_node_id_index.get(node_id)
+                    && let Some(item) = app.source_state.cached_flat_items.get(item_idx)
                     && let Some(link) = resolve_source_reference(item, &app.source_state, &app.sbom)
                 {
                     labels.insert(line_idx, link.display_label);
@@ -157,7 +139,7 @@ fn build_map_sections(state: &crate::tui::app_states::source::SourcePanelState) 
         return Vec::new();
     };
 
-    let line_starts = compute_raw_line_starts(&state.raw_lines);
+    let line_starts = &state.raw_line_starts;
 
     children
         .iter()
@@ -188,22 +170,6 @@ fn build_map_sections(state: &crate::tui::app_states::source::SourcePanelState) 
             }
         })
         .collect()
-}
-
-/// Find the starting line number for each top-level key in pretty-printed JSON.
-fn compute_raw_line_starts(raw_lines: &[String]) -> Vec<(String, usize)> {
-    let mut result = Vec::new();
-    for (i, line) in raw_lines.iter().enumerate() {
-        let trimmed = line.trim_start();
-        if line.starts_with("  \"")
-            && !line.starts_with("    ")
-            && let Some(end) = trimmed.find("\":")
-        {
-            let key = trimmed[1..end].to_string();
-            result.push((key, i));
-        }
-    }
-    result
 }
 
 /// Determine which section the cursor is currently inside (tree mode).

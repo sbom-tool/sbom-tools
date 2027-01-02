@@ -1,13 +1,22 @@
 //! Vulnerabilities state types.
 
 use crate::tui::state::ListNavigation;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static NEXT_VULN_STATE_ID: AtomicU64 = AtomicU64::new(1);
+/// Render item for grouped vulnerability display, cached on [`VulnerabilitiesState`].
+#[derive(Debug, Clone)]
+pub(crate) enum VulnRenderItem {
+    /// A component group header row
+    ComponentHeader {
+        name: String,
+        vuln_count: usize,
+        max_severity: String,
+        expanded: bool,
+    },
+    /// A vulnerability row (index into the underlying cached vuln list)
+    VulnRow(usize),
+}
 
 pub struct VulnerabilitiesState {
-    /// Monotonic per-instance ID preventing cross-App cache collisions.
-    pub(crate) instance_id: u64,
     pub selected: usize,
     pub total: usize,
     pub filter: VulnFilter,
@@ -25,6 +34,10 @@ pub struct VulnerabilitiesState {
     /// Hash of (filter, sort, group_by_component, expanded_groups) for grouped render cache invalidation.
     /// Updated in `invalidate_grouped_cache()` when any grouping-relevant state changes.
     pub(crate) grouped_cache_generation: u64,
+    /// Generation at which `cached_grouped_items` was built (`u64::MAX` when unbuilt).
+    pub(crate) cached_grouped_gen: u64,
+    /// Pre-built grouped render items stored directly on state (replaces thread-local cache).
+    pub(crate) cached_grouped_items: Vec<VulnRenderItem>,
     /// Advanced composable filter applied on top of the primary `VulnFilter`.
     pub advanced_filter: VulnFilterSpec,
 }
@@ -32,7 +45,6 @@ pub struct VulnerabilitiesState {
 impl VulnerabilitiesState {
     pub fn new(total: usize) -> Self {
         let mut state = Self {
-            instance_id: NEXT_VULN_STATE_ID.fetch_add(1, Ordering::Relaxed),
             selected: 0,
             total,
             filter: VulnFilter::All,
@@ -43,6 +55,8 @@ impl VulnerabilitiesState {
             cached_indices: Vec::new(),
             cached_attack_paths: None,
             grouped_cache_generation: 0,
+            cached_grouped_gen: u64::MAX,
+            cached_grouped_items: Vec::new(),
             advanced_filter: VulnFilterSpec::default(),
         };
         state.invalidate_grouped_cache();

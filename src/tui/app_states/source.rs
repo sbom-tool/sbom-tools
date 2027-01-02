@@ -754,6 +754,22 @@ fn compute_bracket_pairs(raw_lines: &[String]) -> (HashMap<usize, usize>, HashMa
     (forward, reverse)
 }
 
+/// Find the starting line number for each top-level key in pretty-printed JSON.
+fn compute_top_level_raw_line_starts(raw_lines: &[String]) -> Vec<(String, usize)> {
+    let mut result = Vec::new();
+    for (i, line) in raw_lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        if line.starts_with("  \"")
+            && !line.starts_with("    ")
+            && let Some(end) = trimmed.find("\":")
+        {
+            let key = trimmed[1..end].to_string();
+            result.push((key, i));
+        }
+    }
+    result
+}
+
 fn stack_to_node_id(stack: &[RawMapEntry]) -> String {
     stack
         .iter()
@@ -921,6 +937,12 @@ pub struct SourcePanelState {
     pub h_scroll_offset: usize,
     /// Cached flattened tree items; rebuilt only when expanded set changes.
     pub cached_flat_items: Vec<crate::tui::shared::source::FlatJsonItem>,
+    /// O(1) lookup from `node_id` to index in `cached_flat_items` (rebuilt with flat cache).
+    pub(crate) cached_node_id_index: HashMap<String, usize>,
+    /// `flat_cache_builds` value at which dependency UUID previews were last resolved.
+    pub(crate) dep_previews_resolved_build: u64,
+    /// Precomputed `(top_level_key, line_idx)` offsets in `raw_lines` for the SBOM Map panel.
+    pub(crate) raw_line_starts: Vec<(String, usize)>,
     /// Whether the cached flat items are valid (invalidated on expand/collapse).
     pub flat_cache_valid: bool,
     /// Show line numbers in tree mode.
@@ -1021,6 +1043,11 @@ impl SourcePanelState {
         } else {
             (HashMap::new(), HashMap::new())
         };
+        let raw_line_starts = if json_tree.is_some() {
+            compute_top_level_raw_line_starts(&raw_lines)
+        } else {
+            Vec::new()
+        };
 
         Self {
             view_mode: if has_tree {
@@ -1058,6 +1085,9 @@ impl SourcePanelState {
             flat_cache_builds: 0,
             h_scroll_offset: 0,
             cached_flat_items: Vec::new(),
+            cached_node_id_index: HashMap::new(),
+            dep_previews_resolved_build: 0,
+            raw_line_starts,
             flat_cache_valid: false,
             show_line_numbers: false,
             word_wrap: false,
@@ -1125,6 +1155,15 @@ impl SourcePanelState {
 
         // Collapse long runs of unchanged items into placeholders
         self.collapse_unchanged_regions();
+
+        self.cached_node_id_index.clear();
+        self.cached_node_id_index
+            .reserve(self.cached_flat_items.len());
+        for (idx, item) in self.cached_flat_items.iter().enumerate() {
+            self.cached_node_id_index
+                .entry(item.node_id.clone())
+                .or_insert(idx);
+        }
 
         self.flat_cache_valid = true;
         self.flat_cache_builds += 1;

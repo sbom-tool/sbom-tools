@@ -105,6 +105,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test (all features)
         run: cargo test --locked --all-features --verbose
+      - name: PTY terminal & TUI integration tests
+        if: runner.os != 'Windows'
+        run: python3 scripts/test_tui_pty.py --bin target/debug/sbom-tools
 
   # ── Dependency audit ───────────────────────────────────────────
   deny:
