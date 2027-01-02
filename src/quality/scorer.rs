@@ -3,7 +3,7 @@
 //! Main scoring engine that combines metrics and compliance checking
 //! into an overall quality assessment.
 
-use crate::model::{CompletenessDeclaration, NormalizedSbom, SbomFormat};
+use crate::model::{BomProfile, CompletenessDeclaration, NormalizedSbom, SbomFormat};
 use crate::utils::NamedValue;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -138,6 +138,22 @@ impl ScoringProfile {
     #[must_use]
     pub fn valid_values() -> String {
         Self::valid_names()
+    }
+
+    /// The profile of a quality run on `sbom` that names none: `cbom` for a
+    /// CBOM, `standard` otherwise. `sbom-tools quality` and the C ABI's
+    /// score-with-options call both take their default from here.
+    ///
+    /// The `standard` profile grades package fields (a version, a supplier,
+    /// a license, a hash) that a cryptographic asset cannot have, and runs
+    /// no cryptographic check, so its score says little about a CBOM.
+    #[must_use]
+    pub fn default_for(sbom: &NormalizedSbom) -> Self {
+        if BomProfile::detect(sbom) == BomProfile::Cbom {
+            Self::Cbom
+        } else {
+            Self::Standard
+        }
     }
 
     /// Get the compliance level associated with this profile

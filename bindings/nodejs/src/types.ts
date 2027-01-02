@@ -79,7 +79,10 @@ export interface ValidateOptions extends RunOptions {
 }
 
 export interface ScoreOptions extends RunOptions {
-  /** A `quality --profile` name; left out, `standard`. */
+  /**
+   * A `quality --profile` name; left out, `cbom` for a CBOM and `standard`
+   * for anything else.
+   */
   readonly profile?: string;
   /**
    * The file the content was read from, which the output's `sbom` names

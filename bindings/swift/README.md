@@ -357,7 +357,7 @@ print("Duplicates removed: \(stats.componentsRemoved) components, \(stats.edgesR
 
 #### `static func scoreWithOptions(_ content: String, options: ScoreOptions = ScoreOptions()) throws -> QualityOutput`
 
-Scores raw SBOM content with a `quality --profile` name (`standard` by default, and also `bsi` or `cbom`) and the compliance run options, judged at `options.asOf`. It returns what `sbom-tools quality - -o json` prints for the same content and options (`quality <FILE>` when `options.fileName` names the file); `scoreWithOptionsJSON(_:options:)` returns those bytes unchanged. `score(_:profile:)` keeps its old behaviour for compatibility.
+Scores raw SBOM content with a `quality --profile` name (by default `cbom` for a CBOM and `standard` for anything else) and the compliance run options, judged at `options.asOf`. It returns what `sbom-tools quality - -o json` prints for the same content and options (`quality <FILE>` when `options.fileName` names the file); `scoreWithOptionsJSON(_:options:)` returns those bytes unchanged. `score(_:profile:)` keeps its old behaviour for compatibility.
 
 ```swift
 let content = try String(contentsOfFile: "sbom.cdx.json", encoding: .utf8)

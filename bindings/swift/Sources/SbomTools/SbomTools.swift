@@ -311,7 +311,8 @@ public struct ValidateOptions: Encodable, Equatable {
 /// The inputs of `SbomTools.score(_:options:)`: a `quality --profile` name
 /// and the run options of `ValidateOptions` (all but the standards).
 public struct ScoreOptions: Encodable, Equatable {
-    /// A `quality --profile` name; `nil` means `standard`.
+    /// A `quality --profile` name; `nil` means `cbom` for a CBOM and
+    /// `standard` for anything else.
     public var profile: String?
     /// The file the content was read from, which the output's `sbom` names
     /// without its directory, as `quality <FILE>` does; `nil` gives `-`, as

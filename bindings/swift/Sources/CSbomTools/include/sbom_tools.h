@@ -145,7 +145,8 @@ SbomToolsStringResult sbom_tools_rule_catalog_json(const char *filter_json);
  * inputs (`quality <FILE>` when "file_name" names the file).
  *
  * options_json keys (all optional; an unknown key is an error):
- *   "profile"                a `quality --profile` name (default "standard")
+ *   "profile"                a `quality --profile` name (default: "cbom" for
+ *                            a CBOM, "standard" for anything else)
  *   "file_name"              the file the document was read from; "sbom"
  *                            names it without its directory (default "-")
  *   and the run options of sbom_tools_validate_json ("as_of", "sidecar",
