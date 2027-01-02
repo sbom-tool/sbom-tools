@@ -145,51 +145,6 @@ fn render_compact_score_header(frame: &mut Frame, area: Rect, report: &QualityRe
     let filled = ((f32::from(score.min(100)) / 100.0) * bar_max as f32).round() as usize;
     let bar: String = "\u{2588}".repeat(filled) + &"\u{2591}".repeat(bar_max - filled);
 
-    // Strongest/weakest categories (same category set as the shared header).
-    let is_cbom = report.profile == ScoringProfile::Cbom;
-    let scores: Vec<(&str, f32)> = if is_cbom {
-        let cm = &report.cryptography_metrics;
-        let mut s = vec![
-            ("Crypto Compl", cm.crypto_completeness_score()),
-            ("OIDs", cm.crypto_identifier_score()),
-            ("Algo Strength", cm.algorithm_strength_score()),
-            ("Crypto Refs", cm.crypto_dependency_score()),
-            ("Crypto Life", cm.crypto_lifecycle_score()),
-        ];
-        // `None` (no algorithms) is excluded from Best/Focus, matching the
-        // Vuln Docs / Lifecycle treatment below.
-        if let Some(pqc) = cm.pqc_readiness_score() {
-            s.push(("PQC Readiness", pqc));
-        }
-        s.push(("Provenance", report.provenance_score));
-        s.push(("Licenses", report.license_score));
-        s
-    } else {
-        let mut s = vec![
-            ("Completeness", report.completeness_score),
-            ("Identifiers", report.identifier_score),
-            ("Licenses", report.license_score),
-            ("Dependencies", report.dependency_score),
-            ("Integrity", report.integrity_score),
-            ("Provenance", report.provenance_score),
-        ];
-        if let Some(vs) = report.vulnerability_score {
-            s.push(("Vuln Docs", vs));
-        }
-        if let Some(lc) = report.lifecycle_score {
-            s.push(("Lifecycle", lc));
-        }
-        s
-    };
-    let strongest = scores
-        .iter()
-        .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-        .unwrap_or(&scores[0]);
-    let weakest = scores
-        .iter()
-        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-        .unwrap_or(&scores[0]);
-
     let line1 = Line::from(vec![
         Span::styled(
             format!(" {} ", report.grade.letter()),
@@ -212,30 +167,12 @@ fn render_compact_score_header(frame: &mut Frame, area: Rect, report: &QualityRe
         ),
     ]);
 
-    let mut line2_spans = vec![
-        Span::styled(" Best: ", Style::default().fg(scheme.success)),
-        Span::styled(
-            format!("{} ({}%)", strongest.0, strongest.1.round() as u16),
-            Style::default().fg(scheme.text),
-        ),
-    ];
-    if weakest.1 < 70.0 {
-        line2_spans.push(Span::styled(
-            "  Focus: ",
-            Style::default().fg(scheme.warning),
-        ));
-        line2_spans.push(Span::styled(
-            format!("{} ({}%)", weakest.0, weakest.1.round() as u16),
-            Style::default().fg(scheme.text),
-        ));
-    }
-
-    let header_title = if is_cbom {
+    let header_title = if report.profile == ScoringProfile::Cbom {
         " CBOM Quality Score "
     } else {
         " SBOM Quality Score "
     };
-    let widget = Paragraph::new(vec![line1, Line::from(line2_spans)]).block(
+    let widget = Paragraph::new(vec![line1, shared::best_and_focus_line(report)]).block(
         Block::default()
             .title(header_title)
             .title_style(Style::default().bold().fg(scheme.text))

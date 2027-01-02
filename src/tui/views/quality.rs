@@ -834,50 +834,19 @@ fn render_metrics_panel_with_explanation(
     label: &str,
 ) {
     let scheme = colors();
-    let weights = shared::get_profile_weights(report.profile);
-
-    let rows = vec![
-        ratatui::widgets::Row::new(vec![
-            "Completeness".to_string(),
-            format!("{:.0}%", report.completeness_score),
-            format!("×{:.0}%", weights.0 * 100.0),
-            shared::explain_completeness_score(report),
-        ]),
-        ratatui::widgets::Row::new(vec![
-            "Identifiers".to_string(),
-            format!("{:.0}%", report.identifier_score),
-            format!("×{:.0}%", weights.1 * 100.0),
-            shared::explain_identifier_score(report),
-        ]),
-        ratatui::widgets::Row::new(vec![
-            "Licenses".to_string(),
-            format!("{:.0}%", report.license_score),
-            format!("×{:.0}%", weights.2 * 100.0),
-            shared::explain_license_score(report),
-        ]),
-        ratatui::widgets::Row::new(vec![
-            "Vulnerabilities".to_string(),
-            match report.vulnerability_score {
-                Some(score) => format!("{score:.0}%"),
-                None => "N/A".to_string(),
-            },
-            format!(
-                "×{:.0}%",
-                if report.vulnerability_score.is_some() {
-                    weights.3 * 100.0
-                } else {
-                    0.0
-                }
-            ),
-            shared::explain_vulnerability_score(report),
-        ]),
-        ratatui::widgets::Row::new(vec![
-            "Dependencies".to_string(),
-            format!("{:.0}%", report.dependency_score),
-            format!("×{:.0}%", weights.4 * 100.0),
-            shared::explain_dependency_score(report),
-        ]),
-    ];
+    let rows: Vec<ratatui::widgets::Row> = report
+        .contributions
+        .iter()
+        .map(|c| {
+            ratatui::widgets::Row::new(vec![
+                shared::category_label(c.category).to_string(),
+                c.score
+                    .map_or_else(|| "N/A".to_string(), |score| format!("{score:.0}%")),
+                format!("×{:.0}%", c.weight * 100.0),
+                shared::explain_category(c.category, report),
+            ])
+        })
+        .collect();
 
     let widths = [
         Constraint::Length(14),
