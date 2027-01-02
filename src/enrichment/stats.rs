@@ -52,6 +52,14 @@ impl EnrichmentStats {
         })
     }
 
+    /// Whether the source answered anything: every lookup, or some of them.
+    /// `false` when lookups failed and neither the cache nor the server gave
+    /// an answer, so the SBOM has no data from this run.
+    #[must_use]
+    pub fn has_answers(&self) -> bool {
+        !self.is_incomplete() || self.cache_hits > 0 || self.total_vulns_found > 0
+    }
+
     /// Total number of components checked (queried + skipped)
     #[must_use]
     pub const fn components_checked(&self) -> usize {
@@ -151,5 +159,42 @@ mod duration_serde {
     {
         let millis = u64::deserialize(deserializer)?;
         Ok(Duration::from_millis(millis))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_has_answers_unless_every_lookup_failed() {
+        let failed = || EnrichmentStats {
+            components_queried: 2,
+            api_calls: 1,
+            errors: vec![EnrichmentError::ApiError("no route to host".to_string())],
+            ..EnrichmentStats::default()
+        };
+        assert!(!failed().has_answers());
+
+        // Some of it came from the cache, or from the server.
+        let cached = EnrichmentStats {
+            cache_hits: 1,
+            ..failed()
+        };
+        assert!(cached.is_incomplete() && cached.has_answers());
+        let found = EnrichmentStats {
+            total_vulns_found: 1,
+            ..failed()
+        };
+        assert!(found.is_incomplete() && found.has_answers());
+
+        // "No vulnerabilities" is an answer, and so is a run with nothing to
+        // look up or one that could not write its cache.
+        assert!(EnrichmentStats::default().has_answers());
+        let unwritten = EnrichmentStats {
+            errors: vec![EnrichmentError::CacheError("read-only".to_string())],
+            ..EnrichmentStats::default()
+        };
+        assert!(unwritten.has_answers());
     }
 }

@@ -147,10 +147,12 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
         config.pqc,
         &config.rules,
     )?;
-    // One instant for the whole run, which the JSON report states.
+    let mut parsed = parse_sbom_with_context(&config.sbom_path, false)?;
+    // One instant for the whole run, which the JSON report states. It is read
+    // after the SBOM: a generator that pipes into this run stamps its
+    // document when it is done, and this run started before that.
     let judged_at = compliance.judged_at();
     let compliance = compliance.with_as_of(judged_at);
-    let mut parsed = parse_sbom_with_context(&config.sbom_path, false)?;
 
     // Enrich before scoring so Lifecycle (staleness/EOL) and VulnDocs (OSV/KEV)
     // categories reflect live data rather than only the static SBOM contents.

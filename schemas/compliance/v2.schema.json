@@ -8,7 +8,7 @@
   "properties": {
     "schema": {"const": "sbom-tools/compliance/v2"},
     "tool": {"$ref": "#/$defs/tool"},
-    "as_of": {"type": "string", "format": "date-time", "description": "The instant every standard was judged at: --as-of, else the wall clock when the run started, to the second. RFC 3339 in UTC. `validate` always writes it."},
+    "as_of": {"type": "string", "format": "date-time", "description": "The instant every standard was judged at: --as-of, else the wall clock when the SBOM had been read, to the second. RFC 3339 in UTC. `validate` always writes it."},
     "subject": {"$ref": "#/$defs/subject"},
     "results": {
       "type": "array",

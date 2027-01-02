@@ -222,9 +222,9 @@ pub struct AggregatedEnrichmentStats {
 }
 
 impl AggregatedEnrichmentStats {
-    /// The sources that ran to the end, in the order they ran: those whose
-    /// data the SBOM has now. A source that failed is not one of them, and
-    /// its failure is in `warnings`.
+    /// The sources that answered, in the order they ran: those whose data the
+    /// SBOM has now. A source that failed is not one of them, and its failure
+    /// is in `warnings`. One that answered only some of its lookups is.
     #[must_use]
     pub fn sources(&self) -> Vec<EnrichmentSource> {
         #[cfg(feature = "enrichment")]
@@ -232,13 +232,13 @@ impl AggregatedEnrichmentStats {
             EnrichmentSource::ALL
                 .into_iter()
                 .filter(|source| match source {
-                    EnrichmentSource::Osv => self.osv.is_some(),
-                    EnrichmentSource::Kev => self.kev.is_some(),
-                    EnrichmentSource::Epss => self.epss.is_some(),
-                    EnrichmentSource::Eol => self.eol.is_some(),
-                    EnrichmentSource::Staleness => self.staleness.is_some(),
-                    EnrichmentSource::HuggingFace => self.huggingface.is_some(),
-                    EnrichmentSource::Vex => self.vex.is_some(),
+                    // OSV keeps its statistics, with the errors in them, when
+                    // every lookup failed. The other sources keep none then.
+                    EnrichmentSource::Osv => self
+                        .osv
+                        .as_ref()
+                        .is_some_and(crate::enrichment::EnrichmentStats::has_answers),
+                    other => self.has(*other),
                 })
                 .collect()
         }

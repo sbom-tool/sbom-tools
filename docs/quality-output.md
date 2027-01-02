@@ -41,7 +41,7 @@ and `-o sarif` follows SARIF 2.1.0.
 |---|---|---|
 | `schema` | string | Always `sbom-tools/quality/v1`. |
 | `tool`, `version` | string | `sbom-tools`, and the release that wrote the document. |
-| `as_of` | string | The instant the SBOM was judged at: `--as-of`, else the wall clock when the run started, to the second. RFC 3339 in UTC. |
+| `as_of` | string | The instant the SBOM was judged at: `--as-of`, else the wall clock when the SBOM had been read, to the second. RFC 3339 in UTC. |
 | `subject` | object | The SBOM that was scored, as in the compliance envelope (see [subject](compliance-output.md#subject)). |
 | `enriched_by` | array of strings | The sources whose data was added before the SBOM was scored: `osv`, `kev`, `epss`, `eol`, `staleness`, `huggingface`, `vex`. Absent when there are none. |
 | `sbom` | string | The file's name without its directory, `-` for standard input. |
@@ -60,7 +60,9 @@ not read a second time.
 
 With `--enrich-vulns`, `--vex` and the other sources, the score is of the SBOM
 with their data, which the digest does not cover. `enriched_by` names the
-sources that answered; one that failed is not listed.
+sources that answered; one that failed is not listed. A source that answered
+only some of its lookups is listed, and the run says on stderr that its data is
+incomplete.
 
 The digest is what the tool says it read. It is not a signature, it does not
 prove who made the report or that the report is right, and it gives no

@@ -49,7 +49,7 @@ catalogue and the `quality -o json` document; see
 | `schema` | string | Always `sbom-tools/compliance/v2`. |
 | `tool.name` | string | Always `sbom-tools`. |
 | `tool.version` | string | The release that produced the document. |
-| `as_of` | string | The instant every standard was judged at: `--as-of`, else the wall clock when the run started, to the second. RFC 3339 in UTC. |
+| `as_of` | string | The instant every standard was judged at: `--as-of`, else the wall clock when the SBOM had been read, to the second. RFC 3339 in UTC. |
 | `subject` | object | The SBOM the results judge, and how its document was read, described below. |
 | `results` | array | One entry per checked standard, in `--standard` order. Never empty. A standard named twice is checked once (see [Inputs of a run](#inputs-of-a-run)). |
 

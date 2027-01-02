@@ -142,6 +142,40 @@ fn enrich_fails_for_every_source_offline_with_an_empty_cache() {
     }
 }
 
+/// `quality -o json` names the sources whose data is in the score. Offline
+/// with an empty cache there is none, and it named OSV all the same.
+#[cfg(feature = "enrichment")]
+#[test]
+fn quality_names_no_source_that_did_not_answer() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let sbom = write_sbom(
+        dir.path(),
+        "in.cdx.json",
+        &format!("{LODASH},{LOG4J}"),
+        LOG4SHELL,
+    );
+    let sbom = sbom.to_str().unwrap();
+    for flags in [
+        &["--enrich-vulns"][..],
+        &["--enrich-vulns", "--kev", "--epss"],
+        &["--enrich-eol"],
+        &["--enrich-staleness"],
+    ] {
+        let args = [&["--offline", "quality", sbom, "-o", "json"], flags].concat();
+        let output = run(dir.path(), &args);
+        let err = stderr(&output);
+        assert_eq!(output.status.code(), Some(0), "{flags:?}:\n{err}");
+        assert!(err.contains("offline"), "{flags:?}: the cause:\n{err}");
+        let document: serde_json::Value =
+            serde_json::from_str(&stdout(&output)).expect("a JSON document");
+        assert!(
+            document.get("enriched_by").is_none(),
+            "{flags:?}: {}",
+            document["enriched_by"]
+        );
+    }
+}
+
 /// An SBOM with nothing to look up misses nothing when the server is down.
 #[cfg(feature = "enrichment")]
 #[test]
