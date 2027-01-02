@@ -100,7 +100,7 @@ pub(crate) use shared::has_known_producer;
 pub(crate) use shared::plausible_digest;
 // The `cra-docs` dossier names the manufacturer the Art. 13(16) check
 // accepts.
-#[cfg(feature = "cli")]
+#[cfg(feature = "cli-headless")]
 pub(crate) use shared::manufacturer_name;
 use shared::{
     SPDX2_NO_SIGNATURE, SPEC_VERSION_UNPARSED, ValueState, creator_contacts, digest_problems,

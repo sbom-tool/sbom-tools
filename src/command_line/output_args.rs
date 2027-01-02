@@ -25,8 +25,16 @@ pub(super) struct FormatParser {
     overrides: &'static [(ReportFormat, &'static str)],
 }
 
-const TUI_OR_SUMMARY: &str = "TUI on a terminal, summary otherwise";
-const TUI_OR_JSON: &str = "TUI on a terminal, JSON otherwise";
+const TUI_OR_SUMMARY: &str = if cfg!(feature = "tui") {
+    "TUI on a terminal, summary otherwise"
+} else {
+    SUMMARY
+};
+const TUI_OR_JSON: &str = if cfg!(feature = "tui") {
+    "TUI on a terminal, JSON otherwise"
+} else {
+    "The same as json"
+};
 const SUMMARY: &str = "The same as summary";
 
 const VIEW_OVERRIDES: &[(ReportFormat, &str)] = &[(

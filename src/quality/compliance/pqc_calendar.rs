@@ -48,7 +48,7 @@ use super::ViolationSeverity;
 /// How the crypto standards (`cnsa2`, `pqc`) judge quantum-vulnerable
 /// cryptography: CLI `--pqc-mode`, [`super::ComplianceChecker::with_pqc_mode`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
+#[cfg_attr(feature = "cli-headless", derive(clap::ValueEnum))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum PqcMode {
@@ -68,7 +68,7 @@ crate::utils::named_values!(PqcMode {
 /// Whose deadlines [`PqcMode::Deadline`] applies under NIST PQC (`pqc`):
 /// CLI `--pqc-profile`, [`super::ComplianceChecker::with_pqc_profile`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
+#[cfg_attr(feature = "cli-headless", derive(clap::ValueEnum))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum PqcProfile {
@@ -91,7 +91,7 @@ crate::utils::named_values!(PqcProfile {
 /// the year by which it is to be used exclusively. CLI `--cnsa-category`,
 /// [`super::ComplianceChecker::with_cnsa_category`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
+#[cfg_attr(feature = "cli-headless", derive(clap::ValueEnum))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum CnsaCategory {

@@ -21,7 +21,7 @@ mod multi;
 mod quality;
 mod query;
 mod rules;
-#[cfg(test)]
+#[cfg(all(test, feature = "tui"))]
 mod run_parity_tests;
 mod tailor;
 mod validate;
@@ -61,11 +61,12 @@ pub use crate::config::{DiffConfig, ViewConfig};
 
 /// The formats `diff` and `view` render: every one but `oscal-json`, which is
 /// an assessment (`validate`), and `sbomqs-json`, which is a score
-/// (`quality`).
+/// (`quality`). A build without the `tui` feature has no `tui`.
 pub const REPORT_OUTPUT_FORMATS: &[crate::reports::ReportFormat] = {
     use crate::reports::ReportFormat as F;
     &[
         F::Auto,
+        #[cfg(feature = "tui")]
         F::Tui,
         F::SideBySide,
         F::Json,
@@ -95,8 +96,11 @@ pub(crate) fn ensure_output_format_supported(
     if supported.contains(&requested) {
         return Ok(());
     }
-    // The two that one command alone has.
+    // The two that one command alone has, and the one a build may lack.
     let elsewhere = match requested {
+        F::Tui if cfg!(not(feature = "tui")) => {
+            ". This is a headless build of sbom-tools, without the terminal UI"
+        }
         F::OscalJson => ". `sbom-tools validate -o oscal-json` writes the assessment results",
         F::SbomqsJson => ". `sbom-tools quality -o sbomqs-json` writes the sbomqs scores",
         _ => "",
@@ -644,6 +648,7 @@ pub(crate) fn require_enrichment(
 
 /// What a TUI's footer says of the sources that gave no data in `runs`: each
 /// source once, in running order.
+#[cfg(feature = "tui")]
 pub(crate) fn failed_enrichment_notice(
     config: &crate::config::EnrichmentConfig,
     runs: &[&crate::pipeline::AggregatedEnrichmentStats],
@@ -884,6 +889,7 @@ mod tests {
 
     /// The footer names a source once, however many SBOMs it failed for,
     /// and in the order the sources run.
+    #[cfg(feature = "tui")]
     #[test]
     fn the_footer_names_each_failed_source_once() {
         use crate::pipeline::AggregatedEnrichmentStats;

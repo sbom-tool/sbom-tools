@@ -42,29 +42,35 @@ fn has_non_empty_pointer(raw: Option<&Value>, pointers: &[&str]) -> bool {
 /// (help text, parse errors, shell completions) in a build with the `cli`
 /// feature, and a test holds the two together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
+#[cfg_attr(feature = "cli-headless", derive(clap::ValueEnum))]
 #[non_exhaustive]
 pub enum ScoringProfile {
     /// Minimal requirements - basic identification
-    #[cfg_attr(feature = "cli", value(name = "minimal"))]
+    #[cfg_attr(feature = "cli-headless", value(name = "minimal"))]
     Minimal,
     /// Standard requirements - recommended for most use cases
-    #[cfg_attr(feature = "cli", value(name = "standard"))]
+    #[cfg_attr(feature = "cli-headless", value(name = "standard"))]
     Standard,
     /// Security-focused - emphasizes vulnerability info and supply chain
-    #[cfg_attr(feature = "cli", value(name = "security"))]
+    #[cfg_attr(feature = "cli-headless", value(name = "security"))]
     Security,
     /// License-focused - emphasizes license compliance
-    #[cfg_attr(feature = "cli", value(name = "license-compliance", alias = "license"))]
+    #[cfg_attr(
+        feature = "cli-headless",
+        value(name = "license-compliance", alias = "license")
+    )]
     LicenseCompliance,
     /// EU Cyber Resilience Act - emphasizes supply chain transparency and security disclosure
-    #[cfg_attr(feature = "cli", value(name = "cra", alias = "cyber-resilience"))]
+    #[cfg_attr(
+        feature = "cli-headless",
+        value(name = "cra", alias = "cyber-resilience")
+    )]
     Cra,
     /// BSI TR-03183-2 v2.1.0 (German national CRA-aligned SBOM technical
     /// guideline). Stricter than CRA on formats and hashes (SHA-512);
     /// uses CRA-style weights.
     #[cfg_attr(
-        feature = "cli",
+        feature = "cli-headless",
         value(
             name = "bsi",
             alias = "tr-03183",
@@ -74,13 +80,22 @@ pub enum ScoringProfile {
     )]
     BsiTr03183_2,
     /// Comprehensive - all aspects equally weighted
-    #[cfg_attr(feature = "cli", value(name = "comprehensive", alias = "full"))]
+    #[cfg_attr(
+        feature = "cli-headless",
+        value(name = "comprehensive", alias = "full")
+    )]
     Comprehensive,
     /// CBOM - cryptographic BOM focus (algorithm strength, PQC readiness, key/cert lifecycle)
-    #[cfg_attr(feature = "cli", value(name = "cbom", alias = "cryptographic"))]
+    #[cfg_attr(
+        feature = "cli-headless",
+        value(name = "cbom", alias = "cryptographic")
+    )]
     Cbom,
     /// AI/ML readiness - evaluates model-card completeness for machine-learning components
-    #[cfg_attr(feature = "cli", value(name = "ai-readiness", alias = "ai_readiness"))]
+    #[cfg_attr(
+        feature = "cli-headless",
+        value(name = "ai-readiness", alias = "ai_readiness")
+    )]
     AiReadiness,
 }
 

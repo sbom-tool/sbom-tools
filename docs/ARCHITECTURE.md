@@ -173,15 +173,28 @@ body and prints its own status lines.
 
 ### The argument parser and the library
 
-`clap` is a dependency of the `cli` feature only. The enums that are both
+`clap` is a dependency of the `cli-headless` feature only (`cli` is that feature
+and `tui`). The enums that are both
 library types and command-line values (`ScoringProfile`, `PqcMode`,
 `StandardSelector` and the like) implement `clap::ValueEnum` under
-`cfg(feature = "cli")`. The config file, `FromStr` and the C ABI read the same
+`cfg(feature = "cli-headless")`. The config file, `FromStr` and the C ABI read the same
 names through `utils::NamedValue`, the library's own table of names and
 aliases; a unit test (`the_command_line_and_the_library_agree_on_every_name`)
 fails when the two tables differ. CI builds the library without the feature
 (`cargo check --no-default-features --features ffi`), so a use of `clap`
-outside `cfg(feature = "cli")` does not compile there.
+outside `cfg(feature = "cli-headless")` does not compile there.
+
+### The headless build
+
+A binary built with `cli-headless` and without `tui` has every command and no
+terminal UI: `ratatui`, `crossterm` and `unicode-width` are not in its
+dependency tree. Code that opens the TUI is under `cfg(feature = "tui")` in the
+five handlers that have it (`diff`, `view`, `diff-multi`, `timeline`,
+`matrix`). `REPORT_OUTPUT_FORMATS` and `MULTI_OUTPUT_FORMATS` have no `tui`
+there, so `ensure_output_format_supported()` refuses `-o tui` (exit 3), and
+neither `--help` nor the completions offer it. `auto_detect_format()` never
+picks it. `tests/headless_cli_tests.rs` holds the build to this; CI runs it on
+Linux, macOS and Windows.
 
 ## TUI Architecture
 

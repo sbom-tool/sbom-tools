@@ -14,7 +14,7 @@ pub use diff_stage::{
     DiffDiagnostics, MatchExplanation, apply_post_diff_filters, compute_diff,
     compute_diff_with_diagnostics, graph_diff_config_from, validate_post_diff_filters,
 };
-#[cfg(feature = "cli")]
+#[cfg(feature = "cli-headless")]
 pub(crate) use diff_stage::{load_ecosystem_rules, load_matching_rules};
 #[cfg(feature = "enrichment")]
 pub use enrich::enrich_sbom_full_with;
@@ -27,7 +27,7 @@ pub use output::{
 };
 pub use parse::{ParsedSbom, STDIN_PATH, is_stdin_path, parse_sbom_with_context, read_input};
 // The diff TUI (`cli/diff.rs`) resolves each side's run like the report stage.
-#[cfg(feature = "cli")]
+#[cfg(feature = "cli-headless")]
 pub(crate) use report_stage::side_compliance;
 pub use report_stage::{discover_cra_sidecar, output_report, output_report_with_sarif};
 

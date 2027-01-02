@@ -29,6 +29,7 @@ check-features:
     RUSTFLAGS="-D warnings" cargo check --locked --no-default-features --features schema
     RUSTFLAGS="-D warnings" cargo check --locked --no-default-features --features tui
     RUSTFLAGS="-D warnings" cargo check --locked --no-default-features --features cli
+    RUSTFLAGS="-D warnings" cargo check --locked --no-default-features --features cli-headless
     RUSTFLAGS="-D warnings" cargo check --locked --no-default-features --features enrichment
     RUSTFLAGS="-D warnings" cargo check --locked --no-default-features --features ffi
     RUSTFLAGS="-D warnings" cargo check --locked --workspace --all-features

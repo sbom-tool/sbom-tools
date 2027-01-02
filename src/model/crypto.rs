@@ -92,7 +92,7 @@ pub enum CryptoAssetType {
     Other(String),
 }
 
-#[cfg(feature = "cli")]
+#[cfg(feature = "cli-headless")]
 impl CryptoAssetType {
     /// The names of the types that CycloneDX has.
     pub(crate) const NAMES: [&'static str; 4] = [

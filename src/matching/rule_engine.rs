@@ -407,7 +407,7 @@ impl RuleEngine {
     }
 
     /// The configuration, which this engine has shown to be one it can apply.
-    #[cfg(feature = "cli")]
+    #[cfg(feature = "cli-headless")]
     pub(crate) fn into_config(self) -> MatchingRulesConfig {
         self.config
     }

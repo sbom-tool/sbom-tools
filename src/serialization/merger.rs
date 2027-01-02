@@ -41,7 +41,7 @@ impl Default for MergeConfig {
 
 /// Strategy for deduplicating components during merge
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
+#[cfg_attr(feature = "cli-headless", derive(clap::ValueEnum))]
 #[serde(rename_all = "kebab-case")]
 pub enum DeduplicationStrategy {
     /// Deduplicate by package name + version

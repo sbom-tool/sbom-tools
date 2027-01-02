@@ -11,9 +11,9 @@
 //! in the default build. Run them with:
 //!
 //! ```text
-//! cargo test --no-default-features --features cli --test enrichment_unavailable_tests
+//! cargo test --no-default-features --features cli-headless --test enrichment_unavailable_tests
 //! ```
-#![cfg(all(feature = "cli", not(feature = "enrichment")))]
+#![cfg(all(feature = "cli-headless", not(feature = "enrichment")))]
 
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};

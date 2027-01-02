@@ -67,11 +67,21 @@ jobs:
           cargo check --locked --no-default-features --features schema
           cargo check --locked --no-default-features --features tui
           cargo check --locked --no-default-features --features cli
+          cargo check --locked --no-default-features --features cli-headless
           cargo check --locked --no-default-features --features enrichment
           cargo check --locked --no-default-features --features ffi
           cargo check --locked --workspace --all-features
       - name: Test library without default features
         run: cargo test --locked --no-default-features --lib
+      - name: The headless build depends on no terminal UI crate
+        run: |
+          tree="$(cargo tree --locked --no-default-features --features cli-headless,enrichment \
+            --edges normal,build --target all --prefix none)"
+          grep -q '^clap ' <<< "$tree"
+          if grep -E '^(ratatui|crossterm|unicode-width)[ -]' <<< "$tree"; then
+            echo "::error::A terminal UI crate is back in the headless build"
+            exit 1
+          fi
 
   # ── Test matrix ────────────────────────────────────────────────
   # `--all-features` adds only `ffi = []` (zero extra deps) on top of the
@@ -103,6 +113,10 @@ jobs:
         with:
           shared-key: ${{ matrix.toolchain }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Test the headless binary
+        run: >-
+          cargo test --locked --no-default-features --features cli-headless
+          --test headless_cli_tests --test enrichment_unavailable_tests
       - name: Test (all features)
         run: cargo test --locked --all-features --verbose
       - name: PTY terminal & TUI integration tests

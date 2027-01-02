@@ -83,7 +83,7 @@ pub use result::{
     VexStatusChange, VulnerabilityChanges, VulnerabilityDetail,
 };
 // Outside this module only the TUI and the `diff` command need it.
-#[cfg(feature = "tui")]
+#[cfg(any(feature = "tui", feature = "cli-headless"))]
 pub(crate) use result::ml_metric_pair;
 pub use result::{find_ml_regressions, ml_metric_higher_is_better};
 pub use traits::{

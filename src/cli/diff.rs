@@ -10,6 +10,7 @@ use crate::pipeline::{
 };
 use crate::reports::ReportFormat;
 use crate::reports::escape::sanitize_line;
+#[cfg(feature = "tui")]
 use crate::tui::{App, run_tui};
 use anyhow::{Result, bail};
 
@@ -89,70 +90,76 @@ pub fn run_diff(config: DiffConfig) -> Result<i32> {
     let output_target = OutputTarget::from_option(config.output.file.clone());
     let effective_output = auto_detect_format(config.output.format, &output_target);
 
-    let exit_code = if effective_output == ReportFormat::Tui {
-        // The TUI takes the result, so its gates are judged first.
-        let exit_code = determine_exit_code(&config, &result);
+    let exit_code = match effective_output {
+        #[cfg(feature = "tui")]
+        ReportFormat::Tui => {
+            // The TUI takes the result, so its gates are judged first.
+            let exit_code = determine_exit_code(&config, &result);
 
-        // Each side's compliance run: the shared `--as-of` and
-        // `--cra-product-class` plus the CRA sidecar auto-discovered next to
-        // that SBOM (unless it reads from stdin), identically to the report
-        // stage. The compliance tab then shows the verdicts `validate`
-        // reports for each side — most importantly EU AI Act high-risk
-        // escalation, which otherwise renders COMPLIANT in the TUI.
-        let old_compliance =
-            crate::pipeline::side_compliance(&config.compliance, &config.paths.old)?;
-        let new_compliance =
-            crate::pipeline::side_compliance(&config.compliance, &config.paths.new)?;
+            // Each side's compliance run: the shared `--as-of` and
+            // `--cra-product-class` plus the CRA sidecar auto-discovered next to
+            // that SBOM (unless it reads from stdin), identically to the report
+            // stage. The compliance tab then shows the verdicts `validate`
+            // reports for each side — most importantly EU AI Act high-risk
+            // escalation, which otherwise renders COMPLIANT in the TUI.
+            let old_compliance =
+                crate::pipeline::side_compliance(&config.compliance, &config.paths.old)?;
+            let new_compliance =
+                crate::pipeline::side_compliance(&config.compliance, &config.paths.new)?;
 
-        let (old_sbom, old_raw) = old_parsed.into_parts();
-        let (new_sbom, new_raw) = new_parsed.into_parts();
-        let mut app = App::new_diff_with_compliance(
-            result,
-            old_sbom,
-            new_sbom,
-            &old_raw,
-            &new_raw,
-            old_compliance,
-            new_compliance,
-        );
+            let (old_sbom, old_raw) = old_parsed.into_parts();
+            let (new_sbom, new_raw) = new_parsed.into_parts();
+            let mut app = App::new_diff_with_compliance(
+                result,
+                old_sbom,
+                new_sbom,
+                &old_raw,
+                &new_raw,
+                old_compliance,
+                new_compliance,
+            );
 
-        #[cfg(feature = "enrichment")]
-        if config.enrichment.enabled {
-            app = app.with_enrichment_stats(old_enrichment.osv_stats(), new_enrichment.osv_stats());
+            #[cfg(feature = "enrichment")]
+            if config.enrichment.enabled {
+                app = app
+                    .with_enrichment_stats(old_enrichment.osv_stats(), new_enrichment.osv_stats());
+            }
+
+            // Set export template if configured
+            app.export_template = config.output.export_template.clone();
+            app.sla_policy = config.output.sla_days;
+
+            // The sources that gave no data, in the footer
+            if let Some(notice) =
+                super::failed_enrichment_notice(&config.enrichment, &enrichment_runs)
+            {
+                app.set_status_message(notice);
+                app.status_sticky = true;
+            }
+
+            run_tui(&mut app, config.output.no_color)?;
+            exit_code
         }
-
-        // Set export template if configured
-        app.export_template = config.output.export_template.clone();
-        app.sla_policy = config.output.sla_days;
-
-        // The sources that gave no data, in the footer
-        if let Some(notice) = super::failed_enrichment_notice(&config.enrichment, &enrichment_runs)
-        {
-            app.set_status_message(notice);
-            app.status_sticky = true;
+        _ => {
+            // SARIF reports into the new SBOM only: its results point at the
+            // lines of the new file, found in the text before it is dropped.
+            let sarif = if effective_output == ReportFormat::Sarif {
+                Some(super::sarif_artifact(
+                    &config.paths.new,
+                    config.output.sarif_base.as_deref(),
+                    &new_parsed.sbom,
+                    &new_parsed.raw_content,
+                )?)
+            } else {
+                None
+            };
+            old_parsed.drop_raw_content();
+            new_parsed.drop_raw_content();
+            output_report_with_sarif(&config, &result, &old_parsed.sbom, &new_parsed.sbom, sarif)?;
+            // After the report, so that the reason a gate failed is the last
+            // thing the run says.
+            determine_exit_code(&config, &result)
         }
-
-        run_tui(&mut app, config.output.no_color)?;
-        exit_code
-    } else {
-        // SARIF reports into the new SBOM only: its results point at the
-        // lines of the new file, found in the text before it is dropped.
-        let sarif = if effective_output == ReportFormat::Sarif {
-            Some(super::sarif_artifact(
-                &config.paths.new,
-                config.output.sarif_base.as_deref(),
-                &new_parsed.sbom,
-                &new_parsed.raw_content,
-            )?)
-        } else {
-            None
-        };
-        old_parsed.drop_raw_content();
-        new_parsed.drop_raw_content();
-        output_report_with_sarif(&config, &result, &old_parsed.sbom, &new_parsed.sbom, sarif)?;
-        // After the report, so that the reason a gate failed is the last
-        // thing the run says.
-        determine_exit_code(&config, &result)
     };
 
     Ok(exit_code)
