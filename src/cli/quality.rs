@@ -2,9 +2,10 @@
 //!
 //! Implements the `quality` subcommand for assessing SBOM quality.
 
+use crate::assessment::{QualityOptions, assess_quality};
 use crate::config::EnrichmentConfig;
 use crate::pipeline::{OutputTarget, exit_codes, parse_sbom_with_context, write_output};
-use crate::quality::{QualityGrade, QualityReport, QualityScorer, ScoringProfile};
+use crate::quality::{QualityGrade, QualityReport, ScoringProfile};
 use crate::reports::ReportFormat;
 use crate::reports::escape::sanitize_line;
 use anyhow::Result;
@@ -151,14 +152,14 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
     // One instant for the whole run, which the JSON report states. It is read
     // after the SBOM: a generator that pipes into this run stamps its
     // document when it is done, and this run started before that.
-    let judged_at = compliance.judged_at();
-    let compliance = compliance.with_as_of(judged_at);
+    let mut options = QualityOptions::at(compliance.judged_at())
+        .with_profile(config.profile)
+        .with_compliance(compliance);
 
     // Enrich before scoring so Lifecycle (staleness/EOL) and VulnDocs (OSV/KEV)
     // categories reflect live data rather than only the static SBOM contents.
     // A build without the `enrichment` feature runs no source and says so:
     // the score is then of the SBOM as it was read.
-    let mut enriched_by = Vec::new();
     if config.enrichment.any_source() {
         let stats = crate::pipeline::enrich_sbom_full(parsed.sbom_mut(), &config.enrichment, false);
         super::warn_enrichment_unavailable(&stats);
@@ -167,23 +168,20 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
         for warning in &stats.warnings {
             tracing::warn!("{warning}");
         }
-        enriched_by = stats.sources();
+        options = options.with_enriched_by(stats.sources());
     }
 
     // The profile named for the run, else the one the document calls for.
-    let profile = config
-        .profile
-        .unwrap_or_else(|| ScoringProfile::default_for(parsed.sbom()));
-    compliance.warn_on_unmatched_rules(
+    let profile = options.profile_for(parsed.sbom());
+    options.compliance().warn_on_unmatched_rules(
         &[profile.compliance_level()],
         "the profile's compliance checks",
     );
 
     tracing::info!("Running quality assessment with {:?} profile", profile);
 
-    let report = QualityScorer::new(profile)
-        .with_compliance(compliance)
-        .score(parsed.sbom());
+    let assessment = assess_quality(parsed.sbom(), &options);
+    let report = assessment.report();
 
     // sbomqs-compat table for the human summary. Computed straight from the
     // NormalizedSbom (plus the raw document text for file-format /
@@ -207,7 +205,7 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
             if !crate::pipeline::is_stdin_path(&config.sbom_path) {
                 assessed = assessed.with_file_name(&config.sbom_path);
             }
-            crate::reports::generate_quality_json_at(&report, &assessed, judged_at, &enriched_by)?
+            assessment.to_json(&assessed)?
         }
         ReportFormat::Sarif => {
             // SARIF results point at the SBOM lines of their components.
@@ -223,13 +221,13 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
             if let Some(category) = &config.sarif_category {
                 options = options.with_category(category.clone());
             }
-            format_quality_sarif(&report, &config, &options)
+            format_quality_sarif(report, &config, &options)
         }
         ReportFormat::SbomqsJson => crate::reports::sbomqs_compat::render_json(&sbomqs_input),
         _ => {
             let sbomqs_table = (profile != ScoringProfile::AiReadiness)
                 .then(|| crate::reports::sbomqs_compat::render_summary_table(&sbomqs_input));
-            format_quality_report(&report, &config, sbomqs_table.as_deref())
+            format_quality_report(report, &config, sbomqs_table.as_deref())
         }
     };
 
@@ -255,23 +253,15 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
 
     // An N/A AI-readiness report (no ML components) has no meaningful score
     // and no rendered compliance verdict (text and SARIF both show "N/A"),
-    // so NEITHER gate below may fire on it.
-    let ai_not_applicable = report
-        .ai_readiness_metrics
-        .as_ref()
-        .is_some_and(crate::quality::AiReadinessMetrics::is_not_applicable);
-
-    // Check minimum score threshold.
+    // so NEITHER gate below may fire on it: it has no score, and it is not
+    // applicable.
     if let Some(threshold) = config.min_score
-        && !ai_not_applicable
-        && report.overall_score < threshold
+        && let Some(score) = assessment.score()
+        && score < threshold
     {
         super::gates::say(
             "Quality gate",
-            &format!(
-                "the score {:.1} is below the minimum of {threshold:.1}",
-                report.overall_score
-            ),
+            &format!("the score {score:.1} is below the minimum of {threshold:.1}"),
         );
         return Ok(exit_codes::QUALITY_BELOW_THRESHOLD);
     }
@@ -283,7 +273,7 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
     // (AI-readiness without ML components, or a not-applicable compliance
     // standard) renders no verdict and must not flip the exit code.
     if config.fail_on_noncompliant
-        && !ai_not_applicable
+        && report.is_applicable()
         && report.compliance.is_applicable()
         && !report.compliance.is_compliant
     {
@@ -683,6 +673,7 @@ fn format_ai_readiness_report(
 mod tests {
     use super::*;
     use crate::model::{Component, ComponentType, DocumentMetadata, MlModelInfo, NormalizedSbom};
+    use crate::quality::QualityScorer;
     use serde_json::json;
 
     /// Contract test: every documented `--profile` spelling parses to the

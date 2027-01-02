@@ -11,6 +11,7 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+use crate::assessment::{InputError, QualityOptions, SbomInput, assess_quality};
 use crate::diff::DiffEngine;
 use crate::model::{CraProductClass, CraSidecarError, CraSidecarMetadata, NormalizedSbom};
 use crate::parsers::{ParseError, detect_format, parse_sbom, parse_sbom_str};
@@ -19,9 +20,7 @@ use crate::quality::{
     RuleCatalogFilter, RuleSetting, RuleSettings, ScoringProfile, SettingSource, StandardSelector,
     parse_as_of, resolve_rule_id, rule_catalog,
 };
-use crate::reports::{
-    AssessedSbom, generate_compliance_json_at, generate_quality_json_at, generate_rule_catalog_json,
-};
+use crate::reports::{AssessedSbom, generate_compliance_json_at, generate_rule_catalog_json};
 use crate::serialization::NormalizedSbomPayload;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -203,6 +202,16 @@ fn parse_normalized_sbom(json: &str, field: &str) -> Result<NormalizedSbom, FfiE
             code: SbomToolsErrorCode::Validation,
             message: format!("invalid normalized SBOM JSON in {field}: {err}"),
         })
+}
+
+fn map_input_error(err: InputError) -> FfiError {
+    match err {
+        InputError::Parse(err) => map_parse_error(err),
+        err => FfiError {
+            code: SbomToolsErrorCode::Validation,
+            message: err.to_string(),
+        },
+    }
 }
 
 fn map_parse_error(err: ParseError) -> FfiError {
@@ -608,21 +617,17 @@ fn score_with_options(content: &str, options: &str) -> Result<String, FfiError> 
     let run = options.run_config()?;
     // One instant for the whole run, as `quality` scores at: `as_of`, else
     // the wall clock now, to the second. The document states it.
-    let judged_at = run.judged_at();
-    let run = run.with_as_of(judged_at);
-    let sbom = parse_sbom_str(content).map_err(map_parse_error)?;
-    // Without a profile, the one the document calls for, as in `quality`.
-    let profile = profile.unwrap_or_else(|| ScoringProfile::default_for(&sbom));
-    let report = QualityScorer::new(profile)
-        .with_compliance(run)
-        .score(&sbom);
+    let options = QualityOptions::at(run.judged_at())
+        .with_profile(profile)
+        .with_compliance(run);
     // The digest is over the exact bytes passed in; the document names a
     // file only when the options give one, as `quality` does for a file.
-    let mut assessed = AssessedSbom::new(&sbom, content.as_bytes());
+    let mut input = SbomInput::parse(content.as_bytes()).map_err(map_input_error)?;
     if let Some(name) = file_name {
-        assessed = assessed.with_file_name(name);
+        input = input.with_file_name(name);
     }
-    generate_quality_json_at(&report, &assessed, judged_at, &[])
+    assess_quality(input.sbom(), &options)
+        .to_json(&input.assessed())
         .map_err(|e| render_error("the quality report", e))
 }
 

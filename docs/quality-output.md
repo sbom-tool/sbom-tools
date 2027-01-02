@@ -105,7 +105,9 @@ name, for an identity.
 
 The library's `generate_quality_json(&report, path)` is not given the SBOM's
 bytes, so what it writes is unbound too: it has the `schema`, but no `subject`
-and no `as_of`. `generate_quality_json_at` writes the whole document.
+and no `as_of`. `generate_quality_json_at` writes the whole document, and the module
+`sbom_tools::assessment` takes you from the bytes to it, without touching a
+file, the network, the environment or the clock.
 
 ## The same input gives the same bytes
 

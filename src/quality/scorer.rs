@@ -575,6 +575,19 @@ pub struct QualityReport {
     pub ai_readiness_metrics: Option<AiReadinessMetrics>,
 }
 
+impl QualityReport {
+    /// Whether the profile applied to the SBOM. `ai-readiness` does not
+    /// apply to one without ML components: `overall_score` is then 0.0 and
+    /// `grade` F because nothing was scored, and a report shows N/A.
+    #[must_use]
+    pub fn is_applicable(&self) -> bool {
+        !self
+            .ai_readiness_metrics
+            .as_ref()
+            .is_some_and(AiReadinessMetrics::is_not_applicable)
+    }
+}
+
 /// Quality scorer for SBOMs
 #[derive(Debug, Clone)]
 pub struct QualityScorer {
