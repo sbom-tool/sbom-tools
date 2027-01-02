@@ -73,6 +73,20 @@ impl<'a> AssessedSbom<'a> {
         }
     }
 
+    /// `sbom` with the digest and the file name [`Self::new`] and
+    /// [`Self::with_file_name`] gave before.
+    pub(crate) const fn from_parts(
+        sbom: &'a NormalizedSbom,
+        sha256: String,
+        file_name: Option<String>,
+    ) -> Self {
+        Self {
+            sbom,
+            sha256,
+            file_name,
+        }
+    }
+
     /// `sbom` with `sha256` as its digest, which need not be one: the OSCAL
     /// tests check what a digest that is no SHA-256 leaves out.
     #[cfg(test)]

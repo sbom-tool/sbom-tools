@@ -720,6 +720,39 @@ fn score_with_options_picks_the_default_profile_from_the_document() {
     }
 }
 
+/// A program that uses the library gets the same bytes from
+/// `sbom_tools::assessment`, for software, a CBOM and an AI-BOM, with the
+/// profile left to the document and with one it does not fit.
+#[test]
+fn the_library_writes_the_same_document() {
+    use sbom_tools::assessment::{QualityOptions, SbomInput, assess_quality};
+    use sbom_tools::quality::ScoringProfile;
+    let as_of = sbom_tools::utils::time::parse_rfc3339("2027-01-01T00:00:00Z").expect("instant");
+    for name in [
+        "demo-new.cdx.json",
+        "cyclonedx/cbom-pqc-calendar.cdx.json",
+        "cyclonedx/aibom-complete.cdx.json",
+        "cra/bsi-compliant.cdx.xml",
+        "spdx3/security-profile.spdx3.json",
+    ] {
+        let input = SbomInput::parse(fixture(name).as_bytes()).expect("parses");
+        for profile in [None, Some(ScoringProfile::AiReadiness)] {
+            let options = QualityOptions::at(as_of).with_profile(profile);
+            let library = assess_quality(input.sbom(), &options)
+                .to_json(&input.assessed())
+                .expect("renders");
+            let mut flags = vec!["--as-of", "2027-01-01"];
+            let mut abi = json!({"as_of": "2027-01-01"});
+            if profile.is_some() {
+                flags.extend(["--profile", "ai-readiness"]);
+                abi["profile"] = json!("ai-readiness");
+            }
+            assert_eq!(library, cli_quality("-", name, &flags), "{name} {flags:?}");
+            assert_eq!(library, score(&fixture(name), &abi).expect("scores"));
+        }
+    }
+}
+
 /// An AI-readiness profile that does not apply has no score, as in
 /// `quality -o json`, rather than a failing 0.0 and F.
 #[test]

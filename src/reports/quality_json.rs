@@ -15,7 +15,7 @@
 use super::ReportError;
 use super::audit::{AssessedSbom, Subject, instant_text};
 use crate::pipeline::{EnrichmentSource, STDIN_PATH};
-use crate::quality::{AiReadinessMetrics, QualityReport};
+use crate::quality::QualityReport;
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -78,13 +78,9 @@ fn render(
     sbom: &str,
     run: Map<String, Value>,
 ) -> Result<String, ReportError> {
-    let not_applicable = report
-        .ai_readiness_metrics
-        .as_ref()
-        .is_some_and(AiReadinessMetrics::is_not_applicable);
-
+    let applicable = report.is_applicable();
     let mut report_value = to_value(report)?;
-    if not_applicable && let Some(obj) = report_value.as_object_mut() {
+    if !applicable && let Some(obj) = report_value.as_object_mut() {
         obj.insert("overall_score".to_string(), Value::Null);
         obj.insert("grade".to_string(), Value::String("N/A".to_string()));
     }
@@ -95,7 +91,7 @@ fn render(
         "version": env!("CARGO_PKG_VERSION"),
         "sbom": sbom,
         "profile": report.profile.to_string(),
-        "applicable": !not_applicable,
+        "applicable": applicable,
         "report": report_value,
     });
     if let Some(obj) = output.as_object_mut() {

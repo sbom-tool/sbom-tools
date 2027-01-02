@@ -143,6 +143,11 @@
 //! }
 //! ```
 //!
+//! To score a document you hold in memory, with the digest of its bytes and
+//! an instant of your own in the report, and with no access to files, the
+//! network, the environment or the clock, use [`assessment`]. It is what
+//! `sbom-tools quality` and the C ABI score through.
+//!
 //! ### Checking for Compliance
 //!
 //! The [`ComplianceChecker`] validates an SBOM against a specific standard, such as the
@@ -205,6 +210,7 @@
 //! This documentation is for the `sbom-tools` library crate. If you are looking for the
 //! command-line tool, please refer to the project's README or install it via `cargo install sbom-tools`.
 
+pub mod assessment;
 #[cfg(feature = "cli")]
 pub mod cli;
 pub mod config;
