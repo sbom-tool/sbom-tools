@@ -1,6 +1,7 @@
 //! Unit tests of the `CycloneDX` parser, most of them end to end: a document in,
 //! the normalized model out.
 
+use super::wire::CdxComponent;
 use super::*;
 use crate::model::{
     CertificationLevel, CipherSuite, CompletenessDeclaration, Component, ComponentType,
