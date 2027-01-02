@@ -2,6 +2,7 @@
 //! the normalized model out.
 
 use super::component::map_cdx_external_ref_type;
+use super::declarations::cdx_supports_cdxa;
 use super::wire::CdxComponent;
 use super::wire_xml::xml_spec_version;
 use super::*;
