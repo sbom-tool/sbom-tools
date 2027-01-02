@@ -28,6 +28,9 @@ pub struct ComponentsState {
     /// Vertical scroll offset for the right-hand Component Details pane (J/K)
     pub detail_scroll: u16,
     /// Cache key for `cached_diff_indices` (filter + sort + security criteria)
+    ///
+    /// The criteria can also ask for flagged components: whoever changes a
+    /// flag clears this.
     pub(crate) cached_diff_key: Option<(
         ComponentFilter,
         ComponentSort,

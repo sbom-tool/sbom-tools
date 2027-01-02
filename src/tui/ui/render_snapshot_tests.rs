@@ -7562,6 +7562,46 @@ fn diff_quality_all_four_view_modes_are_distinct_and_labeled() {
     assert_ne!(frames[2], frames[3]);
 }
 
+/// The Flagged quick filter follows the flags: the list is cached, and the
+/// key of the cache does not hold them.
+#[test]
+fn diff_components_flagged_filter_follows_the_flags() {
+    pin_theme();
+    let mut app = demo_app(TabKind::Components);
+    let draw = |app: &mut App| {
+        let _ = render_to_text(120, 40, |frame| {
+            app.prepare_render();
+            render(frame, app);
+        });
+        let filter = app.components_state().filter;
+        let listed: Vec<String> = app
+            .diff_component_items(filter)
+            .iter()
+            .map(|component| component.name.clone())
+            .collect();
+        assert_eq!(app.components_state().total, listed.len());
+        listed
+    };
+    let all = draw(&mut app);
+    assert!(all.len() > 2, "{all:?}");
+
+    // Flag the first two, and list what is flagged.
+    for at in [0, 1] {
+        app.components_state_mut().selected = at;
+        handle_key_event(&mut app, key(KeyCode::Char('F')));
+    }
+    app.components_state_mut()
+        .security_filter
+        .criteria
+        .is_flagged = Some(true);
+    assert_eq!(draw(&mut app), all[..2]);
+
+    // Without its flag, a component leaves the list at once.
+    app.components_state_mut().selected = 0;
+    handle_key_event(&mut app, key(KeyCode::Char('F')));
+    assert_eq!(draw(&mut app), all[1..2]);
+}
+
 /// The Score Factors of the Metrics mode are the categories that made up the
 /// score. They were those of an ordinary SBOM for every profile, next to the
 /// weights of the profile on screen: a CBOM showed `Licenses` with the weight
