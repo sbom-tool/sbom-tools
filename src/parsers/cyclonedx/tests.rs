@@ -1725,6 +1725,76 @@ fn vulnerability_affects_resolve_by_purl() {
     assert_eq!(comp.vulnerabilities[0].id, "CVE-2023-45857");
 }
 
+/// The name of a component without a bom-ref must never shadow a genuine
+/// bom-ref either, wherever the two stand in the document: a CVE of `libssl`
+/// was reported on `openssl`, and a dependency on it became one on `openssl`
+/// with the scope of `openssl`.
+#[test]
+fn bom_ref_wins_over_colliding_name() {
+    const REAL: &str =
+        r#"{"type":"library","bom-ref":"openssl","name":"libssl","version":"3.0.0"}"#;
+    const NAMED: &str =
+        r#"{"type":"library","name":"openssl","version":"9.9.9","scope":"optional"}"#;
+    const APP: &str = r#"{"type":"application","bom-ref":"app","name":"app","version":"1"}"#;
+    let document = |primary: &str, components: &str, services: &str| {
+        parse_json(&format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.6",
+                "metadata":{{"component":{primary}}},
+                "components":[{components}],"services":[{services}],
+                "dependencies":[{{"ref":"app","dependsOn":["openssl"]}}],
+                "vulnerabilities":[{{"id":"CVE-2099-0001","affects":[{{"ref":"openssl"}}]}}]}}"#
+        ))
+    };
+    let both = format!("{REAL},{NAMED}");
+    let reversed = format!("{NAMED},{REAL}");
+    let with_app = format!("{APP},{REAL}");
+    for (place, sbom) in [
+        ("after it", document(APP, &both, "")),
+        ("before it", document(APP, &reversed, "")),
+        ("the primary component", document(NAMED, &with_app, "")),
+        ("a service", document(APP, REAL, r#"{"name":"openssl"}"#)),
+    ] {
+        let affected: Vec<&str> = sbom
+            .components
+            .values()
+            .filter(|c| !c.vulnerabilities.is_empty())
+            .map(|c| c.name.as_str())
+            .collect();
+        assert_eq!(affected, ["libssl"], "the namesake is {place}");
+        let (app, libssl) = (component(&sbom, "app"), component(&sbom, "libssl"));
+        let edge = sbom
+            .edges
+            .iter()
+            .find(|e| e.from == app.canonical_id && e.to == libssl.canonical_id)
+            .unwrap_or_else(|| panic!("the namesake is {place}: {:?}", sbom.edges));
+        assert_eq!(edge.relationship, DependencyType::DependsOn, "{place}");
+        assert!(edge.scope.is_none(), "{place}");
+    }
+}
+
+/// Without a bom-ref of that name, the name still finds the component, and
+/// the scope marks the edge whether the reference is a name or a purl.
+#[test]
+fn names_and_purls_resolve_without_a_bom_ref() {
+    for reference in ["left", "pkg:npm/left@1.0"] {
+        let sbom = parse_json(&format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.6",
+                "components":[
+                    {{"type":"library","name":"left","version":"1.0","purl":"pkg:npm/left@1.0","scope":"optional"}},
+                    {{"type":"application","bom-ref":"app","name":"app","version":"1"}}],
+                "dependencies":[{{"ref":"app","dependsOn":["{reference}"]}}]}}"#
+        ));
+        let left = component(&sbom, "left").canonical_id.clone();
+        let edge = sbom.edges.iter().find(|e| e.to == left).expect(reference);
+        assert_eq!(edge.relationship, DependencyType::OptionalDependsOn);
+        assert_eq!(
+            edge.scope,
+            Some(crate::model::DependencyScope::Optional),
+            "{reference}"
+        );
+    }
+}
+
 /// A purl fallback key must never shadow a genuine bom-ref: when one
 /// component's bom-ref equals another component's purl, the bom-ref wins.
 #[test]

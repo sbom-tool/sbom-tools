@@ -321,8 +321,17 @@ impl Spdx3Parser {
         document.completeness_declaration = derive_completeness_declaration(&relationships);
         let mut sbom = NormalizedSbom::new(document);
 
-        // Convert packages to components
+        // Convert packages to components. The name of an element without an
+        // spdxId is a fallback key: it joins `id_map` after the last element,
+        // so that a genuine spdxId always wins.
         let mut id_map: HashMap<String, CanonicalId> = HashMap::new();
+        let mut name_fallbacks: Vec<(String, CanonicalId)> = Vec::new();
+        let mut register = |spdx_id: &Option<String>, name: &str, id: CanonicalId| match spdx_id {
+            Some(spdx_id) => {
+                id_map.insert(spdx_id.clone(), id);
+            }
+            None => name_fallbacks.push((name.to_string(), id)),
+        };
 
         // The map of components grows once, not by doubling as they arrive:
         // a doubling holds the old and the new table at once.
@@ -331,25 +340,29 @@ impl Spdx3Parser {
 
         for (pkg, kind) in &packages {
             let mut comp = self.convert_package(pkg, *kind, &agent_map);
-            let spdx_id = pkg.spdx_id.clone().unwrap_or_else(|| comp.name.clone());
-            id_map.insert(spdx_id, sbom.claim_canonical_id(&mut comp));
+            let canonical_id = sbom.claim_canonical_id(&mut comp);
+            register(&pkg.spdx_id, &comp.name, canonical_id);
             sbom.add_component_deferred(comp);
         }
 
         // Convert files to components
         for file in &files {
             let mut comp = self.convert_file(file);
-            let spdx_id = file.spdx_id.clone().unwrap_or_else(|| comp.name.clone());
-            id_map.insert(spdx_id, sbom.claim_canonical_id(&mut comp));
+            let canonical_id = sbom.claim_canonical_id(&mut comp);
+            register(&file.spdx_id, &comp.name, canonical_id);
             sbom.add_component_deferred(comp);
         }
 
         // Convert snippets to components (Phase 2)
         for snippet in &snippets {
             let mut comp = self.convert_snippet(snippet);
-            let spdx_id = snippet.spdx_id.clone().unwrap_or_else(|| comp.name.clone());
-            id_map.insert(spdx_id, sbom.claim_canonical_id(&mut comp));
+            let canonical_id = sbom.claim_canonical_id(&mut comp);
+            register(&snippet.spdx_id, &comp.name, canonical_id);
             sbom.add_component_deferred(comp);
+        }
+
+        for (name, canonical_id) in name_fallbacks {
+            id_map.entry(name).or_insert(canonical_id);
         }
 
         // Every component is in: sort the value lists of those the document
@@ -2999,6 +3012,28 @@ mod tests {
             .values()
             .find(|c| c.name == name)
             .expect("component present")
+    }
+
+    /// The name of an element without an spdxId must never shadow a genuine
+    /// spdxId: a CVE of `libssl` was reported on the later `openssl`.
+    #[test]
+    fn spdx_id_wins_over_colliding_name() {
+        const REAL: &str = r#"{"type": "software_Package", "spdxId": "openssl", "name": "libssl"}"#;
+        for namesake in ["software_Package", "software_File", "software_Snippet"] {
+            let named = format!(r#"{{"type": "{namesake}", "name": "openssl"}}"#);
+            for elements in [format!("{REAL}, {named}"), format!("{named}, {REAL}")] {
+                let json = format!(
+                    r#"{{"@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld", "@graph": [
+                        {elements},
+                        {{"type": "security_Vulnerability", "spdxId": "urn:v", "name": "CVE-2099-0001"}},
+                        {{"type": "Relationship", "spdxId": "urn:r", "from": "urn:v",
+                         "relationshipType": "affects", "to": ["openssl"]}}]}}"#
+                );
+                let sbom = Spdx3Parser::new().parse_str(&json).expect("parses");
+                let affected = |name| spdx3_component(&sbom, name).vulnerabilities.len();
+                assert_eq!((affected("libssl"), affected("openssl")), (1, 0), "{json}");
+            }
+        }
     }
 
     /// SPDX 3 spells the relationship `hasDistributionArtifact`; it must
