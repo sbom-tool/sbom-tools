@@ -2,6 +2,7 @@
 //! the normalized model out.
 
 use super::wire::CdxComponent;
+use super::wire_xml::xml_spec_version;
 use super::*;
 use crate::model::{
     CertificationLevel, CipherSuite, CompletenessDeclaration, Component, ComponentType,
