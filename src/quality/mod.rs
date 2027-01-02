@@ -66,6 +66,8 @@ pub use metrics::{
     ComplexityLevel, CryptographyMetrics, DependencyMetrics, HashQualityMetrics, IdentifierMetrics,
     LicenseMetrics, LifecycleMetrics, ProvenanceMetrics, VulnerabilityMetrics,
 };
+#[cfg(feature = "tui")]
+pub(crate) use scorer::{PASSING_SCORE, ScoreCategory, ScoreContribution};
 pub use scorer::{
     QualityGrade, QualityReport, QualityScorer, Recommendation, RecommendationCategory,
     SCORING_ENGINE_VERSION, ScoringProfile,
