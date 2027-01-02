@@ -377,24 +377,30 @@ fn non_package_components_never_draw_package_findings() {
 /// Source scan: compliance checks never use the raw presence test
 /// `Component::has_producer`, which lets a NOASSERTION supplier satisfy a
 /// rule (review finding V4). They use the sentinel-aware
-/// `has_known_producer` — and so does the vendor-hash metric in
-/// quality/metrics.rs, which SBOM-CRA-PRE-7-RQ-07-RE reads.
+/// `has_known_producer` — and so do the metrics in quality/metrics/, whose
+/// vendor-hash metric SBOM-CRA-PRE-7-RQ-07-RE reads.
 #[test]
 fn checkers_never_use_the_raw_producer_test() {
-    let metrics = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/src/quality/metrics.rs"
-    ))
-    .expect("readable source");
+    let metrics = concat!(env!("CARGO_MANIFEST_DIR"), "/src/quality/metrics");
     let mut sources = compliance_code();
-    sources.push((
-        "src/quality/metrics.rs".to_string(),
-        metrics
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap_or_default()
-            .to_string(),
-    ));
+    for entry in std::fs::read_dir(metrics).expect("metrics sources") {
+        let path = entry.expect("dir entry").path();
+        let code = std::fs::read_to_string(&path).expect("readable source");
+        sources.push((
+            path.display().to_string(),
+            code.split("#[cfg(test)]")
+                .next()
+                .unwrap_or_default()
+                .to_string(),
+        ));
+    }
+    assert!(
+        sources
+            .iter()
+            .any(|(_, code)| code.contains("has_known_producer(comp)")
+                && code.contains("vendor_components_total")),
+        "the scan does not see the vendor-hash metric"
+    );
     let mut offenders = Vec::new();
     for (name, code) in sources {
         for (n, line) in code.lines().enumerate() {

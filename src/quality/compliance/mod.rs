@@ -93,7 +93,7 @@ pub use run_config::{ComplianceRunConfig, PqcInputsError, parse_as_of};
 pub use selector::StandardSelector;
 pub use standard_ref::{StandardKind, StandardRef};
 // The vendor-hash metric behind SBOM-CRA-PRE-7-RQ-07-RE
-// (quality/metrics.rs) classifies vendor components with the same
+// (quality/metrics/) classifies vendor components with the same
 // sentinel-aware producer test the checks use.
 pub(crate) use shared::has_known_producer;
 // The same metric counts only plausible digests, as every hash rule does.

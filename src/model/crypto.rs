@@ -1714,7 +1714,7 @@ impl std::fmt::Display for ProtocolType {
 // "SHA-1", "TDES" vs "3DES"), and pre-standardization PQC names (Kyber,
 // Dilithium, SPHINCS+) are still common. [`classify_algorithm`] normalizes
 // all of these into one structured classification so no checker needs its own
-// family table. (`CryptographyMetrics` in `src/quality/metrics.rs` still uses
+// family table. (`CryptographyMetrics` in `src/quality/metrics/` still uses
 // the narrower `is_weak`/`is_classical_quantum_vulnerable` helpers below;
 // prefer [`classify_algorithm`] for new code.)
 
