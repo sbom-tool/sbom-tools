@@ -1714,9 +1714,10 @@ impl std::fmt::Display for ProtocolType {
 // "SHA-1", "TDES" vs "3DES"), and pre-standardization PQC names (Kyber,
 // Dilithium, SPHINCS+) are still common. [`classify_algorithm`] normalizes
 // all of these into one structured classification so no checker needs its own
-// family table. (`CryptographyMetrics` in `src/quality/metrics.rs` still uses
-// the narrower `is_weak`/`is_classical_quantum_vulnerable` helpers below;
-// prefer [`classify_algorithm`] for new code.)
+// family table. (`CryptographyMetrics` in
+// `src/quality/metrics/crypto.rs` still uses the narrower
+// `is_weak`/`is_classical_quantum_vulnerable` helpers below; prefer
+// [`classify_algorithm`] for new code.)
 
 /// Post-quantum algorithm kind: the NIST standards (FIPS 203 to 205, SP
 /// 800-208), the algorithms NIST has selected and not yet standardized, and

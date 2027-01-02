@@ -1,0 +1,329 @@
+---
+source: tests/pipeline_suite/quality_report_snapshots.rs
+---
+sbom: cra/cra-noncompliant-weak-hashes.cdx.json
+as_of: 2026-10-12T00:00:00Z
+
+ai_readiness_metrics [minimal, standard, security, license-compliance, cra, bsi, comprehensive, cbom]: null
+ai_readiness_metrics [ai-readiness]:
+  checks: []
+  components_fully_documented: 0
+  ml_component_count: 0
+  na_reason: "No machine-learning-model components found in this SBOM (by declared type, parsed ML-model metadata, or ML content signals)"
+  not_applicable: true
+
+auditability_metrics [every profile]:
+  components_with_advisories: 0
+  components_with_any_external_ref: 0
+  components_with_vcs: 0
+  components_with_website: 0
+  has_security_contact: false
+  has_vuln_disclosure_url: false
+
+completeness_metrics [every profile]:
+  components_with_cpe: 0.0
+  components_with_description: 0.0
+  components_with_hashes: 100.0
+  components_with_licenses: 0.0
+  components_with_purl: 100.0
+  components_with_supplier: 100.0
+  components_with_version: 100.0
+  has_creator_info: true
+  has_serial_number: true
+  has_timestamp: true
+  missing_hashes: 0
+  missing_supplier: 0
+  missing_version: 0
+  package_components: 3
+  total_components: 3
+
+completeness_score [minimal, standard, security, license-compliance, cra, bsi, comprehensive, cbom]: 74.62686
+completeness_score [ai-readiness]: 0.0
+
+compliance [minimal]:
+  applicability:
+    status: "applicable"
+  error_count: 0
+  info_count: 3
+  is_compliant: true
+  level: "Minimum"
+  violations: 3
+  warning_count: 0
+compliance [standard, license-compliance]:
+  applicability:
+    status: "applicable"
+  error_count: 0
+  info_count: 3
+  is_compliant: true
+  level: "Standard"
+  violations: 6
+  warning_count: 3
+compliance [security]:
+  applicability:
+    status: "applicable"
+  error_count: 1
+  info_count: 3
+  is_compliant: false
+  level: "NtiaMinimum"
+  violations: 4
+  warning_count: 0
+compliance [cra]:
+  applicability:
+    status: "applicable"
+  error_count: 1
+  evaluated: 6
+  info_count: 8
+  is_compliant: false
+  level: "CraPhase2"
+  violations: 18
+  warning_count: 9
+compliance [bsi]:
+  applicability:
+    status: "applicable"
+  error_count: 3
+  info_count: 0
+  is_compliant: false
+  level: "BsiTr03183_2"
+  violations: 5
+  warning_count: 2
+compliance [comprehensive]:
+  applicability:
+    status: "applicable"
+  error_count: 1
+  info_count: 3
+  is_compliant: false
+  level: "Comprehensive"
+  violations: 7
+  warning_count: 3
+compliance [cbom]:
+  applicability:
+    status: "applicable"
+  error_count: 1
+  evaluated: 1
+  info_count: 0
+  is_compliant: false
+  level: "NistPqc"
+  violations: 1
+  warning_count: 0
+compliance [ai-readiness]:
+  applicability:
+    reason: "[AI-Act] Not applicable: SBOM contains no machine-learning-model components, ML-model metadata, or AI-dataset evidence, so EU AI Act Annex IV technical-documentation readiness cannot be assessed (readiness profile, not a legal-conformity guarantee)"
+    status: "not_applicable"
+  error_count: 0
+  info_count: 0
+  is_compliant: true
+  level: "EuAiAct"
+  violations: 0
+  warning_count: 0
+
+cryptography_metrics [every profile]:
+  algorithms_count: 0
+  algorithms_with_family: 0
+  algorithms_with_oid: 0
+  algorithms_with_primitive: 0
+  algorithms_with_security_level: 0
+  certificates_count: 0
+  certs_with_signature_algo_ref: 0
+  certs_with_validity_dates: 0
+  compromised_keys: 0
+  expired_certificates: 0
+  expiring_soon_certificates: 0
+  hybrid_pqc_count: 0
+  inadequate_key_sizes: 0
+  keys_count: 0
+  keys_with_algorithm_ref: 0
+  keys_with_lifecycle_dates: 0
+  keys_with_protection: 0
+  keys_with_state: 0
+  protocols_count: 0
+  protocols_with_algorithm_refs: 0
+  protocols_with_cipher_suites: 0
+  quantum_safe_count: 0
+  quantum_vulnerable_count: 0
+  total_crypto_components: 0
+  weak_algorithm_count: 0
+  weak_algorithm_names: []
+
+cryptography_score [every profile]: null
+
+dependency_metrics [every profile]:
+  avg_depth: null
+  complexity_factors:
+    cycle_ratio: 0.0
+    dependency_volume: 0.0
+    fanout_concentration: 0.0
+    fragmentation: 1.0
+    normalized_depth: 0.0
+  complexity_level: "Low"
+  components_with_deps: 0
+  cycle_count: 0
+  graph_analysis_skipped: false
+  island_count: 3
+  max_depth: null
+  max_out_degree: 0
+  orphan_components: 3
+  root_components: 0
+  software_complexity_index: 90.0
+  total_dependencies: 0
+
+dependency_score [every profile]: 0.0
+
+grade [every profile]: "F"
+
+hash_quality_metrics [every profile]:
+  algorithm_distribution:
+    MD5: 2
+    SHA-1: 1
+  components_with_any_hash: 3
+  components_with_strong_hash: 0
+  components_with_weak_only: 3
+  total_hashes: 3
+  vendor_components_total: 3
+  vendor_components_with_hash: 3
+  vendor_components_with_strong_hash: 0
+
+identifier_metrics [every profile]:
+  components_with_valid_id: 3
+  ecosystems: ["cargo"]
+  invalid_cpes: 0
+  invalid_purls: 0
+  missing_all_identifiers: 0
+  valid_cpes: 0
+  valid_purls: 3
+  with_swid: 0
+
+identifier_score [minimal, standard, security, license-compliance, cra, bsi, comprehensive, cbom]: 100.0
+identifier_score [ai-readiness]: 0.0
+
+integrity_score [minimal, standard, security, license-compliance, cra, bsi, comprehensive, cbom]: 50.0
+integrity_score [ai-readiness]: 0.0
+
+license_metrics [every profile]:
+  copyleft_license_ids: []
+  deprecated_licenses: 0
+  noassertion_count: 0
+  non_standard_licenses: 0
+  restrictive_licenses: 0
+  unique_licenses: []
+  valid_spdx_expressions: 0
+  with_concluded: 0
+  with_declared: 0
+
+license_score [every profile]: 0.0
+
+lifecycle_metrics [every profile]:
+  archived_components: 0
+  deprecated_components: 0
+  enriched_components: 0
+  enrichment_coverage: 0.0
+  eol_components: 0
+  outdated_components: 0
+  stale_components: 0
+
+lifecycle_score [every profile]: null
+
+overall_score [minimal]: 57.24736
+overall_score [standard]: 53.59993
+overall_score [security]: 53.369213
+overall_score [license-compliance]: 32.870403
+overall_score [cra]: 48.45463
+overall_score [bsi]: 51.15434
+overall_score [comprehensive]: 43.549007
+overall_score [cbom]: 40.92797
+overall_score [ai-readiness]: 0.0
+
+profile [minimal]: "Minimal"
+profile [standard]: "Standard"
+profile [security]: "Security"
+profile [license-compliance]: "LicenseCompliance"
+profile [cra]: "Cra"
+profile [bsi]: "BsiTr03183_2"
+profile [comprehensive]: "Comprehensive"
+profile [cbom]: "Cbom"
+profile [ai-readiness]: "AiReadiness"
+
+provenance_metrics [every profile]:
+  citations_count: 0
+  completeness_declaration: "Unknown"
+  has_citations: false
+  has_contact_email: true
+  has_document_name: true
+  has_org_creator: true
+  has_primary_component: true
+  has_serial_number: true
+  has_signature: false
+  has_tool_creator: false
+  has_tool_version: false
+  is_fresh: false
+  lifecycle_phase: null
+  timestamp_age_days: 269
+  timestamp_known: true
+
+provenance_score [minimal, standard, security, license-compliance, cra, bsi, comprehensive, cbom]: 29.032259
+provenance_score [ai-readiness]: 0.0
+
+recommendations [minimal, standard, license-compliance]:
+  - {"affected_count":3,"category":"Integrity","impact":10.0,"message":"Upgrade weak hashes (MD5/SHA-1) to SHA-256 or stronger","priority":2}
+  - {"affected_count":0,"category":"Provenance","impact":8.0,"message":"Add SBOM creation tool information","priority":2}
+  - {"affected_count":3,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
+  - {"affected_count":3,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
+  - {"affected_count":3,"category":"Dependencies","impact":10.0,"message":"Add dependency relationships between components","priority":4}
+  - {"affected_count":3,"category":"Dependencies","impact":5.0,"message":"Review orphan components that have no dependency relationships","priority":4}
+recommendations [security]:
+  - {"affected_count":1,"category":"Compliance","impact":20.0,"message":"Fix 1 compliance error(s) to meet NTIA Minimum Elements requirements","priority":1}
+  - {"affected_count":3,"category":"Integrity","impact":10.0,"message":"Upgrade weak hashes (MD5/SHA-1) to SHA-256 or stronger","priority":2}
+  - {"affected_count":0,"category":"Provenance","impact":8.0,"message":"Add SBOM creation tool information","priority":2}
+  - {"affected_count":3,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
+  - {"affected_count":3,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
+  - {"affected_count":3,"category":"Dependencies","impact":10.0,"message":"Add dependency relationships between components","priority":4}
+  - {"affected_count":3,"category":"Dependencies","impact":5.0,"message":"Review orphan components that have no dependency relationships","priority":4}
+  - {"affected_count":0,"category":"Integrity","impact":3.0,"message":"Consider adding a digital signature to the SBOM","priority":5}
+recommendations [cra]:
+  - {"affected_count":1,"category":"Compliance","impact":20.0,"message":"Fix 1 compliance error(s) to meet EU CRA Phase 2 (2027) requirements","priority":1}
+  - {"affected_count":3,"category":"Integrity","impact":10.0,"message":"Upgrade weak hashes (MD5/SHA-1) to SHA-256 or stronger","priority":2}
+  - {"affected_count":0,"category":"Provenance","impact":8.0,"message":"Add SBOM creation tool information","priority":2}
+  - {"affected_count":3,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
+  - {"affected_count":3,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
+  - {"affected_count":3,"category":"Dependencies","impact":10.0,"message":"Add dependency relationships between components","priority":4}
+  - {"affected_count":0,"category":"Provenance","impact":5.0,"message":"Add compositions section with aggregate completeness declaration","priority":4}
+  - {"affected_count":3,"category":"Dependencies","impact":5.0,"message":"Review orphan components that have no dependency relationships","priority":4}
+  - {"affected_count":0,"category":"Integrity","impact":3.0,"message":"Consider adding a digital signature to the SBOM","priority":5}
+recommendations [bsi]:
+  - {"affected_count":3,"category":"Compliance","impact":20.0,"message":"Fix 3 compliance error(s) to meet BSI TR-03183-2 requirements","priority":1}
+  - {"affected_count":3,"category":"Integrity","impact":10.0,"message":"Upgrade weak hashes (MD5/SHA-1) to SHA-256 or stronger","priority":2}
+  - {"affected_count":0,"category":"Provenance","impact":8.0,"message":"Add SBOM creation tool information","priority":2}
+  - {"affected_count":3,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
+  - {"affected_count":3,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
+  - {"affected_count":3,"category":"Dependencies","impact":10.0,"message":"Add dependency relationships between components","priority":4}
+  - {"affected_count":3,"category":"Dependencies","impact":5.0,"message":"Review orphan components that have no dependency relationships","priority":4}
+recommendations [comprehensive]:
+  - {"affected_count":1,"category":"Compliance","impact":20.0,"message":"Fix 1 compliance error(s) to meet Comprehensive requirements","priority":1}
+  - {"affected_count":3,"category":"Integrity","impact":10.0,"message":"Upgrade weak hashes (MD5/SHA-1) to SHA-256 or stronger","priority":2}
+  - {"affected_count":0,"category":"Provenance","impact":8.0,"message":"Add SBOM creation tool information","priority":2}
+  - {"affected_count":3,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
+  - {"affected_count":3,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
+  - {"affected_count":3,"category":"Dependencies","impact":10.0,"message":"Add dependency relationships between components","priority":4}
+  - {"affected_count":0,"category":"Provenance","impact":5.0,"message":"Add compositions section with aggregate completeness declaration","priority":4}
+  - {"affected_count":3,"category":"Dependencies","impact":5.0,"message":"Review orphan components that have no dependency relationships","priority":4}
+  - {"affected_count":0,"category":"Integrity","impact":3.0,"message":"Consider adding a digital signature to the SBOM","priority":5}
+recommendations [cbom]:
+  - {"affected_count":1,"category":"Compliance","impact":20.0,"message":"Fix 1 compliance error(s) to meet NIST PQC Readiness requirements","priority":1}
+  - {"affected_count":3,"category":"Integrity","impact":10.0,"message":"Upgrade weak hashes (MD5/SHA-1) to SHA-256 or stronger","priority":2}
+  - {"affected_count":0,"category":"Provenance","impact":8.0,"message":"Add SBOM creation tool information","priority":2}
+  - {"affected_count":3,"category":"Licenses","impact":12.0,"message":"Add license information to components","priority":3}
+  - {"affected_count":3,"category":"Provenance","impact":5.0,"message":"Add VCS (source repository) URLs to components","priority":3}
+  - {"affected_count":3,"category":"Dependencies","impact":10.0,"message":"Add dependency relationships between components","priority":4}
+  - {"affected_count":3,"category":"Dependencies","impact":5.0,"message":"Review orphan components that have no dependency relationships","priority":4}
+recommendations [ai-readiness]: []
+
+scoring_engine_version [every profile]: "2.1"
+
+vulnerability_metrics [every profile]:
+  components_with_vulns: 0
+  total_vulnerabilities: 0
+  with_cvss: 0
+  with_cwe: 0
+  with_remediation: 0
+  with_vex_status: 0
+
+vulnerability_score [every profile]: null
