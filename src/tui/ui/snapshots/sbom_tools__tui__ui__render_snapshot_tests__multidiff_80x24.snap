@@ -6,23 +6,23 @@ expression: text
 │ Multi-SBOM Comparison: baseline vs 2 targets  │ Filter: All │ Sort: Name ↑   │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌ Baseline ────────────────────────────────────────────────────────────────────┐
-│Baseline: baseline  Format: CycloneDX                                         │
+│Base: baseline (CycloneDX)  Comps: 9  Max Dev: 70.0%                          │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌ Targets (2/2) ───────────┐┌ ai-service Details ──────────────────────────────┐
 │Target  Comps  Dev % Chg  ││Target: ai-service                                │
-│                          ││                                                  │
-│ai-serv 3      70.0% 19   ││+ Added: 3  - Removed: 9  ~ Modified: 0           │
-│webapp  9      42.3% 18   ││Total Changes: 19  (comps 12, deps 3, graph 0,    │
+│                          ││+ Added: 3  - Removed: 9  ~ Modified: 0           │
+│ai-serv 3      70.0% 19   ││Total Changes: 19 (12c/3d/0g/4m)                  │
+│webapp  9      42.3% 18   ││Vulnerabilities: +0 / -3  Sim: 30.0%              │
+│                          │└──────────────────────────────────────────────────┘
+│                          │┌ Deviation ───────────────────────────────────────┐
+│                          ││██████████████████████70.0% ███████               │
 │                          │└──────────────────────────────────────────────────┘
 │                          │┌ Variable Components (5 total) [v: drill-down] ───┐
 │                          ││Component         Baseline   Spread     Impact    │
 │                          ││                                                  │
 │                          ││ L  acme-webapp   1.0.0      2 versions low       │
 │                          ││ L  axios         0.21.1     2 versions low       │
-│                          ││ L  express       4.17.1     2 versions low       │
-│                          ││ L  lodash        4.17.20    2 versions low       │
-│                          ││ L  react         17.0.1     2 versions low       │
 └──────────────────────────┘└──────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│Universal: 0  Variable: 5  Inconsistent: 16  │  …  V views  K keys  q quit    │
+│Universal: 0  Variable: 5  Inconsistent: 16  │  …  / search  K keys  q quit   │
 └──────────────────────────────────────────────────────────────────────────────┘

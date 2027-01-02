@@ -219,6 +219,8 @@ pub struct MultiDiffState {
     pub show_cross_target: bool,
     /// Heat map mode (show deviation as heat map)
     pub heat_map_mode: bool,
+    /// Whether the view switcher (`V views`) has >1 loaded view to switch between.
+    pub show_view_switcher: bool,
 }
 
 impl MultiDiffState {
@@ -237,6 +239,7 @@ impl MultiDiffState {
             show_variable_drill_down: false,
             show_cross_target: false,
             heat_map_mode: false,
+            show_view_switcher: true,
         }
     }
 
@@ -255,6 +258,7 @@ impl MultiDiffState {
             show_variable_drill_down: false,
             show_cross_target: false,
             heat_map_mode: false,
+            show_view_switcher: true,
         }
     }
 

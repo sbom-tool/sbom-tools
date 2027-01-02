@@ -25,4 +25,4 @@ View:  List   │  [f] filter  [s] sort  [g] group
 │                                          ││                                  │
 └──────────────────────────────────────────┘└──────────────────────────────────┘
  Components: 9→9 │ Changes: 18 │ New vulns: 2 (1 Critical) │ Similarity: 58%
-    …  Tab switch  / search  e export  ? help  q quit [y] copy CVE-2023-45857
+   f filter  s sort  g group │  Tab switch  / search  e export  ? help  q quit

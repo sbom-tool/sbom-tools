@@ -62,12 +62,13 @@ const fn build_long_version() -> &'static str {
     1  Gate failed: --fail-on-change, --min-score, --fail-on-noncompliant,
        validate errors or --fail-on findings (or N/A under
        --require-applicable), view --validate-ntia, query with no matches,
-       vex status/filter --actionable-only, verify audit-hashes gate
+       vex status/filter --actionable-only, verify audit-hashes gate; or
+       candidate changes requiring review (doctor / migrate inspect)
     2  Vulnerabilities introduced (diff/view --fail-on-vuln); compliance
        warnings (validate --fail-on-warning)
     3  Usage error (unknown flag or value, missing argument) or operational
        error (I/O, parse, config, invalid values, data that was asked for
-       and is missing)
+       and is missing); also incomplete/unknown input (doctor / migrate inspect)
     4  VEX gaps found (--fail-on-vex-gap)
     5  License policy violations found (license-check)
     6  Actively exploited (KEV) vulnerability introduced (--fail-on-kev)
@@ -780,7 +781,7 @@ struct DiffArgs {
     reports: ReportType,
 
     /// Include unchanged components in output
-    #[arg(long)]
+    #[arg(long, conflicts_with = "only_changes")]
     include_unchanged: bool,
 
     /// Only show items with changes (hide unchanged)
@@ -886,7 +887,7 @@ struct ViewArgs {
     sbom: PathBuf,
 
     /// Output format
-    #[arg(short, long, default_value = "auto", value_parser = FormatParser::REPORT)]
+    #[arg(short, long, default_value = "auto", value_parser = FormatParser::VIEW)]
     output: ReportFormat,
 
     /// Output file path (stdout if not specified)
@@ -1559,8 +1560,14 @@ struct WatchArgs {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Inspect version hints on stdin without loading configuration (JSON)
-    Doctor,
+    /// Inspect version hints from stdin or a file without loading configuration (JSON)
+    #[command(
+        after_help = "EXIT CODES:\n  1  Candidate migration changes found (requires human review)\n  3  Incomplete, unknown, or unreadable input (never exits 0)\n\nEXAMPLES:\n  sbom-tools doctor < .github/workflows/sbom.yml\n  sbom-tools doctor .github/workflows/sbom.yml"
+    )]
+    Doctor {
+        /// Optional file to inspect read-only (reads stdin when omitted)
+        file: Option<PathBuf>,
+    },
 
     /// Review an upgrade without running or modifying the input
     Migrate {
@@ -1690,7 +1697,7 @@ impl Commands {
         }
         !matches!(
             self,
-            Self::Doctor
+            Self::Doctor { .. }
                 | Self::Migrate { .. }
                 | Self::Config { .. }
                 | Self::Completions { .. }
@@ -1703,12 +1710,19 @@ impl Commands {
 
 #[derive(Subcommand)]
 enum MigrationAction {
-    /// Read one integration from stdin and report candidate changes as JSON
+    /// Read one integration from stdin or a file and report candidate changes as JSON
+    #[command(
+        after_help = "SUPPORTED UPGRADE EDGES:\n  --from 0.4.0 --to 0.5.0\n\nEXIT CODES:\n  1  Candidate migration changes found (requires human review)\n  3  Incomplete, unknown, or unsupported edge (never exits 0)\n\nEXAMPLES:\n  sbom-tools migrate inspect --from 0.4.0 --to 0.5.0 < .github/workflows/sbom.yml\n  sbom-tools migrate inspect --from 0.4.0 --to 0.5.0 .github/workflows/sbom.yml"
+    )]
     Inspect {
-        #[arg(long)]
+        /// Source release version (e.g. 0.4.0)
+        #[arg(long, value_name = "VERSION")]
         from: String,
-        #[arg(long)]
+        /// Target release version (e.g. 0.5.0)
+        #[arg(long, value_name = "VERSION")]
         to: String,
+        /// Optional file to inspect read-only (reads stdin when omitted)
+        file: Option<PathBuf>,
     },
 }
 

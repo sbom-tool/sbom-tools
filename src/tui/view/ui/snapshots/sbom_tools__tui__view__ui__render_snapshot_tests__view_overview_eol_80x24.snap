@@ -14,8 +14,8 @@ sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
 │── Vulnerability Severity ──              │└──────────────────────────────────┘
 │  Critical ██████████░░░░░░░░░░    1 (50%)│┌ Top Vulnerable Components (2) ───┐
 │      High ██████████░░░░░░░░░░    1 (50%)││Component            CVEs Max Sev │
-│    Medium ░░░░░░░░░░░░░░░░░░░░    0 ( 0%)││express              1    High    │
-│       Low ░░░░░░░░░░░░░░░░░░░░    0 ( 0%)││axios                1    Critical│
+│    Medium ░░░░░░░░░░░░░░░░░░░░    0 ( 0%)││axios                1    Critical│
+│       Low ░░░░░░░░░░░░░░░░░░░░    0 ( 0%)││express              1    High    │
 │── End-of-Life Status ──                  ││                                  │
 │       EOL ████░░░░░░░░░░░░░░░░    2 (22%)│└──────────────────────────────────┘
 │  Near EOL ██░░░░░░░░░░░░░░░░░░    1 (11%)│┌ Top Depended-On Components (2) ──┐

@@ -145,3 +145,95 @@ fn distinguish_manifest_options_and_positional_data() {
         );
     }
 }
+
+#[test]
+fn doctor_file_arg_scanner_gaps_and_cli_flag_polish() {
+    // 1. Optional [FILE] argument works read-only for both doctor and migrate inspect.
+    let sb = Sandbox::new();
+    sb.write(
+        "workflow.yml",
+        "run: sbom-tools config-schema --output legacy.json\n",
+    );
+    let wf = sb.path().join("workflow.yml");
+    let out = sb.run(&[
+        "migrate",
+        "inspect",
+        "--from",
+        "0.4.0",
+        "--to",
+        "0.5.0",
+        wf.to_str().expect("utf8"),
+    ]);
+    assert_eq!(out.code, Some(1), "stderr={}", out.stderr);
+    let report: Value = serde_json::from_str(&out.stdout).expect("JSON");
+    assert!(
+        hit(&report, "FLAGS"),
+        "`config-schema --output` must match FLAGS alongside `-o`: {report}"
+    );
+
+    // 2. All 8 previously missing subcommands must NOT emit `unsupported_command`.
+    for sub in [
+        "merge a b",
+        "convert a",
+        "rules",
+        "config path",
+        "completions bash",
+        "man",
+        "doctor",
+        "migrate inspect --from 0.4.0 --to 0.5.0",
+    ] {
+        let cmd = format!("sbom-tools {sub}\n");
+        let rep = run(EDGE, cmd.as_bytes(), 3);
+        let unresolved = rep["unresolved"].as_array().expect("unresolved");
+        assert!(
+            !unresolved.iter().any(|u| u == "unsupported_command"),
+            "`{sub}` must be recognized as a known subcommand: {rep}"
+        );
+    }
+
+    // 3. Global flag stripper handles `--export-template <val>` and `--offline=1`.
+    let offline_eq = run(EDGE, b"sbom-tools --offline=1 watch --webhook x", 1);
+    assert!(
+        hit(&offline_eq, "OFFLINE"),
+        "must handle --offline=1: {offline_eq}"
+    );
+    let tmpl = run(
+        EDGE,
+        b"sbom-tools --export-template out-{format}.json diff a b --streaming",
+        1,
+    );
+    assert!(
+        hit(&tmpl, "STREAM"),
+        "must skip --export-template <val>: {tmpl}"
+    );
+
+    // 4. `diff --include-unchanged --only-changes` conflicts cleanly (exit 3).
+    let conflict = sb.run(&[
+        "diff",
+        "a.json",
+        "b.json",
+        "--include-unchanged",
+        "--only-changes",
+    ]);
+    assert_eq!(conflict.code, Some(3), "contradictory flags must exit 3");
+
+    // 5. `view --help` overrides side-by-side description away from "diff".
+    let view_help = sb.run(&["view", "--help"]);
+    assert_eq!(view_help.code, Some(0));
+    assert!(
+        !view_help.stdout.contains("Side-by-side terminal diff"),
+        "view --help must not describe side-by-side as a terminal diff"
+    );
+
+    // 6. `vex status` honors `output.format` from `.sbom-tools.yaml`.
+    let sb_vex = Sandbox::new();
+    sb_vex.write(
+        "sbom.cdx.json",
+        r#"{"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":[{"type":"library","name":"demo","version":"1.0.0"}]}"#,
+    );
+    sb_vex.write(".sbom-tools.yaml", "output:\n  format: json\n");
+    let vex_out = sb_vex.run(&["vex", "status", "sbom.cdx.json"]);
+    assert_eq!(vex_out.code, Some(0), "stderr={}", vex_out.stderr);
+    let _: Value = serde_json::from_str(&vex_out.stdout)
+        .expect("vex status must honor output.format: json from .sbom-tools.yaml");
+}

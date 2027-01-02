@@ -36,6 +36,8 @@ pub struct TimelineState {
     pub chart_scroll: usize,
     /// Which series the timeline bar chart plots
     pub chart_metric: TimelineChartMetric,
+    /// Whether the view switcher (`V views`) has >1 loaded view to switch between.
+    pub show_view_switcher: bool,
 }
 
 impl TimelineState {
@@ -59,6 +61,7 @@ impl TimelineState {
             chart_zoom: 1,
             chart_scroll: 0,
             chart_metric: TimelineChartMetric::default(),
+            show_view_switcher: true,
         }
     }
 
@@ -82,6 +85,7 @@ impl TimelineState {
             chart_zoom: 1,
             chart_scroll: 0,
             chart_metric: TimelineChartMetric::default(),
+            show_view_switcher: true,
         }
     }
 

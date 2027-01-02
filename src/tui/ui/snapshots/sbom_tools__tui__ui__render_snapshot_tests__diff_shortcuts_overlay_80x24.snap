@@ -23,6 +23,6 @@ sbom-tools  DIFF  │ acme-webapp@1.0.0 ⟷ acme-webapp@2.0.0
 │ + t│Shift+drag  Select text with mouse                                  │    ║
 │ + z│b/Backspace  Navigate back                                          │    ║
 │ + p│                                                                    │    ▼
-└────└───────────────────────────────────────── ↓ 26 more — ↑↓/j/k scroll ┘────┘
+└────└───────────────────────────────────────── ↓ 27 more — ↑↓/j/k scroll ┘────┘
  Components: 9→9 │ Changes: 18 │ New vulns: 2 (1 Critical) │ Similarity: 58%
            j/k scroll │  Tab switch  / search  e export  ? help  q quit

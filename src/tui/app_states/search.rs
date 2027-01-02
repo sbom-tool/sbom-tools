@@ -27,16 +27,33 @@ pub struct SearchMatcher {
     query_lower: String,
 }
 
+/// Extract a concise, single-line message from a [`regex::Error`].
+///
+/// `regex::Error::Syntax` formats a multi-line caret diagram whose final
+/// non-empty line is `error: <reason>`; pulling that summary avoids
+/// multi-line control characters and keeps every search popup uniform.
+fn concise_regex_error(err: &regex::Error) -> String {
+    let raw = err.to_string();
+    let summary = raw
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or(&raw);
+    let summary = summary.strip_prefix("error:").map_or(summary, str::trim);
+    format!("Invalid regex: {summary}")
+}
+
 impl SearchMatcher {
-    /// Build a matcher; invalid regex patterns return the error string the
-    /// overlays display.
+    /// Build a matcher; invalid regex patterns return a concise single-line
+    /// error string for display in search overlays.
     pub fn build(query: &str, mode: SearchMode) -> Result<Self, String> {
         let regex = match mode {
             SearchMode::Regex => Some(
                 regex::RegexBuilder::new(query)
                     .case_insensitive(true)
                     .build()
-                    .map_err(|e| format!("Invalid regex: {e}"))?,
+                    .map_err(|e| concise_regex_error(&e))?,
             ),
             SearchMode::Substring => None,
         };

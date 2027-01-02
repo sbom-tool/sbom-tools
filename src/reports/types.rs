@@ -56,9 +56,8 @@ pub enum ReportFormat {
     /// Newline-delimited JSON (one record per line, streaming-friendly)
     #[serde(alias = "Ndjson")]
     Ndjson,
-    /// interlynk-io/sbomqs v2.1.2 `score --legacy --json`-shaped quality
+    /// interlynk-io/sbomqs v2.1.2 `score --legacy --json`-compatible quality
     /// scores (0-10), recomputed per-feature for side-by-side comparison
-    /// with sbomqs output (`quality` command only)
     #[serde(alias = "SbomqsJson")]
     SbomqsJson,
 }

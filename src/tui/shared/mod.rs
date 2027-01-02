@@ -404,27 +404,47 @@ pub(crate) fn render_budgeted_footer(
         return;
     }
 
-    let yank_suffix = yank_text.map(|t| {
-        if t.len() > 30 {
-            let end = floor_char_boundary(&t, 27);
+    let truncate_yank = |t: &str, max_len: usize| -> String {
+        if t.len() > max_len {
+            let end = floor_char_boundary(t, max_len.saturating_sub(3));
             format!("{}...", &t[..end])
         } else {
-            t
+            t.to_string()
         }
-    });
-    let yank_width = yank_suffix
-        .as_ref()
-        .map_or(0, |t| 10 + UnicodeWidthStr::width(t.as_str()) as u16);
+    };
+    let yank_w = |s: &str| 10 + UnicodeWidthStr::width(s) as u16;
+    let has_tab_hints = hints.len() > crate::tui::theme::FooterHints::GLOBAL_COUNT;
+    let base_fit = fit_footer_hints(hints, area.width);
+    let base_keeps_tab = base_fit.0.len() > crate::tui::theme::FooterHints::GLOBAL_COUNT;
 
-    let (mut kept, mut elided) = fit_footer_hints(hints, area.width.saturating_sub(yank_width));
-    let elision_w = if elided { 2 } else { 0 };
-    let yank_suffix = if footer_hints_width(&kept) + elision_w + yank_width > area.width {
-        let refit = fit_footer_hints(hints, area.width);
-        kept = refit.0;
-        elided = refit.1;
-        None
+    // Prefer keeping tab-local shortcuts visible over a verbose `[y] copy ...`
+    // preview: try the full 30-char preview first when it drops nothing, then
+    // shorten the preview to 16 chars before evicting tab hints, and sacrifice
+    // the preview altogether if it would evict every tab-local hint or overflow.
+    let (kept, elided, yank_suffix) = if let Some(raw_yank) = yank_text {
+        let full_preview = truncate_yank(&raw_yank, 30);
+        let full_w = yank_w(&full_preview);
+        if footer_hints_width(hints) + full_w <= area.width {
+            (hints.to_vec(), false, Some(full_preview))
+        } else {
+            let short_preview = truncate_yank(&raw_yank, 16);
+            let short_w = yank_w(&short_preview);
+            let (short_kept, short_elided) =
+                fit_footer_hints(hints, area.width.saturating_sub(short_w));
+            let short_elision_w = if short_elided { 2 } else { 0 };
+            let short_fits =
+                footer_hints_width(&short_kept) + short_elision_w + short_w <= area.width;
+            let short_keeps_tab = !has_tab_hints
+                || !base_keeps_tab
+                || short_kept.len() > crate::tui::theme::FooterHints::GLOBAL_COUNT;
+            if short_fits && short_keeps_tab {
+                (short_kept, short_elided, Some(short_preview))
+            } else {
+                (base_fit.0, base_fit.1, None)
+            }
+        }
     } else {
-        yank_suffix
+        (base_fit.0, base_fit.1, None)
     };
     let mut footer_spans = render_footer_hints(&kept, elided);
 
@@ -441,6 +461,135 @@ pub(crate) fn render_budgeted_footer(
         .alignment(Alignment::Center)
         .style(Style::default().fg(colors().text_muted));
     frame.render_widget(footer, area);
+}
+
+/// Truncate a batch of SBOM/target names to at most `max_width` display
+/// characters while keeping distinct inputs visually distinct.
+///
+/// Naive prefix truncation turns `["fleet-v1.cdx", "fleet-v2.cdx", "fleet-v3.cdx"]`
+/// into identical `"fleet-"` labels in Matrix headers and Multi-Diff target lists.
+/// When prefix truncation collides:
+/// 1. Strip any common filename/version suffix (`.cdx.json`, `.json`, or shared
+///    trailing characters) and retry stripping a shared prefix when the unique
+///    remainder fits within `max_width`.
+/// 2. Otherwise middle-ellipsize (`head…tail`) so the distinguishing tail stays
+///    visible.
+#[must_use]
+pub fn disambiguate_short_labels(names: &[&str], max_width: usize) -> Vec<String> {
+    if names.is_empty() || max_width == 0 {
+        return vec![String::new(); names.len()];
+    }
+
+    let prefix_trunc = |s: &str| -> String { s.chars().take(max_width).collect() };
+    let naive: Vec<String> = names.iter().map(|s| prefix_trunc(s)).collect();
+
+    let distinct_inputs: std::collections::HashSet<&str> = names.iter().copied().collect();
+    let has_collision = |labels: &[String]| -> bool {
+        let distinct_out: std::collections::HashSet<&str> =
+            labels.iter().map(String::as_str).collect();
+        distinct_out.len() < distinct_inputs.len()
+    };
+
+    if !has_collision(&naive) {
+        return naive;
+    }
+
+    // 1. Strip common suffix (char-aligned) if all names remain non-empty.
+    let char_vecs: Vec<Vec<char>> = names.iter().map(|s| s.chars().collect()).collect();
+    let min_len = char_vecs.iter().map(Vec::len).min().unwrap_or(0);
+    let mut common_suffix = 0usize;
+    while common_suffix < min_len {
+        let idx_from_end = common_suffix + 1;
+        let ch = char_vecs[0][char_vecs[0].len() - idx_from_end];
+        if char_vecs.iter().all(|v| v[v.len() - idx_from_end] == ch) {
+            common_suffix += 1;
+        } else {
+            break;
+        }
+    }
+    let trimmed_suffix: Vec<Vec<char>> =
+        if common_suffix >= 2 && char_vecs.iter().all(|v| v.len() > common_suffix) {
+            char_vecs
+                .iter()
+                .map(|v| v[..v.len() - common_suffix].to_vec())
+                .collect()
+        } else {
+            char_vecs
+        };
+
+    // 2. Find common prefix across the suffix-trimmed cores.
+    let core_min = trimmed_suffix.iter().map(Vec::len).min().unwrap_or(0);
+    let mut common_prefix = 0usize;
+    while common_prefix < core_min {
+        let ch = trimmed_suffix[0][common_prefix];
+        if trimmed_suffix.iter().all(|v| v[common_prefix] == ch) {
+            common_prefix += 1;
+        } else {
+            break;
+        }
+    }
+
+    // Try stripping common prefix (e.g. "fleet-" -> "v1", "v2", "v3") when all
+    // remainders are non-empty and collision-free.
+    if common_prefix >= 2 && trimmed_suffix.iter().all(|v| v.len() > common_prefix) {
+        let stripped: Vec<String> = trimmed_suffix
+            .iter()
+            .map(|v| v[common_prefix..].iter().take(max_width).collect())
+            .collect();
+        if !has_collision(&stripped) {
+            return stripped;
+        }
+    }
+
+    // 3. Middle-ellipsis (`head…tail`) on the suffix-trimmed cores.
+    let middle_ellipsize = |v: &[char]| -> String {
+        if v.len() <= max_width {
+            return v.iter().collect();
+        }
+        if max_width == 1 {
+            return v
+                .last()
+                .copied()
+                .map_or_else(String::new, |c| c.to_string());
+        }
+        if max_width == 2 {
+            return format!("\u{2026}{}", v[v.len() - 1]);
+        }
+        let body = max_width - 1;
+        let tail_len = body.div_ceil(2);
+        let head_len = body - tail_len;
+        let head: String = v[..head_len].iter().collect();
+        let tail: String = v[v.len() - tail_len..].iter().collect();
+        format!("{head}\u{2026}{tail}")
+    };
+
+    let mid: Vec<String> = trimmed_suffix.iter().map(|v| middle_ellipsize(v)).collect();
+    if !has_collision(&mid) {
+        return mid;
+    }
+
+    // 4. Tail-focused fallback: keep the rightmost `max_width - 1` chars after '…'.
+    let tails: Vec<String> = trimmed_suffix
+        .iter()
+        .map(|v| {
+            if v.len() <= max_width {
+                v.iter().collect()
+            } else if max_width <= 1 {
+                v.last()
+                    .copied()
+                    .map_or_else(String::new, |c| c.to_string())
+            } else {
+                let keep = max_width - 1;
+                let tail: String = v[v.len() - keep..].iter().collect();
+                format!("\u{2026}{tail}")
+            }
+        })
+        .collect();
+    if !has_collision(&tails) {
+        return tails;
+    }
+
+    mid
 }
 
 #[cfg(test)]
@@ -561,5 +710,60 @@ mod tab_window_tests {
         };
         let hit = tab_bar_hit_windowed(&labels, stale, 0, 3, 2);
         assert_eq!(hit, TabHit::Tab(0));
+    }
+
+    #[test]
+    fn disambiguate_short_labels_keeps_prefix_sharing_names_distinct() {
+        let names = ["fleet-v1.cdx", "fleet-v2.cdx", "fleet-v3.cdx"];
+        let short = super::disambiguate_short_labels(&names, 6);
+        assert_eq!(short.len(), 3);
+        let uniq: std::collections::HashSet<&str> = short.iter().map(String::as_str).collect();
+        assert_eq!(uniq.len(), 3, "labels must stay distinct: {short:?}");
+        for label in &short {
+            assert!(
+                label.chars().count() <= 6,
+                "label {label:?} exceeds width 6"
+            );
+        }
+
+        // Non-colliding names keep normal prefix truncation.
+        let simple = super::disambiguate_short_labels(&["alpha", "beta", "gamma"], 6);
+        assert_eq!(simple, vec!["alpha", "beta", "gamma"]);
+    }
+
+    #[test]
+    fn render_scrollbar_skips_when_content_fits_viewport() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let mut term = Terminal::new(TestBackend::new(10, 10)).expect("test terminal");
+        term.draw(|frame| {
+            crate::tui::widgets::render_scrollbar(frame, frame.area(), 5, 0);
+        })
+        .expect("draw");
+        let buf = term.backend().buffer();
+        for cell in &buf.content {
+            assert_eq!(
+                cell.symbol(),
+                " ",
+                "scrollbar must not draw when total <= area.height"
+            );
+        }
+    }
+
+    #[test]
+    fn search_matcher_regex_error_is_concise_single_line() {
+        use crate::tui::app_states::{SearchMatcher, SearchMode};
+
+        let err =
+            SearchMatcher::build("((", SearchMode::Regex).expect_err("unclosed group must fail");
+        assert!(
+            !err.contains('\n') && !err.contains('\r'),
+            "regex error must be single-line: {err:?}"
+        );
+        assert!(
+            err.starts_with("Invalid regex: "),
+            "regex error must have concise prefix: {err:?}"
+        );
     }
 }

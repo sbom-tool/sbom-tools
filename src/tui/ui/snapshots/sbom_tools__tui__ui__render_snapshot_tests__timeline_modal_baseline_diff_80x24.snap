@@ -6,23 +6,23 @@ expression: text
 │ Timeline: v1 → v3 (3 versions)  │ Sort: Chronological ↑ │ Filter: All        │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌ Components Evolution (1-3/3) [m: metric, +/-: zoom, h/l: scroll] ────────────┐
-│▃▃▃9▃▃▃┌ Version Diff: v1 ↔ v3 ───────────────────────────────────────┐       │
-└───────│Comparing: v1 → v3  (chronological order)                     │───────┘
-┌ Versio│                                                              │───────┐
-│#   Ver│Components: 9 vs 3                                            │atus   │
-│       │                                                              │       │
-│1.  v1 │Changes:                                                      │ded    │
-│2.  v2 │  + Added: 3                                                  │ded    │
-│3.  v3 │  - Removed: 9                                                │ded    │
-│       │  ~ Modified: 0                                               │moved  │
-│       │                                                              │moved  │
-│       │Added Components:                                             │moved  │
-│       │  + bsi-aibom-complete-app 1.0.0                              │moved  │
+│       ┌ Version Diff: v1 ↔ v3 ───────────────────────────────────────┐       │
+│       │Comparing: v1 → v3  (chronological order)                     │       │
+│▇▇▇▇▇▇▇│                                                              │       │
+│███9███│Components: 9 vs 3                                            │       │
+│ 24-01 │                                                              │       │
+└───────│Changes:                                                      │───────┘
+┌ Versio│  + Added: 3                                                  │───────┐
+│#   Ver│  - Removed: 9                                                │atus   │
+│       │  ~ Modified: 0                                               │       │
+│1.  v1 │                                                              │ded    │
+│2.  v2 │Added Components:                                             │ded    │
+│3.  v3 │  + bsi-aibom-complete-app 1.0.0                              │ded    │
 │       │… 10 more lines — enlarge the terminal to see them            │moved  │
 │       │                                                              │moved  │
 │       │←/→: change compare version  Esc: close                       │moved  │
 │       └──────────────────────────────────────────────────────────────┘moved  │
-└──────────────────────────────┘└──────────────────────────────────────────────┘
+└──────────────────────────────┘ └─────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │Changes across versions: +7 -13  │  ←/→ compare version  Esc close            │
 └──────────────────────────────────────────────────────────────────────────────┘

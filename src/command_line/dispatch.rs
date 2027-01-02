@@ -117,14 +117,32 @@ pub(crate) fn run() -> Result<i32> {
     };
 
     // Never load the integration under review as live configuration.
-    let edge = match &cli.command {
-        Commands::Doctor => Some(None),
+    let inspect_req = match &cli.command {
+        Commands::Doctor { file } => Some((None, file.as_deref(), "doctor")),
         Commands::Migrate {
-            action: MigrationAction::Inspect { from, to },
-        } => Some(Some((from.as_str(), to.as_str()))),
+            action: MigrationAction::Inspect { from, to, file },
+        } => Some((
+            Some((from.as_str(), to.as_str())),
+            file.as_deref(),
+            "migrate inspect --from 0.4.0 --to 0.5.0",
+        )),
         _ => None,
     };
-    if let Some(edge) = edge {
+    if let Some((edge, file, usage_cmd)) = inspect_req {
+        if let Some(path) = file {
+            let f = std::fs::File::open(path)
+                .with_context(|| format!("failed to open '{}' for inspection", path.display()))?;
+            return Ok(sbom_tools::migration::run(f, io::stdout().lock(), edge)?);
+        }
+        if std::io::IsTerminal::is_terminal(&io::stdin()) {
+            eprintln!(
+                "No input provided on stdin (interactive terminal).\n\
+                 Pipe a script, workflow, or config file, or pass a file path:\n  \
+                 sbom-tools {usage_cmd} < path/to/file\n  \
+                 sbom-tools {usage_cmd} path/to/file"
+            );
+            return Ok(exit_codes::ERROR);
+        }
         return Ok(sbom_tools::migration::run(
             io::stdin().lock(),
             io::stdout().lock(),
@@ -226,7 +244,7 @@ pub(crate) fn run() -> Result<i32> {
 
     // Dispatch to command handlers
     match cli.command {
-        Commands::Doctor | Commands::Migrate { .. } => {
+        Commands::Doctor { .. } | Commands::Migrate { .. } => {
             anyhow::bail!("inspection must precede configuration loading")
         }
         Commands::Diff(args) => {
@@ -799,10 +817,16 @@ pub(crate) fn run() -> Result<i32> {
                 data_sources.settle(seed_vex_enrichment(&args, vex_sub, &app, offline))?
             };
 
+            let resolved_output = if matches!(cli_action, cli::VexAction::Export(_)) {
+                args.output
+            } else {
+                output_format("vex", args.output, vex_sub, &app, cli::VEX_OUTPUT_FORMATS)
+            };
+
             let config = sbom_tools::config::VexConfig {
                 sbom_path: args.sbom,
                 vex_paths: args.vex,
-                output_format: args.output,
+                output_format: resolved_output,
                 output_file: args.output_file,
                 quiet,
                 actionable_only: args.actionable_only,

@@ -79,6 +79,7 @@ pub fn run_tui(app: &mut App, no_color: bool) -> io::Result<()> {
 /// Main render function
 fn render(frame: &mut Frame, app: &mut App) {
     render_inner(frame, app);
+    super::theme::apply_theme_canvas(frame.buffer_mut());
     super::shared::text::scrub_frame_buffer(frame.buffer_mut());
 }
 
@@ -93,8 +94,10 @@ fn render_inner(frame: &mut Frame, app: &mut App) {
     }
 
     // For new multi-comparison modes, use dedicated full-screen views
+    let show_view_switcher = app.overlays.view_switcher.available_views.len() > 1;
     match app.mode {
         AppMode::MultiDiff => {
+            app.tabs.multi_diff.show_view_switcher = show_view_switcher;
             if let Some(ref result) = app.data.multi_diff_result {
                 views::render_multi_dashboard(
                     frame,
@@ -110,6 +113,7 @@ fn render_inner(frame: &mut Frame, app: &mut App) {
             return;
         }
         AppMode::Timeline => {
+            app.tabs.timeline.show_view_switcher = show_view_switcher;
             if let Some(ref result) = app.data.timeline_result {
                 views::render_timeline(
                     frame,
@@ -125,6 +129,7 @@ fn render_inner(frame: &mut Frame, app: &mut App) {
             return;
         }
         AppMode::Matrix => {
+            app.tabs.matrix.show_view_switcher = show_view_switcher;
             if let Some(ref result) = app.data.matrix_result {
                 views::render_matrix(
                     frame,
@@ -166,14 +171,28 @@ fn render_inner(frame: &mut Frame, app: &mut App) {
     // before the read-only RenderContext is built.
     match app.active_tab {
         // The side-by-side panel viewport height: content area minus context
-        // bar (2) and panel borders (2). The scroll clamp keeps the selected
+        // bar (1) and panel borders (2). The scroll clamp keeps the selected
         // row inside this window.
         TabKind::SideBySide => {
-            let rows = chunks[2].height.saturating_sub(4) as usize;
+            let rows = chunks[2].height.saturating_sub(3) as usize;
             app.side_by_side_state_mut().set_viewport_rows(rows);
         }
         // The Source panels' row lists, selections and scroll positions.
         TabKind::Source => views::prepare_source(chunks[2], app.source_state_mut()),
+        // Dependencies tree viewport height: content area minus context bar and panel borders.
+        TabKind::Dependencies => {
+            let deps = app.dependencies_state_mut();
+            let mut context_height = 2u16;
+            if deps.is_searching() || deps.has_search_query() {
+                context_height += 1;
+            }
+            if deps.show_breadcrumbs && !deps.breadcrumb_trail.is_empty() {
+                context_height += 1;
+            }
+            let rows = chunks[2].height.saturating_sub(context_height + 2) as usize;
+            deps.viewport_height = rows.max(1);
+            deps.adjust_scroll_to_selection();
+        }
         _ => {}
     }
 
@@ -643,18 +662,19 @@ fn render_search_overlay(frame: &mut Frame, area: Rect, search_state: &DiffSearc
     // Calculate popup size based on results (add 1 for error line if present)
     let result_count = search_state.results.len().min(10);
     let error_lines = u16::from(search_state.search_error.is_some());
-    // With results: input + blank + results + blank + help line + 2 borders
-    // (the previous +5 clipped the help hints whenever any result rendered).
-    // Without results there is no trailing blank line, so one row less.
-    let popup_height = if result_count > 0 {
+    // Anchor strictly inside the content area (rows 3..height-2), never
+    // overlapping the status bar (row height-2) or header/tab bar (rows 0..3).
+    let max_popup_h = area.height.saturating_sub(5).max(3);
+    let desired_h = if result_count > 0 {
         result_count as u16 + 6 + error_lines
     } else {
         5 + error_lines
     };
+    let popup_height = desired_h.min(max_popup_h);
 
     let popup_area = Rect {
         x: area.x + 2,
-        y: area.height.saturating_sub(popup_height + 1),
+        y: area.height.saturating_sub(popup_height + 2).max(3),
         width: area.width.saturating_sub(4),
         height: popup_height,
     };

@@ -681,7 +681,7 @@ fn group_affected_components(
     }
 
     let mut sorted: Vec<_> = groups.into_iter().collect();
-    sorted.sort_by_key(|a| std::cmp::Reverse(a.1)); // Most frequent first
+    sorted.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0))); // Most frequent first, name tie-breaker
     sorted
 }
 
@@ -955,18 +955,19 @@ pub(crate) fn build_vuln_cache(app: &ViewApp) -> VulnCache {
         }
     }
 
-    // Sort based on user selection
+    // Sort based on user selection with deterministic tie-breakers
     match app.vuln_state.sort_by {
         VulnSortBy::Severity => {
             vulns.sort_by(|a, b| {
-                let ord = severity_rank(&a.severity).cmp(&severity_rank(&b.severity));
-                if ord == std::cmp::Ordering::Equal {
-                    b.cvss
-                        .partial_cmp(&a.cvss)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                } else {
-                    ord
-                }
+                severity_rank(&a.severity)
+                    .cmp(&severity_rank(&b.severity))
+                    .then_with(|| {
+                        b.cvss
+                            .partial_cmp(&a.cvss)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                    .then_with(|| a.vuln_id.cmp(&b.vuln_id))
+                    .then_with(|| a.component_name.cmp(&b.component_name))
             });
         }
         VulnSortBy::Cvss => {
@@ -974,13 +975,23 @@ pub(crate) fn build_vuln_cache(app: &ViewApp) -> VulnCache {
                 b.cvss
                     .partial_cmp(&a.cvss)
                     .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| a.vuln_id.cmp(&b.vuln_id))
+                    .then_with(|| a.component_name.cmp(&b.component_name))
             });
         }
         VulnSortBy::CveId => {
-            vulns.sort_by(|a, b| a.vuln_id.cmp(&b.vuln_id));
+            vulns.sort_by(|a, b| {
+                a.vuln_id
+                    .cmp(&b.vuln_id)
+                    .then_with(|| a.component_name.cmp(&b.component_name))
+            });
         }
         VulnSortBy::Component => {
-            vulns.sort_by(|a, b| a.component_name.cmp(&b.component_name));
+            vulns.sort_by(|a, b| {
+                a.component_name
+                    .cmp(&b.component_name)
+                    .then_with(|| a.vuln_id.cmp(&b.vuln_id))
+            });
         }
     }
 
@@ -1758,10 +1769,11 @@ fn render_vuln_table_panel(
                 .border_style(Style::default().fg(border_color)),
         )
         .row_highlight_style(
-            Style::default()
-                .bg(scheme.selection)
-                .fg(scheme.text)
-                .add_modifier(Modifier::BOLD),
+            scheme.apply_selection(
+                Style::default()
+                    .fg(scheme.text)
+                    .add_modifier(Modifier::BOLD),
+            ),
         )
         .highlight_symbol("▶");
 
@@ -2697,23 +2709,13 @@ fn render_vuln_detail_panel(
         }
     }
 
-    // Reference URL hint
+    // Reference URL hint (uses the same URL resolver as the 'o' handler)
     lines.push(Line::from(""));
-    if v.vuln_id.starts_with("CVE-") {
+    if let Some(url) = crate::tui::security::cve_url(&v.vuln_id) {
+        let display_url = url.strip_prefix("https://").unwrap_or(&url);
         lines.push(Line::from(vec![
             Span::styled("[o]", Style::default().fg(scheme.accent)),
-            Span::styled(
-                format!(" nvd.nist.gov/vuln/detail/{}", v.vuln_id),
-                Style::default().fg(scheme.muted),
-            ),
-        ]));
-    } else if v.vuln_id.starts_with("GHSA-") {
-        lines.push(Line::from(vec![
-            Span::styled("[o]", Style::default().fg(scheme.accent)),
-            Span::styled(
-                format!(" github.com/advisories/{}", v.vuln_id),
-                Style::default().fg(scheme.muted),
-            ),
+            Span::styled(format!(" {display_url}"), Style::default().fg(scheme.muted)),
         ]));
     }
 

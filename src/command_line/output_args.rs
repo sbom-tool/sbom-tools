@@ -20,39 +20,79 @@ pub(super) struct FormatParser {
     supported: &'static [ReportFormat],
     /// What `auto` stands for in the command.
     auto: &'static str,
+    /// Per-command help overrides for formats whose meaning differs from their
+    /// default `ReportFormat` doc comment.
+    overrides: &'static [(ReportFormat, &'static str)],
 }
 
 const TUI_OR_SUMMARY: &str = "TUI on a terminal, summary otherwise";
 const TUI_OR_JSON: &str = "TUI on a terminal, JSON otherwise";
 const SUMMARY: &str = "The same as summary";
 
+const VIEW_OVERRIDES: &[(ReportFormat, &str)] = &[(
+    ReportFormat::SideBySide,
+    "Compact side-by-side summary in the terminal",
+)];
+const WATCH_OVERRIDES: &[(ReportFormat, &str)] = &[(
+    ReportFormat::Json,
+    "Newline-delimited JSON event stream (one JSON object per event)",
+)];
+const VEX_OVERRIDES: &[(ReportFormat, &str)] = &[
+    (ReportFormat::Summary, "Human-readable VEX text report"),
+    (
+        ReportFormat::Table,
+        "Human-readable VEX text report (same as summary)",
+    ),
+];
+const QUALITY_OVERRIDES: &[(ReportFormat, &str)] = &[(
+    ReportFormat::SbomqsJson,
+    "interlynk-io/sbomqs v2.1.2 `score --legacy --json`-compatible quality scores (0-10)",
+)];
+
 impl FormatParser {
-    /// `diff` and `view`
-    pub(super) const REPORT: Self = Self::new(cli::REPORT_OUTPUT_FORMATS, TUI_OR_SUMMARY);
+    /// `diff`
+    pub(super) const REPORT: Self = Self::new(cli::REPORT_OUTPUT_FORMATS, TUI_OR_SUMMARY, &[]);
+    /// `view`
+    pub(super) const VIEW: Self =
+        Self::new(cli::REPORT_OUTPUT_FORMATS, TUI_OR_SUMMARY, VIEW_OVERRIDES);
     /// `diff-multi`, `timeline` and `matrix`
-    pub(super) const MULTI: Self = Self::new(cli::MULTI_OUTPUT_FORMATS, TUI_OR_JSON);
-    pub(super) const VALIDATE: Self = Self::new(cli::VALIDATE_OUTPUT_FORMATS, SUMMARY);
-    pub(super) const QUALITY: Self = Self::new(cli::QUALITY_OUTPUT_FORMATS, SUMMARY);
-    pub(super) const QUERY: Self = Self::new(cli::QUERY_OUTPUT_FORMATS, "The same as table");
-    pub(super) const WATCH: Self = Self::new(cli::WATCH_OUTPUT_FORMATS, SUMMARY);
+    pub(super) const MULTI: Self = Self::new(cli::MULTI_OUTPUT_FORMATS, TUI_OR_JSON, &[]);
+    pub(super) const VALIDATE: Self = Self::new(cli::VALIDATE_OUTPUT_FORMATS, SUMMARY, &[]);
+    pub(super) const QUALITY: Self =
+        Self::new(cli::QUALITY_OUTPUT_FORMATS, SUMMARY, QUALITY_OVERRIDES);
+    pub(super) const QUERY: Self = Self::new(cli::QUERY_OUTPUT_FORMATS, "The same as table", &[]);
+    pub(super) const WATCH: Self = Self::new(cli::WATCH_OUTPUT_FORMATS, SUMMARY, WATCH_OVERRIDES);
     /// `vex apply` and `vex filter`
-    pub(super) const VEX_LIST: Self = Self::new(cli::VEX_OUTPUT_FORMATS, "The same as json");
+    pub(super) const VEX_LIST: Self =
+        Self::new(cli::VEX_OUTPUT_FORMATS, "The same as json", VEX_OVERRIDES);
     pub(super) const VEX_STATUS: Self = Self::new(
         cli::VEX_OUTPUT_FORMATS,
         "summary on standard output, json in a file (-O)",
+        VEX_OVERRIDES,
     );
 
-    const fn new(supported: &'static [ReportFormat], auto: &'static str) -> Self {
-        Self { supported, auto }
+    const fn new(
+        supported: &'static [ReportFormat],
+        auto: &'static str,
+        overrides: &'static [(ReportFormat, &'static str)],
+    ) -> Self {
+        Self {
+            supported,
+            auto,
+            overrides,
+        }
     }
 
     fn values(self) -> impl Iterator<Item = PossibleValue> {
         self.supported.iter().filter_map(move |format| {
             let value = format.to_possible_value()?;
-            Some(match format {
-                ReportFormat::Auto => value.help(self.auto),
-                _ => value,
-            })
+            if matches!(format, ReportFormat::Auto) {
+                return Some(value.help(self.auto));
+            }
+            if let Some(&(_, help)) = self.overrides.iter().find(|&&(f, _)| f == *format) {
+                return Some(value.help(help));
+            }
+            Some(value)
         })
     }
 }

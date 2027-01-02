@@ -13,6 +13,44 @@ use ratatui::{
     widgets::{Bar, BarChart, BarGroup, Block, Borders, Cell, Clear, Paragraph, Row, Table, Wrap},
 };
 
+/// Vertical layout constraints for the Timeline view, adapting to 80x24
+/// terminals so the bar chart keeps x-axis labels even with statistics visible.
+pub(crate) fn timeline_vertical_constraints(height: u16, show_statistics: bool) -> Vec<Constraint> {
+    if height <= 26 {
+        if show_statistics {
+            vec![
+                Constraint::Length(3), // Header
+                Constraint::Length(5), // Statistics panel (3 lines + borders)
+                Constraint::Length(6), // Timeline bar (bars + x-axis labels)
+                Constraint::Min(7),    // Main content
+                Constraint::Length(3), // Status bar
+            ]
+        } else {
+            vec![
+                Constraint::Length(3), // Header
+                Constraint::Length(7), // Timeline bar (bars + x-axis labels)
+                Constraint::Min(11),   // Main content
+                Constraint::Length(3), // Status bar
+            ]
+        }
+    } else if show_statistics {
+        vec![
+            Constraint::Length(3), // Header
+            Constraint::Length(7), // Statistics panel (3 lines + borders)
+            Constraint::Length(8), // Timeline bar
+            Constraint::Min(12),   // Main content
+            Constraint::Length(3), // Status bar
+        ]
+    } else {
+        vec![
+            Constraint::Length(3), // Header
+            Constraint::Length(8), // Timeline bar
+            Constraint::Min(15),   // Main content
+            Constraint::Length(3), // Status bar
+        ]
+    }
+}
+
 /// Render the timeline analysis view
 pub fn render_timeline(
     f: &mut Frame,
@@ -21,28 +59,13 @@ pub fn render_timeline(
     state: &TimelineState,
     status: Option<&str>,
 ) {
-    let chunks = if state.show_statistics {
-        Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(3), // Header
-                Constraint::Length(7), // Statistics panel (3 lines + borders)
-                Constraint::Length(8), // Timeline bar
-                Constraint::Min(12),   // Main content
-                Constraint::Length(3), // Status bar
-            ])
-            .split(area)
-    } else {
-        Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(3), // Header
-                Constraint::Length(8), // Timeline bar
-                Constraint::Min(15),   // Main content
-                Constraint::Length(3), // Status bar
-            ])
-            .split(area)
-    };
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints(timeline_vertical_constraints(
+            area.height,
+            state.show_statistics,
+        ))
+        .split(area);
 
     // Header
     render_header(f, chunks[0], result, state);
@@ -58,14 +81,19 @@ pub fn render_timeline(
     // Timeline visualization
     render_timeline_bar(f, bar_chunk, result, state);
 
-    // Main content - split into versions and component history
+    // Main content - split into versions and component history with a 1-col
+    // gutter to prevent double `││` center border seams.
     let main_chunks = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(40), Constraint::Percentage(60)])
+        .constraints([
+            Constraint::Percentage(40),
+            Constraint::Length(1),
+            Constraint::Min(10),
+        ])
         .split(main_chunk);
 
     render_versions_list(f, main_chunks[0], result, state);
-    render_component_history(f, main_chunks[1], result, state);
+    render_component_history(f, main_chunks[2], result, state);
 
     // Status bar
     render_status_bar(f, status_chunk, result, state, status);
@@ -100,37 +128,64 @@ fn render_header(f: &mut Frame, area: Rect, result: &TimelineResult, state: &Tim
         result.sboms.len()
     );
 
-    let text = vec![Line::from(vec![
-        Span::styled(
+    // Fit header segments whole to the inner width so a trailing ` │ `
+    // separator never lands flush against the right block border (`││`).
+    let budget = area.width.saturating_sub(2) as usize;
+    let mut segments: Vec<Vec<Span<'static>>> = vec![
+        vec![Span::styled(
             title,
             Style::default()
                 .fg(scheme.primary)
                 .add_modifier(Modifier::BOLD),
-        ),
-        Span::raw(" │ "),
-        Span::styled("Sort: ", Style::default().fg(scheme.text_muted)),
-        Span::styled(
-            format!(
-                "{} {}",
-                state.sort_by.label(),
-                state.sort_direction.indicator()
+        )],
+        vec![
+            Span::styled("Sort: ", Style::default().fg(scheme.text_muted)),
+            Span::styled(
+                format!(
+                    "{} {}",
+                    state.sort_by.label(),
+                    state.sort_direction.indicator()
+                ),
+                Style::default().fg(scheme.accent),
             ),
-            Style::default().fg(scheme.accent),
-        ),
-        Span::raw(" │ "),
-        Span::styled("Filter: ", Style::default().fg(scheme.text_muted)),
-        Span::styled(
-            state.component_filter.label(),
-            Style::default().fg(scheme.accent),
-        ),
-        if state.show_statistics {
-            Span::styled(" │ Stats", Style::default().fg(scheme.info))
-        } else {
-            Span::raw("")
-        },
-    ])];
+        ],
+        vec![
+            Span::styled("Filter: ", Style::default().fg(scheme.text_muted)),
+            Span::styled(
+                state.component_filter.label().to_string(),
+                Style::default().fg(scheme.accent),
+            ),
+        ],
+    ];
+    if state.show_statistics {
+        segments.push(vec![Span::styled(
+            "Stats",
+            Style::default().fg(scheme.info),
+        )]);
+    }
 
-    let header = Paragraph::new(text).block(Block::default().borders(Borders::ALL));
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut used = 0usize;
+    for (idx, seg) in segments.into_iter().enumerate() {
+        let seg_w = Line::from(seg.clone()).width();
+        let sep_w = if idx == 0 { 0 } else { 3 };
+        if idx == 0 {
+            if seg_w > budget {
+                let trunc = crate::tui::widgets::truncate_str(&seg[0].content, budget);
+                spans.push(Span::styled(trunc, seg[0].style));
+                break;
+            }
+            used += seg_w;
+            spans.extend(seg);
+        } else if used + sep_w + seg_w <= budget {
+            spans.push(Span::raw(" │ "));
+            spans.extend(seg);
+            used += sep_w + seg_w;
+        }
+    }
+
+    let header =
+        Paragraph::new(vec![Line::from(spans)]).block(Block::default().borders(Borders::ALL));
 
     f.render_widget(header, area);
 }
@@ -519,9 +574,14 @@ fn render_versions_list(f: &mut Frame, area: Rect, result: &TimelineResult, stat
     // Date column only when the pane is wide enough (the 40% pane at 120 cols).
     let show_date = area.width >= 46;
 
+    let visible_rows = usize::from(area.height.saturating_sub(4)).max(1);
+    let row_offset = selected.saturating_sub(visible_rows.saturating_sub(1));
+
     let rows: Vec<Row> = order
         .iter()
         .enumerate()
+        .skip(row_offset)
+        .take(visible_rows)
         .map(|(i, &raw)| {
             let sbom = &result.sboms[raw];
             // Diff info and compliance key off the RAW (chronological) index.
@@ -535,11 +595,10 @@ fn render_versions_list(f: &mut Frame, area: Rect, result: &TimelineResult, stat
 
             let is_compare_target = state.compare_version == Some(i);
             let style = if i == selected {
-                Style::default()
-                    .bg(scheme.selection)
-                    .add_modifier(Modifier::BOLD)
+                scheme.selection_style().add_modifier(Modifier::BOLD)
             } else if is_compare_target {
                 Style::default()
+                    .fg(scheme.badge_fg_for(scheme.warning))
                     .bg(scheme.warning)
                     .add_modifier(Modifier::ITALIC)
             } else {
@@ -771,9 +830,7 @@ fn render_component_history(
         .take(visible_rows)
         .map(|(i, (evo, is_removed))| {
             let style = if i == selected {
-                Style::default()
-                    .bg(scheme.selection)
-                    .add_modifier(Modifier::BOLD)
+                scheme.selection_style().add_modifier(Modifier::BOLD)
             } else {
                 Style::default()
             };
@@ -923,7 +980,13 @@ fn render_status_bar(
     if let Some(hints) = modal_hints {
         super::matrix::extend_with_modal_hints(&mut spans, hints);
     } else {
-        crate::tui::views::matrix_status_tail(&mut spans, area, status, "timeline");
+        crate::tui::views::matrix_status_tail(
+            &mut spans,
+            area,
+            status,
+            "timeline",
+            state.show_view_switcher,
+        );
     }
 
     let block = Block::default().borders(Borders::ALL);

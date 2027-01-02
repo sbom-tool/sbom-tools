@@ -867,7 +867,7 @@ fn render_source_tree(
         if is_selected {
             for col in inner.x..remaining {
                 if let Some(cell) = frame.buffer_mut().cell_mut((col, y)) {
-                    cell.set_bg(scheme.selection);
+                    scheme.highlight_cell_selected(cell);
                 }
             }
         }
@@ -1304,7 +1304,7 @@ fn render_source_raw(
         if is_selected {
             for col in inner.x..remaining {
                 if let Some(cell) = frame.buffer_mut().cell_mut((col, y)) {
-                    cell.set_bg(scheme.selection);
+                    scheme.highlight_cell_selected(cell);
                 }
             }
         }

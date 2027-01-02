@@ -92,7 +92,7 @@ impl ViewState for SideBySideView {
                 self.inner.go_to_top();
                 EventResult::Consumed
             }
-            KeyCode::Char('G') => {
+            KeyCode::End | KeyCode::Char('G') => {
                 self.inner.go_to_bottom();
                 EventResult::Consumed
             }

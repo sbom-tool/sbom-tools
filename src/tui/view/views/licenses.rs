@@ -75,7 +75,7 @@ fn render_license_list(
         Span::styled(
             format!(" {group_label} "),
             Style::default()
-                .fg(scheme.badge_fg_dark)
+                .fg(scheme.badge_fg_for(scheme.success))
                 .bg(scheme.success)
                 .bold(),
         ),
@@ -206,11 +206,7 @@ fn render_license_list(
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(scheme.success)),
         )
-        .row_highlight_style(
-            Style::default()
-                .bg(scheme.selection)
-                .add_modifier(Modifier::BOLD),
-        )
+        .row_highlight_style(scheme.selection_style().add_modifier(Modifier::BOLD))
         .highlight_symbol("▶ ");
 
     // Use scroll_offset to maintain scroll position
@@ -377,12 +373,23 @@ fn render_license_details(
             .max(3);
 
         // Components header with scroll info
-        let scroll_offset = app.license_state.component_scroll;
         let flat_items = flatten_grouped_components(&grouped);
         let total_items = flat_items.len();
+        let item_count = if total_groups > 1 {
+            total_items
+        } else {
+            components.len()
+        };
+        app.license_state.component_visible_rows = available;
+        app.license_state.component_total = item_count;
+        let max_scroll = item_count.saturating_sub(available);
+        if app.license_state.component_scroll > max_scroll {
+            app.license_state.component_scroll = max_scroll;
+        }
+        let scroll_offset = app.license_state.component_scroll;
 
-        let page_info = if total_items > available {
-            format!(" ({}/{})", scroll_offset + 1, total_items)
+        let page_info = if item_count > available {
+            format!(" ({}/{})", scroll_offset + 1, item_count)
         } else {
             String::new()
         };
@@ -398,7 +405,7 @@ fn render_license_details(
             lines.push(Line::from(vec![
                 Span::styled("[Enter]", Style::default().fg(scheme.accent)),
                 Span::raw(" jump to component  "),
-                Span::styled("[K/J]", Style::default().fg(scheme.accent)),
+                Span::styled("[J/K]", Style::default().fg(scheme.accent)),
                 Span::raw(" scroll"),
             ]));
         }

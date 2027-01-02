@@ -832,11 +832,12 @@ fn render_source_map(frame: &mut Frame, area: Rect, app: &mut ViewApp, is_focuse
         if is_map_selected {
             for col in x..right_edge {
                 if let Some(cell) = buf.cell_mut((col, y)) {
-                    cell.set_bg(scheme.selection);
+                    scheme.highlight_cell_selected(cell);
                     // Override muted fg colors so text stays readable
-                    if cell.fg == scheme.muted
-                        || cell.fg == scheme.text_muted
-                        || cell.fg == scheme.border
+                    if !scheme.monochrome
+                        && (cell.fg == scheme.muted
+                            || cell.fg == scheme.text_muted
+                            || cell.fg == scheme.border)
                     {
                         cell.set_fg(scheme.text);
                     }
@@ -977,7 +978,7 @@ fn section_badge(key: &str, stats: &SbomStats, sbom: &NormalizedSbom, max_len: u
     match key {
         "components" => {
             let mut ecosystems: Vec<_> = stats.ecosystem_counts.iter().collect();
-            ecosystems.sort_by(|a, b| b.1.cmp(a.1));
+            ecosystems.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
 
             let mut badge = String::new();
             for (eco, _) in ecosystems.iter().take(3) {

@@ -101,11 +101,7 @@ fn render_tree_panel(
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(border_color)),
         )
-        .highlight_style(
-            Style::default()
-                .bg(scheme.selection)
-                .add_modifier(Modifier::BOLD),
-        )
+        .highlight_style(scheme.selection_style().add_modifier(Modifier::BOLD))
         .search_query(&app.tree_search_query);
 
     frame.render_stateful_widget(tree, area, &mut app.tree_state);
@@ -131,7 +127,7 @@ fn render_filter_bar(frame: &mut Frame, area: Rect, app: &ViewApp, filtered_coun
             Span::styled("Filter: ", Style::default().fg(scheme.accent).bold()),
             Span::styled(
                 format!("{}{}", app.tree_search_query, cursor),
-                Style::default().fg(scheme.text).bg(scheme.selection),
+                scheme.apply_selection(Style::default().fg(scheme.text)),
             ),
         ];
         if let Some(count) = filtered_count {
@@ -1453,7 +1449,7 @@ fn render_group_stats_panel(
             Style::default().fg(scheme.primary).bold(),
         ));
         let mut eco_sorted: Vec<_> = eco_counts.iter().collect();
-        eco_sorted.sort_by(|a, b| b.1.cmp(a.1));
+        eco_sorted.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
         for (eco, count) in eco_sorted.iter().take(5) {
             lines.push(Line::from(vec![
                 Span::styled(format!("  {eco}: "), Style::default().fg(scheme.text_muted)),

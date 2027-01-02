@@ -5,23 +5,23 @@ expression: text
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ Matrix: 3×3 SBOMs (3 pairs)  │ Sort: Name ↑ │ Threshold: All │ Focus Mode │ H│
 └──────────────────────────────────────────────────────────────────────────────┘
-┌ Similarity Matrix [z: focus, r: row, c: col, ┐┌ Pair Details ────────────────┐
-│          alpha  beta   gamma                 ││Comparing:                    │
-│                                              ││alpha ↔ beta                  │
-│alpha      -     58%      ·                   ││                              │
-│beta        ·     -       ·                   ││Similarity: 57.7%             │
-│gamma       ·    22%     -                    ││                              │
-│                                              ││alpha: 9 components           │
-│                                              ││beta: 9 components            │
-│                                              ││                              │
-│                                              ││Changes:                      │
+┌ Similarity Matrix [Enter: diff] ─────────────┐┌ Pair Details ────────────────┐
+│          alpha  beta   gamma                 ││Pair: alpha ↔ beta            │
+│                                              ││Similarity: 57.7%             │
+│alpha      -     58%      ·                   ││alpha: 9 components           │
+│beta        ·     -       ·                   ││beta: 9 components            │
+│gamma       ·    22%     -                    ││Changes:                      │
 │                                              ││+ Added: 4                    │
 │                                              ││- Removed: 4                  │
 │                                              ││~ Modified: 5                 │
+│                                              ││Press Enter for detailed diff │
+│                                              ││                              │
 │                                              ││                              │
 └──────────────────────────────────────────────┘└──────────────────────────────┘
 ┌ Clustering (1 cluster) [C: details] ─────────────────────────────────────────┐
-│… and 2 more — C: details                                                     │
+│Cluster 1: alpha, beta (58% similarity)                                       │
+│Outliers: gamma                                                               │
+│                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │Pairs: 3  Avg: 37%  │  ℹ Focused on column 2                                  │

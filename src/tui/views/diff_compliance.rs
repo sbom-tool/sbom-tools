@@ -1081,7 +1081,7 @@ fn render_violation_table(
             // so it survives NO_COLOR / monochrome terminals.
             let is_selected = i == selected;
             let style = if is_selected {
-                Style::default().bg(colors().selection).bold()
+                colors().selection_style().bold()
             } else {
                 Style::default()
             };
@@ -1206,7 +1206,7 @@ fn render_grouped_violation_table(
             // arrows in header text mark EXPANSION state and are kept as-is.
             let is_selected = i == selected;
             let base_style = if is_selected {
-                Style::default().bg(colors().selection).bold()
+                colors().selection_style().bold()
             } else {
                 Style::default()
             };

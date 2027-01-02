@@ -144,12 +144,20 @@ pub struct ViewApp {
     pub(crate) crypto_list_selected: usize,
     /// CBOM Algorithms tab: selected index
     pub(crate) algorithms_selected: usize,
+    /// CBOM Algorithms tab: persisted `ListState` scroll offset
+    pub(crate) algorithms_list_offset: usize,
     /// CBOM Certificates tab: selected index
     pub(crate) certificates_selected: usize,
+    /// CBOM Certificates tab: persisted `ListState` scroll offset
+    pub(crate) certificates_list_offset: usize,
     /// CBOM Keys tab: selected index
     pub(crate) keys_selected: usize,
+    /// CBOM Keys tab: persisted `ListState` scroll offset
+    pub(crate) keys_list_offset: usize,
     /// CBOM Protocols tab: selected index
     pub(crate) protocols_selected: usize,
+    /// CBOM Protocols tab: persisted `ListState` scroll offset
+    pub(crate) protocols_list_offset: usize,
     /// CBOM PQC-Compliance tab: selected algorithm index
     pub(crate) pqc_selected: usize,
 
@@ -158,8 +166,12 @@ pub struct ViewApp {
 
     /// AI-BOM Models tab: selected index
     pub(crate) models_selected: usize,
+    /// AI-BOM Models tab: persisted `ListState` scroll offset
+    pub(crate) models_list_offset: usize,
     /// AI-BOM Datasets tab: selected index
     pub(crate) datasets_selected: usize,
+    /// AI-BOM Datasets tab: persisted `ListState` scroll offset
+    pub(crate) datasets_list_offset: usize,
     /// AI-BOM Models tab: detail-pane scroll offset (K/J)
     pub(crate) models_detail_scroll: u16,
     /// AI-BOM Datasets tab: detail-pane scroll offset (K/J)
@@ -331,13 +343,19 @@ impl ViewApp {
             source_state,
             crypto_list_selected: 0,
             algorithms_selected: 0,
+            algorithms_list_offset: 0,
             certificates_selected: 0,
+            certificates_list_offset: 0,
             keys_selected: 0,
+            keys_list_offset: 0,
             protocols_selected: 0,
+            protocols_list_offset: 0,
             pqc_selected: 0,
             algorithm_sort_by: AlgorithmSortBy::default(),
             models_selected: 0,
+            models_list_offset: 0,
             datasets_selected: 0,
+            datasets_list_offset: 0,
             models_detail_scroll: 0,
             datasets_detail_scroll: 0,
             ai_readiness_scroll: 0,
@@ -3250,6 +3268,8 @@ pub(crate) struct LicenseViewState {
     pub component_scroll: usize,
     /// Total components for the selected license
     pub component_total: usize,
+    /// Last rendered visible row count of the right-pane component list
+    pub component_visible_rows: usize,
     /// Cached pairwise SPDX compatibility report. The SBOM is immutable in
     /// view mode, so this is computed once (lazily, on first Licenses render)
     /// instead of running the O(unique_licenses squared) check per frame.
@@ -3266,6 +3286,7 @@ impl LicenseViewState {
             group_by: LicenseGroupBy::License,
             component_scroll: 0,
             component_total: 0,
+            component_visible_rows: 10,
             compat_report: None,
         }
     }

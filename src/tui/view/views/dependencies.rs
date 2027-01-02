@@ -304,7 +304,7 @@ fn render_dependency_tree(
             _ => scheme.text_muted, // Depth 2+: muted
         };
         let name_style = if is_selected {
-            Style::default().bg(scheme.selection).fg(scheme.text).bold()
+            scheme.apply_selection(Style::default().fg(scheme.text).bold())
         } else if is_search_match {
             Style::default().fg(scheme.accent).bold()
         } else if node.depth == 0 {
@@ -329,7 +329,7 @@ fn render_dependency_tree(
         // Relationship tag
         if !rel_tag.is_empty() {
             let tag_style = if is_selected {
-                Style::default().fg(scheme.info).bg(scheme.selection)
+                scheme.apply_selection(Style::default().fg(scheme.info))
             } else {
                 Style::default().fg(scheme.info)
             };
@@ -356,7 +356,7 @@ fn render_dependency_tree(
                 if let Some(cell) = frame.buffer_mut().cell_mut((x, y)) {
                     cell.set_char(' ');
                     if is_selected {
-                        cell.set_style(Style::default().bg(scheme.selection));
+                        scheme.highlight_cell_selected(cell);
                     }
                 }
                 x += 1;
@@ -364,7 +364,7 @@ fn render_dependency_tree(
             // [X] badge with severity background
             let badge_chars = format!("[{indicator}]");
             let badge_style = Style::default()
-                .fg(scheme.badge_fg_dark)
+                .fg(scheme.badge_fg_for(sev_color))
                 .bg(sev_color)
                 .bold();
             for ch in badge_chars.chars() {
@@ -379,7 +379,7 @@ fn render_dependency_tree(
             // Count in severity color
             let count_str = node.vuln_count.to_string();
             let count_style = if is_selected {
-                Style::default().fg(sev_color).bg(scheme.selection).bold()
+                scheme.apply_selection(Style::default().fg(sev_color).bold())
             } else {
                 Style::default().fg(sev_color).bold()
             };
@@ -400,7 +400,7 @@ fn render_dependency_tree(
         if is_selected {
             while x < inner_area.x + inner_area.width {
                 if let Some(cell) = frame.buffer_mut().cell_mut((x, y)) {
-                    cell.set_style(Style::default().bg(scheme.selection));
+                    scheme.highlight_cell_selected(cell);
                 }
                 x += 1;
             }
@@ -426,7 +426,7 @@ fn render_filter_bar(frame: &mut Frame, area: Rect, app: &ViewApp, match_count: 
             Span::styled("Search: ", Style::default().fg(scheme.accent).bold()),
             Span::styled(
                 format!("{}{cursor}", app.dependency_state.search_query),
-                Style::default().fg(scheme.text).bg(scheme.selection),
+                scheme.apply_selection(Style::default().fg(scheme.text)),
             ),
         ];
         if let Some(count) = match_count {
@@ -688,7 +688,7 @@ fn render_dependency_stats(
 
             let max_rel_count = rel_counts.values().copied().max().unwrap_or(1);
             let mut rel_entries: Vec<_> = rel_counts.iter().collect();
-            rel_entries.sort_by(|a, b| b.1.cmp(a.1));
+            rel_entries.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
 
             for (label, count) in &rel_entries {
                 let count = **count;

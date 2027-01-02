@@ -3658,3 +3658,115 @@ fn view_tree_cursor_sync_bookmark_cache_quality_and_vuln_inspect() {
     handle_key_event(&mut app, key(KeyCode::Backspace));
     assert_eq!(app.active_tab, ViewTab::Vulnerabilities);
 }
+
+/// Regression for Phase 1.2, 1.5 & 2.4 in ViewApp:
+/// - Strict zero-color monochrome across every SBOM/CBOM/AI-BOM tab.
+/// - Mouse ignores right-clicks and bottom chrome rows, respects 45/55 CBOM
+///   pane split & Algorithms row 4 origin, persists list scroll offsets past
+///   row 17, scrolls Vulnerabilities/Compliance/Licenses right panes, and
+///   supports Dependencies FocusPanel::Right keyboard scrolling.
+/// - View Source `?` overlay advertises `v` (not `r`) for Tree/Raw toggle.
+#[test]
+fn view_monochrome_mouse_bounds_scroll_offsets_and_shortcut_honesty() {
+    use crate::tui::theme::{Theme, with_scoped_theme};
+    use crate::tui::view::app::FocusPanel;
+    use crate::tui::view::events::handle_mouse_event;
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::style::Color;
+
+    let mouse = |kind: MouseEventKind, column: u16, row: u16| MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+
+    // 1. Strict zero-color monochrome across all View tabs (SBOM, CBOM, AI-BOM).
+    with_scoped_theme(Theme::monochrome(), || {
+        let mut term = Terminal::new(TestBackend::new(80, 24)).expect("test terminal");
+        for mut app in [
+            demo_view_app(ViewTab::Overview),
+            cbom_view_app(ViewTab::Overview),
+            aibom_view_app(ViewTab::Overview),
+        ] {
+            let tabs = ViewTab::tabs_for_profile(app.bom_profile).to_vec();
+            for tab in tabs {
+                app.select_tab(tab);
+                term.draw(|frame| render(frame, &mut app))
+                    .expect("draw view tab");
+                for cell in &term.backend().buffer().content {
+                    assert_eq!(cell.fg, Color::Reset, "monochrome fg leak on {tab:?}");
+                    assert_eq!(cell.bg, Color::Reset, "monochrome bg leak on {tab:?}");
+                }
+            }
+        }
+    });
+
+    // 2. Mouse right-click must NOT switch tabs or mutate list selection;
+    // bottom chrome (status bar / footer / bottom border) must NOT select items.
+    let mut cbom = cbom_view_app(ViewTab::Algorithms);
+    let _ = render_to_text(100, 24, |frame| render(frame, &mut cbom));
+    handle_mouse_event(
+        &mut cbom,
+        mouse(MouseEventKind::Down(MouseButton::Right), 20, 5),
+    );
+    assert_eq!(
+        cbom.algorithms_selected, 0,
+        "right-click must not select row"
+    );
+    handle_mouse_event(
+        &mut cbom,
+        mouse(MouseEventKind::Down(MouseButton::Left), 20, 22),
+    );
+    assert_eq!(
+        cbom.algorithms_selected, 0,
+        "clicking status bar (row 22) must not select off-screen item"
+    );
+    // Algorithms list starts at row 4 (no sort bar): clicking row 5 selects idx 1.
+    handle_mouse_event(
+        &mut cbom,
+        mouse(MouseEventKind::Down(MouseButton::Left), 20, 5),
+    );
+    assert_eq!(cbom.algorithms_selected, 1);
+    // Clicking x = 46 on 100-col frame is inside right 55% detail pane (45/55 split).
+    handle_mouse_event(
+        &mut cbom,
+        mouse(MouseEventKind::Down(MouseButton::Left), 46, 6),
+    );
+    assert_eq!(
+        cbom.algorithms_selected, 1,
+        "45/55 split: x=46 must hit detail pane, not left list"
+    );
+
+    // 3. View Vulnerabilities & Compliance right-pane wheel scrolling + Dependencies FocusPanel::Right.
+    let mut sbom = demo_view_app(ViewTab::Vulnerabilities);
+    let _ = render_to_text(100, 24, |frame| render(frame, &mut sbom));
+    handle_mouse_event(&mut sbom, mouse(MouseEventKind::ScrollDown, 80, 10));
+    assert!(
+        sbom.vuln_state.detail_scroll > 0,
+        "wheel over Vulnerabilities right pane must scroll detail_scroll"
+    );
+
+    sbom.select_tab(ViewTab::Dependencies);
+    let _ = render_to_text(100, 24, |frame| render(frame, &mut sbom));
+    sbom.focus_panel = FocusPanel::Right;
+    handle_key_event(&mut sbom, key(KeyCode::Char('j')));
+    assert_eq!(sbom.dependency_state.detail_scroll, 1);
+    handle_key_event(&mut sbom, key(KeyCode::Char('g')));
+    assert_eq!(sbom.dependency_state.detail_scroll, 0);
+
+    // 4. View Source `?` overlay must advertise `v` (not `r`) for Tree/Raw toggle.
+    sbom.select_tab(ViewTab::Source);
+    sbom.show_help = true;
+    let help_text = render_to_text(120, 40, |frame| render(frame, &mut sbom));
+    assert!(
+        help_text.contains("v  Toggle Tree / Raw view"),
+        "View Source help overlay must advertise 'v', not 'r':\n{help_text}"
+    );
+    assert!(
+        !help_text.contains("r  Toggle Tree / Raw view"),
+        "stale 'r' binding must be gone:\n{help_text}"
+    );
+}

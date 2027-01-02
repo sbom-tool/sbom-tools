@@ -6,12 +6,10 @@ expression: text
 │ Matrix: 1×1 SBOMs (0 pairs)  │ Sort: Name ↑ │ Threshold: All │ Highlight: on │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────┐┌ Pair Details ────────────────┐
-│                                              ││Comparing:                    │
-│                       ∅                      ││alpha ↔ alpha                 │
+│                                              ││Pair: alpha ↔ alpha           │
+│                       ∅                      ││(Same SBOM)                   │
 │                                              ││                              │
-│ Need at least 2 SBOMs for a matrix comparison││(Same SBOM)                   │
-│                                              ││                              │
-│                                              ││                              │
+│ Need at least 2 SBOMs for a matrix comparison││                              │
 │                                              ││                              │
 │                                              ││                              │
 │                                              ││                              │
@@ -22,7 +20,9 @@ expression: text
 └──────────────────────────────────────────────┘└──────────────────────────────┘
 ┌ Clustering (0 clusters) [C: details] ────────────────────────────────────────┐
 │No clustering computed                                                        │
+│                                                                              │
+│                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│Pairs: 0  Avg: 0%  │  …  Tab panel  / search  V views  K keys  q quit         │
+│Pairs: 0  Avg: 0%  │  …  x export  Tab panel  / search  K keys  q quit        │
 └──────────────────────────────────────────────────────────────────────────────┘

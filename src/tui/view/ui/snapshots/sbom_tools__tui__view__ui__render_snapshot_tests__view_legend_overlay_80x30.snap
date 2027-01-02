@@ -25,7 +25,7 @@ components: ✓ │━━━ Color & Symbol Legend ━━━                    
 │             │  ▶ ▼ Group collapsed / expanded                  │             █
 │             │  ·   Component                                   │             █
 │             │  !   Has vulnerabilities                         │             ║
-│             │  C 2 H 1 Vulnerability count by severity         │nent  [K/J]  ║
+│             │  C 2 H 1 Vulnerability count by severity         │nent  [J/K]  ║
 │             │                                                  │             ║
 │             │Press any key to close                            │             ║
 │             └──────────────────────────────────────────────────┘             ▼

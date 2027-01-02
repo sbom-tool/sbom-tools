@@ -14,15 +14,15 @@ sbom-tools  VIEW  │ acme-webapp │ CycloneDX 1.5 │ [SBOM]
 │── Vulnerability Severity ──              │└──────────────────────────────────┘
 │  Critical ██████████░░░░░░░░░░    1 (50%)│┌ Top Vulnerable Components (2) ───┐
 │      High ██████████░░░░░░░░░░    1 (50%)││Component            CVEs Max Sev │
-│    Medium ░░░░░░░░░░░░░░░░░░░░    0 ( 0%)││express              1    High    │
-│       Low ░░░░░░░░░░░░░░░░░░░░    0 ( 0%)││axios                1    Critical│
+│    Medium ░░░░░░░░░░░░░░░░░░░░    0 ( 0%)││axios                1    Critical│
+│       Low ░░░░░░░░░░░░░░░░░░░░    0 ( 0%)││express              1    High    │
 │── Ecosystems ──                          ││                                  │
 │         npm ██████████████████████░░░    │└──────────────────────────────────┘
 │     Unknown ██░░░░░░░░░░░░░░░░░░░░░░░    │┌ Top Depended-On Components (2) ──┐
 │── Licenses ──                            ││Component            Deps   Vulns │
-│         MIT ████████████████░░░░░░░░░    ││lodash               1      0     │
-│  Apache-2.0 █████░░░░░░░░░░░░░░░░░░░░    ││typescript           1      0     │
 │ ┌ Search (0 results) [↑↓] select [Enter] go [^R] regex [Esc] cancel ───────┐ │
-└─│/ [regex] ((│  (invalid pattern)                                          │─┘
- C└──────────────────────────────────────────────────────────────────────────┘
+│ │/ [regex] ((│  (invalid pattern)                                          │ │
+│ │  Invalid regex: unclosed group                                           │ │
+└─└──────────────────────────────────────────────────────────────────────────┘─┘
+ Components: 9 │ Vulns: 2 (1C/1H) │ Licenses: 2
         P cycle profile │  Tab switch  / search  e export  ? help  q quit

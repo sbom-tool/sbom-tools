@@ -17,10 +17,7 @@ use std::collections::HashMap;
 pub fn render_licenses(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(widgets::FILTER_BAR_HEIGHT),
-            Constraint::Min(5),
-        ])
+        .constraints([Constraint::Length(2), Constraint::Min(5)])
         .split(area);
 
     // Filter bar with group by and sort
@@ -73,13 +70,23 @@ fn render_filter_bar(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     // values must never clip mid-word ("Focus:  Ne") and key hints must
     // never clip mid-token ("[c] com") — drop whole trailing segments with
     // an ellipsis marker instead (hints are recoverable from '?').
+    let risk_bg = if ctx.licenses.risk_filter.is_some() {
+        scheme.warning
+    } else {
+        scheme.success
+    };
+    let compat_bg = if ctx.licenses.show_compatibility {
+        scheme.accent
+    } else {
+        scheme.border
+    };
     let mut segments: Vec<Vec<Span>> = vec![
         vec![
             Span::styled("Group: ", Style::default().fg(scheme.text_muted)),
             Span::styled(
                 format!(" {group_label} "),
                 Style::default()
-                    .fg(scheme.badge_fg_dark)
+                    .fg(scheme.badge_fg_for(scheme.primary))
                     .bg(scheme.primary)
                     .bold(),
             ),
@@ -92,12 +99,8 @@ fn render_filter_bar(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
             Span::styled(
                 format!(" {risk_filter_label} "),
                 Style::default()
-                    .fg(scheme.badge_fg_dark)
-                    .bg(if ctx.licenses.risk_filter.is_some() {
-                        scheme.warning
-                    } else {
-                        scheme.success
-                    })
+                    .fg(scheme.badge_fg_for(risk_bg))
+                    .bg(risk_bg)
                     .bold(),
             ),
         ],
@@ -106,12 +109,8 @@ fn render_filter_bar(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
             Span::styled(
                 format!(" {compat_label} "),
                 Style::default()
-                    .fg(scheme.badge_fg_dark)
-                    .bg(if ctx.licenses.show_compatibility {
-                        scheme.accent
-                    } else {
-                        scheme.border
-                    })
+                    .fg(scheme.badge_fg_for(compat_bg))
+                    .bg(compat_bg)
                     .bold(),
             ),
         ],
@@ -124,17 +123,18 @@ fn render_filter_bar(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
         } else {
             "Removed"
         };
+        let focus_bg = if ctx.licenses.focus_left {
+            scheme.added
+        } else {
+            scheme.removed
+        };
         segments.push(vec![
             Span::styled("Focus: ", Style::default().fg(scheme.text_muted)),
             Span::styled(
                 format!(" {focus_label} "),
                 Style::default()
-                    .fg(scheme.badge_fg_dark)
-                    .bg(if ctx.licenses.focus_left {
-                        scheme.added
-                    } else {
-                        scheme.removed
-                    })
+                    .fg(scheme.badge_fg_for(focus_bg))
+                    .bg(focus_bg)
                     .bold(),
             ),
         ]);
@@ -700,7 +700,7 @@ fn render_compatibility_panel(frame: &mut Frame, area: Rect, ctx: &RenderContext
     ));
 
     let mut families: Vec<_> = report.families.iter().collect();
-    families.sort_by_key(|a| std::cmp::Reverse(a.1.len()));
+    families.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(b.0)));
 
     for (family, licenses) in families.iter().take(6) {
         lines.push(Line::from(vec![
@@ -978,11 +978,7 @@ fn render_license_table(
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(focus_border)),
         )
-        .row_highlight_style(
-            Style::default()
-                .bg(scheme.selection)
-                .add_modifier(Modifier::BOLD),
-        )
+        .row_highlight_style(scheme.selection_style().add_modifier(Modifier::BOLD))
         .highlight_symbol(if is_focused { "▶ " } else { "  " });
 
     let mut state = TableState::default().with_selected(selected);

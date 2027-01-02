@@ -107,6 +107,14 @@ impl Report {
             ["vex", ..] => "vex",
             ["tailor", ..] => "tailor",
             ["cra-standards-watch", ..] => "cra-standards-watch",
+            ["merge", ..] => "merge",
+            ["convert", ..] => "convert",
+            ["rules", ..] => "rules",
+            ["config", ..] => "config",
+            ["completions", ..] => "completions",
+            ["man", ..] => "man",
+            ["doctor", ..] => "doctor",
+            ["migrate", ..] => "migrate",
             _ => {
                 self.unknown("unsupported_command");
                 return;
@@ -156,7 +164,7 @@ impl Report {
         flag(has("--matching-rules") || has("--ecosystem-rules"), "RULES");
         flag(has("--detect-typosquats"), "CONFIG");
         flag(
-            matches!(cmd, "config-schema" | "cra-docs") && has("-o")
+            matches!(cmd, "config-schema" | "cra-docs") && (has("-o") || has("--output"))
                 || cmd == "verify" && args.get(1) == Some(&"receipt-generate") && has("--output")
                 || has("--matching-rules")
                     && matches!(cmd, "query" | "quality" | "view" | "enrich" | "watch"),
@@ -350,7 +358,16 @@ fn scan(text: &str, out: &mut Report) {
             while let Some(&arg) = args.first() {
                 match arg {
                     "-q" | "-v" | "--quiet" | "--verbose" | "--no-config" | "--no-color" => (),
-                    "--offline" => offline = true,
+                    "--offline" | "--offline=true" | "--offline=1" => offline = true,
+                    "--offline=false" | "--offline=0" => (),
+                    "--export-template" => {
+                        if args.len() < 2 {
+                            out.unknown("missing_value");
+                        } else {
+                            args = &args[1..];
+                        }
+                    }
+                    _ if arg.starts_with("--export-template=") => (),
                     "--config" => {
                         out.unknown("external_config");
                         args = &args[1..];

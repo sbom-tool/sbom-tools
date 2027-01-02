@@ -83,7 +83,7 @@ fn render_grouped_mode(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     let main_chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(2), // Context bar
+            Constraint::Length(1), // Context bar
             Constraint::Min(10),   // Panels
         ])
         .split(area);
@@ -135,7 +135,7 @@ fn render_aligned_mode(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     let main_chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(2), // Context bar
+            Constraint::Length(1), // Context bar
             Constraint::Min(10),   // Main content
         ])
         .split(area);
@@ -473,7 +473,7 @@ fn render_unified_mode(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
     let main_chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(2), // Context bar
+            Constraint::Length(1), // Context bar
             Constraint::Min(10),   // Main content
         ])
         .split(area);
@@ -552,7 +552,7 @@ fn render_unified_mode(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
 
         // Row background for selection
         if is_selected {
-            let sel_style = Style::default().bg(scheme.selection_bg);
+            let sel_style = scheme.side_by_side_selection_style();
             // Fill entire row with selection background
             for cx in x..(x + inner.width) {
                 buf[(cx, y)].set_style(sel_style);
@@ -670,7 +670,7 @@ fn render_aligned_row<'a>(
     scheme: &crate::tui::theme::ColorScheme,
 ) -> (Line<'a>, Line<'a>) {
     let base_style = if is_selected {
-        Style::default().bg(scheme.selection_bg)
+        scheme.side_by_side_selection_style()
     } else if is_search_match {
         Style::default().bg(scheme.search_highlight_bg)
     } else {
@@ -972,42 +972,44 @@ fn render_sidebyside_context_bar(frame: &mut Frame, area: Rect, ctx: &RenderCont
         ],
     ));
 
-    let mut focus = vec![Span::styled(
-        "Focus: ",
-        Style::default().fg(scheme.text_muted),
-    )];
-    if state.focus_right {
-        focus.push(Span::styled(" Old ", Style::default().fg(scheme.removed)));
-    } else {
-        focus.push(Span::styled(
-            " \u{25c4} Old ",
-            Style::default()
-                .fg(scheme.badge_fg_light)
-                .bg(scheme.removed)
-                .bold(),
-        ));
-    }
-    focus.push(Span::styled("\u{2502}", Style::default().fg(scheme.muted)));
-    if state.focus_right {
-        focus.push(Span::styled(
-            " New \u{25ba} ",
-            Style::default()
-                .fg(scheme.badge_fg_dark)
-                .bg(scheme.added)
-                .bold(),
-        ));
-    } else {
-        focus.push(Span::styled(" New ", Style::default().fg(scheme.added)));
-    }
-    segments.push((2, focus));
+    if state.alignment_mode != AlignmentMode::Unified {
+        let mut focus = vec![Span::styled(
+            "Focus: ",
+            Style::default().fg(scheme.text_muted),
+        )];
+        if state.focus_right {
+            focus.push(Span::styled(" Old ", Style::default().fg(scheme.removed)));
+        } else {
+            focus.push(Span::styled(
+                " \u{25c4} Old ",
+                Style::default()
+                    .fg(scheme.badge_fg_for(scheme.removed))
+                    .bg(scheme.removed)
+                    .bold(),
+            ));
+        }
+        focus.push(Span::styled("\u{2502}", Style::default().fg(scheme.muted)));
+        if state.focus_right {
+            focus.push(Span::styled(
+                " New \u{25ba} ",
+                Style::default()
+                    .fg(scheme.badge_fg_for(scheme.added))
+                    .bg(scheme.added)
+                    .bold(),
+            ));
+        } else {
+            focus.push(Span::styled(" New ", Style::default().fg(scheme.added)));
+        }
+        segments.push((2, focus));
 
-    segments.push((
-        1, // Sync goes first
-        vec![
-            Span::styled("Sync: ", Style::default().fg(scheme.text_muted)),
-            Span::styled(state.sync_mode.name(), Style::default().fg(scheme.text)),
-        ],
-    ));
+        segments.push((
+            1, // Sync goes first
+            vec![
+                Span::styled("Sync: ", Style::default().fg(scheme.text_muted)),
+                Span::styled(state.sync_mode.name(), Style::default().fg(scheme.text)),
+            ],
+        ));
+    }
 
     if state.filter.is_filtered() {
         segments.push((
@@ -1019,16 +1021,42 @@ fn render_sidebyside_context_bar(frame: &mut Frame, area: Rect, ctx: &RenderCont
         ));
     }
 
-    segments.push((
-        4,
-        vec![
-            Span::styled("Change: ", Style::default().fg(scheme.text_muted)),
-            Span::styled(
-                state.change_position(),
-                Style::default().fg(scheme.modified),
-            ),
-        ],
-    ));
+    if state.alignment_mode == AlignmentMode::Grouped {
+        let grouped_total = ctx.diff_result.map_or(0, |r| {
+            let mut n = 0;
+            if state.filter.show_removed {
+                n += r.components.removed.len();
+            }
+            if state.filter.show_modified {
+                n += r.components.modified.len();
+            }
+            if state.filter.show_added {
+                n += r.components.added.len();
+            }
+            n
+        });
+        segments.push((
+            4,
+            vec![
+                Span::styled("Changes: ", Style::default().fg(scheme.text_muted)),
+                Span::styled(
+                    grouped_total.to_string(),
+                    Style::default().fg(scheme.modified),
+                ),
+            ],
+        ));
+    } else {
+        segments.push((
+            4,
+            vec![
+                Span::styled("Change: ", Style::default().fg(scheme.text_muted)),
+                Span::styled(
+                    state.change_position(),
+                    Style::default().fg(scheme.modified),
+                ),
+            ],
+        ));
+    }
 
     if state.search_query.is_some() {
         segments.push((

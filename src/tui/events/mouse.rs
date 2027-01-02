@@ -4,6 +4,14 @@ use crate::tui::{App, AppMode};
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
 pub fn handle_mouse_event(app: &mut App, mouse: MouseEvent) {
+    // Ignore mouse input while the terminal-too-small screen is displayed.
+    if app
+        .last_frame_area
+        .is_some_and(|a| crate::tui::widgets::check_terminal_size(a.width, a.height).is_err())
+    {
+        return;
+    }
+
     // Clear status message on any mouse action
     app.clear_status_message();
 
@@ -151,6 +159,20 @@ fn handle_diff_scroll(app: &mut App, x: u16, up: bool) {
         return;
     }
 
+    // Hovering over the right 40% detail pane on Dependencies scrolls details.
+    if app.active_tab == TabKind::Dependencies
+        && let Some(area) = app.last_frame_area
+        && x >= area.width * 60 / 100
+    {
+        let st = app.dependencies_state_mut();
+        st.detail_scroll = if up {
+            st.detail_scroll.saturating_sub(2)
+        } else {
+            st.detail_scroll.saturating_add(2)
+        };
+        return;
+    }
+
     match app.active_tab {
         TabKind::Source => {
             if up {
@@ -231,8 +253,24 @@ pub(super) fn handle_list_click(app: &mut App, clicked_index: usize, x: u16) {
                 app.vulnerabilities_state_mut().selected = clicked_index;
             }
         }
-        crate::tui::TabKind::Dependencies if clicked_index < app.dependencies_state().total => {
-            app.dependencies_state_mut().selected = clicked_index;
+        crate::tui::TabKind::Dependencies => {
+            let deps_left_limit = app.last_frame_area.map_or(u16::MAX, |a| a.width * 60 / 100);
+            if x < deps_left_limit && clicked_index < app.dependencies_state().total {
+                let is_placeholder = app
+                    .dependencies_state()
+                    .visible_nodes
+                    .get(clicked_index)
+                    .is_some_and(|n| {
+                        matches!(n.as_str(), "__header__" | "__spacer__" | "__empty__")
+                    });
+                if !is_placeholder {
+                    let st = app.dependencies_state_mut();
+                    if st.selected != clicked_index {
+                        st.detail_scroll = 0;
+                    }
+                    st.selected = clicked_index;
+                }
+            }
         }
         _ => {}
     }
@@ -310,23 +348,55 @@ fn diff_click_index(app: &App, y: u16) -> Option<usize> {
     }
 }
 
+/// Route scroll wheel events when a global overlay (shortcuts/search/etc.) is
+/// open in multi-comparison modes. Returns `true` if the wheel was consumed.
+fn handle_overlay_wheel(app: &mut App, up: bool) -> bool {
+    if app.overlays.shortcuts.visible {
+        if up {
+            app.overlays.shortcuts.scroll_up();
+        } else {
+            app.overlays.shortcuts.scroll_down();
+        }
+        return true;
+    }
+    if app.overlays.search.active {
+        if up {
+            app.overlays.search.select_prev();
+        } else {
+            app.overlays.search.select_next();
+        }
+        return true;
+    }
+    app.has_overlay()
+}
+
 /// Mouse in the Multi-Diff dashboard: wheel moves the target selection,
 /// clicks close modals or select the target row under the cursor.
 fn handle_multi_diff_mouse(app: &mut App, mouse: MouseEvent) {
     match mouse.kind {
-        // The wheel scrolls the surface it points at: the drill-down modal's
-        // list when open, otherwise the targets list. The detail modal has no
-        // scrollable selection — the wheel is a no-op there, matching the
-        // keyboard's refusal to move the selection under it.
+        // The wheel scrolls the surface it points at: global overlays first,
+        // then mode-local search or drill-down modal, otherwise the targets
+        // list. The detail modal has no scrollable selection — the wheel is a
+        // no-op there, matching the keyboard's refusal to move selection under it.
         MouseEventKind::ScrollUp => {
-            if app.tabs.multi_diff.show_variable_drill_down {
+            if handle_overlay_wheel(app, true) {
+                return;
+            }
+            if app.tabs.multi_diff.search.active {
+                app.tabs.multi_diff.search.prev_match();
+            } else if app.tabs.multi_diff.show_variable_drill_down {
                 app.tabs.multi_diff.select_prev_variable_component();
             } else if !app.tabs.multi_diff.show_detail_modal {
                 app.tabs.multi_diff.select_prev();
             }
         }
         MouseEventKind::ScrollDown => {
-            if app.tabs.multi_diff.show_variable_drill_down {
+            if handle_overlay_wheel(app, false) {
+                return;
+            }
+            if app.tabs.multi_diff.search.active {
+                app.tabs.multi_diff.search.next_match();
+            } else if app.tabs.multi_diff.show_variable_drill_down {
                 app.tabs.multi_diff.select_next_variable_component();
             } else if !app.tabs.multi_diff.show_detail_modal {
                 app.tabs.multi_diff.select_next();
@@ -335,6 +405,10 @@ fn handle_multi_diff_mouse(app: &mut App, mouse: MouseEvent) {
         MouseEventKind::Down(MouseButton::Left) => {
             if app.has_overlay() {
                 app.close_overlays();
+                return;
+            }
+            if app.tabs.multi_diff.search.active {
+                app.tabs.multi_diff.search.cancel();
                 return;
             }
             if app.tabs.multi_diff.show_detail_modal {
@@ -354,12 +428,9 @@ fn handle_multi_diff_mouse(app: &mut App, mouse: MouseEvent) {
             // Reproduce render_multi_dashboard's layout exactly.
             let chunks = ratatui::layout::Layout::default()
                 .direction(ratatui::layout::Direction::Vertical)
-                .constraints([
-                    ratatui::layout::Constraint::Length(3),
-                    ratatui::layout::Constraint::Length(5),
-                    ratatui::layout::Constraint::Min(15),
-                    ratatui::layout::Constraint::Length(3),
-                ])
+                .constraints(crate::tui::views::multi_dashboard_vertical_constraints(
+                    area.height,
+                ))
                 .split(area);
             let constraints: Vec<ratatui::layout::Constraint> =
                 if app.tabs.multi_diff.show_cross_target {
@@ -379,7 +450,7 @@ fn handle_multi_diff_mouse(app: &mut App, mouse: MouseEvent) {
                 .constraints(constraints)
                 .split(chunks[2]);
             let targets = main_chunks[0];
-            // top border + header row + header bottom_margin; stateless table.
+            // top border + header row + header bottom_margin
             let first_row = targets.y + 3;
             let (x, y) = (mouse.column, mouse.row);
             if x >= targets.x
@@ -387,7 +458,13 @@ fn handle_multi_diff_mouse(app: &mut App, mouse: MouseEvent) {
                 && y >= first_row
                 && y < targets.bottom().saturating_sub(1)
             {
-                let row = (y - first_row) as usize;
+                let visible_rows = usize::from(targets.height.saturating_sub(4)).max(1);
+                let row_offset = app
+                    .tabs
+                    .multi_diff
+                    .selected_target
+                    .saturating_sub(visible_rows.saturating_sub(1));
+                let row = row_offset + (y - first_row) as usize;
                 let display_len =
                     crate::tui::views::ordered_comparison_indices(result, &app.tabs.multi_diff)
                         .len();
@@ -408,14 +485,41 @@ fn handle_multi_diff_mouse(app: &mut App, mouse: MouseEvent) {
 fn handle_timeline_mouse(app: &mut App, mouse: MouseEvent) {
     let timeline_modal_open = app.tabs.timeline.show_version_diff_modal
         || app.tabs.timeline.show_component_history
-        || app.tabs.timeline.jump_mode;
+        || app.tabs.timeline.jump_mode
+        || app.tabs.timeline.search.active;
     match mouse.kind {
-        // No selection mutation under open modals (the keyboard forbids it).
-        MouseEventKind::ScrollUp if !timeline_modal_open => app.tabs.timeline.select_prev(),
-        MouseEventKind::ScrollDown if !timeline_modal_open => app.tabs.timeline.select_next(),
+        // No selection mutation under open overlays or modals.
+        MouseEventKind::ScrollUp => {
+            if handle_overlay_wheel(app, true) {
+                return;
+            }
+            if app.tabs.timeline.search.active {
+                app.tabs.timeline.search.prev_match();
+            } else if !timeline_modal_open {
+                app.tabs.timeline.select_prev();
+            }
+        }
+        MouseEventKind::ScrollDown => {
+            if handle_overlay_wheel(app, false) {
+                return;
+            }
+            if app.tabs.timeline.search.active {
+                app.tabs.timeline.search.next_match();
+            } else if !timeline_modal_open {
+                app.tabs.timeline.select_next();
+            }
+        }
         MouseEventKind::Down(MouseButton::Left) => {
             if app.has_overlay() {
                 app.close_overlays();
+                return;
+            }
+            if app.tabs.timeline.search.active {
+                app.tabs.timeline.search.cancel();
+                return;
+            }
+            if app.tabs.timeline.jump_mode {
+                app.tabs.timeline.cancel_jump_mode();
                 return;
             }
             if app.tabs.timeline.show_version_diff_modal {
@@ -430,23 +534,10 @@ fn handle_timeline_mouse(app: &mut App, mouse: MouseEvent) {
                 return;
             };
             // Reproduce render_timeline's layout exactly.
-            let constraints: Vec<ratatui::layout::Constraint> = if app.tabs.timeline.show_statistics
-            {
-                vec![
-                    ratatui::layout::Constraint::Length(3),
-                    ratatui::layout::Constraint::Length(7),
-                    ratatui::layout::Constraint::Length(8),
-                    ratatui::layout::Constraint::Min(12),
-                    ratatui::layout::Constraint::Length(3),
-                ]
-            } else {
-                vec![
-                    ratatui::layout::Constraint::Length(3),
-                    ratatui::layout::Constraint::Length(8),
-                    ratatui::layout::Constraint::Min(15),
-                    ratatui::layout::Constraint::Length(3),
-                ]
-            };
+            let constraints = crate::tui::views::timeline_vertical_constraints(
+                area.height,
+                app.tabs.timeline.show_statistics,
+            );
             let chunks = ratatui::layout::Layout::default()
                 .direction(ratatui::layout::Direction::Vertical)
                 .constraints(constraints)
@@ -460,7 +551,8 @@ fn handle_timeline_mouse(app: &mut App, mouse: MouseEvent) {
                 .direction(ratatui::layout::Direction::Horizontal)
                 .constraints([
                     ratatui::layout::Constraint::Percentage(40),
-                    ratatui::layout::Constraint::Percentage(60),
+                    ratatui::layout::Constraint::Length(1),
+                    ratatui::layout::Constraint::Min(10),
                 ])
                 .split(main);
             let versions = main_chunks[0];
@@ -471,7 +563,13 @@ fn handle_timeline_mouse(app: &mut App, mouse: MouseEvent) {
                 && y >= first_row
                 && y < versions.bottom().saturating_sub(1)
             {
-                let row = (y - first_row) as usize;
+                let visible_rows = usize::from(versions.height.saturating_sub(4)).max(1);
+                let row_offset = app
+                    .tabs
+                    .timeline
+                    .selected_version
+                    .saturating_sub(visible_rows.saturating_sub(1));
+                let row = row_offset + (y - first_row) as usize;
                 if row < app.tabs.timeline.total_versions {
                     app.tabs.timeline.selected_version = row;
                 }
@@ -489,16 +587,43 @@ fn handle_timeline_mouse(app: &mut App, mouse: MouseEvent) {
 fn handle_matrix_mouse(app: &mut App, mouse: MouseEvent) {
     let matrix_modal_open = app.tabs.matrix.show_pair_diff
         || app.tabs.matrix.show_export_options
-        || app.tabs.matrix.show_clustering_details;
+        || app.tabs.matrix.show_clustering_details
+        || app.tabs.matrix.search.active;
     match mouse.kind {
-        // No selection mutation under open modals (the keyboard forbids it).
-        MouseEventKind::ScrollUp if !matrix_modal_open => app.tabs.matrix.move_up(),
-        MouseEventKind::ScrollDown if !matrix_modal_open => app.tabs.matrix.move_down(),
-        MouseEventKind::ScrollLeft if !matrix_modal_open => app.tabs.matrix.move_left(),
-        MouseEventKind::ScrollRight if !matrix_modal_open => app.tabs.matrix.move_right(),
+        // No selection mutation under open overlays or modals.
+        MouseEventKind::ScrollUp => {
+            if handle_overlay_wheel(app, true) {
+                return;
+            }
+            if app.tabs.matrix.search.active {
+                app.tabs.matrix.search.prev_match();
+            } else if !matrix_modal_open {
+                app.tabs.matrix.move_up();
+            }
+        }
+        MouseEventKind::ScrollDown => {
+            if handle_overlay_wheel(app, false) {
+                return;
+            }
+            if app.tabs.matrix.search.active {
+                app.tabs.matrix.search.next_match();
+            } else if !matrix_modal_open {
+                app.tabs.matrix.move_down();
+            }
+        }
+        MouseEventKind::ScrollLeft if !app.has_overlay() && !matrix_modal_open => {
+            app.tabs.matrix.move_left();
+        }
+        MouseEventKind::ScrollRight if !app.has_overlay() && !matrix_modal_open => {
+            app.tabs.matrix.move_right();
+        }
         MouseEventKind::Down(MouseButton::Left | MouseButton::Right) => {
             if app.has_overlay() {
                 app.close_overlays();
+                return;
+            }
+            if app.tabs.matrix.search.active {
+                app.tabs.matrix.search.cancel();
                 return;
             }
             if app.tabs.matrix.show_pair_diff {

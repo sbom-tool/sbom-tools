@@ -1473,7 +1473,19 @@ fn render_top_vulnerable(frame: &mut Frame, area: Rect, app: &ViewApp) {
         .map(|c| (c.name.clone(), c.vulnerabilities.len(), c.max_severity()))
         .collect();
 
-    vuln_comps.sort_by_key(|a| std::cmp::Reverse(a.1));
+    vuln_comps.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| {
+                let rank_a = crate::tui::shared::vulnerabilities::severity_rank(
+                    a.2.as_deref().unwrap_or("Unknown"),
+                );
+                let rank_b = crate::tui::shared::vulnerabilities::severity_rank(
+                    b.2.as_deref().unwrap_or("Unknown"),
+                );
+                rank_a.cmp(&rank_b)
+            })
+            .then_with(|| a.0.cmp(&b.0))
+    });
 
     // Dynamic row count based on available area height
     let max_rows = area.height.saturating_sub(3) as usize; // subtract header + borders

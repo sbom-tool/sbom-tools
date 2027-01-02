@@ -643,12 +643,21 @@ impl SideBySideState {
         self.detail_component_right = None;
     }
 
-    /// Get current change position string (e.g., "3/15")
+    /// Get current change position string (e.g., "3/15").
+    ///
+    /// Tracks the active row cursor in Aligned/Unified modes whenever the cursor
+    /// sits on a changed row (falling back to `current_change_idx`), so the
+    /// toolbar shows `1/N` live instead of `-/N` before `n`/`]` is pressed.
     pub fn change_position(&self) -> String {
         if self.change_indices.is_empty() {
             return "0/0".to_string();
         }
-        self.current_change_idx.map_or_else(
+        let displayed = self
+            .change_indices
+            .binary_search(&self.selected_row)
+            .ok()
+            .or(self.current_change_idx);
+        displayed.map_or_else(
             || format!("-/{}", self.change_indices.len()),
             |idx| format!("{}/{}", idx + 1, self.change_indices.len()),
         )

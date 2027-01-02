@@ -179,7 +179,7 @@ impl ViewState for DependenciesView {
                 }
                 EventResult::Consumed
             }
-            KeyCode::Home => {
+            KeyCode::Home | KeyCode::Char('g') => {
                 self.inner.selected = 0;
                 self.inner.adjust_scroll_to_selection();
                 self.inner.update_breadcrumbs();
@@ -236,6 +236,7 @@ impl ViewState for DependenciesView {
             Shortcut::new(">/<", "Roots"),
             Shortcut::new("x/E", "Expand/Collapse all"),
             Shortcut::new("C", "Toggle cycles"),
+            Shortcut::new("b", "Toggle breadcrumb bar"),
             Shortcut::new("/", "Search"),
             Shortcut::new("s", "Sort"),
             Shortcut::new("y", "Copy path"),
