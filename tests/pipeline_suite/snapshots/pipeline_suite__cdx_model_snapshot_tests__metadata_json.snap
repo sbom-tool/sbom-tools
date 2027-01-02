@@ -1,0 +1,297 @@
+---
+source: tests/pipeline_suite/cdx_model_snapshot_tests.rs
+expression: model(& content)
+---
+{
+  "document": {
+    "format": "CycloneDx",
+    "format_version": "1.7",
+    "spec_version": "1.7",
+    "serial_number": "urn:uuid:2e4f6a8c-0d1e-4f3a-b5c7-d9e1f3a5b7c9",
+    "doc_version": 1,
+    "created": "2026-10-01T06:30:00Z",
+    "creators": [
+      {
+        "creator_type": "Tool",
+        "name": "example-sbom-gen 5.0.1",
+        "email": null
+      },
+      {
+        "creator_type": "Person",
+        "name": "Supply Chain Office",
+        "email": "sco@example.org"
+      },
+      {
+        "creator_type": "Organization",
+        "name": "Example Org (https://example.org/sbom)",
+        "email": null
+      }
+    ],
+    "name": "console",
+    "security_contact": null,
+    "vulnerability_disclosure_url": null,
+    "support_end_date": null,
+    "lifecycle_phase": "nightly-integration",
+    "completeness_declaration": "Complete",
+    "signature": {
+      "algorithm": "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384",
+      "has_value": true
+    },
+    "distribution_classification": "GREEN",
+    "citations_count": 0
+  },
+  "components": [
+    {
+      "canonical_id": {
+        "value": "pkg:generic/example/console@5.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:generic/example/console@5.0.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:generic/example/console@5.0.0",
+          "cpe": [],
+          "swid": null,
+          "format_id": "console",
+          "aliases": []
+        },
+        "name": "console",
+        "version": "5.0.0",
+        "semver": "5.0.0",
+        "component_type": "Application",
+        "ecosystem": "Generic",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "Apache-2.0",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": {
+          "name": "Example Org",
+          "urls": [],
+          "contacts": []
+        },
+        "hashes": [
+          {
+            "algorithm": "Sha512",
+            "value": "c3e77f9801f7a0c77b439c759145c696a435a77a3284934f07b544a64b8b60152e88b3f9bc2f9c3e732aa7d0990e3536aacda2c83b20896c1c52bb6ca8e6c150"
+          }
+        ],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 5158916783498886843,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": "Copyright 2026 Example Org",
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:generic/sqlite@3.46.1",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:generic/sqlite@3.46.1",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:generic/sqlite@3.46.1",
+          "cpe": [],
+          "swid": null,
+          "format_id": "sqlite",
+          "aliases": []
+        },
+        "name": "sqlite",
+        "version": "3.46.1",
+        "semver": "3.46.1",
+        "component_type": "Library",
+        "ecosystem": "Generic",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "Public Domain",
+              "is_valid_spdx": false
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": {
+          "name": "SQLite Consortium",
+          "urls": [],
+          "contacts": []
+        },
+        "hashes": [
+          {
+            "algorithm": "Sha512",
+            "value": "1c9280a22b27825e3b65f24cea7640fd9297c054c9288664ce9bf449357cc84547ad42e60d2ce741fa21da6fa9c70a5df95fa168d76bd5613d20c4a3b4773a68"
+          }
+        ],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 9030259386355179369,
+        "extensions": {
+          "properties": [
+            {
+              "name": "sbom-tools:declared-no-dependencies",
+              "value": "true"
+            }
+          ],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": "The author disclaims copyright to this source code",
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:generic/curl@8.10.1",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:generic/curl@8.10.1",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:generic/curl@8.10.1",
+          "cpe": [],
+          "swid": null,
+          "format_id": "curl",
+          "aliases": []
+        },
+        "name": "curl",
+        "version": "8.10.1",
+        "semver": "8.10.1",
+        "component_type": "Library",
+        "ecosystem": "Generic",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "curl",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": {
+          "name": "curl project",
+          "urls": [],
+          "contacts": []
+        },
+        "hashes": [
+          {
+            "algorithm": "Sha512",
+            "value": "2b45bce26f71ad23f89a82331eae834331dd78fe9a92d5dcac02fd9d2480a78fc1649034d10a3455f9d23211ae34bf067763d41402e5333d768c23a643045a47"
+          }
+        ],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 16716309454975952150,
+        "extensions": {
+          "properties": [
+            {
+              "name": "sbom-tools:declared-no-dependencies",
+              "value": "true"
+            }
+          ],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": "Copyright (c) 1996-2024 Daniel Stenberg",
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": {
+        "value": "pkg:generic/example/console@5.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:generic/sqlite@3.46.1",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:generic/example/console@5.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:generic/curl@8.10.1",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    }
+  ],
+  "extensions": {
+    "cyclonedx": null,
+    "spdx": null
+  },
+  "content_hash": 10278209213340816949,
+  "primary_component_id": {
+    "value": "pkg:generic/example/console@5.0.0",
+    "source": "Purl",
+    "stable": true
+  },
+  "collision_count": 0
+}

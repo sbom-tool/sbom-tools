@@ -1,0 +1,1918 @@
+---
+source: tests/pipeline_suite/cdx_model_snapshot_tests.rs
+expression: model(& content)
+---
+{
+  "document": {
+    "format": "CycloneDx",
+    "format_version": "1.7",
+    "spec_version": "1.7",
+    "serial_number": "urn:uuid:b2c3d4e5-f6a7-8901-bcde-f23456789012",
+    "doc_version": 1,
+    "created": "2026-04-01T14:30:00Z",
+    "creators": [
+      {
+        "creator_type": "Tool",
+        "name": "cbom-scanner 3.0.0",
+        "email": null
+      }
+    ],
+    "name": "quantum-ready-app",
+    "security_contact": null,
+    "vulnerability_disclosure_url": null,
+    "support_end_date": null,
+    "lifecycle_phase": null,
+    "completeness_declaration": "Complete",
+    "signature": null,
+    "distribution_classification": "GREEN",
+    "citations_count": 1
+  },
+  "components": [
+    {
+      "canonical_id": {
+        "value": "pkg:cargo/quantum-ready-app@2.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:cargo/quantum-ready-app@2.0.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:cargo/quantum-ready-app@2.0.0",
+          "cpe": [],
+          "swid": null,
+          "format_id": "quantum-app",
+          "aliases": []
+        },
+        "name": "quantum-ready-app",
+        "version": "2.0.0",
+        "semver": "2.0.0",
+        "component_type": "Application",
+        "ecosystem": "Cargo",
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 4913299681277928137,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:cargo/quantum-crypto-lib@1.5.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:cargo/quantum-crypto-lib@1.5.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:cargo/quantum-crypto-lib@1.5.0",
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto-lib",
+          "aliases": []
+        },
+        "name": "quantum-crypto-lib",
+        "version": "1.5.0",
+        "semver": "1.5.0",
+        "component_type": "Library",
+        "ecosystem": "Cargo",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "Apache-2.0",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [
+          {
+            "algorithm": "Sha256",
+            "value": "deadbeefcafebabe0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 5549369494180211896,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:cargo/legacy-tls@0.9.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:cargo/legacy-tls@0.9.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:cargo/legacy-tls@0.9.0",
+          "cpe": [],
+          "swid": null,
+          "format_id": "legacy-tls-lib",
+          "aliases": []
+        },
+        "name": "legacy-tls",
+        "version": "0.9.0",
+        "semver": "0.9.0",
+        "component_type": "Library",
+        "ecosystem": "Cargo",
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 10010653157613937596,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": true,
+        "version_range": "vers:cargo/>=0.8.0|<1.0.0",
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/algorithm/ml-kem-1024",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/algorithm/ml-kem-1024",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/algorithm/ml-kem-1024",
+          "aliases": []
+        },
+        "name": "ML-KEM-1024",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 4115814834449204990,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "Algorithm",
+          "oid": "2.16.840.1.101.3.4.4.3",
+          "algorithm_properties": {
+            "primitive": "Kem",
+            "algorithm_family": "ML-KEM",
+            "parameter_set_identifier": "1024",
+            "mode": null,
+            "padding": null,
+            "crypto_functions": [
+              "Keygen",
+              "Encapsulate",
+              "Decapsulate"
+            ],
+            "execution_environment": "SoftwarePlainRam",
+            "implementation_platform": "X86_64",
+            "certification_level": [
+              "Fips140_3L1"
+            ],
+            "classical_security_level": 256,
+            "nist_quantum_security_level": 5,
+            "elliptic_curve": null
+          },
+          "certificate_properties": null,
+          "related_crypto_material_properties": null,
+          "protocol_properties": null
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/algorithm/ml-kem-768",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/algorithm/ml-kem-768",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/algorithm/ml-kem-768",
+          "aliases": []
+        },
+        "name": "ML-KEM-768",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 5815952271154454973,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "Algorithm",
+          "oid": "2.16.840.1.101.3.4.4.2",
+          "algorithm_properties": {
+            "primitive": "Kem",
+            "algorithm_family": "ML-KEM",
+            "parameter_set_identifier": "768",
+            "mode": null,
+            "padding": null,
+            "crypto_functions": [
+              "Keygen",
+              "Encapsulate",
+              "Decapsulate"
+            ],
+            "execution_environment": "SoftwarePlainRam",
+            "implementation_platform": "X86_64",
+            "certification_level": [
+              "Fips140_3L1"
+            ],
+            "classical_security_level": 192,
+            "nist_quantum_security_level": 3,
+            "elliptic_curve": null
+          },
+          "certificate_properties": null,
+          "related_crypto_material_properties": null,
+          "protocol_properties": null
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/algorithm/ml-dsa-87",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/algorithm/ml-dsa-87",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/algorithm/ml-dsa-87",
+          "aliases": []
+        },
+        "name": "ML-DSA-87",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 9165659320673272234,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "Algorithm",
+          "oid": "2.16.840.1.101.3.4.3.19",
+          "algorithm_properties": {
+            "primitive": "Signature",
+            "algorithm_family": "ML-DSA",
+            "parameter_set_identifier": "87",
+            "mode": null,
+            "padding": null,
+            "crypto_functions": [
+              "Keygen",
+              "Sign",
+              "Verify"
+            ],
+            "execution_environment": "SoftwarePlainRam",
+            "implementation_platform": "X86_64",
+            "certification_level": [
+              "Fips140_3L1"
+            ],
+            "classical_security_level": 256,
+            "nist_quantum_security_level": 5,
+            "elliptic_curve": null
+          },
+          "certificate_properties": null,
+          "related_crypto_material_properties": null,
+          "protocol_properties": null
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/algorithm/ml-dsa-65",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/algorithm/ml-dsa-65",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/algorithm/ml-dsa-65",
+          "aliases": []
+        },
+        "name": "ML-DSA-65",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 15626133148416952948,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "Algorithm",
+          "oid": "2.16.840.1.101.3.4.3.18",
+          "algorithm_properties": {
+            "primitive": "Signature",
+            "algorithm_family": "ML-DSA",
+            "parameter_set_identifier": "65",
+            "mode": null,
+            "padding": null,
+            "crypto_functions": [
+              "Keygen",
+              "Sign",
+              "Verify"
+            ],
+            "execution_environment": "SoftwarePlainRam",
+            "implementation_platform": "X86_64",
+            "certification_level": [
+              "Fips140_3L1"
+            ],
+            "classical_security_level": 192,
+            "nist_quantum_security_level": 3,
+            "elliptic_curve": null
+          },
+          "certificate_properties": null,
+          "related_crypto_material_properties": null,
+          "protocol_properties": null
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/algorithm/slh-dsa-shake-256s",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/algorithm/slh-dsa-shake-256s",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/algorithm/slh-dsa-shake-256s",
+          "aliases": []
+        },
+        "name": "SLH-DSA-SHAKE-256s",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 15365234907442461024,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "Algorithm",
+          "oid": "2.16.840.1.101.3.4.3.30",
+          "algorithm_properties": {
+            "primitive": "Signature",
+            "algorithm_family": "SLH-DSA",
+            "parameter_set_identifier": "SHAKE-256s",
+            "mode": null,
+            "padding": null,
+            "crypto_functions": [
+              "Keygen",
+              "Sign",
+              "Verify"
+            ],
+            "execution_environment": "SoftwarePlainRam",
+            "implementation_platform": "X86_64",
+            "certification_level": [
+              "Fips140_3L1"
+            ],
+            "classical_security_level": 256,
+            "nist_quantum_security_level": 5,
+            "elliptic_curve": null
+          },
+          "certificate_properties": null,
+          "related_crypto_material_properties": null,
+          "protocol_properties": null
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/algorithm/aes-256-gcm",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/algorithm/aes-256-gcm",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/algorithm/aes-256-gcm",
+          "aliases": []
+        },
+        "name": "AES-256-GCM",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 13045546127455593052,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "Algorithm",
+          "oid": "2.16.840.1.101.3.4.1.46",
+          "algorithm_properties": {
+            "primitive": "Ae",
+            "algorithm_family": "AES",
+            "parameter_set_identifier": "256",
+            "mode": "Gcm",
+            "padding": null,
+            "crypto_functions": [
+              "Keygen",
+              "Encrypt",
+              "Decrypt",
+              "Tag"
+            ],
+            "execution_environment": "SoftwarePlainRam",
+            "implementation_platform": "X86_64",
+            "certification_level": [
+              "Fips140_3L1"
+            ],
+            "classical_security_level": 256,
+            "nist_quantum_security_level": 1,
+            "elliptic_curve": null
+          },
+          "certificate_properties": null,
+          "related_crypto_material_properties": null,
+          "protocol_properties": null
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/algorithm/sha-384",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/algorithm/sha-384",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/algorithm/sha-384",
+          "aliases": []
+        },
+        "name": "SHA-384",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 9031964187702038734,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "Algorithm",
+          "oid": "2.16.840.1.101.3.4.2.2",
+          "algorithm_properties": {
+            "primitive": "Hash",
+            "algorithm_family": "SHA-2",
+            "parameter_set_identifier": "384",
+            "mode": null,
+            "padding": null,
+            "crypto_functions": [
+              "Digest"
+            ],
+            "execution_environment": null,
+            "implementation_platform": null,
+            "certification_level": [
+              "Fips140_3L1"
+            ],
+            "classical_security_level": 384,
+            "nist_quantum_security_level": 2,
+            "elliptic_curve": null
+          },
+          "certificate_properties": null,
+          "related_crypto_material_properties": null,
+          "protocol_properties": null
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/algorithm/x25519",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/algorithm/x25519",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/algorithm/x25519",
+          "aliases": []
+        },
+        "name": "X25519",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 17368781213288729923,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "Algorithm",
+          "oid": "1.3.101.110",
+          "algorithm_properties": {
+            "primitive": "KeyAgree",
+            "algorithm_family": "ECDH",
+            "parameter_set_identifier": null,
+            "mode": null,
+            "padding": null,
+            "crypto_functions": [
+              "KeyDerive"
+            ],
+            "execution_environment": null,
+            "implementation_platform": null,
+            "certification_level": [
+              "None"
+            ],
+            "classical_security_level": 128,
+            "nist_quantum_security_level": 0,
+            "elliptic_curve": "other/Curve25519"
+          },
+          "certificate_properties": null,
+          "related_crypto_material_properties": null,
+          "protocol_properties": null
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/algorithm/hybrid-kem",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/algorithm/hybrid-kem",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/algorithm/hybrid-kem",
+          "aliases": []
+        },
+        "name": "X25519-ML-KEM-768",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 585265431136000562,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "Algorithm",
+          "oid": "1.3.6.1.5.5.7.6.58",
+          "algorithm_properties": {
+            "primitive": "Combiner",
+            "algorithm_family": "Hybrid-KEM",
+            "parameter_set_identifier": null,
+            "mode": null,
+            "padding": null,
+            "crypto_functions": [
+              "Keygen",
+              "Encapsulate",
+              "Decapsulate"
+            ],
+            "execution_environment": "SoftwarePlainRam",
+            "implementation_platform": "X86_64",
+            "certification_level": [
+              "None"
+            ],
+            "classical_security_level": 192,
+            "nist_quantum_security_level": 3,
+            "elliptic_curve": null
+          },
+          "certificate_properties": null,
+          "related_crypto_material_properties": null,
+          "protocol_properties": null
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/algorithm/ecdsa-p521",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/algorithm/ecdsa-p521",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/algorithm/ecdsa-p521",
+          "aliases": []
+        },
+        "name": "ECDSA-P521",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 14101061332044564346,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "Algorithm",
+          "oid": "1.2.840.10045.4.3.4",
+          "algorithm_properties": {
+            "primitive": "Signature",
+            "algorithm_family": "ECDSA",
+            "parameter_set_identifier": null,
+            "mode": null,
+            "padding": null,
+            "crypto_functions": [
+              "Keygen",
+              "Sign",
+              "Verify"
+            ],
+            "execution_environment": null,
+            "implementation_platform": null,
+            "certification_level": [
+              "Fips140_3L1"
+            ],
+            "classical_security_level": 256,
+            "nist_quantum_security_level": 0,
+            "elliptic_curve": "secg/secp521r1"
+          },
+          "certificate_properties": null,
+          "related_crypto_material_properties": null,
+          "protocol_properties": null
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/algorithm/xmss",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/algorithm/xmss",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/algorithm/xmss",
+          "aliases": []
+        },
+        "name": "XMSS",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 5325634014013765353,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "Algorithm",
+          "oid": "0.4.0.127.0.15.1.1.13.0",
+          "algorithm_properties": {
+            "primitive": "Signature",
+            "algorithm_family": "XMSS",
+            "parameter_set_identifier": null,
+            "mode": null,
+            "padding": null,
+            "crypto_functions": [
+              "Keygen",
+              "Sign",
+              "Verify"
+            ],
+            "execution_environment": "SoftwarePlainRam",
+            "implementation_platform": null,
+            "certification_level": [
+              "None"
+            ],
+            "classical_security_level": 256,
+            "nist_quantum_security_level": 5,
+            "elliptic_curve": null
+          },
+          "certificate_properties": null,
+          "related_crypto_material_properties": null,
+          "protocol_properties": null
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/certificate/pqc-cert",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/certificate/pqc-cert",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/certificate/pqc-cert",
+          "aliases": []
+        },
+        "name": "quantum-ready-app.example.com",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 11889835050135195564,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "Certificate",
+          "oid": null,
+          "algorithm_properties": null,
+          "certificate_properties": {
+            "subject_name": "CN = quantum-ready-app.example.com, O = Acme Corp, C = US",
+            "issuer_name": "CN = Acme PQC CA, O = Acme Corp, C = US",
+            "not_valid_before": "2026-01-01T00:00:00Z",
+            "not_valid_after": "2028-01-01T23:59:59Z",
+            "signature_algorithm_ref": "crypto/algorithm/ml-dsa-87",
+            "subject_public_key_ref": "crypto/key/pqc-pubkey",
+            "certificate_format": "X.509",
+            "certificate_extension": "pem",
+            "related_crypto_assets": []
+          },
+          "related_crypto_material_properties": null,
+          "protocol_properties": null
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/key/pqc-pubkey",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/key/pqc-pubkey",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/key/pqc-pubkey",
+          "aliases": []
+        },
+        "name": "ml-kem-1024-public-key",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 9228008753469178667,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "RelatedCryptoMaterial",
+          "oid": null,
+          "algorithm_properties": null,
+          "certificate_properties": null,
+          "related_crypto_material_properties": {
+            "material_type": "PublicKey",
+            "id": "c3d4e5f6-a7b8-9012-cdef-345678901234",
+            "state": "Active",
+            "size": 1568,
+            "algorithm_ref": "crypto/algorithm/ml-kem-1024",
+            "secured_by": {
+              "mechanism": "HSM",
+              "algorithm_ref": "crypto/algorithm/aes-256-gcm"
+            },
+            "format": "DER",
+            "creation_date": "2026-01-01T00:00:00Z",
+            "activation_date": "2026-01-01T00:00:00Z",
+            "update_date": null,
+            "expiration_date": null,
+            "related_crypto_assets": []
+          },
+          "protocol_properties": null
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/key/signing-keypair",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/key/signing-keypair",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/key/signing-keypair",
+          "aliases": []
+        },
+        "name": "ml-dsa-87-signing-keypair",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 15563400742787991562,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "RelatedCryptoMaterial",
+          "oid": null,
+          "algorithm_properties": null,
+          "certificate_properties": null,
+          "related_crypto_material_properties": {
+            "material_type": "KeyPair",
+            "id": "e5f6a7b8-c9d0-1234-ef56-789012345678",
+            "state": "Active",
+            "size": 4896,
+            "algorithm_ref": "crypto/algorithm/ml-dsa-87",
+            "secured_by": {
+              "mechanism": "HSM",
+              "algorithm_ref": null
+            },
+            "format": "DER",
+            "creation_date": "2026-01-01T00:00:00Z",
+            "activation_date": "2026-01-01T00:00:00Z",
+            "update_date": null,
+            "expiration_date": null,
+            "related_crypto_assets": []
+          },
+          "protocol_properties": null
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/protocol/tls13-pqc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/protocol/tls13-pqc",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/protocol/tls13-pqc",
+          "aliases": []
+        },
+        "name": "TLS 1.3 (PQC Hybrid)",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 2089700237871642943,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "Protocol",
+          "oid": null,
+          "algorithm_properties": null,
+          "certificate_properties": null,
+          "related_crypto_material_properties": null,
+          "protocol_properties": {
+            "protocol_type": "Tls",
+            "version": "1.3",
+            "cipher_suites": [
+              {
+                "name": "TLS_AES_256_GCM_SHA384_ML_KEM_768",
+                "algorithms": [
+                  "crypto/algorithm/hybrid-kem",
+                  "crypto/algorithm/aes-256-gcm",
+                  "crypto/algorithm/sha-384"
+                ],
+                "identifiers": [
+                  "0x13",
+                  "0x02"
+                ],
+                "tls_groups": [],
+                "tls_signature_schemes": []
+              },
+              {
+                "name": "TLS_AES_256_GCM_SHA384",
+                "algorithms": [
+                  "crypto/algorithm/x25519",
+                  "crypto/algorithm/aes-256-gcm",
+                  "crypto/algorithm/sha-384"
+                ],
+                "identifiers": [
+                  "0x13",
+                  "0x02"
+                ],
+                "tls_groups": [],
+                "tls_signature_schemes": []
+              }
+            ],
+            "ikev2_transform_types": null,
+            "crypto_ref_array": [
+              "crypto/certificate/pqc-cert"
+            ],
+            "related_crypto_assets": []
+          }
+        }
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "crypto/protocol/ipsec-pqc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "crypto/protocol/ipsec-pqc",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "crypto/protocol/ipsec-pqc",
+          "aliases": []
+        },
+        "name": "IPsec IKEv2 (PQC)",
+        "version": null,
+        "semver": null,
+        "component_type": "Cryptographic",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 17405544753143732895,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "crypto_properties": {
+          "asset_type": "Protocol",
+          "oid": null,
+          "algorithm_properties": null,
+          "certificate_properties": null,
+          "related_crypto_material_properties": null,
+          "protocol_properties": {
+            "protocol_type": "Ikev2",
+            "version": "2",
+            "cipher_suites": [],
+            "ikev2_transform_types": {
+              "encr": [
+                "crypto/algorithm/aes-256-gcm"
+              ],
+              "prf": [
+                "crypto/algorithm/sha-384"
+              ],
+              "integ": [
+                "crypto/algorithm/sha-384"
+              ],
+              "ke": [
+                "crypto/algorithm/ml-kem-1024"
+              ],
+              "auth": [],
+              "transforms": [
+                {
+                  "kind": "encr",
+                  "name": null,
+                  "key_length": null,
+                  "group": null,
+                  "algorithm_ref": "crypto/algorithm/aes-256-gcm"
+                },
+                {
+                  "kind": "prf",
+                  "name": null,
+                  "key_length": null,
+                  "group": null,
+                  "algorithm_ref": "crypto/algorithm/sha-384"
+                },
+                {
+                  "kind": "integ",
+                  "name": null,
+                  "key_length": null,
+                  "group": null,
+                  "algorithm_ref": "crypto/algorithm/sha-384"
+                },
+                {
+                  "kind": "ke",
+                  "name": null,
+                  "key_length": null,
+                  "group": null,
+                  "algorithm_ref": "crypto/algorithm/ml-kem-1024"
+                }
+              ]
+            },
+            "crypto_ref_array": [],
+            "related_crypto_assets": []
+          }
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": {
+        "value": "pkg:cargo/quantum-ready-app@2.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:cargo/quantum-crypto-lib@1.5.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/quantum-ready-app@2.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:cargo/legacy-tls@0.9.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/quantum-ready-app@2.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/protocol/tls13-pqc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/quantum-ready-app@2.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/protocol/ipsec-pqc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/quantum-crypto-lib@1.5.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/ml-kem-1024",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "Provides",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/quantum-crypto-lib@1.5.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/ml-kem-768",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "Provides",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/quantum-crypto-lib@1.5.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/ml-dsa-87",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "Provides",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/quantum-crypto-lib@1.5.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/ml-dsa-65",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "Provides",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/quantum-crypto-lib@1.5.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/slh-dsa-shake-256s",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "Provides",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/quantum-crypto-lib@1.5.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/aes-256-gcm",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "Provides",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/quantum-crypto-lib@1.5.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/sha-384",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "Provides",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/quantum-crypto-lib@1.5.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/x25519",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "Provides",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/quantum-crypto-lib@1.5.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/hybrid-kem",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "Provides",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/quantum-crypto-lib@1.5.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/ecdsa-p521",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "Provides",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/quantum-crypto-lib@1.5.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/xmss",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "Provides",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "crypto/protocol/tls13-pqc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/certificate/pqc-cert",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "crypto/protocol/tls13-pqc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/hybrid-kem",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "crypto/protocol/tls13-pqc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/aes-256-gcm",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "crypto/protocol/tls13-pqc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/sha-384",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "crypto/protocol/tls13-pqc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/x25519",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "crypto/certificate/pqc-cert",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/key/pqc-pubkey",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "crypto/certificate/pqc-cert",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/ml-dsa-87",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "crypto/algorithm/hybrid-kem",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/x25519",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "crypto/algorithm/hybrid-kem",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/ml-kem-768",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "crypto/protocol/ipsec-pqc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/ml-kem-1024",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "crypto/protocol/ipsec-pqc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/aes-256-gcm",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "crypto/protocol/ipsec-pqc",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "to": {
+        "value": "crypto/algorithm/sha-384",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    }
+  ],
+  "extensions": {
+    "cyclonedx": {
+      "citations": [
+        {
+          "attributedTo": "quantum-app",
+          "expressions": null,
+          "note": "Cryptographic inventory generated by automated CBOM scanner",
+          "pointers": [
+            "/components"
+          ],
+          "process": null,
+          "timestamp": "2026-04-01T14:00:00Z"
+        }
+      ]
+    },
+    "spdx": null
+  },
+  "content_hash": 5427549131162927454,
+  "primary_component_id": {
+    "value": "pkg:cargo/quantum-ready-app@2.0.0",
+    "source": "Purl",
+    "stable": true
+  },
+  "collision_count": 0
+}

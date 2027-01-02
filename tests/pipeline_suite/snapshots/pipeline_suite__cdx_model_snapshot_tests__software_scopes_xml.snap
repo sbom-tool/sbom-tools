@@ -1,0 +1,417 @@
+---
+source: tests/pipeline_suite/cdx_model_snapshot_tests.rs
+expression: model(& content)
+---
+{
+  "document": {
+    "format": "CycloneDx",
+    "format_version": "1.6",
+    "spec_version": "1.6",
+    "serial_number": "urn:uuid:3f8a2c51-7d4e-4b9a-a1c6-5e0f2d7b9c48",
+    "doc_version": 1,
+    "created": "2026-10-01T12:00:00Z",
+    "creators": [
+      {
+        "creator_type": "Tool",
+        "name": "test-generator 1.0.0",
+        "email": null
+      },
+      {
+        "creator_type": "Person",
+        "name": "Release Engineering",
+        "email": "release@example.com"
+      }
+    ],
+    "name": "scoped-app",
+    "security_contact": null,
+    "vulnerability_disclosure_url": null,
+    "support_end_date": null,
+    "lifecycle_phase": null,
+    "completeness_declaration": "Unknown",
+    "signature": null,
+    "distribution_classification": null,
+    "citations_count": 0
+  },
+  "components": [
+    {
+      "canonical_id": {
+        "value": "pkg:npm/scoped-app@2.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:npm/scoped-app@2.0.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:npm/scoped-app@2.0.0",
+          "cpe": [],
+          "swid": null,
+          "format_id": "scoped-app@2.0.0",
+          "aliases": []
+        },
+        "name": "scoped-app",
+        "version": "2.0.0",
+        "semver": "2.0.0",
+        "component_type": "Application",
+        "ecosystem": "Npm",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "MIT",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": {
+          "name": "Acme Corp",
+          "urls": [],
+          "contacts": []
+        },
+        "hashes": [
+          {
+            "algorithm": "Sha256",
+            "value": "9f2c4a6e8b0d1f3a5c7e9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a"
+          }
+        ],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 15528733296559999465,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:npm/express@4.18.2",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:npm/express@4.18.2",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:npm/express@4.18.2",
+          "cpe": [],
+          "swid": null,
+          "format_id": "express@4.18.2",
+          "aliases": []
+        },
+        "name": "express",
+        "version": "4.18.2",
+        "semver": "4.18.2",
+        "component_type": "Library",
+        "ecosystem": "Npm",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "MIT",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": {
+          "name": "OpenJS Foundation",
+          "urls": [],
+          "contacts": []
+        },
+        "hashes": [
+          {
+            "algorithm": "Sha256",
+            "value": "1a3c5e7f9b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a"
+          }
+        ],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 15183262343242200484,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "scope": "Required"
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:npm/fsevents@2.3.3",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:npm/fsevents@2.3.3",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:npm/fsevents@2.3.3",
+          "cpe": [],
+          "swid": null,
+          "format_id": "fsevents@2.3.3",
+          "aliases": []
+        },
+        "name": "fsevents",
+        "version": "2.3.3",
+        "semver": "2.3.3",
+        "component_type": "Library",
+        "ecosystem": "Npm",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "MIT",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": {
+          "name": "fsevents maintainers",
+          "urls": [],
+          "contacts": []
+        },
+        "hashes": [
+          {
+            "algorithm": "Sha256",
+            "value": "2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4d"
+          }
+        ],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 14867408338489975000,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "scope": "Optional"
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:npm/jest@29.7.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:npm/jest@29.7.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:npm/jest@29.7.0",
+          "cpe": [],
+          "swid": null,
+          "format_id": "jest@29.7.0",
+          "aliases": []
+        },
+        "name": "jest",
+        "version": "29.7.0",
+        "semver": "29.7.0",
+        "component_type": "Library",
+        "ecosystem": "Npm",
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 4155346983565028973,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "scope": "Excluded"
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:npm/eslint",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:npm/eslint",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:npm/eslint",
+          "cpe": [],
+          "swid": null,
+          "format_id": "eslint-dev",
+          "aliases": []
+        },
+        "name": "eslint",
+        "version": null,
+        "semver": null,
+        "component_type": "Library",
+        "ecosystem": "Npm",
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 10918935875083688977,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null,
+        "scope": "Excluded"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": {
+        "value": "pkg:npm/scoped-app@2.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:npm/express@4.18.2",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": "Required"
+    },
+    {
+      "from": {
+        "value": "pkg:npm/scoped-app@2.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:npm/fsevents@2.3.3",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "OptionalDependsOn",
+      "scope": "Optional"
+    },
+    {
+      "from": {
+        "value": "pkg:npm/scoped-app@2.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:npm/jest@29.7.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": "Excluded"
+    },
+    {
+      "from": {
+        "value": "pkg:npm/scoped-app@2.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:npm/eslint",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": "Excluded"
+    }
+  ],
+  "extensions": {
+    "cyclonedx": null,
+    "spdx": null
+  },
+  "content_hash": 15750327545271997011,
+  "primary_component_id": {
+    "value": "pkg:npm/scoped-app@2.0.0",
+    "source": "Purl",
+    "stable": true
+  },
+  "collision_count": 0
+}

@@ -1,0 +1,324 @@
+---
+source: tests/pipeline_suite/cdx_model_snapshot_tests.rs
+expression: model(& content)
+---
+{
+  "document": {
+    "format": "CycloneDx",
+    "format_version": "1.6",
+    "spec_version": "1.6",
+    "serial_number": "urn:uuid:7c8d9e0a-1b2c-3d4e-5f6a-7b8c9d0e1f2a",
+    "doc_version": 1,
+    "created": "2026-04-26T10:00:00Z",
+    "creators": [
+      {
+        "creator_type": "Tool",
+        "name": "sbom-tools 0.1.19",
+        "email": null
+      }
+    ],
+    "name": "swhid-demo",
+    "security_contact": null,
+    "vulnerability_disclosure_url": null,
+    "support_end_date": null,
+    "lifecycle_phase": null,
+    "completeness_declaration": "Unknown",
+    "signature": null,
+    "distribution_classification": null,
+    "citations_count": 0
+  },
+  "components": [
+    {
+      "canonical_id": {
+        "value": "pkg:cargo/swhid-demo@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:cargo/swhid-demo@1.0.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:cargo/swhid-demo@1.0.0",
+          "cpe": [],
+          "swid": null,
+          "format_id": "swhid-app",
+          "aliases": []
+        },
+        "name": "swhid-demo",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "Application",
+        "ecosystem": "Cargo",
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 16177081324208977644,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:generic/lib-content@0.1.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:generic/lib-content@0.1.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:generic/lib-content@0.1.0",
+          "cpe": [],
+          "swhid": [
+            "swh:1:cnt:94a9ed024d3859793618152ea559a168bbcbb5e2"
+          ],
+          "swid": null,
+          "format_id": "lib-content",
+          "aliases": []
+        },
+        "name": "lib-content",
+        "version": "0.1.0",
+        "semver": "0.1.0",
+        "component_type": "Library",
+        "ecosystem": "Generic",
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 10459132541881872793,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:generic/lib-tree@2.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:generic/lib-tree@2.0.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:generic/lib-tree@2.0.0",
+          "cpe": [],
+          "swhid": [
+            "swh:1:dir:309cf2674ee7a0749978cf8265ab91a60aea0f7d"
+          ],
+          "swid": null,
+          "format_id": "lib-tree",
+          "aliases": []
+        },
+        "name": "lib-tree",
+        "version": "2.0.0",
+        "semver": "2.0.0",
+        "component_type": "Library",
+        "ecosystem": "Generic",
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 3728098804150827436,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:github/example/lib-revision@deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:github/example/lib-revision@deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:github/example/lib-revision@deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+          "cpe": [],
+          "swhid": [
+            "swh:1:rev:deadbeefdeadbeefdeadbeefdeadbeefdeadbeef;origin=https://github.com/example/lib-revision"
+          ],
+          "swid": null,
+          "format_id": "lib-revision-with-origin",
+          "aliases": []
+        },
+        "name": "lib-revision",
+        "version": "git-pinned",
+        "semver": null,
+        "component_type": "Library",
+        "ecosystem": {
+          "Unknown": "github"
+        },
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 761934496925853492,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:generic/lib-multi-swhid@3.1.4",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:generic/lib-multi-swhid@3.1.4",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:generic/lib-multi-swhid@3.1.4",
+          "cpe": [],
+          "swhid": [
+            "swh:1:cnt:1234567890abcdef1234567890abcdef12345678",
+            "swh:1:dir:abcdef1234567890abcdef1234567890abcdef12"
+          ],
+          "swid": null,
+          "format_id": "lib-multi-swhid",
+          "aliases": []
+        },
+        "name": "lib-multi-swhid",
+        "version": "3.1.4",
+        "semver": "3.1.4",
+        "component_type": "Library",
+        "ecosystem": "Generic",
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 2411354734939463724,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    }
+  ],
+  "edges": [],
+  "extensions": {
+    "cyclonedx": null,
+    "spdx": null
+  },
+  "content_hash": 3934116450110065078,
+  "primary_component_id": {
+    "value": "pkg:cargo/swhid-demo@1.0.0",
+    "source": "Purl",
+    "stable": true
+  },
+  "collision_count": 0
+}

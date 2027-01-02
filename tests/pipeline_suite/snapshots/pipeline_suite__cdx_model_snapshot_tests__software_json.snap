@@ -1,0 +1,216 @@
+---
+source: tests/pipeline_suite/cdx_model_snapshot_tests.rs
+expression: model(& content)
+---
+{
+  "document": {
+    "format": "CycloneDx",
+    "format_version": "1.5",
+    "spec_version": "1.5",
+    "serial_number": null,
+    "doc_version": 1,
+    "created": "2026-01-04T12:00:00Z",
+    "creators": [
+      {
+        "creator_type": "Tool",
+        "name": "test-generator 1.0.0",
+        "email": null
+      }
+    ],
+    "name": null,
+    "security_contact": null,
+    "vulnerability_disclosure_url": null,
+    "support_end_date": null,
+    "lifecycle_phase": null,
+    "completeness_declaration": "Unknown",
+    "signature": null,
+    "distribution_classification": null,
+    "citations_count": 0
+  },
+  "components": [
+    {
+      "canonical_id": {
+        "value": "pkg:npm/lodash@4.17.20",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:npm/lodash@4.17.20",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:npm/lodash@4.17.20",
+          "cpe": [],
+          "swid": null,
+          "format_id": "lodash@4.17.20",
+          "aliases": []
+        },
+        "name": "lodash",
+        "version": "4.17.20",
+        "semver": "4.17.20",
+        "component_type": "Library",
+        "ecosystem": "Npm",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "MIT",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [
+          {
+            "id": "CVE-2021-23337",
+            "source": "Nvd",
+            "severity": "High",
+            "cvss": [
+              {
+                "version": "V31",
+                "base_score": 7.2,
+                "vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+                "exploitability_score": null,
+                "impact_score": null
+              }
+            ],
+            "affected_versions": [
+              "4.17.20"
+            ],
+            "remediation": null,
+            "description": "Lodash prototype pollution vulnerability",
+            "cwes": [
+              "CWE-1321"
+            ],
+            "published": null,
+            "modified": null,
+            "is_kev": false,
+            "kev_info": null
+          }
+        ],
+        "vex_status": null,
+        "content_hash": 15336582531092650770,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.0",
+          "cpe": [],
+          "swid": null,
+          "format_id": "log4j@2.14.0",
+          "aliases": []
+        },
+        "name": "log4j",
+        "version": "2.14.0",
+        "semver": "2.14.0",
+        "component_type": "Library",
+        "ecosystem": "Maven",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "Apache-2.0",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [
+          {
+            "id": "CVE-2021-44228",
+            "source": "Nvd",
+            "severity": "Critical",
+            "cvss": [
+              {
+                "version": "V31",
+                "base_score": 10.0,
+                "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+                "exploitability_score": null,
+                "impact_score": null
+              }
+            ],
+            "affected_versions": [
+              "2.14.0"
+            ],
+            "remediation": {
+              "remediation_type": "Upgrade",
+              "description": "Upgrade to log4j 2.17.1 or later",
+              "fixed_version": null
+            },
+            "description": "Log4Shell - Remote code execution in Log4j",
+            "cwes": [
+              "CWE-502",
+              "CWE-400",
+              "CWE-20"
+            ],
+            "published": null,
+            "modified": null,
+            "is_kev": false,
+            "kev_info": null
+          }
+        ],
+        "vex_status": null,
+        "content_hash": 14666055046770814637,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    }
+  ],
+  "edges": [],
+  "extensions": {
+    "cyclonedx": null,
+    "spdx": null
+  },
+  "content_hash": 12680476858580554546,
+  "primary_component_id": null,
+  "collision_count": 0
+}

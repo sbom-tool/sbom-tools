@@ -1,0 +1,323 @@
+---
+source: tests/pipeline_suite/cdx_model_snapshot_tests.rs
+expression: model(& content)
+---
+{
+  "document": {
+    "format": "CycloneDx",
+    "format_version": "1.6",
+    "spec_version": "1.6",
+    "serial_number": "urn:uuid:fc1234ab-cdef-4567-89ab-cdef01234567",
+    "doc_version": 1,
+    "created": "2026-01-15T09:00:00Z",
+    "creators": [
+      {
+        "creator_type": "Tool",
+        "name": "sbom-tools 0.1.20",
+        "email": null
+      },
+      {
+        "creator_type": "Organization",
+        "name": "ExampleCorp",
+        "email": "legal@examplecorp.example"
+      }
+    ],
+    "supplier": {
+      "name": "ExampleCorp",
+      "urls": [
+        "https://examplecorp.example"
+      ],
+      "contacts": [
+        {
+          "name": "Security",
+          "email": "security@examplecorp.example",
+          "phone": null
+        }
+      ]
+    },
+    "name": "example-app",
+    "security_contact": "mailto:security@examplecorp.example",
+    "vulnerability_disclosure_url": "https://examplecorp.example/security/advisories",
+    "support_end_date": null,
+    "lifecycle_phase": null,
+    "completeness_declaration": "Unknown",
+    "signature": null,
+    "distribution_classification": null,
+    "citations_count": 0
+  },
+  "components": [
+    {
+      "canonical_id": {
+        "value": "pkg:cargo/example-app@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:cargo/example-app@1.0.0",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:cargo/example-app@1.0.0",
+          "cpe": [],
+          "swid": null,
+          "format_id": "primary",
+          "aliases": []
+        },
+        "name": "example-app",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "Application",
+        "ecosystem": "Cargo",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "Apache-2.0",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": {
+          "name": "ExampleCorp",
+          "urls": [],
+          "contacts": []
+        },
+        "hashes": [
+          {
+            "algorithm": "Sha512",
+            "value": "11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+          }
+        ],
+        "external_refs": [
+          {
+            "ref_type": "Vcs",
+            "url": "https://github.com/example/example-app",
+            "comment": null,
+            "hashes": []
+          },
+          {
+            "ref_type": "IssueTracker",
+            "url": "https://github.com/example/example-app/issues",
+            "comment": null,
+            "hashes": []
+          },
+          {
+            "ref_type": "Advisories",
+            "url": "https://examplecorp.example/security/advisories",
+            "comment": null,
+            "hashes": []
+          },
+          {
+            "ref_type": "SecurityContact",
+            "url": "mailto:security@examplecorp.example",
+            "comment": null,
+            "hashes": []
+          },
+          {
+            "ref_type": "Attestation",
+            "url": "https://examplecorp.example/doc.pdf",
+            "comment": null,
+            "hashes": []
+          }
+        ],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 14064257100435869873,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:cargo/lib-a@2.3.4",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:cargo/lib-a@2.3.4",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:cargo/lib-a@2.3.4",
+          "cpe": [],
+          "swid": null,
+          "format_id": "lib-a",
+          "aliases": []
+        },
+        "name": "lib-a",
+        "version": "2.3.4",
+        "semver": "2.3.4",
+        "component_type": "Library",
+        "ecosystem": "Cargo",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "Apache-2.0",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": {
+          "name": "LibAVendor",
+          "urls": [],
+          "contacts": []
+        },
+        "hashes": [
+          {
+            "algorithm": "Sha512",
+            "value": "22222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222"
+          }
+        ],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 18050533794244255141,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "pkg:cargo/lib-b@0.9.1",
+        "source": "Purl",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "pkg:cargo/lib-b@0.9.1",
+          "source": "Purl",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": "pkg:cargo/lib-b@0.9.1",
+          "cpe": [],
+          "swid": null,
+          "format_id": "lib-b",
+          "aliases": []
+        },
+        "name": "lib-b",
+        "version": "0.9.1",
+        "semver": "0.9.1",
+        "component_type": "Library",
+        "ecosystem": "Cargo",
+        "licenses": {
+          "declared": [
+            {
+              "expression": "MIT",
+              "is_valid_spdx": true
+            }
+          ],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": {
+          "name": "LibBVendor",
+          "urls": [],
+          "contacts": []
+        },
+        "hashes": [
+          {
+            "algorithm": "Sha512",
+            "value": "33333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333"
+          }
+        ],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 7277465844343700219,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": {
+        "value": "pkg:cargo/example-app@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:cargo/lib-a@2.3.4",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    },
+    {
+      "from": {
+        "value": "pkg:cargo/example-app@1.0.0",
+        "source": "Purl",
+        "stable": true
+      },
+      "to": {
+        "value": "pkg:cargo/lib-b@0.9.1",
+        "source": "Purl",
+        "stable": true
+      },
+      "relationship": "DependsOn",
+      "scope": null
+    }
+  ],
+  "extensions": {
+    "cyclonedx": null,
+    "spdx": null
+  },
+  "content_hash": 8889490551910111240,
+  "primary_component_id": {
+    "value": "pkg:cargo/example-app@1.0.0",
+    "source": "Purl",
+    "stable": true
+  },
+  "collision_count": 0
+}

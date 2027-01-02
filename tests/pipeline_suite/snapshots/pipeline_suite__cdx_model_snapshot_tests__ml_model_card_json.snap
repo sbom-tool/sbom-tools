@@ -1,0 +1,278 @@
+---
+source: tests/pipeline_suite/cdx_model_snapshot_tests.rs
+expression: model(& content)
+---
+{
+  "document": {
+    "format": "CycloneDx",
+    "format_version": "1.6",
+    "spec_version": "1.6",
+    "serial_number": null,
+    "doc_version": 1,
+    "created": "2026-06-14T00:00:00Z",
+    "creators": [
+      {
+        "creator_type": "Tool",
+        "name": "sbom-tools 0.1.21",
+        "email": null
+      }
+    ],
+    "name": "aibom-complete-app",
+    "security_contact": null,
+    "vulnerability_disclosure_url": null,
+    "support_end_date": null,
+    "lifecycle_phase": null,
+    "completeness_declaration": "Unknown",
+    "signature": null,
+    "distribution_classification": null,
+    "citations_count": 0
+  },
+  "components": [
+    {
+      "canonical_id": {
+        "value": "root",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "root",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "root",
+          "aliases": []
+        },
+        "name": "aibom-complete-app",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "Application",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 1391812882080839138,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "ml-model-1",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "ml-model-1",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "ml-model-1",
+          "aliases": []
+        },
+        "name": "sentiment-classifier",
+        "version": "1.0.0",
+        "semver": "1.0.0",
+        "component_type": "MachineLearningModel",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [
+          {
+            "algorithm": "Sha256",
+            "value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ],
+        "external_refs": [
+          {
+            "ref_type": "ModelCard",
+            "url": "https://example.test/model-cards/sentiment-classifier",
+            "comment": null,
+            "hashes": []
+          },
+          {
+            "ref_type": "Advisories",
+            "url": "https://example.test/security/sentiment-classifier-advisories",
+            "comment": null,
+            "hashes": []
+          }
+        ],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 3488531796535776112,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": "A fully documented sentiment classification model",
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": {
+          "approach": "supervised",
+          "architecture_family": "transformer",
+          "architecture_name": "bert",
+          "task": "nlp",
+          "quantization": null,
+          "limitations": "Optimized for English text; may not generalize to other languages.",
+          "training_datasets": [
+            {
+              "reference": "data-reviews",
+              "name": null,
+              "purl": null
+            }
+          ],
+          "energy_kwh_training": 1500.0,
+          "model_card_url": "https://example.test/model-cards/sentiment-classifier",
+          "fairness": [
+            {
+              "group_at_risk": "Non-native English speakers",
+              "benefits": "Faster triage of feedback",
+              "harms": "Potential misclassification of dialectal phrasing",
+              "mitigation_strategy": "Augmented training set with dialectal samples"
+            }
+          ],
+          "ethical_considerations": [
+            {
+              "name": "May reflect biases present in product-review training data",
+              "mitigation_strategy": "Human review required for moderation decisions"
+            }
+          ],
+          "use_cases": [
+            "Customer review sentiment analysis",
+            "Support-ticket triage"
+          ],
+          "performance_metrics": [
+            {
+              "metric_type": "accuracy",
+              "value": "0.97",
+              "slice": "overall"
+            },
+            {
+              "metric_type": "F1",
+              "value": "0.95",
+              "slice": null
+            }
+          ],
+          "data_preprocessing": []
+        },
+        "dataset": null
+      }
+    },
+    {
+      "canonical_id": {
+        "value": "data-reviews",
+        "source": "FormatSpecific",
+        "stable": true
+      },
+      "component": {
+        "canonical_id": {
+          "value": "data-reviews",
+          "source": "FormatSpecific",
+          "stable": true
+        },
+        "identifiers": {
+          "purl": null,
+          "cpe": [],
+          "swid": null,
+          "format_id": "data-reviews",
+          "aliases": []
+        },
+        "name": "product-reviews-1M",
+        "version": null,
+        "semver": null,
+        "component_type": "Data",
+        "ecosystem": null,
+        "licenses": {
+          "declared": [],
+          "concluded": null,
+          "evidence": []
+        },
+        "supplier": null,
+        "hashes": [],
+        "external_refs": [],
+        "vulnerabilities": [],
+        "vex_status": null,
+        "content_hash": 5268131079981438791,
+        "extensions": {
+          "properties": [],
+          "annotations": [],
+          "raw": null
+        },
+        "description": null,
+        "copyright": null,
+        "author": null,
+        "manufacturer": null,
+        "group": null,
+        "is_external": false,
+        "version_range": null,
+        "staleness": null,
+        "eol": null,
+        "ml_model": null,
+        "dataset": {
+          "dataset_type": "dataset",
+          "sensitivity_classifications": [
+            "none"
+          ],
+          "governance_owners": [],
+          "intended_use": null,
+          "confidentiality_level": null,
+          "preprocessing": [],
+          "anonymization": []
+        }
+      }
+    }
+  ],
+  "edges": [],
+  "extensions": {
+    "cyclonedx": null,
+    "spdx": null
+  },
+  "content_hash": 14142651811468535338,
+  "primary_component_id": {
+    "value": "root",
+    "source": "FormatSpecific",
+    "stable": true
+  },
+  "collision_count": 0
+}
