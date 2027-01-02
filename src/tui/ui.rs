@@ -45,6 +45,10 @@ pub fn run_tui(app: &mut App, no_color: bool) -> io::Result<()> {
 
     // Main loop
     loop {
+        if super::shared::termination_requested() {
+            break;
+        }
+
         // Pre-render: compute all mutable state before borrowing App read-only
         app.prepare_render();
 
@@ -60,9 +64,10 @@ pub fn run_tui(app: &mut App, no_color: bool) -> io::Result<()> {
                 // Update tick for animations
                 app.tick += 1;
             }
+            Event::Terminate => break,
         }
 
-        if app.should_quit {
+        if app.should_quit || super::shared::termination_requested() {
             break;
         }
     }
@@ -73,6 +78,11 @@ pub fn run_tui(app: &mut App, no_color: bool) -> io::Result<()> {
 
 /// Main render function
 fn render(frame: &mut Frame, app: &mut App) {
+    render_inner(frame, app);
+    super::shared::text::scrub_frame_buffer(frame.buffer_mut());
+}
+
+fn render_inner(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
     app.last_frame_area = Some(area);
 
@@ -198,7 +208,20 @@ fn render(frame: &mut Frame, app: &mut App) {
 
     if app.overlays.show_export {
         let scope = super::export::tab_export_scope(app.active_tab);
-        super::shared::export::render_export_dialog(frame, area, scope, centered_rect);
+        let default_preview = if app.active_tab == TabKind::Compliance {
+            "./compliance_*.{ext} (current directory)"
+        } else {
+            "./sbom_*.{ext} (current directory)"
+        };
+        super::shared::export::render_export_dialog_with_preview(
+            frame,
+            area,
+            scope,
+            &["j", "s", "c", "m", "h"],
+            app.export_template.as_deref(),
+            default_preview,
+            centered_rect,
+        );
     }
 
     if app.overlays.show_legend {
@@ -1021,11 +1044,13 @@ fn render_multi_mode_export_dialog(frame: &mut Frame, area: Rect, app: &App) {
             AppMode::MultiDiff | AppMode::Timeline => &["j"],
             AppMode::Diff => &["j", "s", "c", "m", "h"],
         };
-        super::shared::export::render_export_dialog_with_formats(
+        super::shared::export::render_export_dialog_with_preview(
             frame,
             area,
             "Report",
             allowed,
+            app.export_template.as_deref(),
+            "./sbom_*.{ext} (current directory)",
             centered_rect,
         );
     }

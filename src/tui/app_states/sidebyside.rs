@@ -545,7 +545,7 @@ impl SideBySideState {
         let prev_idx = match self.current_change_idx {
             Some(idx) => {
                 if idx > 0 {
-                    idx - 1
+                    (idx - 1).min(self.change_indices.len() - 1)
                 } else {
                     self.change_indices.len() - 1 // Wrap around
                 }

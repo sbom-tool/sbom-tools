@@ -215,8 +215,20 @@ impl CanonicalId {
 
     /// Normalize a PURL string for comparison
     fn normalize_purl(purl: &str) -> String {
-        // Basic normalization - a full implementation would use the packageurl crate
-        let mut normalized = purl.to_lowercase();
+        let lower = purl.to_lowercase();
+
+        // Maven is case-sensitive for groupId and artifactId, so only the
+        // `pkg:maven/` prefix is lowercased. Every other type is lowercased as
+        // a whole, Go included: the PURL spec has the namespace and the name
+        // of a `golang` PURL in lowercase, although module paths are not.
+        if lower.starts_with("pkg:maven/") {
+            if let Some(slash) = purl.find('/') {
+                return format!("{}{}", purl[..slash].to_lowercase(), &purl[slash..]);
+            }
+            return purl.to_string();
+        }
+
+        let mut normalized = lower;
 
         // Handle common ecosystem-specific normalizations
         if normalized.starts_with("pkg:pypi/") {
@@ -1287,6 +1299,38 @@ mod swhid_tests {
         }
         for bad in ["", "NOASSERTION", "openssl", "cpe:2.3:", "cpe:/", "cpe:"] {
             assert!(!is_usable_cpe(bad), "{bad:?} should be rejected");
+        }
+    }
+
+    #[test]
+    fn canonical_id_from_purl_matches_purl_normalizer_on_maven_and_golang_case() {
+        let mvn_a = CanonicalId::from_purl("PKG:MAVEN/org.Example/MyLib@1.0");
+        let mvn_b = CanonicalId::from_purl("pkg:maven/org.Example/MyLib@1.0");
+        let mvn_lower = CanonicalId::from_purl("pkg:maven/org.example/mylib@1.0");
+        assert_eq!(mvn_a, mvn_b);
+        assert_ne!(mvn_a, mvn_lower, "Maven artifactId case must be preserved");
+        assert_eq!(mvn_a.value(), "pkg:maven/org.Example/MyLib@1.0");
+
+        // The PURL spec lowercases the namespace and the name of a Go module:
+        // two tools that differ in that must not make two components of one.
+        let go_a = CanonicalId::from_purl("pkg:golang/github.com/Azure/go-autorest@v1.0.0");
+        let go_lower = CanonicalId::from_purl("pkg:golang/github.com/azure/go-autorest@v1.0.0");
+        assert_eq!(go_a, go_lower);
+        assert_eq!(
+            go_a.value(),
+            "pkg:golang/github.com/azure/go-autorest@v1.0.0"
+        );
+
+        let normalizer = crate::matching::PurlNormalizer::new();
+        for purl in [
+            "pkg:maven/org.Example/MyLib@1.0",
+            "pkg:golang/github.com/Azure/go-autorest@v1.0.0",
+        ] {
+            assert_eq!(
+                CanonicalId::from_purl(purl).value(),
+                normalizer.normalize(purl),
+                "{purl}"
+            );
         }
     }
 }

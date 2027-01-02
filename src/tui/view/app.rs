@@ -45,6 +45,9 @@ pub struct ViewApp {
     /// Last rendered frame width for pane X-bound mouse hit-testing.
     pub(crate) last_frame_width: u16,
 
+    /// Last rendered frame area for terminal-size guards and hit-testing.
+    pub(crate) last_frame_area: Option<ratatui::layout::Rect>,
+
     /// Tree search query (inline filter)
     pub(crate) tree_search_query: String,
 
@@ -55,6 +58,9 @@ pub struct ViewApp {
     pub(crate) cached_tree_nodes: Vec<crate::tui::widgets::TreeNode>,
     /// Cache key for tree nodes
     tree_cache_key: Option<TreeCacheKey>,
+    /// Monotonic counter incremented when bookmarks change so `TreeCacheKey`
+    /// invalidates immediately (updating star icons and `TreeFilter::Bookmarked`).
+    bookmark_version: u64,
 
     /// Selected component ID (for detail panel)
     pub(crate) selected_component: Option<String>,
@@ -291,10 +297,12 @@ impl ViewApp {
             tree_filter: TreeFilter::All,
             tab_window: crate::tui::shared::TabWindow::default(),
             last_frame_width: 0,
+            last_frame_area: None,
             tree_search_query: String::new(),
             tree_search_active: false,
             cached_tree_nodes: Vec::new(),
             tree_cache_key: None,
+            bookmark_version: 0,
             selected_component: None,
             component_tab: ComponentDetailTab::Overview,
             component_detail_scroll: 0,
@@ -398,6 +406,7 @@ impl ViewApp {
             return;
         }
         self.bom_profile = profile;
+        self.tab_window = crate::tui::shared::TabWindow::default();
         let scoring_profile = crate::tui::scoring_profile_for(profile);
         let scorer = crate::quality::QualityScorer::new(scoring_profile)
             .with_compliance(self.compliance_run.clone());
@@ -835,7 +844,28 @@ impl ViewApp {
         })
     }
 
+    /// Keep `selected_component` synchronized when the Tree cursor moves:
+    /// clear it when the cursor lands on a Group node (so the group stats panel
+    /// remains reachable), and track the new component when a component detail
+    /// panel is already open.
+    pub(crate) fn sync_selected_component_from_tree(&mut self) {
+        match self.get_selected_tree_node() {
+            Some(SelectedTreeNode::Group(_)) | None => {
+                self.selected_component = None;
+            }
+            Some(SelectedTreeNode::Component(id)) => {
+                if self.selected_component.is_some()
+                    && self.selected_component.as_deref() != Some(id.as_str())
+                {
+                    self.selected_component = Some(id);
+                    self.component_detail_scroll = 0;
+                }
+            }
+        }
+    }
+
     /// Jump tree selection to a component, expanding its group if needed.
+    /// Clears active tree filter/search if the component is hidden by them.
     pub fn jump_to_component_in_tree(&mut self, component_id: &str) -> bool {
         let group_id = {
             let Some(comp) = self
@@ -865,6 +895,21 @@ impl ViewApp {
             return true;
         }
 
+        // If hidden by an active filter or inline search, reset them and retry.
+        if self.tree_filter != TreeFilter::All || !self.tree_search_query.is_empty() {
+            self.tree_filter = TreeFilter::All;
+            self.tree_search_query.clear();
+            self.ensure_tree_cache();
+            flat_items.clear();
+            flatten_tree_for_selection(&self.cached_tree_nodes, &self.tree_state, &mut flat_items);
+            if let Some(index) = flat_items.iter().position(
+                |item| matches!(item, SelectedTreeNode::Component(id) if id == component_id),
+            ) {
+                self.tree_state.selected = index;
+                return true;
+            }
+        }
+
         if let Some(group_id) = group_id
             && let Some(index) = flat_items
                 .iter()
@@ -878,32 +923,79 @@ impl ViewApp {
 
     /// Jump to a vulnerability by its ID (e.g., "CVE-2024-1234") in the Vulnerabilities tab.
     ///
-    /// Returns `true` if the vulnerability was found and selected.
+    /// Clears filters if needed, expands the containing group in grouped modes,
+    /// rebuilds `cached_display_items`, and selects the exact vulnerability row.
     pub fn jump_to_vuln_by_id(&mut self, vuln_id: &str) -> bool {
         // Ensure cache is built
         if self.vuln_state.cached_data.is_none() {
             let cache = super::views::build_vuln_cache(self);
             self.vuln_state.cached_data = Some(std::sync::Arc::new(cache));
         }
-        let Some(cache) = &self.vuln_state.cached_data else {
+
+        let mut found_idx = self
+            .vuln_state
+            .cached_data
+            .as_ref()
+            .and_then(|cache| cache.vulns.iter().position(|v| v.vuln_id == vuln_id));
+
+        // If hidden by an active vulnerability filter or search, clear them and rebuild.
+        if found_idx.is_none()
+            && (self.vuln_state.filter_severity.is_some()
+                || self.vuln_state.filter_kev
+                || !self.vuln_state.search_query.is_empty())
+        {
+            self.vuln_state.filter_severity = None;
+            self.vuln_state.filter_kev = false;
+            self.vuln_state.search_query.clear();
+            self.vuln_state.invalidate_cache();
+            let cache = super::views::build_vuln_cache(self);
+            found_idx = cache.vulns.iter().position(|v| v.vuln_id == vuln_id);
+            self.vuln_state.cached_data = Some(std::sync::Arc::new(cache));
+        }
+
+        let Some(vuln_idx) = found_idx else {
             return false;
         };
-        // Find the vuln in the cache by ID
-        if let Some(vuln_idx) = cache.vulns.iter().position(|v| v.vuln_id == vuln_id) {
-            // In flat mode, the display item index matches the vuln index
-            // In grouped mode, we need to find the VulnDisplayItem that wraps this vuln
-            let display_idx = self
-                .vuln_state
-                .cached_display_items
-                .iter()
-                .position(|item| {
-                    matches!(item, super::views::VulnDisplayItem::Vuln { idx, .. } if *idx == vuln_idx)
-                })
-                .unwrap_or(vuln_idx);
-            self.vuln_state.selected = display_idx;
-            return true;
+
+        // Expand the target group/subgroup in grouped modes and rebuild display items.
+        let Some(cache) = self.vuln_state.cached_data.clone() else {
+            return false;
+        };
+        if let Some(vuln) = cache.vulns.get(vuln_idx) {
+            match self.vuln_state.group_by {
+                VulnGroupBy::Component => {
+                    self.vuln_state
+                        .expanded_groups
+                        .insert(vuln.group_key.clone());
+                }
+                VulnGroupBy::Severity => {
+                    self.vuln_state
+                        .expanded_groups
+                        .insert(vuln.severity.clone());
+                    self.vuln_state
+                        .expanded_groups
+                        .insert(format!("{}::{}", vuln.severity, vuln.group_key));
+                }
+                VulnGroupBy::Flat => {}
+            }
         }
-        false
+        let items = super::views::build_display_items(
+            &cache.vulns,
+            &self.vuln_state.group_by,
+            &self.vuln_state.expanded_groups,
+        );
+        let display_idx = items
+            .iter()
+            .position(|item| {
+                matches!(item, super::views::VulnDisplayItem::Vuln { idx, .. } if *idx == vuln_idx)
+            })
+            .unwrap_or(vuln_idx);
+        self.vuln_state.total = items.len();
+        self.vuln_state.cached_display_items = items;
+        self.vuln_state.display_items_expanded_snapshot = self.vuln_state.expanded_groups.clone();
+        self.vuln_state.display_items_group_by = self.vuln_state.group_by;
+        self.vuln_state.selected = display_idx;
+        true
     }
 
     /// Find a source tree item whose value matches a given reference string (bom-ref, CVE ID, etc.)
@@ -968,24 +1060,31 @@ impl ViewApp {
     }
 
     /// Toggle bookmark on the currently selected component.
+    ///
+    /// On the Tree tab, always resolves from the active tree cursor row so
+    /// bookmarking never toggles a stale previously-opened `selected_component`.
     pub fn toggle_bookmark(&mut self) {
-        if let Some(ref comp_id) = self.selected_component {
-            if self.bookmarked.contains(comp_id) {
-                self.bookmarked.remove(comp_id);
+        let target_id = if self.active_tab == ViewTab::Tree {
+            match self.get_selected_tree_node() {
+                Some(SelectedTreeNode::Component(id)) => Some(id),
+                Some(SelectedTreeNode::Group(_)) | None => None,
+            }
+        } else {
+            self.selected_component
+                .clone()
+                .or_else(|| match self.get_selected_tree_node() {
+                    Some(SelectedTreeNode::Component(id)) => Some(id),
+                    _ => None,
+                })
+        };
+
+        if let Some(comp_id) = target_id {
+            if self.bookmarked.contains(&comp_id) {
+                self.bookmarked.remove(&comp_id);
             } else {
-                self.bookmarked.insert(comp_id.clone());
+                self.bookmarked.insert(comp_id);
             }
-        } else if let Some(node) = self.get_selected_tree_node() {
-            match node {
-                SelectedTreeNode::Component(id) => {
-                    if self.bookmarked.contains(&id) {
-                        self.bookmarked.remove(&id);
-                    } else {
-                        self.bookmarked.insert(id);
-                    }
-                }
-                SelectedTreeNode::Group(_) => {}
-            }
+            self.bookmark_version = self.bookmark_version.wrapping_add(1);
         }
     }
 
@@ -1224,9 +1323,48 @@ impl ViewApp {
         }
     }
 
+    /// Selection index for the currently active tab (used for breadcrumb saving).
+    pub(crate) fn current_tab_selection_index(&self) -> usize {
+        match self.active_tab {
+            ViewTab::Tree => self.tree_state.selected,
+            ViewTab::Vulnerabilities => self.vuln_state.selected,
+            ViewTab::Licenses => self.license_state.selected,
+            ViewTab::Dependencies => self.dependency_state.selected,
+            ViewTab::Quality => self.quality_state.selected_recommendation,
+            ViewTab::Compliance => self.compliance_state.selected_violation,
+            ViewTab::Source => self.source_state.selected,
+            ViewTab::Crypto
+            | ViewTab::Algorithms
+            | ViewTab::Certificates
+            | ViewTab::Keys
+            | ViewTab::Protocols
+            | ViewTab::PqcCompliance => self.active_crypto_selected(),
+            ViewTab::Models => self.models_selected,
+            ViewTab::Datasets => self.datasets_selected,
+            ViewTab::AiReadiness => self.ai_readiness_scroll,
+            ViewTab::Overview => 0,
+        }
+    }
+
+    /// Push a breadcrumb capturing the active tab, profile, and selection index.
+    pub(crate) fn push_current_breadcrumb(&mut self, label: impl Into<String>) {
+        let sel = self.current_tab_selection_index();
+        self.navigation_ctx.push_breadcrumb_with_profile(
+            self.active_tab,
+            label.into(),
+            sel,
+            Some(self.bom_profile),
+        );
+    }
+
     /// Navigate back using breadcrumb history.
     pub fn go_back(&mut self) -> bool {
         if let Some(breadcrumb) = self.navigation_ctx.pop_breadcrumb() {
+            if let Some(profile) = breadcrumb.bom_profile
+                && profile != self.bom_profile
+            {
+                self.switch_bom_profile(profile);
+            }
             self.active_tab = breadcrumb.tab;
             // Restore selection index based on tab
             match breadcrumb.tab {
@@ -1241,11 +1379,36 @@ impl ViewApp {
                 }
                 ViewTab::Tree => {
                     self.tree_state.selected = breadcrumb.selection_index;
+                    self.sync_selected_component_from_tree();
+                }
+                ViewTab::Quality => {
+                    self.quality_state.selected_recommendation = breadcrumb.selection_index;
+                    self.quality_state.scroll_offset = breadcrumb.selection_index;
+                }
+                ViewTab::Compliance => {
+                    self.compliance_state.selected_violation = breadcrumb.selection_index;
                 }
                 ViewTab::Source => {
                     self.source_state.selected = breadcrumb.selection_index;
                 }
-                _ => {}
+                ViewTab::Crypto
+                | ViewTab::Algorithms
+                | ViewTab::Certificates
+                | ViewTab::Keys
+                | ViewTab::Protocols
+                | ViewTab::PqcCompliance => {
+                    *self.active_crypto_selected_mut() = breadcrumb.selection_index;
+                }
+                ViewTab::Models => {
+                    self.models_selected = breadcrumb.selection_index;
+                }
+                ViewTab::Datasets => {
+                    self.datasets_selected = breadcrumb.selection_index;
+                }
+                ViewTab::AiReadiness => {
+                    self.ai_readiness_scroll = breadcrumb.selection_index;
+                }
+                ViewTab::Overview => {}
             }
             self.focus_panel = FocusPanel::Left;
             true
@@ -1257,7 +1420,10 @@ impl ViewApp {
     /// Handle navigation in current view.
     pub fn navigate_up(&mut self) {
         match self.active_tab {
-            ViewTab::Tree => self.tree_state.select_prev(),
+            ViewTab::Tree => {
+                self.tree_state.select_prev();
+                self.sync_selected_component_from_tree();
+            }
             ViewTab::Vulnerabilities => self.vuln_state.select_prev(),
             ViewTab::Licenses => self.license_state.select_prev(),
             ViewTab::Dependencies => self.dependency_state.select_prev(),
@@ -1291,7 +1457,10 @@ impl ViewApp {
     /// Handle navigation in current view.
     pub fn navigate_down(&mut self) {
         match self.active_tab {
-            ViewTab::Tree => self.tree_state.select_next(),
+            ViewTab::Tree => {
+                self.tree_state.select_next();
+                self.sync_selected_component_from_tree();
+            }
             ViewTab::Vulnerabilities => self.vuln_state.select_next(),
             ViewTab::Licenses => self.license_state.select_next(),
             ViewTab::Dependencies => self.dependency_state.select_next(),
@@ -1377,11 +1546,17 @@ impl ViewApp {
     /// Go to first item in current view.
     pub fn go_first(&mut self) {
         match self.active_tab {
-            ViewTab::Tree => self.tree_state.select_first(),
+            ViewTab::Tree => {
+                self.tree_state.select_first();
+                self.sync_selected_component_from_tree();
+            }
             ViewTab::Vulnerabilities => self.vuln_state.selected = 0,
             ViewTab::Licenses => self.license_state.selected = 0,
             ViewTab::Dependencies => self.dependency_state.selected = 0,
-            ViewTab::Quality => self.quality_state.scroll_offset = 0,
+            ViewTab::Quality => {
+                self.quality_state.selected_recommendation = 0;
+                self.quality_state.scroll_offset = 0;
+            }
             ViewTab::Compliance => self.compliance_state.selected_violation = 0,
             ViewTab::Source => self.source_state.select_first(),
             ViewTab::Crypto
@@ -1400,7 +1575,10 @@ impl ViewApp {
     /// Go to last item in current view.
     pub fn go_last(&mut self) {
         match self.active_tab {
-            ViewTab::Tree => self.tree_state.select_last(),
+            ViewTab::Tree => {
+                self.tree_state.select_last();
+                self.sync_selected_component_from_tree();
+            }
             ViewTab::Vulnerabilities => {
                 self.vuln_state.selected = self.vuln_state.total.saturating_sub(1);
             }
@@ -1411,8 +1589,9 @@ impl ViewApp {
                 self.dependency_state.selected = self.dependency_state.total.saturating_sub(1);
             }
             ViewTab::Quality => {
-                self.quality_state.scroll_offset =
-                    self.quality_state.total_recommendations.saturating_sub(1);
+                let last = self.quality_state.total_recommendations.saturating_sub(1);
+                self.quality_state.selected_recommendation = last;
+                self.quality_state.scroll_offset = last;
             }
             ViewTab::Compliance => {
                 self.ensure_compliance_results();
@@ -1807,6 +1986,7 @@ impl ViewApp {
             group_by: self.tree_group_by,
             filter: self.tree_filter,
             search_query: self.tree_search_query.clone(),
+            bookmark_version: self.bookmark_version,
         };
         if self.tree_cache_key.as_ref() != Some(&current_key) {
             self.cached_tree_nodes = match self.tree_group_by {
@@ -2556,6 +2736,7 @@ struct TreeCacheKey {
     group_by: TreeGroupBy,
     filter: TreeFilter,
     search_query: String,
+    bookmark_version: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2697,18 +2878,43 @@ impl VulnExplorerState {
         }
     }
 
-    /// Get the component ID to navigate to for the selected vuln.
+    /// Get the component ID to navigate to for the selected vuln or component group header.
     /// Uses `inspect_component_idx` to cycle through multi-affected components.
     pub fn get_nav_component_id(
         &self,
         cache: &super::views::VulnCache,
     ) -> Option<(String, String)> {
-        let vuln = self.get_selected_vuln_row(cache)?;
-        let idx = self
-            .inspect_component_idx
-            .min(vuln.affected_component_ids.len().saturating_sub(1));
-        let comp_id = vuln.affected_component_ids.get(idx)?;
-        Some((comp_id.clone(), vuln.vuln_id.clone()))
+        if let Some(vuln) = self.get_selected_vuln_row(cache) {
+            let idx = self
+                .inspect_component_idx
+                .min(vuln.affected_component_ids.len().saturating_sub(1));
+            let comp_id = vuln.affected_component_ids.get(idx)?;
+            return Some((comp_id.clone(), vuln.vuln_id.clone()));
+        }
+
+        // Also allow inspecting a component group header directly (`i` key).
+        match self.cached_display_items.get(self.selected)? {
+            super::views::VulnDisplayItem::GroupHeader { label, .. }
+                if self.group_by == VulnGroupBy::Component =>
+            {
+                let vuln = cache.vulns.iter().find(|v| v.group_key == *label)?;
+                let comp_id = vuln.affected_component_ids.first()?;
+                Some((comp_id.clone(), label.clone()))
+            }
+            super::views::VulnDisplayItem::SubGroupHeader {
+                parent_label,
+                label,
+                ..
+            } => {
+                let vuln = cache
+                    .vulns
+                    .iter()
+                    .find(|v| v.severity == *parent_label && v.group_key == *label)?;
+                let comp_id = vuln.affected_component_ids.first()?;
+                Some((comp_id.clone(), label.clone()))
+            }
+            _ => None,
+        }
     }
 
     pub fn toggle_group(&mut self) {
@@ -3493,6 +3699,8 @@ pub struct ViewBreadcrumb {
     pub label: String,
     /// Selection index to restore when going back
     pub selection_index: usize,
+    /// Active BOM profile when the jump was initiated (restored on `go_back`)
+    pub(crate) bom_profile: Option<crate::model::BomProfile>,
 }
 
 /// Navigation context for cross-view navigation and breadcrumbs in view mode.
@@ -3518,10 +3726,22 @@ impl ViewNavigationContext {
 
     /// Push a new breadcrumb onto the trail
     pub fn push_breadcrumb(&mut self, tab: ViewTab, label: String, selection_index: usize) {
+        self.push_breadcrumb_with_profile(tab, label, selection_index, None);
+    }
+
+    /// Push a new breadcrumb recording the active BOM profile too.
+    pub(crate) fn push_breadcrumb_with_profile(
+        &mut self,
+        tab: ViewTab,
+        label: String,
+        selection_index: usize,
+        bom_profile: Option<crate::model::BomProfile>,
+    ) {
         self.breadcrumbs.push(ViewBreadcrumb {
             tab,
             label,
             selection_index,
+            bom_profile,
         });
     }
 
@@ -3546,7 +3766,13 @@ impl ViewNavigationContext {
     pub fn breadcrumb_trail(&self) -> String {
         self.breadcrumbs
             .iter()
-            .map(|b| format!("{}: {}", b.tab.title(), b.label))
+            .map(|b| {
+                if b.label.is_empty() {
+                    b.tab.title().to_string()
+                } else {
+                    format!("{}: {}", b.tab.title(), b.label)
+                }
+            })
             .collect::<Vec<_>>()
             .join(" > ")
     }

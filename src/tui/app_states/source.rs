@@ -1324,6 +1324,11 @@ impl SourcePanelState {
             }
         }
 
+        // Mode-specific diff change indices are Tree rows or Raw line numbers
+        // and cannot be reused across the switch.
+        self.change_indices.clear();
+        self.current_change_idx = None;
+
         // What a search found are rows of the tree or lines of the text:
         // in the other view the same query is run again. The cursor stays
         // where the switch has just placed it.
@@ -1442,13 +1447,27 @@ impl SourcePanelState {
 
     /// Fold all top-level regions (depth 1).
     pub fn fold_all_top_level(&mut self) {
+        let has_indented = self.bracket_pairs.keys().any(|&open| {
+            open > 0
+                && self
+                    .raw_lines
+                    .get(open)
+                    .is_some_and(|line| line.len() > line.trim_start().len())
+        });
         for &open in self.bracket_pairs.keys() {
+            if open == 0 {
+                continue;
+            }
             if let Some(line) = self.raw_lines.get(open) {
                 let indent = line.len() - line.trim_start().len();
-                if indent <= 2 {
+                if (!has_indented || indent > 0) && indent <= 2 {
                     self.folded_lines.insert(open);
                 }
             }
+        }
+        // Keep cursor on a visible line if it fell inside a newly folded region.
+        if self.view_mode == SourceViewMode::Raw && self.is_line_folded(self.selected) {
+            self.selected = self.prev_visible_line(self.selected);
         }
     }
 
@@ -1488,13 +1507,22 @@ impl SourcePanelState {
     }
 
     /// Get the next visible line after `line` (skipping folded regions).
+    ///
+    /// If every line after `line` through EOF is folded, returns `line` when
+    /// `line` itself is visible, or the last visible line before `line`.
     pub fn next_visible_line(&self, line: usize) -> usize {
         let max = self.raw_lines.len().saturating_sub(1);
-        let mut next = line + 1;
+        let mut next = line.saturating_add(1);
         while next <= max && self.is_line_folded(next) {
             next += 1;
         }
-        next.min(max)
+        if next <= max {
+            next
+        } else if line <= max && !self.is_line_folded(line) {
+            line
+        } else {
+            self.prev_visible_line(line.min(max))
+        }
     }
 
     /// Get the previous visible line before `line` (skipping folded regions).
@@ -1551,18 +1579,33 @@ impl SourcePanelState {
     pub fn select_last(&mut self) {
         let max = self.effective_count();
         if max > 0 {
-            self.selected = max.saturating_sub(1);
+            let last = max.saturating_sub(1);
+            if self.view_mode == SourceViewMode::Raw
+                && !self.folded_lines.is_empty()
+                && self.is_line_folded(last)
+            {
+                self.selected = self.prev_visible_line(last);
+            } else {
+                self.selected = last;
+            }
         }
     }
 
     pub fn page_down(&mut self) {
         let max = self.effective_count();
-        let target = (self.selected + self.viewport_height).min(max.saturating_sub(1));
+        let target =
+            (self.selected.saturating_add(self.viewport_height)).min(max.saturating_sub(1));
         if self.view_mode == SourceViewMode::Raw && !self.folded_lines.is_empty() {
-            // Skip to target, avoiding folded interiors
+            // Skip to target, avoiding folded interiors. Guard against
+            // stagnation if all lines from target through EOF are folded.
             self.selected = target;
             while self.selected > 0 && self.is_line_folded(self.selected) {
-                self.selected = self.next_visible_line(self.selected);
+                let next = self.next_visible_line(self.selected);
+                if next == self.selected {
+                    self.selected = self.prev_visible_line(self.selected);
+                    break;
+                }
+                self.selected = next;
             }
         } else {
             self.selected = target;
@@ -1574,7 +1617,11 @@ impl SourcePanelState {
         if self.view_mode == SourceViewMode::Raw && !self.folded_lines.is_empty() {
             self.selected = target;
             while self.selected > 0 && self.is_line_folded(self.selected) {
-                self.selected = self.prev_visible_line(self.selected);
+                let prev = self.prev_visible_line(self.selected);
+                if prev == self.selected {
+                    break;
+                }
+                self.selected = prev;
             }
         } else {
             self.selected = target;
@@ -2096,7 +2143,7 @@ impl SourcePanelState {
         let idx = match self.current_change_idx {
             Some(i) => {
                 if i > 0 {
-                    i - 1
+                    (i - 1).min(self.change_indices.len() - 1)
                 } else {
                     self.change_indices.len() - 1
                 }
@@ -2995,5 +3042,55 @@ mod auto_expand_tests {
             !source.new_panel.change_indices.is_empty(),
             "the deferred rebuild must find the revealed change rows"
         );
+    }
+
+    /// Regression for the 100% CPU infinite hang in Source Raw mode when
+    /// pressing `Z` (fold top level) or manually folding root line `0`
+    /// followed by `PageDown`, `j`, or `G`.
+    #[test]
+    fn raw_fold_and_page_down_terminates_on_visible_line() {
+        let mut panel = SourcePanelState::new(DEMO_NEW);
+        panel.view_mode = SourceViewMode::Raw;
+        panel.viewport_height = 20;
+
+        panel.fold_all_top_level();
+        assert!(
+            !panel.folded_lines.contains(&0),
+            "fold_all_top_level must not collapse the entire root document"
+        );
+        panel.page_down();
+        assert!(!panel.is_line_folded(panel.selected));
+        panel.select_last();
+        assert!(!panel.is_line_folded(panel.selected));
+
+        // Even when line 0 itself is manually folded (making 1..=max all folded),
+        // page_down / select_next / select_last must terminate on line 0.
+        panel.unfold_all();
+        panel.selected = 0;
+        panel.toggle_fold();
+        panel.page_down();
+        assert_eq!(panel.selected, 0);
+        panel.select_next();
+        assert_eq!(panel.selected, 0);
+        panel.select_last();
+        assert_eq!(panel.selected, 0);
+    }
+
+    /// Regression: switching Tree↔Raw must discard mode-specific change indices,
+    /// and prev_change must clamp stale indices instead of panicking.
+    #[test]
+    fn toggle_view_mode_clears_change_indices_and_prev_change_clamps() {
+        let mut source = populated_state();
+        source.new_panel.build_change_indices();
+        assert!(!source.new_panel.change_indices.is_empty());
+        source.new_panel.current_change_idx = Some(999);
+        source.new_panel.prev_change();
+        assert!(
+            source.new_panel.current_change_idx.unwrap() < source.new_panel.change_indices.len()
+        );
+
+        source.new_panel.toggle_view_mode();
+        assert!(source.new_panel.change_indices.is_empty());
+        assert!(source.new_panel.current_change_idx.is_none());
     }
 }

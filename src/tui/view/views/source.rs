@@ -763,9 +763,9 @@ fn render_source_map(frame: &mut Frame, area: Rect, app: &mut ViewApp, is_focuse
         }
         right.push_str(marker);
 
-        let right_len = right.len() as u16;
+        let right_len = unicode_width::UnicodeWidthStr::width(right.as_str()) as u16;
         if width > right_len {
-            let rx = right_edge - right_len;
+            let rx = right_edge.saturating_sub(right_len);
 
             // Render count portion (padded for alignment)
             let count_full = format!(" {count_padded}");
@@ -774,9 +774,17 @@ fn render_source_map(frame: &mut Frame, area: Rect, app: &mut ViewApp, is_focuse
             } else {
                 Style::default().fg(scheme.muted)
             };
-            render_str(buf, rx, y, &count_full, right_edge - rx, count_style);
+            render_str(
+                buf,
+                rx,
+                y,
+                &count_full,
+                right_edge.saturating_sub(rx),
+                count_style,
+            );
 
-            let mut cx = rx + count_full.len() as u16;
+            let mut cx = rx
+                .saturating_add(unicode_width::UnicodeWidthStr::width(count_full.as_str()) as u16);
 
             // Render match count in accent
             if match_count > 0 {
@@ -785,10 +793,12 @@ fn render_source_map(frame: &mut Frame, area: Rect, app: &mut ViewApp, is_focuse
                     cx,
                     y,
                     &match_str,
-                    right_edge - cx,
+                    right_edge.saturating_sub(cx),
                     Style::default().fg(scheme.accent),
                 );
-                cx += match_str.len() as u16;
+                cx = cx.saturating_add(
+                    unicode_width::UnicodeWidthStr::width(match_str.as_str()) as u16
+                );
             }
 
             // Render badge in muted
@@ -799,10 +809,10 @@ fn render_source_map(frame: &mut Frame, area: Rect, app: &mut ViewApp, is_focuse
                     cx,
                     y,
                     &bt,
-                    right_edge - cx,
+                    right_edge.saturating_sub(cx),
                     Style::default().fg(scheme.muted),
                 );
-                cx += bt.len() as u16;
+                cx = cx.saturating_add(unicode_width::UnicodeWidthStr::width(bt.as_str()) as u16);
             }
 
             // Render marker in accent bold
@@ -812,7 +822,7 @@ fn render_source_map(frame: &mut Frame, area: Rect, app: &mut ViewApp, is_focuse
                     cx,
                     y,
                     marker,
-                    right_edge - cx,
+                    right_edge.saturating_sub(cx),
                     Style::default().fg(scheme.accent).bold(),
                 );
             }

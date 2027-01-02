@@ -43,6 +43,29 @@ pub(crate) fn sanitized_display_width(s: &str) -> usize {
         .sum()
 }
 
+/// Scrub every cell in a rendered ratatui [`Buffer`] so no untrusted control
+/// character (C0/DEL/C1) or Unicode bidirectional override (`U+202E`, etc.)
+/// can reach the terminal, regardless of which view or modal painted it.
+///
+/// Fast-paths plain ASCII printable cells (the common case) with zero allocations.
+pub(crate) fn scrub_frame_buffer(buf: &mut Buffer) {
+    for cell in &mut buf.content {
+        let sym = cell.symbol();
+        if sym.bytes().all(|b| (0x20..0x7f).contains(&b)) {
+            continue;
+        }
+        if sym.chars().all(|ch| sanitize_cell_char(ch) == Some(ch)) {
+            continue;
+        }
+        let cleaned: String = sym.chars().filter_map(sanitize_cell_char).collect();
+        if cleaned.is_empty() {
+            cell.set_symbol(" ");
+        } else {
+            cell.set_symbol(&cleaned);
+        }
+    }
+}
+
 /// Write one sanitized character to `buf` at `(*cx, y)` if it fits before `limit`.
 ///
 /// Returns `true` if the caller should continue rendering (including when a
@@ -71,6 +94,62 @@ pub(crate) fn write_cell_char(
     }
     *cx += w;
     true
+}
+
+/// Find all non-overlapping case-insensitive occurrences of `query` in `text`,
+/// returning `(start_byte, end_byte)` slices valid on `text`'s UTF-8 boundaries.
+///
+/// Unlike `text.to_lowercase().match_indices(...)`, this remains safe when
+/// lower-casing changes UTF-8 byte length or character count (e.g. Turkish `İ`
+/// expanding from 2 bytes to `i\u{307}`, 3 bytes).
+#[must_use]
+pub(crate) fn case_insensitive_match_spans(text: &str, query: &str) -> Vec<(usize, usize)> {
+    if text.is_empty() || query.is_empty() {
+        return Vec::new();
+    }
+    let query_chars: Vec<char> = query.to_lowercase().chars().collect();
+    if query_chars.is_empty() {
+        return Vec::new();
+    }
+
+    let mut lower_chars: Vec<char> = Vec::with_capacity(text.len());
+    let mut byte_ranges: Vec<(usize, usize)> = Vec::with_capacity(text.len());
+    for (byte_start, ch) in text.char_indices() {
+        let byte_end = byte_start + ch.len_utf8();
+        for lower in ch.to_lowercase() {
+            lower_chars.push(lower);
+            byte_ranges.push((byte_start, byte_end));
+        }
+    }
+
+    let qlen = query_chars.len();
+    if qlen > lower_chars.len() {
+        return Vec::new();
+    }
+
+    let mut spans = Vec::new();
+    let mut i = 0;
+    while i + qlen <= lower_chars.len() {
+        if lower_chars[i..i + qlen] == query_chars[..] {
+            let start_byte = byte_ranges[i].0;
+            let end_byte = byte_ranges[i + qlen - 1].1;
+            spans.push((start_byte, end_byte));
+            i += qlen;
+            while i < lower_chars.len() && byte_ranges[i].0 < end_byte {
+                i += 1;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    spans
+}
+
+/// Find the first case-insensitive occurrence of `query` in `text`, returning
+/// `(start_byte, end_byte)` valid on `text`'s UTF-8 boundaries.
+#[must_use]
+pub(crate) fn find_case_insensitive_byte_span(text: &str, query: &str) -> Option<(usize, usize)> {
+    case_insensitive_match_spans(text, query).into_iter().next()
 }
 
 /// Count + noun with naive `s` pluralization: `"1 algorithm"`,
@@ -241,5 +320,52 @@ mod tests {
         // Buffer::diff exercises ratatui_core's CellWidth debug assert.
         let empty = Buffer::empty(Rect::new(0, 0, 12, 1));
         assert!(!empty.diff(&buf).is_empty());
+    }
+
+    #[test]
+    fn case_insensitive_match_spans_handles_expanding_unicode() {
+        use super::{case_insensitive_match_spans, find_case_insensitive_byte_span};
+
+        // Turkish 'İ' (2 bytes) lowercases to 'i\u{307}' (3 bytes).
+        let text = "İstanbul-pkg";
+        let spans = case_insensitive_match_spans(text, "pkg");
+        assert_eq!(spans.len(), 1);
+        assert_eq!(&text[spans[0].0..spans[0].1], "pkg");
+
+        // Matching 'i' inside 'İ' returns the full UTF-8 char span of 'İ'.
+        let i_spans = case_insensitive_match_spans(text, "i");
+        assert_eq!(i_spans.len(), 1);
+        assert_eq!(&text[i_spans[0].0..i_spans[0].1], "İ");
+
+        assert_eq!(
+            find_case_insensitive_byte_span("İstanbul before 1.0", " before "),
+            Some(("İstanbul".len(), "İstanbul before ".len()))
+        );
+        assert!(case_insensitive_match_spans("", "a").is_empty());
+        assert!(case_insensitive_match_spans("abc", "").is_empty());
+    }
+
+    #[test]
+    fn scrub_frame_buffer_strips_bidi_and_control_characters() {
+        use super::scrub_frame_buffer;
+        use ratatui::buffer::Buffer;
+        use ratatui::layout::Rect;
+
+        let mut buf = Buffer::empty(Rect::new(0, 0, 6, 1));
+        buf[(0, 0)].set_symbol("a\u{202E}");
+        buf[(1, 0)].set_symbol("\x1b");
+        buf[(2, 0)].set_symbol("\n");
+        buf[(3, 0)].set_symbol("日");
+        buf[(4, 0)].set_symbol("\t");
+        buf[(5, 0)].set_symbol("x\u{2066}");
+
+        scrub_frame_buffer(&mut buf);
+
+        assert_eq!(buf[(0, 0)].symbol(), "a");
+        assert_eq!(buf[(1, 0)].symbol(), " ");
+        assert_eq!(buf[(2, 0)].symbol(), " ");
+        assert_eq!(buf[(3, 0)].symbol(), "日");
+        assert_eq!(buf[(4, 0)].symbol(), " ");
+        assert_eq!(buf[(5, 0)].symbol(), "x");
     }
 }

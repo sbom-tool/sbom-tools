@@ -67,17 +67,22 @@ impl PurlNormalizer {
     }
 
     /// Normalize Maven PURL
-    /// Maven is case-sensitive for groupId and artifactId
+    /// Maven is case-sensitive for groupId and artifactId; only the `pkg:maven/`
+    /// prefix is normalized to lowercase.
     fn normalize_maven(&self, purl: &str) -> String {
-        // Maven PURLs should preserve case
-        purl.to_string()
+        if let Some(slash) = purl.find('/') {
+            format!("{}{}", purl[..slash].to_lowercase(), &purl[slash..])
+        } else {
+            purl.to_string()
+        }
     }
 
     /// Normalize Go PURL
-    /// Go modules are case-sensitive and may have /v2 suffixes
+    /// Module paths are case-sensitive, but the PURL spec has the namespace and
+    /// the name of a `golang` PURL in lowercase. Tools differ in whether they do
+    /// that, so both forms have to compare as one package.
     fn normalize_golang(&self, purl: &str) -> String {
-        // Go PURLs should preserve case
-        purl.to_string()
+        purl.to_lowercase()
     }
 
     /// Normalize `NuGet` PURL
@@ -183,6 +188,20 @@ mod tests {
         let purl2 = "pkg:npm/@angular/core@15.0.0";
 
         assert_eq!(normalizer.normalize(purl1), normalizer.normalize(purl2));
+    }
+
+    #[test]
+    fn test_golang_case_normalization() {
+        let normalizer = PurlNormalizer::new();
+
+        assert!(normalizer.same_package(
+            "pkg:golang/github.com/Azure/go-autorest@v1.0.0",
+            "pkg:golang/github.com/azure/go-autorest@v1.1.0"
+        ));
+        assert!(!normalizer.same_package(
+            "pkg:maven/org.example/MyLib@1.0",
+            "pkg:maven/org.example/mylib@1.0"
+        ));
     }
 
     #[test]

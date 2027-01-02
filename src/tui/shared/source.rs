@@ -1136,9 +1136,13 @@ fn render_source_raw(
             }
         }
 
-        let content_x = inner.x + change_gutter_offset + num_str.len() as u16;
+        let num_width = UnicodeWidthStr::width(num_str.as_str()) as u16;
+        let content_x = inner
+            .x
+            .saturating_add(change_gutter_offset)
+            .saturating_add(num_width);
         if content_x < remaining {
-            let max_w = remaining - content_x;
+            let max_w = remaining.saturating_sub(content_x);
 
             if is_folded_start {
                 // [Feature 4] Show fold summary instead of content
@@ -1258,16 +1262,17 @@ fn render_source_raw(
             } else {
                 UnicodeWidthStr::width(skip_display_chars(line, state.h_scroll_offset).as_str())
             };
-            let link_x = content_x + (line_display_len as u16).min(remaining - content_x);
-            if link_x + 4 < remaining {
-                let avail = (remaining - link_x) as usize;
+            let link_x = content_x
+                .saturating_add((line_display_len as u16).min(remaining.saturating_sub(content_x)));
+            if link_x.saturating_add(4) < remaining {
+                let avail = remaining.saturating_sub(link_x) as usize;
                 let truncated = crate::tui::widgets::truncate_str(&link_text, avail);
                 render_str(
                     frame.buffer_mut(),
                     link_x,
                     y,
                     &truncated,
-                    remaining - link_x,
+                    remaining.saturating_sub(link_x),
                     Style::default().fg(scheme.primary).italic(),
                 );
             }

@@ -233,7 +233,7 @@ fn render_license_list(
             .begin_symbol(Some("▲"))
             .end_symbol(Some("▼"));
         let sb_area = Rect {
-            x: chunks[1].x + chunks[1].width - 1,
+            x: chunks[1].x + chunks[1].width.saturating_sub(1),
             y: chunks[1].y + 1,
             width: 1,
             height: chunks[1].height.saturating_sub(2),
@@ -465,7 +465,7 @@ fn render_license_details(
                 .end_symbol(Some("▼"));
 
             let scrollbar_area = Rect {
-                x: area.x + area.width - 1,
+                x: area.x + area.width.saturating_sub(1),
                 y: area.y + 1,
                 width: 1,
                 height: area.height.saturating_sub(2),

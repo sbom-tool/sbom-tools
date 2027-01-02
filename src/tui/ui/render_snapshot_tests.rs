@@ -7522,3 +7522,179 @@ fn diff_prepare_render_keeps_compliance_lazy_until_compliance_tab() {
         "Visiting Compliance tab must populate lazy compliance results"
     );
 }
+
+/// Regression for Phase 1.3: Diff Quality `v` cycles through 4 genuinely distinct
+/// modes (`Summary`, `Breakdown`, `Metrics`, `Recommendations`), each labeled in
+/// the header, and `Metrics` renders the Old vs New Score Factors table instead
+/// of duplicating `Breakdown`.
+#[test]
+fn diff_quality_all_four_view_modes_are_distinct_and_labeled() {
+    pin_theme();
+    let mut app = demo_app(TabKind::Quality);
+    let mut frames = Vec::new();
+    for expected_tag in ["[Summary]", "[Breakdown]", "[Metrics]", "[Recommendations]"] {
+        let text = render_to_text(120, 40, |frame| {
+            app.prepare_render();
+            render(frame, &mut app);
+        });
+        assert!(
+            text.contains(expected_tag),
+            "expected header tag {expected_tag} in:\n{text}"
+        );
+        if expected_tag == "[Metrics]" {
+            assert!(
+                text.contains("Score Factors (Old vs New)"),
+                "Metrics view must render Score Factors table:\n{text}"
+            );
+            assert!(
+                text.contains("Coverage Metrics (Old vs New)"),
+                "Metrics view must render Coverage Metrics table at 120x40:\n{text}"
+            );
+        }
+        frames.push(text);
+        handle_key_event(&mut app, key(KeyCode::Char('v')));
+    }
+    assert_ne!(
+        frames[1], frames[2],
+        "Breakdown and Metrics views must not render identical screens"
+    );
+    assert_ne!(frames[0], frames[1]);
+    assert_ne!(frames[2], frames[3]);
+}
+
+/// The Score Factors of the Metrics mode are the categories that made up the
+/// score. They were those of an ordinary SBOM for every profile, next to the
+/// weights of the profile on screen: a CBOM showed `Licenses` with the weight
+/// of its algorithm strength, and an AI-BOM eight rows that weighed nothing.
+#[test]
+fn diff_quality_metrics_lists_the_categories_of_the_profile() {
+    use crate::diff::DiffEngine;
+    use crate::model::{Component, ComponentType, MlModelInfo, NormalizedSbom};
+    use crate::quality::ScoringProfile;
+    use crate::tui::shared::quality::profile_category_rows;
+
+    pin_theme();
+    let metrics = |app: &mut App, width: u16, height: u16| {
+        app.active_tab = TabKind::Quality;
+        app.quality_state_mut().view_mode = crate::tui::app_states::QualityViewMode::Metrics;
+        let text = render_to_text(width, height, |frame| {
+            app.prepare_render();
+            render(frame, app);
+        });
+        assert!(text.contains("Score Factors (Old vs New)"), "{text}");
+        text
+    };
+
+    // A CBOM: every category that the score used, each with its own weight.
+    let cbom = |text: &str| crate::parsers::parse_sbom_str(text).expect("the fixture parses");
+    let (old_text, new_text) = (
+        include_str!("../../../tests/fixtures/cyclonedx/cbom-1.6.cdx.json"),
+        include_str!("../../../tests/fixtures/cyclonedx/cbom-1.7.cdx.json"),
+    );
+    let (old, new) = (cbom(old_text), cbom(new_text));
+    let diff = DiffEngine::new().diff(&old, &new).expect("diff cboms");
+    let mut app = App::new_diff(diff, old, new, old_text, new_text);
+    let report = app.data.new_quality.clone().expect("a quality report");
+    assert_eq!(report.profile, ScoringProfile::Cbom);
+    let text = metrics(&mut app, 120, 40);
+    let rows = profile_category_rows(&report);
+    assert!(rows.iter().any(|(name, _, _)| name == "Algo Strength"));
+    for (name, score, weight) in &rows {
+        let weight = format!("\u{00d7}{:.0}%", weight * 100.0);
+        assert!(
+            text.lines().any(|line| line.contains(name.as_str())
+                && line.contains(&format!("{score:.0}%"))
+                && line.contains(&weight)),
+            "no row for {name}, {score:.0}%, {weight}:\n{text}"
+        );
+    }
+    assert!(!text.contains("Completeness"), "{text}");
+
+    // An AI-BOM: its checks, and none that weighs nothing.
+    let ai_bom = |version: &str| {
+        let mut sbom = NormalizedSbom::default();
+        let mut model = Component::new("llm-core".to_string(), "model-1".to_string());
+        model.component_type = ComponentType::MachineLearningModel;
+        model.version = Some(version.to_string());
+        model.ml_model = Some(Box::new(MlModelInfo::default()));
+        sbom.add_component(model);
+        sbom
+    };
+    let (old, new) = (ai_bom("1.0.0"), ai_bom("2.0.0"));
+    let diff = DiffEngine::new().diff(&old, &new).expect("diff aiboms");
+    let mut app = App::new_diff(diff, old, new, "{}", "{}");
+    let report = app.data.new_quality.clone().expect("a quality report");
+    assert_eq!(report.profile, ScoringProfile::AiReadiness);
+    let checks = profile_category_rows(&report).len();
+    // With the weight, to leave out the footer: it names the selected one.
+    let listed = |text: &str| {
+        text.lines()
+            .filter(|line| line.contains("AI-0") && line.contains('\u{00d7}'))
+            .count()
+    };
+    let text = metrics(&mut app, 120, 50);
+    assert_eq!(listed(&text), checks, "{text}");
+    assert!(!text.contains("\u{00d7}0%"), "{text}");
+    assert!(text.contains("Coverage Metrics (Old vs New)"), "{text}");
+
+    // Rows that do not fit are counted, not dropped in silence.
+    let text = metrics(&mut app, 80, 24);
+    let shown = listed(&text);
+    assert!(shown < checks, "{text}");
+    assert!(
+        text.contains(&format!("+{} more", checks - shown)),
+        "{text}"
+    );
+}
+
+/// Regression for Phase 1.4: cross-tab jumps (`Components -> d -> Dependencies`,
+/// global search `Enter`) push non-empty breadcrumbs and `Backspace` restores the
+/// origin tab and selection.
+#[test]
+fn diff_cross_tab_jumps_push_breadcrumbs_and_restore_on_backspace() {
+    pin_theme();
+    let mut app = demo_app(TabKind::Components);
+    let _ = render_to_text(100, 30, |frame| {
+        app.prepare_render();
+        render(frame, &mut app);
+    });
+    app.components_state_mut().selected = 2;
+
+    // Press `d` on Components -> jumps to Dependencies and pushes breadcrumb.
+    handle_key_event(&mut app, key(KeyCode::Char('d')));
+    assert_eq!(app.active_tab, TabKind::Dependencies);
+    assert!(app.has_navigation_history());
+    let trail = app.breadcrumb_trail();
+    assert!(
+        !trail.ends_with(": "),
+        "breadcrumb trail must not end with empty ': ': {trail:?}"
+    );
+
+    // Backspace returns to Components and restores selection index 2.
+    handle_key_event(&mut app, key(KeyCode::Backspace));
+    assert_eq!(app.active_tab, TabKind::Components);
+    assert_eq!(app.components_state().selected, 2);
+}
+
+/// Regression for Phase 1.4: Timeline version-diff modal `Left`/`Right` steps
+/// cleanly over `selected_version` instead of getting stuck next to it.
+#[test]
+fn timeline_version_diff_modal_steps_over_selected_version() {
+    use crate::tui::test_support::demo_timeline;
+
+    pin_theme();
+    let mut app = App::new_timeline(demo_timeline());
+    // 3 versions (0, 1, 2). Select middle version (1) and compare against 0.
+    app.tabs.timeline.selected_version = 1;
+    app.tabs.timeline.show_version_diff_modal = true;
+    app.tabs.timeline.set_compare_version(0);
+    assert_eq!(app.tabs.timeline.compare_version, Some(0));
+
+    // Pressing Right must skip over selected_version (1) and land on 2.
+    handle_key_event(&mut app, key(KeyCode::Right));
+    assert_eq!(app.tabs.timeline.compare_version, Some(2));
+
+    // Pressing Left must skip back over selected_version (1) and land on 0.
+    handle_key_event(&mut app, key(KeyCode::Left));
+    assert_eq!(app.tabs.timeline.compare_version, Some(0));
+}

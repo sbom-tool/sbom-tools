@@ -762,7 +762,7 @@ fn render_identifiers_tab(
         for cpe in &comp.identifiers.cpe {
             lines.push(Line::from(vec![
                 Span::styled("  ", Style::default()),
-                Span::raw(truncate_str(cpe, width - 4)),
+                Span::raw(truncate_str(cpe, width.saturating_sub(4))),
             ]));
         }
         lines.push(Line::from(""));
@@ -776,7 +776,7 @@ fn render_identifiers_tab(
         ));
         lines.push(Line::from(vec![
             Span::styled("  ", Style::default()),
-            Span::raw(truncate_str(swid, width - 4)),
+            Span::raw(truncate_str(swid, width.saturating_sub(4))),
         ]));
         lines.push(Line::from(""));
     }
@@ -815,7 +815,7 @@ fn render_identifiers_tab(
                     Style::default().fg(scheme.text_muted),
                 ),
                 Span::styled(
-                    truncate_str(&ext_ref.url, width - 15),
+                    truncate_str(&ext_ref.url, width.saturating_sub(15)),
                     Style::default().fg(scheme.info),
                 ),
             ]));
@@ -916,7 +916,7 @@ fn render_vulnerabilities_tab(
 
             // Description
             if let Some(desc) = &vuln.description {
-                let desc_short = truncate_str(desc, width - 4);
+                let desc_short = truncate_str(desc, width.saturating_sub(4));
                 lines.push(Line::from(vec![
                     Span::styled("  ", Style::default()),
                     Span::styled(desc_short, Style::default().fg(scheme.text_muted)),

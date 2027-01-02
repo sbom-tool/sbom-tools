@@ -1145,7 +1145,8 @@ fn render_diff_tree_cached(
                     for (i, dep) in added_deps.iter().enumerate() {
                         let is_last_child = removed.is_none() && i == added_deps.len() - 1;
                         let child_branch = if is_last_child { "└─" } else { "├─" };
-                        let short_dep = resolve_display_name(dep, display_names, max_width - 25);
+                        let short_dep =
+                            resolve_display_name(dep, display_names, max_width.saturating_sub(25));
                         let dep_has_vuln = vuln_components.contains(*dep);
 
                         let dep_style = if highlight {
@@ -1195,7 +1196,8 @@ fn render_diff_tree_cached(
                     for (i, dep) in removed_deps.iter().enumerate() {
                         let is_last_child = i == removed_deps.len() - 1;
                         let child_branch = if is_last_child { "└─" } else { "├─" };
-                        let short_dep = resolve_display_name(dep, display_names, max_width - 25);
+                        let short_dep =
+                            resolve_display_name(dep, display_names, max_width.saturating_sub(25));
                         let dep_has_vuln = vuln_components.contains(*dep);
 
                         let dep_style = if highlight {

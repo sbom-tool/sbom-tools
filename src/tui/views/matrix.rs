@@ -969,10 +969,10 @@ fn render_pair_diff_modal(f: &mut Frame, area: Rect, result: &MatrixResult, stat
 fn render_export_modal(f: &mut Frame, area: Rect) {
     let scheme = colors();
 
-    let modal_width = 40;
-    let modal_height = 12;
-    let modal_x = (area.width - modal_width) / 2;
-    let modal_y = (area.height - modal_height) / 2;
+    let modal_width = 40u16.min(area.width);
+    let modal_height = 12u16.min(area.height);
+    let modal_x = area.x + area.width.saturating_sub(modal_width) / 2;
+    let modal_y = area.y + area.height.saturating_sub(modal_height) / 2;
     let modal_area = Rect::new(modal_x, modal_y, modal_width, modal_height);
 
     f.render_widget(Clear, modal_area);
@@ -1147,7 +1147,12 @@ pub(crate) fn render_multi_search_bar(
 ) {
     let scheme = colors();
 
-    let search_area = Rect::new(area.x, area.height - 3, area.width, 3);
+    let search_area = Rect::new(
+        area.x,
+        area.y + area.height.saturating_sub(3),
+        area.width,
+        area.height.min(3),
+    );
     f.render_widget(Clear, search_area);
 
     let mode_label = match search.mode {

@@ -16,12 +16,12 @@ Filter:  All   Sort: Name  │  [f] filter  [s] sort  [Q] quick filters  [v] mul
 │   ~  express          4.17.1    4.18.2   ││Version: 1.0.0 → 2.0.0            │
 │   -  jquery           3.5.1     —        ││                                  │
 │   ~  lodash           4.17.20   4.17.21  ││━━━ Match ━━━                     │
-│   -  moment           2.29.1    —        ││Score: 1.00 via NameIdentity      │
-│   +  prisma           —         4.15.0   ││CI: 0.97–1.00 (95%)               │
-│ ┌ Search ──────────────────────────────────────────────────────────────────┐.│
+│   -  moment           2.29.1    —        ││Score: 1.00 via ExactIdentifier   │
+│   +  prisma           —         4.15.0   ││Reason: Exact format-specific i...│
+│ ┌ Search ──────────────────────────────────────────────────────────────────┐ │
 │ │/ [substring] ax│  (1 results)                                            │ │
 │ │                                                                          │ │
-│ │▶ [modified] axios @ 1.4.0                                                │ │
+│ │▶ [modified] axios @ 1.4.0                                                │)│
 │ │                                                                          │ │
 └─│[↑↓] navigate [Enter] select [Esc] close [^R] regex                       │─┘
  C└──────────────────────────────────────────────────────────────────────────┘

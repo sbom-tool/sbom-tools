@@ -74,8 +74,8 @@ required-features = ["cli", "tui"]
 bench = false
 
 [dependencies]
-# Signal Handling (watch mode, reached only through the `cli` feature)
-ctrlc = { version = "3.5", optional = true }
+# Signal Handling (TUI and watch mode)
+ctrlc = { version = "3.5", features = ["termination"], optional = true }
 
 # SBOM Parsing
 spdx = "0.13"
@@ -129,13 +129,13 @@ enrichment = ["dep:reqwest", "dep:flate2"]
 # JSON Schema generation for `.sbom-tools.yaml` (`config-schema` subcommand).
 schema = ["dep:schemars"]
 # Interactive terminal UI (ratatui + crossterm). ~60K LOC of render/event code.
-tui = ["dep:ratatui", "dep:crossterm", "dep:unicode-width"]
+tui = ["dep:ratatui", "dep:crossterm", "dep:unicode-width", "dep:ctrlc"]
 # Command handlers + binary support. The `cli` module calls into `crate::tui`,
 # and `watch` calls into `crate::cli`, so `cli` pulls in `tui`. `clap` (the
 # argument parser), `clap_complete`/`clap_mangen` (shell completions, man page),
-# `schema` (`config-schema`), `ctrlc` (watch signal handling), and
-# `tracing-subscriber` (binary logging init) are only ever reached through
-# `cli` / the binary target. A library built without `cli` has none of them.
+# `schema` (`config-schema`), and `tracing-subscriber` (binary logging init)
+# are only ever reached through `cli` / the binary target. A library built
+# without `cli` has none of them.
 cli = ["tui", "schema", "dep:clap", "dep:clap_complete", "dep:clap_mangen", "dep:ctrlc", "dep:tracing-subscriber"]
 ffi = []
 

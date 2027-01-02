@@ -5,7 +5,7 @@ use super::changes::{
     VulnerabilityChangeComputer, compute_metadata_changes,
 };
 pub use super::engine_config::LargeSbomConfig;
-use super::engine_matching::{ComponentMatchResult, match_components};
+use super::engine_matching::{ComponentMatchResult, MatchProvenance, match_components};
 use super::engine_rules::apply_rules;
 use super::incremental::ChangedSections;
 use super::result::MatchMetrics;
@@ -255,34 +255,76 @@ impl DiffEngine {
                             (old.components.get(old_id), new.components.get(new_id))
                     {
                         let pair = (old_id.clone(), new_id.clone());
-                        let match_info = if match_result.rule_bridged.contains(&pair) {
-                            // Rule provenance: the pair was matched because a
-                            // user equivalence rule declared it identical, not
-                            // because the fuzzy matcher scored it — a fuzzy
-                            // explanation here would mislabel the match.
-                            let score = match_result.pairs.get(&pair).copied().unwrap_or(1.0);
-                            MatchInfo {
-                                score,
-                                method: "EquivalenceRule".to_string(),
-                                reason: "Declared equivalent by a user matching rule".to_string(),
-                                score_breakdown: Vec::new(),
-                                normalizations: vec!["equivalence_rule".to_string()],
-                                confidence_interval: Some(
-                                    super::result::ConfidenceInterval::from_tier(
-                                        score,
-                                        "EquivalenceRule",
+                        let provenance = match_result
+                            .provenance
+                            .get(&pair)
+                            .copied()
+                            .unwrap_or_else(|| {
+                                if match_result.rule_bridged.contains(&pair) {
+                                    MatchProvenance::EquivalenceRule
+                                } else {
+                                    MatchProvenance::Matcher
+                                }
+                            });
+                        let match_info = match provenance {
+                            MatchProvenance::ExactCanonicalId => {
+                                let score = match_result.pairs.get(&pair).copied().unwrap_or(1.0);
+                                let reason = match old_id.source() {
+                                    crate::model::IdSource::Purl => "Exact PURL match",
+                                    crate::model::IdSource::Cpe => "Exact CPE match",
+                                    crate::model::IdSource::Swhid => "Exact SWHID match",
+                                    crate::model::IdSource::Swid => "Exact SWID match",
+                                    crate::model::IdSource::NameVersion => {
+                                        "Exact name@version identifier match"
+                                    }
+                                    crate::model::IdSource::Synthetic => {
+                                        "Exact synthetic identifier match"
+                                    }
+                                    crate::model::IdSource::FormatSpecific => {
+                                        "Exact format-specific identifier match"
+                                    }
+                                };
+                                MatchInfo::simple(score, "ExactIdentifier", reason)
+                            }
+                            MatchProvenance::EquivalenceRule => {
+                                // Rule provenance: the pair was matched because a
+                                // user equivalence rule declared it identical, not
+                                // because the fuzzy matcher scored it — a fuzzy
+                                // explanation here would mislabel the match.
+                                let score = match_result.pairs.get(&pair).copied().unwrap_or(1.0);
+                                MatchInfo {
+                                    score,
+                                    method: "EquivalenceRule".to_string(),
+                                    reason: "Declared equivalent by a user matching rule"
+                                        .to_string(),
+                                    score_breakdown: Vec::new(),
+                                    normalizations: vec!["equivalence_rule".to_string()],
+                                    confidence_interval: Some(
+                                        super::result::ConfidenceInterval::from_tier(
+                                            score,
+                                            "EquivalenceRule",
+                                        ),
                                     ),
-                                ),
+                                }
                             }
-                        } else {
-                            let explanation = matcher.explain_match(old_comp, new_comp);
-                            let mut match_info = MatchInfo::from_explanation(&explanation);
+                            MatchProvenance::Matcher => {
+                                let explanation = matcher.explain_match(old_comp, new_comp);
+                                let mut match_info = MatchInfo::from_explanation(&explanation);
 
-                            // Use the actual score from the matching phase if available
-                            if let Some(&score) = match_result.pairs.get(&pair) {
-                                match_info.score = score;
+                                // Use the actual score from the matching phase if available,
+                                // keeping the confidence interval aligned with that score.
+                                if let Some(&score) = match_result.pairs.get(&pair)
+                                    && (score - match_info.score).abs() > f64::EPSILON
+                                {
+                                    match_info.score = score;
+                                    match_info.confidence_interval =
+                                        Some(super::result::ConfidenceInterval::from_tier(
+                                            score,
+                                            &match_info.method,
+                                        ));
+                                }
+                                match_info
                             }
-                            match_info
                         };
 
                         change = change.with_match_info(match_info);
@@ -1146,5 +1188,71 @@ mod tests {
             compliance_severe.semantic_score,
             severe_diff.semantic_score
         );
+    }
+
+    /// Regression: Phase 1 exact `CanonicalId` matches (e.g. a renamed component
+    /// sharing its `bom-ref`, CPE, or mixed-case Maven PURL) must report
+    /// `ExactIdentifier` (`score: 1.0`, `CI: [1.0, 1.0]`), never `Score: 1.00 via None`.
+    #[test]
+    fn exact_canonical_id_rename_reports_exact_identifier_not_none() {
+        use crate::model::{CanonicalId, Component};
+
+        let mut old = NormalizedSbom::default();
+        let mut new = NormalizedSbom::default();
+
+        // FormatSpecific ID rename (completely different names, identical bom-ref)
+        let mut old_fmt = Component::new("legacy-auth".to_string(), "ref-shared-1".to_string())
+            .with_version("1.0.0".to_string());
+        old_fmt.canonical_id = CanonicalId::from_format_id("ref-shared-1");
+        let mut new_fmt = Component::new("modern-identity".to_string(), "ref-shared-1".to_string())
+            .with_version("2.0.0".to_string());
+        new_fmt.canonical_id = CanonicalId::from_format_id("ref-shared-1");
+        old.add_component(old_fmt);
+        new.add_component(new_fmt);
+
+        // CPE-keyed rename
+        let cpe = "cpe:2.3:a:vendor:product:1.0:*:*:*:*:*:*:*";
+        let mut old_cpe = Component::new("old-cpe-pkg".to_string(), "cpe-old".to_string())
+            .with_version("1.0".to_string());
+        old_cpe.identifiers.cpe.push(cpe.to_string());
+        old_cpe.canonical_id = CanonicalId::from_cpe(cpe);
+        let mut new_cpe = Component::new("renamed-cpe-pkg".to_string(), "cpe-new".to_string())
+            .with_version("1.1".to_string());
+        new_cpe.identifiers.cpe.push(cpe.to_string());
+        new_cpe.canonical_id = CanonicalId::from_cpe(cpe);
+        old.add_component(old_cpe);
+        new.add_component(new_cpe);
+
+        // Mixed-case Maven PURL match with field change (description)
+        let maven_purl = "pkg:maven/org.Example/MyArtifact@1.0.0";
+        let mut old_mvn = Component::new("MyArtifact".to_string(), "mvn-1".to_string())
+            .with_version("1.0.0".to_string());
+        old_mvn.identifiers.purl = Some(maven_purl.to_string());
+        old_mvn.canonical_id = CanonicalId::from_purl(maven_purl);
+        let mut new_mvn = Component::new("MyArtifact".to_string(), "mvn-1".to_string())
+            .with_version("1.0.0".to_string());
+        new_mvn.identifiers.purl = Some(maven_purl.to_string());
+        new_mvn.description = Some("Updated Maven artifact description".to_string());
+        new_mvn.canonical_id = CanonicalId::from_purl(maven_purl);
+        old.add_component(old_mvn);
+        new.add_component(new_mvn);
+
+        let diff = DiffEngine::new().diff(&old, &new).expect("diff");
+        assert_eq!(diff.components.modified.len(), 3);
+        for change in &diff.components.modified {
+            let mi = change
+                .match_info
+                .as_ref()
+                .expect("modified component has match_info");
+            assert_eq!(mi.method, "ExactIdentifier", "change: {}", change.name);
+            assert!((mi.score - 1.0).abs() < 1e-9);
+            let ci = mi.confidence_interval.as_ref().expect("CI present");
+            assert!((ci.lower - 1.0).abs() < 1e-9 && (ci.upper - 1.0).abs() < 1e-9);
+            assert!(
+                !mi.reason.to_lowercase().contains("no match"),
+                "contradictory reason: {}",
+                mi.reason
+            );
+        }
     }
 }

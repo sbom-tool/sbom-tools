@@ -23,21 +23,28 @@ pub(super) fn handle_timeline_keys(app: &mut App, key: KeyEvent) -> bool {
                 app.tabs.timeline.close_version_diff_modal();
             }
             KeyCode::Left | KeyCode::Char('h') => {
-                // Move compare version left
-                if let Some(v) = app.tabs.timeline.compare_version
-                    && v > 0
-                    && v - 1 != app.tabs.timeline.selected_version
-                {
-                    app.tabs.timeline.set_compare_version(v - 1);
+                // Move compare version left, stepping over selected_version
+                if let Some(v) = app.tabs.timeline.compare_version {
+                    let mut target = v.checked_sub(1);
+                    if target == Some(app.tabs.timeline.selected_version) {
+                        target = target.and_then(|t| t.checked_sub(1));
+                    }
+                    if let Some(next) = target {
+                        app.tabs.timeline.set_compare_version(next);
+                    }
                 }
             }
             KeyCode::Right | KeyCode::Char('l') => {
-                // Move compare version right
-                if let Some(v) = app.tabs.timeline.compare_version
-                    && v + 1 < app.tabs.timeline.total_versions
-                    && v + 1 != app.tabs.timeline.selected_version
-                {
-                    app.tabs.timeline.set_compare_version(v + 1);
+                // Move compare version right, stepping over selected_version
+                if let Some(v) = app.tabs.timeline.compare_version {
+                    let total = app.tabs.timeline.total_versions;
+                    let mut target = (v + 1 < total).then_some(v + 1);
+                    if target == Some(app.tabs.timeline.selected_version) {
+                        target = target.and_then(|t| (t + 1 < total).then_some(t + 1));
+                    }
+                    if let Some(next) = target {
+                        app.tabs.timeline.set_compare_version(next);
+                    }
                 }
             }
             _ => {}

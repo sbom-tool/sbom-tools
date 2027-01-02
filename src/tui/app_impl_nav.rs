@@ -206,6 +206,18 @@ impl App {
 
             // Restore selection based on the tab we're returning to
             match breadcrumb.tab {
+                TabKind::Summary => {
+                    self.summary_state_mut().scroll_offset = breadcrumb.selection_index;
+                }
+                TabKind::Quality => {
+                    self.quality_state_mut().selected_recommendation = breadcrumb.selection_index;
+                }
+                TabKind::SideBySide => {
+                    self.side_by_side_state_mut().selected_row = breadcrumb.selection_index;
+                }
+                TabKind::GraphChanges => {
+                    self.graph_changes_state_mut().selected = breadcrumb.selection_index;
+                }
                 TabKind::Vulnerabilities => {
                     self.vulnerabilities_state_mut().selected = breadcrumb.selection_index;
                 }
@@ -216,17 +228,32 @@ impl App {
                     self.dependencies_state_mut().selected = breadcrumb.selection_index;
                 }
                 TabKind::Licenses => {
-                    self.licenses_state_mut().selected = breadcrumb.selection_index;
+                    let ls = self.licenses_state_mut();
+                    if let Some(focus_left) = breadcrumb.secondary_flag {
+                        ls.focus_left = focus_left;
+                    }
+                    ls.selected = breadcrumb.selection_index;
+                    if ls.focus_left {
+                        ls.selected_new = breadcrumb.selection_index;
+                    } else {
+                        ls.selected_removed = breadcrumb.selection_index;
+                    }
                 }
                 TabKind::Compliance => {
                     self.compliance_view.inner_mut().selected_violation =
                         breadcrumb.selection_index;
                 }
                 TabKind::Source => {
-                    self.source_state_mut().active_panel_mut().selected =
-                        breadcrumb.selection_index;
+                    let ss = self.source_state_mut();
+                    if let Some(is_old) = breadcrumb.secondary_flag {
+                        ss.active_side = if is_old {
+                            crate::tui::app_states::source::SourceSide::Old
+                        } else {
+                            crate::tui::app_states::source::SourceSide::New
+                        };
+                    }
+                    ss.active_panel_mut().selected = breadcrumb.selection_index;
                 }
-                _ => {}
             }
 
             self.navigation_ctx.clear_targets();
@@ -273,16 +300,26 @@ impl App {
     pub(super) fn navigate_to_target(&mut self, target: super::traits::TabTarget) {
         use super::traits::TabTarget;
 
-        // For cross-tab navigation variants, save a breadcrumb so the user can go back
-        if matches!(
-            target,
-            TabTarget::ComponentByName(_)
-                | TabTarget::ComponentByLicense(_)
-                | TabTarget::VulnerabilityById(_)
-        ) {
-            let selection_index = self.current_tab_selection_index();
-            self.navigation_ctx
-                .push_breadcrumb(self.active_tab, String::new(), selection_index);
+        let (dest_tab, label) = match &target {
+            TabTarget::Summary => (TabKind::Summary, "Summary".to_string()),
+            TabTarget::Components => (TabKind::Components, "Components".to_string()),
+            TabTarget::Dependencies => (TabKind::Dependencies, "Dependencies".to_string()),
+            TabTarget::Licenses => (TabKind::Licenses, "Licenses".to_string()),
+            TabTarget::Vulnerabilities => (TabKind::Vulnerabilities, "Vulnerabilities".to_string()),
+            TabTarget::Quality => (TabKind::Quality, "Quality".to_string()),
+            TabTarget::Compliance => (TabKind::Compliance, "Compliance".to_string()),
+            TabTarget::SideBySide => (TabKind::SideBySide, "Side-by-Side".to_string()),
+            TabTarget::GraphChanges => (TabKind::GraphChanges, "Graph Changes".to_string()),
+            TabTarget::Source => (TabKind::Source, "Source".to_string()),
+            TabTarget::ComponentByName(name) => (TabKind::Components, name.clone()),
+            TabTarget::VulnerabilityById(id) => (TabKind::Vulnerabilities, id.clone()),
+            TabTarget::ComponentByLicense(lic) => (TabKind::Components, lic.clone()),
+        };
+
+        // Push a breadcrumb for EVERY cross-tab jump so Backspace/b always returns
+        // to the origin tab and restores its selection.
+        if dest_tab != self.active_tab {
+            self.push_current_breadcrumb(label);
         }
 
         match target {
@@ -327,12 +364,43 @@ impl App {
         }
     }
 
+    /// Push a breadcrumb capturing the currently active tab, selection index,
+    /// and any tab-specific pane/side state.
+    pub(super) fn push_current_breadcrumb(&mut self, label: impl Into<String>) {
+        let selection_index = self.current_tab_selection_index();
+        let secondary_flag = match self.active_tab {
+            TabKind::Licenses => Some(self.licenses_state().focus_left),
+            TabKind::Source => Some(matches!(
+                self.source_state().active_side,
+                crate::tui::app_states::source::SourceSide::Old
+            )),
+            _ => None,
+        };
+        self.navigation_ctx.push_breadcrumb_with_flag(
+            self.active_tab,
+            label.into(),
+            selection_index,
+            secondary_flag,
+        );
+    }
+
     /// Get the selection index for the currently active tab (for breadcrumb saving).
     fn current_tab_selection_index(&self) -> usize {
         match self.active_tab {
+            TabKind::Summary => self.summary_state().scroll_offset,
+            TabKind::Quality => self.quality_state().selected_recommendation,
+            TabKind::SideBySide => self.side_by_side_state().selected_row,
+            TabKind::GraphChanges => self.graph_changes_state().selected,
             TabKind::Components => self.components_state().selected,
             TabKind::Vulnerabilities => self.vulnerabilities_state().selected,
-            TabKind::Licenses => self.licenses_state().selected,
+            TabKind::Licenses => {
+                let ls = self.licenses_state();
+                if ls.focus_left {
+                    ls.selected_new
+                } else {
+                    ls.selected_removed
+                }
+            }
             TabKind::Dependencies => self.dependencies_state().selected,
             TabKind::Compliance => self.compliance_view.inner().selected_violation,
             TabKind::Source => {
@@ -342,7 +410,6 @@ impl App {
                     crate::tui::app_states::source::SourceSide::New => state.new_panel.selected,
                 }
             }
-            _ => 0,
         }
     }
 }

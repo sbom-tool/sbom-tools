@@ -263,13 +263,10 @@ expression: "render(&JsonReporter::new())"
           "cost": 7,
           "match_info": {
             "score": 1.0,
-            "method": "NameIdentity",
-            "reason": "Identical component names: 'acme-webapp'",
-            "normalizations": [
-              "case_insensitive_name"
-            ],
+            "method": "ExactIdentifier",
+            "reason": "Exact format-specific identifier match",
             "confidence_interval": {
-              "lower": 0.97,
+              "lower": 1.0,
               "upper": 1.0,
               "level": 0.95
             }

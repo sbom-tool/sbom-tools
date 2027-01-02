@@ -50,11 +50,14 @@ fn handle_data_dependent_keys(app: &mut App, key: KeyEvent) -> bool {
         }
         KeyCode::Char('o') => {
             if let Some(vuln_id) = selected_vulnerability_id(app) {
-                let url = crate::tui::security::cve_url(&vuln_id);
-                if crate::tui::security::open_in_browser(&url).is_ok() {
-                    app.set_status_message(format!("Opened: {vuln_id}"));
+                if let Some(url) = crate::tui::security::cve_url(&vuln_id) {
+                    if crate::tui::security::open_in_browser(&url).is_ok() {
+                        app.set_status_message(format!("Opened: {vuln_id}"));
+                    } else {
+                        app.set_status_message("Failed to open browser");
+                    }
                 } else {
-                    app.set_status_message("Failed to open browser");
+                    app.set_status_message("Invalid vulnerability ID");
                 }
             } else {
                 app.set_status_message("No vulnerability selected to open");

@@ -10,7 +10,7 @@ use crate::quality::{
 use crate::tui::theme::colors;
 use ratatui::{
     prelude::*,
-    widgets::{Bar, BarChart, BarGroup, Block, Borders, Gauge, Paragraph, Row, Table},
+    widgets::{Bar, BarChart, BarGroup, Block, Borders, Paragraph, Row, Table},
 };
 
 // ---------------------------------------------------------------------------
@@ -1489,25 +1489,6 @@ fn render_top_recommendations(
             .border_style(Style::default().fg(scheme.warning)),
     );
     frame.render_widget(widget, area);
-}
-
-pub fn render_score_gauge(frame: &mut Frame, area: Rect, report: &QualityReport, title: &str) {
-    let scheme = colors();
-    let score = report.overall_score.round() as u16;
-    let (gauge_color, grade_label) = grade_color_and_label(report.grade);
-
-    let gauge = Gauge::default()
-        .block(
-            Block::default()
-                .title(format!(" {title} "))
-                .title_style(Style::default().bold().fg(scheme.text))
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(gauge_color)),
-        )
-        .gauge_style(Style::default().fg(gauge_color).bg(scheme.muted))
-        .percent(score.min(100))
-        .label(format!("{score}/100 - {grade_label}"));
-    frame.render_widget(gauge, area);
 }
 
 pub fn render_score_breakdown(frame: &mut Frame, area: Rect, report: &QualityReport) {

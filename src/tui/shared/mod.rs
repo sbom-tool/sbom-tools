@@ -15,19 +15,52 @@ pub mod text;
 pub mod vulnerabilities;
 
 use crossterm::{
+    cursor::Show,
     event::DisableMouseCapture,
     execute,
     terminal::{LeaveAlternateScreen, disable_raw_mode},
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Restore the terminal to its normal state (cooked mode, main screen,
-/// mouse capture off).
+/// Tracks whether this process currently owns the terminal in raw/alt-screen mode.
+/// Guards the global panic hook so panics outside an active TUI session do not
+/// emit terminal escape sequences to stdout.
+static TUI_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Set by the `SIGINT`/`SIGTERM`/`SIGHUP` handler while a TUI is running so the
+/// event loop exits cleanly and `TerminalGuard::drop` restores the terminal.
+static TERMINATE_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+/// Install the process-wide termination signal handler (at most once).
+fn install_signal_handler() {
+    static INSTALL: std::sync::Once = std::sync::Once::new();
+    INSTALL.call_once(|| {
+        let _ = ctrlc::set_handler(|| {
+            TERMINATE_REQUESTED.store(true, Ordering::SeqCst);
+        });
+    });
+}
+
+/// Whether an external termination signal (`SIGINT`/`SIGTERM`/`SIGHUP`) asked
+/// the TUI to exit cleanly.
+#[must_use]
+pub(crate) fn termination_requested() -> bool {
+    TERMINATE_REQUESTED.load(Ordering::SeqCst)
+}
+
+/// Restore the terminal to its normal state (cooked mode, mouse capture off,
+/// main screen, cursor visible).
 ///
 /// Errors are ignored so this is safe to call from a panic hook and
 /// idempotent with the normal TUI exit path.
 pub(crate) fn restore_terminal() {
     let _ = disable_raw_mode();
-    let _ = execute!(std::io::stdout(), LeaveAlternateScreen, DisableMouseCapture);
+    let _ = execute!(
+        std::io::stdout(),
+        DisableMouseCapture,
+        LeaveAlternateScreen,
+        Show
+    );
 }
 
 /// Install a panic hook that restores the terminal before delegating to the
@@ -40,7 +73,9 @@ pub(crate) fn install_panic_hook() {
     INSTALL.call_once(|| {
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            restore_terminal();
+            if TUI_ACTIVE.swap(false, Ordering::SeqCst) {
+                restore_terminal();
+            }
             previous(info);
         }));
     });
@@ -107,9 +142,12 @@ impl TerminalGuard {
                 "TUI is unsupported on TERM=dumb (use --output summary or --output json)",
             ));
         }
+        TERMINATE_REQUESTED.store(false, Ordering::SeqCst);
+        install_signal_handler();
         crossterm::terminal::enable_raw_mode()?;
         // Construct the guard right after enabling raw mode so Drop still
         // restores the terminal if entering alternate screen fails.
+        TUI_ACTIVE.store(true, Ordering::SeqCst);
         let guard = Self;
         crossterm::execute!(
             std::io::stdout(),
@@ -122,15 +160,10 @@ impl TerminalGuard {
 
 impl Drop for TerminalGuard {
     fn drop(&mut self) {
+        TUI_ACTIVE.store(false, Ordering::SeqCst);
         // Best-effort restore; ignore errors (nothing useful to do on failure, and
         // Drop must not panic).
-        let _ = crossterm::terminal::disable_raw_mode();
-        let _ = crossterm::execute!(
-            std::io::stdout(),
-            crossterm::terminal::LeaveAlternateScreen,
-            crossterm::event::DisableMouseCapture,
-            crossterm::cursor::Show
-        );
+        restore_terminal();
     }
 }
 
@@ -240,18 +273,24 @@ pub fn tab_bar_hit_windowed(
         }
         cursor += 2;
     }
-    let visible = &labels[window.start..window.end];
+    let start = window.start.min(labels.len());
+    let end = window.end.min(labels.len()).max(start);
+    let visible = &labels[start..end];
     for (i, label) in visible.iter().enumerate() {
         let span = UnicodeWidthStr::width(label.as_str()) as u16;
         if click_x >= cursor && click_x < cursor.saturating_add(span) {
-            return TabHit::Tab(window.start + i);
+            return TabHit::Tab(start + i);
         }
         cursor = cursor.saturating_add(span);
         if i + 1 != visible.len() {
             cursor = cursor.saturating_add(divider_width);
         }
     }
-    if window.clipped_right && click_x >= cursor && click_x < cursor + 2 {
+    if window.clipped_right
+        && end < labels.len()
+        && click_x >= cursor
+        && click_x < cursor.saturating_add(2)
+    {
         return TabHit::NextMarker;
     }
     TabHit::Miss
@@ -506,5 +545,21 @@ mod tab_window_tests {
             tab_bar_hit_windowed(&labels, window, 0, 3, 3),
             TabHit::Tab(3)
         );
+    }
+
+    /// Regression: switching from an 8-tab profile to a 6-tab profile while
+    /// below minimum terminal size leaves `tab_window.end == 8`; clicking the
+    /// tab bar must clamp safely instead of panicking on `&labels[start..end]`.
+    #[test]
+    fn tab_bar_hit_windowed_clamps_stale_window() {
+        let labels: Vec<String> = (0..6).map(|i| format!("[{}] Tab{i} ", i + 1)).collect();
+        let stale = TabWindow {
+            start: 0,
+            end: 8,
+            clipped_left: false,
+            clipped_right: true,
+        };
+        let hit = tab_bar_hit_windowed(&labels, stale, 0, 3, 2);
+        assert_eq!(hit, TabHit::Tab(0));
     }
 }

@@ -16,14 +16,14 @@ Filter:  All   Sort: Name  │  [f] filter  [s] sort  [Q] quick filters  [v] mul
 │   ~ MODIFIED  express  │o  CVE                                                              │                        │
 │   - REMOVED   jquery   │n  note                                                             │                        │
 │   ~ MODIFIED  lodash   │j/k  Navigate                                                       │                        │
-│   - REMOVED   moment   │J/K  Scroll detail                                                  │                        │
-│   + ADDED     prisma   │p  Toggle panel focus                                               │                        │
-│   ~ MODIFIED  react    │Enter  Component deep dive                                          │names: 'acme-webapp'    │
-│   - REMOVED   request  │d  Dependencies                                                     │_name                   │
+│   - REMOVED   moment   │J/K  Scroll detail                                                  │ier                     │
+│   + ADDED     prisma   │p  Toggle panel focus                                               │c identifier match      │
+│   ~ MODIFIED  react    │Enter  Component deep dive                                          │                        │
+│   - REMOVED   request  │d  Dependencies                                                     │                        │
 │   + ADDED     typescrip│v  Multi-select                                                     │                        │
-│   - REMOVED   underscor│Q  Quick filters                                                    │                        │
+│   - REMOVED   underscor│Q  Quick filters                                                    │dents)                  │
 │   + ADDED     zod      │y  Copy                                                             │                        │
-│                        │                                                                    │dents)                  │
+│                        │                                                                    │                        │
 │                        │Global                                                              │                        │
 │                        │                                                                    │                        │
 │                        │q  Quit application                                                 │                        │

@@ -8,6 +8,51 @@ use std::time::Duration;
 /// handle it.
 const INTERRUPTED: i32 = 130;
 
+/// Run `install`, which sets the handler, and keep the hangup signal ignored
+/// when it was ignored before.
+///
+/// `ctrlc` handles `SIGHUP` like Ctrl-C and replaces what was there. `nohup`
+/// starts a program with the signal ignored so that it outlives its terminal:
+/// without this, the watch would end with the terminal all the same.
+#[cfg(unix)]
+fn keep_hangup_ignored(install: impl FnOnce()) {
+    use std::ffi::c_int;
+
+    unsafe extern "C" {
+        fn signal(signum: c_int, handler: usize) -> usize;
+    }
+    /// `SIGHUP` is 1 on every supported Unix (Linux, macOS, BSDs).
+    const SIGHUP: c_int = 1;
+    /// `SIG_IGN` is 1 on every supported Unix.
+    const SIG_IGN: usize = 1;
+    /// `SIG_ERR` is -1 on every supported Unix.
+    const SIG_ERR: usize = usize::MAX;
+
+    // There is no call that only reads the disposition: set it, and put the
+    // old one back.
+    // SAFETY: an ignored signal runs no code of this process, and `before` is
+    // what the same call returned for the same signal.
+    let was_ignored = unsafe {
+        let before = signal(SIGHUP, SIG_IGN);
+        if before != SIG_IGN && before != SIG_ERR {
+            signal(SIGHUP, before);
+        }
+        before == SIG_IGN
+    };
+    install();
+    if was_ignored {
+        // SAFETY: as above.
+        unsafe {
+            signal(SIGHUP, SIG_IGN);
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn keep_hangup_ignored(install: impl FnOnce()) {
+    install();
+}
+
 /// Ctrl-C, as the watch loop hears it.
 ///
 /// The handler set a flag that the loop read between two polls, and in
@@ -33,7 +78,9 @@ impl StopRequest {
         (sender, stop)
     }
 
-    /// Listen for Ctrl-C.
+    /// Listen for Ctrl-C, and for the signals that ask a program to end
+    /// (`SIGTERM` and, unless the watch was started with it ignored,
+    /// `SIGHUP`).
     ///
     /// The first one lets the watch finish the file it is working on, which
     /// can be a long network lookup. The second one ends the process at once,
@@ -43,10 +90,12 @@ impl StopRequest {
         let mut asked = false;
         // Not fatal when no handler can be installed: Ctrl-C then ends the
         // process, as it does everywhere else.
-        let _ = ctrlc::set_handler(move || {
-            if !ask(&sender, &mut asked) {
-                std::process::exit(INTERRUPTED);
-            }
+        keep_hangup_ignored(|| {
+            let _ = ctrlc::set_handler(move || {
+                if !ask(&sender, &mut asked) {
+                    std::process::exit(INTERRUPTED);
+                }
+            });
         });
         stop
     }

@@ -1226,7 +1226,10 @@ fn render_detail_panel(
                     lines.push(Line::from(vec![
                         Span::styled("     ", Style::default()),
                         Span::styled(
-                            widgets::truncate_str(&path_str, area.width as usize - 8),
+                            widgets::truncate_str(
+                                &path_str,
+                                (area.width as usize).saturating_sub(8),
+                            ),
                             Style::default().fg(colors().text).italic(),
                         ),
                     ]));

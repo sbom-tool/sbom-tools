@@ -592,6 +592,7 @@ fn render_unified_mode(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
                 UnifiedChangeType::Added => "(new)",
                 _ => "",
             });
+        let old_display_trunc = crate::tui::widgets::truncate_str(old_display, 15);
         let old_style = if entry.change_type == UnifiedChangeType::Added {
             Style::default()
                 .fg(scheme.muted)
@@ -599,7 +600,12 @@ fn render_unified_mode(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
         } else {
             version_style
         };
-        buf.set_string(x + col_old, y, format!("{old_display:<15}"), old_style);
+        buf.set_string(
+            x + col_old,
+            y,
+            format!("{old_display_trunc:<15}"),
+            old_style,
+        );
 
         // Arrow
         let arrow = match entry.change_type {
@@ -619,6 +625,7 @@ fn render_unified_mode(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
                 UnifiedChangeType::Removed => "(removed)",
                 _ => "",
             });
+        let new_display_trunc = crate::tui::widgets::truncate_str(new_display, 15);
         let new_style = if entry.change_type == UnifiedChangeType::Removed {
             Style::default()
                 .fg(scheme.removed)
@@ -626,7 +633,12 @@ fn render_unified_mode(frame: &mut Frame, area: Rect, ctx: &RenderContext) {
         } else {
             version_style
         };
-        buf.set_string(x + col_new, y, format!("{new_display:<15}"), new_style);
+        buf.set_string(
+            x + col_new,
+            y,
+            format!("{new_display_trunc:<15}"),
+            new_style,
+        );
 
         // Change badge
         if col_badge < inner.width {
@@ -782,11 +794,9 @@ fn highlight_search_matches<'a>(
     }
 
     let mut spans = Vec::new();
-    let text_lower = text.to_lowercase();
-    let query_lower = query.to_lowercase();
     let mut last_end = 0;
 
-    for (start, _) in text_lower.match_indices(&query_lower) {
+    for (start, end) in crate::tui::shared::text::case_insensitive_match_spans(text, query) {
         // Add text before match
         if start > last_end {
             spans.push(Span::styled(
@@ -795,7 +805,6 @@ fn highlight_search_matches<'a>(
             ));
         }
         // Add highlighted match
-        let end = start + query.len();
         spans.push(Span::styled(
             text[start..end].to_string(),
             Style::default().fg(base_color).bg(highlight_bg).bold(),
@@ -932,7 +941,7 @@ fn render_aligned_divider(
     }
 
     // Fill remaining space
-    while lines.len() < area.height as usize - 1 {
+    while lines.len() < (area.height as usize).saturating_sub(1) {
         lines.push(Line::styled("│", Style::default().fg(scheme.muted)));
     }
 
@@ -1406,10 +1415,10 @@ fn render_with_search_input(frame: &mut Frame, area: Rect, ctx: &RenderContext) 
 
     // Then render search input overlay at bottom
     let search_area = Rect {
-        x: area.x + 2,
-        y: area.y + area.height - 3,
+        x: area.x.saturating_add(2),
+        y: area.y.saturating_add(area.height.saturating_sub(3)),
         width: area.width.saturating_sub(4).min(60),
-        height: 3,
+        height: area.height.min(3),
     };
 
     frame.render_widget(Clear, search_area);
@@ -2008,6 +2017,27 @@ mod unified_entries_tests {
         assert!(
             took < std::time::Duration::from_secs(5),
             "pairing 20,000 removed with 20,000 added components took {took:?}"
+        );
+    }
+
+    /// Regression for Side-by-Side search panic when a component name contains
+    /// Turkish `İ` (2B -> 3B on `.to_lowercase()`).
+    #[test]
+    fn highlight_search_matches_handles_turkish_dotted_i() {
+        let scheme = crate::tui::theme::colors();
+        let spans = super::highlight_search_matches(
+            "İstanbul-pkg",
+            "pkg",
+            scheme.text,
+            scheme.search_highlight_bg,
+        );
+        let joined: String = spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(joined, "İstanbul-pkg");
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.content == "pkg" && s.style.bg == Some(scheme.search_highlight_bg)),
+            "expected 'pkg' span to be highlighted: {spans:?}"
         );
     }
 }

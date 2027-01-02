@@ -18,6 +18,22 @@ pub type MatchResult = HashMap<CanonicalId, Option<CanonicalId>>;
 /// Real component ID -> equivalence canonical ID (from matching rules).
 pub type CanonicalMap = HashMap<CanonicalId, CanonicalId>;
 
+/// How a matched pair `(old_id, new_id)` was produced during component matching.
+///
+/// Carried alongside the score so `DiffEngine` can construct accurate
+/// [`super::result::MatchInfo`] without re-running the fuzzy matcher on
+/// exact canonical-ID hits (which previously produced `Score: 1.00 via None`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatchProvenance {
+    /// Phase 1: identical [`CanonicalId`] on both sides (PURL, CPE, SWHID,
+    /// SWID, format-specific ID, or synthetic ID).
+    ExactCanonicalId,
+    /// Phase 1.5: bridged by a user-configured equivalence matching rule.
+    EquivalenceRule,
+    /// Phase 2–4: paired by the [`ComponentMatcher`] + optimal assignment.
+    Matcher,
+}
+
 /// Rich result of component matching with score information.
 ///
 /// This struct provides both the match mappings and the scores for each matched pair,
@@ -28,6 +44,8 @@ pub struct ComponentMatchResult {
     pub matches: MatchResult,
     /// Score for each matched pair (`old_id`, `new_id`) -> score
     pub pairs: HashMap<(CanonicalId, CanonicalId), f64>,
+    /// Provenance for each matched pair (`old_id`, `new_id`) -> how it matched
+    pub provenance: HashMap<(CanonicalId, CanonicalId), MatchProvenance>,
     /// Matched pairs that an equivalence rule declared identical — used for
     /// rule provenance in match info and metrics.
     pub rule_bridged: HashSet<(CanonicalId, CanonicalId)>,
@@ -39,6 +57,7 @@ impl ComponentMatchResult {
         Self {
             matches: HashMap::new(),
             pairs: HashMap::new(),
+            provenance: HashMap::new(),
             rule_bridged: HashSet::new(),
         }
     }
@@ -79,7 +98,11 @@ pub fn match_components(
     for old_id in old.components.keys() {
         if new.components.contains_key(old_id) {
             let id = old_id.clone();
-            result.pairs.insert((id.clone(), id.clone()), 1.0);
+            let pair = (id.clone(), id.clone());
+            result.pairs.insert(pair.clone(), 1.0);
+            result
+                .provenance
+                .insert(pair, MatchProvenance::ExactCanonicalId);
             result.matches.insert(id.clone(), Some(id.clone()));
             used_new_ids.insert(id);
         }
@@ -160,10 +183,15 @@ pub fn match_components(
     // Apply assignment results
     for (old_id, new_id, score) in assignment {
         if used_new_ids.insert(new_id.clone()) {
-            if equivalence_pairs.contains(&(old_id.clone(), new_id.clone())) {
-                result.rule_bridged.insert((old_id.clone(), new_id.clone()));
-            }
-            result.pairs.insert((old_id.clone(), new_id.clone()), score);
+            let pair = (old_id.clone(), new_id.clone());
+            let prov = if equivalence_pairs.contains(&pair) {
+                result.rule_bridged.insert(pair.clone());
+                MatchProvenance::EquivalenceRule
+            } else {
+                MatchProvenance::Matcher
+            };
+            result.pairs.insert(pair.clone(), score);
+            result.provenance.insert(pair, prov);
             result.matches.insert(old_id, Some(new_id));
         }
     }

@@ -632,12 +632,17 @@ impl Theme {
 
 /// Get the current theme name
 pub fn current_theme_name() -> &'static str {
-    THEME.read().expect("THEME lock not poisoned").name
+    THEME
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .name
 }
 
 /// Set the current theme
 pub fn set_theme(theme: Theme) {
-    *THEME.write().expect("THEME lock not poisoned") = theme;
+    *THEME
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = theme;
 }
 
 /// Resolve the theme to use at TUI startup, honoring the `NO_COLOR` convention that
@@ -669,14 +674,19 @@ fn startup_theme_for(no_color: bool, prefs_name: &str) -> Theme {
 
 /// Toggle to the next theme in rotation (dark -> light -> high-contrast -> dark)
 pub fn toggle_theme() -> &'static str {
-    let mut theme = THEME.write().expect("THEME lock not poisoned");
+    let mut theme = THEME
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     *theme = theme.next();
     theme.name
 }
 
 /// Convenience function to get current colors
 pub fn colors() -> ColorScheme {
-    THEME.read().expect("THEME lock not poisoned").colors
+    THEME
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .colors
 }
 
 // ============================================================================

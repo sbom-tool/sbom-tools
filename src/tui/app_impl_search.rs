@@ -181,6 +181,9 @@ impl App {
                     change_type,
                     ..
                 } => {
+                    if self.active_tab != TabKind::Components {
+                        self.push_current_breadcrumb(name.clone());
+                    }
                     // Prefer matching by change type + version when possible
                     if let Some(index) =
                         self.find_component_index_all(&name, Some(change_type), version.as_deref())
@@ -210,6 +213,9 @@ impl App {
                 DiffSearchResult::Vulnerability {
                     id, change_type, ..
                 } => {
+                    if self.active_tab != TabKind::Vulnerabilities {
+                        self.push_current_breadcrumb(id.clone());
+                    }
                     // Align filter/sort/grouping so the selection lands on the
                     // exact vulnerability row.
                     {
@@ -231,6 +237,9 @@ impl App {
                     self.select_tab(TabKind::Vulnerabilities);
                 }
                 DiffSearchResult::License { license, .. } => {
+                    if self.active_tab != TabKind::Licenses {
+                        self.push_current_breadcrumb(license.clone());
+                    }
                     if let Some((focus_left, index)) =
                         crate::tui::views::licenses::find_license_position(self, &license)
                     {

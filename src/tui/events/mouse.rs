@@ -34,6 +34,12 @@ pub fn handle_mouse_event(app: &mut App, mouse: MouseEvent) {
             handle_diff_scroll(app, mouse.column, false);
         }
         MouseEventKind::Down(MouseButton::Left) => {
+            // Ignore clicks while the terminal-too-small screen is displayed.
+            if app.last_frame_area.is_some_and(|a| {
+                crate::tui::widgets::check_terminal_size(a.width, a.height).is_err()
+            }) {
+                return;
+            }
             let x = mouse.column;
             let y = mouse.row;
 
@@ -54,15 +60,21 @@ pub fn handle_mouse_event(app: &mut App, mouse: MouseEvent) {
                 // Shared geometry with the last render: the stashed window
                 // makes marker clicks functional scroll affordances.
                 match crate::tui::shared::tab_bar_hit_windowed(&labels, app.tab_window, 0, 3, x) {
-                    crate::tui::shared::TabHit::Tab(idx) => app.select_tab(entries[idx].0),
+                    crate::tui::shared::TabHit::Tab(idx) => {
+                        if let Some(&(tab, _, _)) = entries.get(idx) {
+                            app.select_tab(tab);
+                        }
+                    }
                     crate::tui::shared::TabHit::PrevMarker => {
-                        if app.tab_window.start > 0 {
-                            app.select_tab(entries[app.tab_window.start - 1].0);
+                        if let Some(prev) = app.tab_window.start.checked_sub(1)
+                            && let Some(&(tab, _, _)) = entries.get(prev)
+                        {
+                            app.select_tab(tab);
                         }
                     }
                     crate::tui::shared::TabHit::NextMarker => {
-                        if app.tab_window.end < entries.len() {
-                            app.select_tab(entries[app.tab_window.end].0);
+                        if let Some(&(tab, _, _)) = entries.get(app.tab_window.end) {
+                            app.select_tab(tab);
                         }
                     }
                     crate::tui::shared::TabHit::Miss => {}
