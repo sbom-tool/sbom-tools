@@ -4,7 +4,7 @@ Conceptual process flows for non-stateful pipelines. These focus on data flow an
 decision points rather than UI states.
 
 ## Ref Resolution (CycloneDX parser)
-Source: `src/parsers/cyclonedx.rs`
+Source: `src/parsers/cyclonedx/normalize.rs`
 
 Every intra-document reference in a CycloneDX BOM resolves through one
 `id_map: HashMap<String, CanonicalId>`, built in a fixed order so that a real
