@@ -62,11 +62,11 @@ pub use compliance::{
 #[cfg(feature = "cli-headless")]
 pub(crate) use compliance::manufacturer_name;
 pub use metrics::{
-    AuditabilityMetrics, CompletenessMetrics, ComplexityFactors, ComplexityLevel,
-    CryptographyMetrics, DependencyMetrics, HashQualityMetrics, IdentifierMetrics, LicenseMetrics,
-    LifecycleMetrics, ProvenanceMetrics, VulnerabilityMetrics,
+    AiCheck, AiReadinessMetrics, AuditabilityMetrics, CompletenessMetrics, ComplexityFactors,
+    ComplexityLevel, CryptographyMetrics, DependencyMetrics, HashQualityMetrics, IdentifierMetrics,
+    LicenseMetrics, LifecycleMetrics, ProvenanceMetrics, VulnerabilityMetrics,
 };
 pub use scorer::{
-    AiCheck, AiReadinessMetrics, QualityGrade, QualityReport, QualityScorer, Recommendation,
-    RecommendationCategory, SCORING_ENGINE_VERSION, ScoringProfile,
+    QualityGrade, QualityReport, QualityScorer, Recommendation, RecommendationCategory,
+    SCORING_ENGINE_VERSION, ScoringProfile,
 };

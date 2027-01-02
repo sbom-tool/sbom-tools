@@ -28,7 +28,7 @@
 //! The profiles read the scope, and whether a model declares its training
 //! datasets, from the evidence layer (`evidence::AiFacts` and
 //! `ComponentView::declares_training_datasets`), which derives them once per
-//! run from the functions here. The AI-readiness scorer calls these
+//! run from the functions here. The AI-readiness metrics call these
 //! functions directly.
 
 use std::borrow::Cow;

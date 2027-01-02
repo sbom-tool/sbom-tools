@@ -6,33 +6,17 @@
 use crate::model::{BomProfile, CompletenessDeclaration, NormalizedSbom, SbomFormat};
 use crate::utils::NamedValue;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use super::compliance::{ComplianceLevel, ComplianceResult, ComplianceRunConfig};
 use super::metrics::{
-    AuditabilityMetrics, CompletenessMetrics, CompletenessWeights, CryptographyMetrics,
-    DependencyMetrics, HashQualityMetrics, IdentifierMetrics, LicenseMetrics, LifecycleMetrics,
-    ProvenanceMetrics, VulnerabilityMetrics,
+    AiCheck, AiReadinessMetrics, AuditabilityMetrics, CompletenessMetrics, CompletenessWeights,
+    CryptographyMetrics, DependencyMetrics, HashQualityMetrics, IdentifierMetrics, LicenseMetrics,
+    LifecycleMetrics, ProvenanceMetrics, VulnerabilityMetrics, ai_readiness_components,
+    ai_readiness_results,
 };
 
 /// Quality scoring engine version
 pub const SCORING_ENGINE_VERSION: &str = "2.1";
-
-/// Returns true if any of the JSON pointers resolves to a non-empty value in `raw`.
-/// Used by the AI-readiness profile to inspect model-card fields preserved in
-/// `Component.extensions.raw` that are not surfaced into the typed model.
-fn has_non_empty_pointer(raw: Option<&Value>, pointers: &[&str]) -> bool {
-    pointers
-        .iter()
-        .filter_map(|pointer| raw.and_then(|value| value.pointer(pointer)))
-        .any(|value| match value {
-            Value::Null => false,
-            Value::Array(items) => !items.is_empty(),
-            Value::Object(entries) => !entries.is_empty(),
-            Value::String(text) => !text.trim().is_empty(),
-            _ => true,
-        })
-}
 
 /// Scoring profile determines weights and thresholds.
 ///
@@ -428,70 +412,6 @@ pub struct Recommendation {
     pub impact: f32,
     /// Affected components (if applicable)
     pub affected_count: usize,
-}
-
-/// Single AI-readiness check result
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct AiCheck {
-    /// Machine-readable ID, e.g. "AI-001"
-    pub id: String,
-    /// Human-readable name
-    pub name: String,
-    /// Whether the check passed for every ML component
-    pub passed: bool,
-    /// Optional detail message (per-component pass/fail)
-    pub detail: Option<String>,
-    /// Relative weight of this check (0.0–1.0)
-    pub weight: f32,
-}
-
-impl AiCheck {
-    /// Extract `(passed, total)` component counts from `detail` when formatted
-    /// with the standard `"X/Y components passed..."` prefix.
-    #[must_use]
-    pub fn pass_fraction(&self) -> Option<(u32, u32)> {
-        let detail = self.detail.as_deref()?;
-        let fraction = detail.split_whitespace().next()?;
-        let (passed_s, total_s) = fraction.split_once('/')?;
-        let passed = passed_s.parse::<u32>().ok()?;
-        let total = total_s.parse::<u32>().ok()?;
-        (total > 0).then_some((passed.min(total), total))
-    }
-
-    /// Pass rate (`0.0..=100.0`) for this check, reflecting partial multi-model
-    /// pass counts when present and falling back to `100.0` / `0.0`.
-    #[must_use]
-    pub fn pass_rate_pct(&self) -> f32 {
-        if let Some((passed, total)) = self.pass_fraction() {
-            return (passed as f32 / total as f32) * 100.0;
-        }
-        if self.passed { 100.0 } else { 0.0 }
-    }
-}
-
-/// AI/ML model-card completeness metrics (populated only for the `AiReadiness` profile)
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct AiReadinessMetrics {
-    /// Number of ML model components found
-    pub ml_component_count: usize,
-    /// True when no ML components were found — the score is N/A
-    pub not_applicable: bool,
-    /// Human-readable reason for N/A (when `not_applicable` is true)
-    pub na_reason: Option<String>,
-    /// Per-check results
-    pub checks: Vec<AiCheck>,
-    /// Number of ML components that passed every check
-    pub components_fully_documented: usize,
-}
-
-impl AiReadinessMetrics {
-    /// Whether AI readiness is not applicable to this SBOM (no ML components).
-    #[must_use]
-    pub const fn is_not_applicable(&self) -> bool {
-        self.not_applicable
-    }
 }
 
 /// Category for recommendations
@@ -912,20 +832,7 @@ impl QualityScorer {
             ai_readiness_metrics: Some(metrics),
         };
 
-        // Shared AI-BOM scope (same classification as `validate --standard
-        // ai-act/bsi-ai`): ML components by type OR parsed ML-model metadata,
-        // and untyped ML suspects. Suspects are scored rather than exempted —
-        // they carry no model card, so they score what they document — which
-        // keeps the profile applicable exactly when the compliance profiles
-        // consider the SBOM to contain ML content. Dataset-evidenced
-        // components are neither models nor suspects and are never scored.
-        let scope = super::compliance::ai_shared::ai_bom_scope(sbom);
-        let ml_components: Vec<_> = scope
-            .ml_components
-            .iter()
-            .chain(scope.untyped_ml_components.iter())
-            .copied()
-            .collect();
+        let ml_components = ai_readiness_components(sbom);
 
         if ml_components.is_empty() {
             let metrics = AiReadinessMetrics {
@@ -942,6 +849,8 @@ impl QualityScorer {
             return make_report(0.0, QualityGrade::F, Vec::new(), metrics);
         }
 
+        // The order is that of `ai_readiness_results`.
+        //
         // Per-check (id, name, weight). AI-010 adds the integrity dimension —
         // model-weight tampering is the canonical AI supply-chain attack — so it
         // carries weight comparable to the transparency checks. The literals are
@@ -977,92 +886,7 @@ impl QualityScorer {
         let mut failing_components = vec![0_usize; CHECK_DEFS.len()];
 
         for component in &ml_components {
-            use super::compliance::ai_shared::{
-                declares_training_datasets, has_model_card_ref, is_meaningful_text,
-                ml_has_exploitability_reference,
-            };
-            let ml = component.ml_model.as_ref();
-            let raw = component.extensions.raw.as_ref();
-
-            let results: [bool; 11] = [
-                // AI-001: model card URL — inline modelCard URL OR spec-valid
-                // `model-card` external reference (matching BSI-AI / EU AI Act).
-                ml.and_then(|m| m.model_card_url.as_deref())
-                    .is_some_and(is_meaningful_text)
-                    || has_model_card_ref(component),
-                // AI-002: architecture declared — family or name (matching compliance
-                // evidence and rejecting placeholders like TBD/N/A).
-                ml.is_some_and(|m| {
-                    m.architecture_family
-                        .as_deref()
-                        .is_some_and(is_meaningful_text)
-                        || m.architecture_name
-                            .as_deref()
-                            .is_some_and(is_meaningful_text)
-                }),
-                // AI-003: training datasets — modelParameters.datasets, or
-                // dataset-evidenced components nested under the model.
-                declares_training_datasets(sbom, component),
-                // AI-004: quantitative analysis — typed performance metrics, with
-                // a raw-pointer fallback for SBOMs parsed before typed extraction.
-                ml.is_some_and(|m| !m.performance_metrics.is_empty())
-                    || has_non_empty_pointer(
-                        raw,
-                        &[
-                            "/modelCard/quantitativeAnalysis",
-                            "/mlModel/modelCard/quantitativeAnalysis",
-                        ],
-                    ),
-                // AI-005: fairness assessments. Fallback pointer corrected to the
-                // spec path `fairnessAssessments` (was the non-spec ...Considerations).
-                ml.is_some_and(|m| !m.fairness.is_empty())
-                    || has_non_empty_pointer(
-                        raw,
-                        &[
-                            "/modelCard/considerations/fairnessAssessments",
-                            "/mlModel/modelCard/considerations/fairnessAssessments",
-                            "/mlModel/considerations/fairnessAssessments",
-                            // Legacy non-spec key, retained for back-compat.
-                            "/modelCard/considerations/fairnessConsiderations",
-                            "/mlModel/modelCard/considerations/fairnessConsiderations",
-                            "/mlModel/considerations/fairnessConsiderations",
-                        ],
-                    ),
-                // AI-006: energy consumption
-                ml.and_then(|m| m.energy_kwh_training).is_some(),
-                // AI-007: use-cases
-                ml.is_some_and(|m| m.use_cases.iter().any(|u| is_meaningful_text(u)))
-                    || has_non_empty_pointer(
-                        raw,
-                        &[
-                            "/modelCard/considerations/useCases",
-                            "/mlModel/modelCard/considerations/useCases",
-                            "/mlModel/considerations/useCases",
-                        ],
-                    ),
-                // AI-008: limitations (rejecting empty/placeholder values)
-                ml.and_then(|m| m.limitations.as_deref())
-                    .is_some_and(is_meaningful_text),
-                // AI-009: ethical considerations
-                ml.is_some_and(|m| !m.ethical_considerations.is_empty())
-                    || has_non_empty_pointer(
-                        raw,
-                        &[
-                            "/modelCard/considerations/ethicalConsiderations",
-                            "/mlModel/modelCard/considerations/ethicalConsiderations",
-                            "/mlModel/considerations/ethicalConsiderations",
-                        ],
-                    ),
-                // AI-010: model weight hashes present. Integrity check — requires a
-                // plausible NIST-approved digest (SHA-256 or stronger), matching
-                // SBOM-AIBOM-010 and BSI-AI SBOM-BSIAI-MODEL-HASH-ALGO.
-                super::compliance::has_plausible_nist_hash(&component.hashes),
-                // AI-011: exploitability/advisory reference present. The model is
-                // only connected to the cybersecurity tooling stack (OSV/KEV/EPSS
-                // /VEX) when it carries at least one vulnerability reference OR a
-                // security/advisory external reference an analyst can pivot on.
-                ml_has_exploitability_reference(component),
-            ];
+            let results = ai_readiness_results(sbom, component);
 
             if results.iter().all(|&p| p) {
                 components_fully_documented += 1;
@@ -1553,7 +1377,7 @@ impl Default for QualityScorer {
 mod tests {
     use super::*;
     use crate::model::{Component, ComponentType, DocumentMetadata, MlModelInfo};
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     #[test]
     fn test_grade_from_score() {
