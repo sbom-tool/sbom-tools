@@ -139,6 +139,55 @@ impl<'a> AssessedSbom<'a> {
     }
 }
 
+/// The `subject` of a JSON envelope (`validate -o json`, `quality -o json`):
+/// the SBOM the results judge, and how its document was read.
+#[derive(Serialize)]
+pub(crate) struct Subject<'a> {
+    /// Lowercase hex SHA-256 of the bytes read.
+    sha256: &'a str,
+    format: String,
+    spec_version: &'a str,
+    /// The file's name, without its directory; omitted for standard input.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_name: Option<&'a str>,
+    /// The components, after the duplicate entries were merged.
+    components: usize,
+    duplicates: Duplicates,
+    /// Whether the creation timestamp is there but does not parse.
+    timestamp_unparsed: bool,
+}
+
+/// The components the document lists more than once, whose entries were
+/// merged into one each.
+#[derive(Serialize)]
+struct Duplicates {
+    /// The components listed more than once.
+    components: usize,
+    /// Their entries.
+    entries: usize,
+    /// The fields the entries disagree on, each once, sorted.
+    conflicts: Vec<String>,
+}
+
+impl<'a> Subject<'a> {
+    pub(crate) fn of(assessed: &'a AssessedSbom<'_>) -> Self {
+        let sbom = assessed.sbom();
+        Self {
+            sha256: assessed.sha256(),
+            format: sbom.document.format.to_string(),
+            spec_version: &sbom.document.spec_version,
+            file_name: assessed.file_name(),
+            components: sbom.component_count(),
+            duplicates: Duplicates {
+                components: sbom.duplicate_components.len(),
+                entries: assessed.duplicate_entries(),
+                conflicts: assessed.duplicate_conflicts(),
+            },
+            timestamp_unparsed: sbom.document.created_unparsed.is_some(),
+        }
+    }
+}
+
 /// `at` as the machine outputs write the instant a run judged: RFC 3339 in
 /// UTC, with a fraction of a second only when it has one
 /// (`2026-10-12T00:00:00Z`). The JSON envelope's `as_of` and the OSCAL

@@ -1987,9 +1987,11 @@ fn json_outputs_hide_no_ci_command() {
     ];
     for (args, has_file) in &runs {
         let label = run_label(args);
+        // Their JSON has the instant the run judged at, to the second.
+        let states_its_clock = matches!(args[0], "validate" | "quality");
         let output = base_command()
             .args(args)
-            .args(["--as-of", AS_OF].iter().filter(|_| args[0] == "validate"))
+            .args(["--as-of", AS_OF].iter().filter(|_| states_its_clock))
             .output()
             .expect("command should run");
         let out = stdout(&output);
@@ -2008,7 +2010,7 @@ fn json_outputs_hide_no_ci_command() {
         let file = dir.path().join("report.out");
         let status = base_command()
             .args(args)
-            .args(["--as-of", AS_OF].iter().filter(|_| args[0] == "validate"))
+            .args(["--as-of", AS_OF].iter().filter(|_| states_its_clock))
             .arg("-O")
             .arg(&file)
             .output()

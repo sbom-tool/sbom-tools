@@ -151,7 +151,7 @@ flowchart TD
     B -->|no| C["Reject up front, listing the supported formats<br/>(no silent text fallback)"]
     B -->|yes| D[QualityScorer::score]
     D --> E{ReportFormat}
-    E -->|Json| F[format_quality_json]
+    E -->|Json| F[generate_quality_json_at]
     E -->|Sarif| G[format_quality_sarif]
     E -->|SbomqsJson| H[sbomqs_compat::render_json]
     E -->|Auto / Summary| I[format_quality_report]

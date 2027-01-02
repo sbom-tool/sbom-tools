@@ -299,9 +299,10 @@ type ComplianceEnvelope struct {
 	Results []ComplianceResult `json:"results"`
 }
 
-// ComplianceSubject is the SBOM a compliance envelope judges, and how its
-// document was read. SHA256 is the lowercase hex SHA-256 of the content
-// passed in, and FileName is ValidateOptions.FileName without its directory.
+// ComplianceSubject is the SBOM a compliance envelope or a quality document
+// judges, and how its document was read. SHA256 is the lowercase hex SHA-256
+// of the content passed in, and FileName is the FileName of the options
+// without its directory.
 type ComplianceSubject struct {
 	SHA256            string           `json:"sha256"`
 	Format            string           `json:"format"`
@@ -465,15 +466,20 @@ type RuleFormatAdvice struct {
 	Field string `json:"field,omitempty"`
 }
 
-// QualityOutput is the document ScoreWithOptions returns, as
-// `sbom-tools quality -o json` prints it: the tool and its version, the
-// SBOM's file name ("-" without ScoreOptions.FileName), the profile as
-// `--profile` names it, whether the profile applied, and the report.
+// QualityOutput is the sbom-tools/quality/v1 document ScoreWithOptions
+// returns, as `sbom-tools quality -o json` prints it: the tool and its
+// version, the SBOM's file name ("-" without ScoreOptions.FileName), the
+// profile as `--profile` names it, whether the profile applied, and the
+// report. AsOf is the instant the SBOM was judged at (RFC 3339, UTC), and
+// Subject the SBOM, with the SHA-256 of the content passed in.
 type QualityOutput struct {
 	Applicable bool                `json:"applicable"`
+	AsOf       string              `json:"as_of"`
 	Profile    string              `json:"profile"`
 	Report     QualityOutputReport `json:"report"`
 	Sbom       string              `json:"sbom"`
+	Schema     string              `json:"schema"`
+	Subject    ComplianceSubject   `json:"subject"`
 	Tool       string              `json:"tool"`
 	Version    string              `json:"version"`
 }

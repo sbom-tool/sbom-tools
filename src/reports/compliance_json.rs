@@ -18,7 +18,7 @@
 //! the instant the verdicts were judged at (`as_of`) and the SBOM they judge
 //! (`subject`).
 
-use super::audit::{AssessedSbom, instant_text};
+use super::audit::{AssessedSbom, Subject, instant_text};
 use super::{ReportError, Tool};
 use crate::quality::{
     Applicability, ComplianceLevel, ComplianceResult, ConformityAssessmentSummary, FindingIdentity,
@@ -60,55 +60,6 @@ struct Envelope<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     subject: Option<Subject<'a>>,
     results: Vec<EnvelopeResult<'a>>,
-}
-
-/// The envelope's `subject`: the SBOM the results judge, and how its
-/// document was read.
-#[derive(Serialize)]
-struct Subject<'a> {
-    /// Lowercase hex SHA-256 of the bytes read.
-    sha256: &'a str,
-    format: String,
-    spec_version: &'a str,
-    /// The file's name, without its directory; omitted for standard input.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    file_name: Option<&'a str>,
-    /// The components, after the duplicate entries were merged.
-    components: usize,
-    duplicates: Duplicates,
-    /// Whether the creation timestamp is there but does not parse.
-    timestamp_unparsed: bool,
-}
-
-/// The components the document lists more than once, whose entries were
-/// merged into one each.
-#[derive(Serialize)]
-struct Duplicates {
-    /// The components listed more than once.
-    components: usize,
-    /// Their entries.
-    entries: usize,
-    /// The fields the entries disagree on, each once, sorted.
-    conflicts: Vec<String>,
-}
-
-impl<'a> Subject<'a> {
-    fn of(assessed: &'a AssessedSbom<'_>) -> Self {
-        let sbom = assessed.sbom();
-        Self {
-            sha256: assessed.sha256(),
-            format: sbom.document.format.to_string(),
-            spec_version: &sbom.document.spec_version,
-            file_name: assessed.file_name(),
-            components: sbom.component_count(),
-            duplicates: Duplicates {
-                components: sbom.duplicate_components.len(),
-                entries: assessed.duplicate_entries(),
-                conflicts: assessed.duplicate_conflicts(),
-            },
-            timestamp_unparsed: sbom.document.created_unparsed.is_some(),
-        }
-    }
 }
 
 /// One standard's verdict.

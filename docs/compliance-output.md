@@ -49,7 +49,7 @@ catalogue and the `quality -o json` document; see
 | `schema` | string | Always `sbom-tools/compliance/v2`. |
 | `tool.name` | string | Always `sbom-tools`. |
 | `tool.version` | string | The release that produced the document. |
-| `as_of` | string | The instant every standard was judged at: `--as-of`, else the wall clock when the run started, to the second. RFC 3339 in UTC. |
+| `as_of` | string | The instant every standard was judged at: `--as-of`, else the wall clock when the SBOM had been read, to the second. RFC 3339 in UTC. |
 | `subject` | object | The SBOM the results judge, and how its document was read, described below. |
 | `results` | array | One entry per checked standard, in `--standard` order. Never empty. A standard named twice is checked once (see [Inputs of a run](#inputs-of-a-run)). |
 
@@ -1282,7 +1282,7 @@ compliance through the same code as the CLI:
 | Call | Returns | CLI equivalent |
 |---|---|---|
 | `sbom_tools_validate_json(sbom, options_json)` | The `sbom-tools/compliance/v2` envelope, byte for byte | `sbom-tools validate - -o json`, or `validate <FILE>` with `file_name` |
-| `sbom_tools_score_sbom_with_options_json(sbom, options_json)` | The quality document, byte for byte | `sbom-tools quality - -o json`, or `quality <FILE>` with `file_name` |
+| `sbom_tools_score_sbom_with_options_json(sbom, options_json)` | The `sbom-tools/quality/v1` document, byte for byte | `sbom-tools quality - -o json`, or `quality <FILE>` with `file_name` |
 | `sbom_tools_rule_catalog_json(filter_json)` | The `sbom-tools/rules/v1` document, byte for byte (without the final newline) | `sbom-tools rules -o json` |
 
 `sbom` is the SBOM document as read, in any format the CLI reads. The
@@ -1312,8 +1312,9 @@ rejects are `SBOM_TOOLS_ERROR_VALIDATION` errors, whose message names the
 option. An SBOM that does not parse fails as the parse calls do.
 
 The score call returns what `quality -o json` prints, through the same
-writer: `tool`, `version`, `sbom` (the file name, or `-`), `profile` as
-`--profile` names it, `applicable`, and the scorer's `report`. Without a
+writer: the `sbom-tools/quality/v1` document, which
+[quality-output.md](quality-output.md) describes. Its `subject` and `as_of`
+are those of the envelope. Without a
 `profile`, a CBOM is scored with `cbom` and anything else with `standard`, as
 `quality` does (up to v0.5.0 the call scored a CBOM with `standard`). An
 AI-readiness profile that does not apply (no ML components) has

@@ -14,14 +14,13 @@
 use crate::diff::DiffEngine;
 use crate::model::{CraProductClass, CraSidecarError, CraSidecarMetadata, NormalizedSbom};
 use crate::parsers::{ParseError, detect_format, parse_sbom, parse_sbom_str};
-use crate::pipeline::STDIN_PATH;
 use crate::quality::{
     CnsaCategory, ComplianceLevel, ComplianceRunConfig, PqcMode, PqcProfile, QualityScorer,
     RuleCatalogFilter, RuleSetting, RuleSettings, ScoringProfile, SettingSource, StandardSelector,
     parse_as_of, resolve_rule_id, rule_catalog,
 };
 use crate::reports::{
-    AssessedSbom, generate_compliance_json_at, generate_quality_json, generate_rule_catalog_json,
+    AssessedSbom, generate_compliance_json_at, generate_quality_json_at, generate_rule_catalog_json,
 };
 use crate::serialization::NormalizedSbomPayload;
 use serde::Serialize;
@@ -607,15 +606,24 @@ fn score_with_options(content: &str, options: &str) -> Result<String, FfiError> 
         .transpose()?;
     let file_name = options.string("file_name")?;
     let run = options.run_config()?;
+    // One instant for the whole run, as `quality` scores at: `as_of`, else
+    // the wall clock now, to the second. The document states it.
+    let judged_at = run.judged_at();
+    let run = run.with_as_of(judged_at);
     let sbom = parse_sbom_str(content).map_err(map_parse_error)?;
     // Without a profile, the one the document calls for, as in `quality`.
     let profile = profile.unwrap_or_else(|| ScoringProfile::default_for(&sbom));
     let report = QualityScorer::new(profile)
         .with_compliance(run)
         .score(&sbom);
-    // `quality` names the SBOM by its file name, `-` for standard input.
-    let sbom_path = Path::new(file_name.unwrap_or(STDIN_PATH));
-    generate_quality_json(&report, sbom_path).map_err(|e| render_error("the quality report", e))
+    // The digest is over the exact bytes passed in; the document names a
+    // file only when the options give one, as `quality` does for a file.
+    let mut assessed = AssessedSbom::new(&sbom, content.as_bytes());
+    if let Some(name) = file_name {
+        assessed = assessed.with_file_name(name);
+    }
+    generate_quality_json_at(&report, &assessed, judged_at, &[])
+        .map_err(|e| render_error("the quality report", e))
 }
 
 /// Return the ABI and crate versions as JSON.

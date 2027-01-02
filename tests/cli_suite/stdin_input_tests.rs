@@ -55,6 +55,48 @@ fn large_fixture() -> Option<PathBuf> {
         })
 }
 
+/// An SBOM that a generator pipes into the tool is made after the tool has
+/// started: both start together, and the generator stamps its document when it
+/// is done. It was judged at the instant the tool started, and so was reported
+/// as dated in the future.
+#[test]
+fn an_sbom_made_while_the_run_waits_for_it_is_not_of_the_future() {
+    let runs = [
+        ["quality", "-", "--profile", "cra", "-o", "json"],
+        ["validate", "-", "--standard", "cra", "-o", "json"],
+    ]
+    .map(|args| {
+        let mut cmd = base_command();
+        cmd.args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        (args[0], cmd.spawn().expect("binary should launch"))
+    });
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    for (command, mut child) in runs {
+        let sbom = format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,
+                "metadata":{{"timestamp":"{}"}},
+                "components":[{{"type":"library","name":"zlib","version":"1.3.1"}}]}}"#,
+            jiff::Timestamp::now()
+        );
+        let mut stdin = child.stdin.take().expect("child stdin should be piped");
+        stdin
+            .write_all(sbom.as_bytes())
+            .expect("should write the SBOM to stdin");
+        drop(stdin);
+        let output = child.wait_with_output().expect("child should complete");
+        let text = String::from_utf8_lossy(&output.stdout);
+        // The rule ran: the SBOM has no supplier, which the CRA asks for.
+        assert!(text.contains("SBOM-CRA-"), "{command}: {}", stderr(&output));
+        assert!(
+            !text.contains("is later than the evaluation instant"),
+            "{command} on {sbom}:\n{text}"
+        );
+    }
+}
+
 #[test]
 fn quality_reads_sbom_from_stdin() {
     let sbom = std::fs::read(fixture_path("cyclonedx/minimal.cdx.json")).expect("fixture readable");

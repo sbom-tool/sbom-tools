@@ -157,17 +157,22 @@ class RuleCatalog(TypedDict):
 
 
 class QualityOutput(TypedDict):
-    """The document ``score_with_options_json`` returns.
+    """The ``sbom-tools/quality/v1`` document ``score_with_options_json`` returns.
 
     It is what ``sbom-tools quality -o json`` prints: the tool and its
     version, the SBOM's file name (``"-"`` without ``file_name``), the
     profile as ``--profile`` names it, whether the profile applied, and the
     quality report, whose ``overall_score`` is ``None`` and ``grade``
-    ``"N/A"`` for a profile that did not apply.
+    ``"N/A"`` for a profile that did not apply. ``as_of`` is the instant the
+    SBOM was judged at (RFC 3339, UTC), and ``subject`` the SBOM, with the
+    SHA-256 of the content passed in.
     """
 
+    schema: str
     tool: str
     version: str
+    as_of: str
+    subject: ComplianceSubject
     sbom: str
     profile: str
     applicable: bool

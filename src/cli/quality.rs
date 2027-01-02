@@ -148,11 +148,17 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
         &config.rules,
     )?;
     let mut parsed = parse_sbom_with_context(&config.sbom_path, false)?;
+    // One instant for the whole run, which the JSON report states. It is read
+    // after the SBOM: a generator that pipes into this run stamps its
+    // document when it is done, and this run started before that.
+    let judged_at = compliance.judged_at();
+    let compliance = compliance.with_as_of(judged_at);
 
     // Enrich before scoring so Lifecycle (staleness/EOL) and VulnDocs (OSV/KEV)
     // categories reflect live data rather than only the static SBOM contents.
     // A build without the `enrichment` feature runs no source and says so:
     // the score is then of the SBOM as it was read.
+    let mut enriched_by = Vec::new();
     if config.enrichment.any_source() {
         let stats = crate::pipeline::enrich_sbom_full(parsed.sbom_mut(), &config.enrichment, false);
         super::warn_enrichment_unavailable(&stats);
@@ -161,6 +167,7 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
         for warning in &stats.warnings {
             tracing::warn!("{warning}");
         }
+        enriched_by = stats.sources();
     }
 
     // The profile named for the run, else the one the document calls for.
@@ -193,7 +200,15 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
     // Build output based on format
     let output_text = match config.output {
         // The C ABI's score-with-options call returns this same document.
-        ReportFormat::Json => crate::reports::generate_quality_json(&report, &config.sbom_path)?,
+        ReportFormat::Json => {
+            // The digest is of the bytes as read, not of the enriched SBOM.
+            let mut assessed =
+                crate::reports::AssessedSbom::new(parsed.sbom(), parsed.raw_content().as_bytes());
+            if !crate::pipeline::is_stdin_path(&config.sbom_path) {
+                assessed = assessed.with_file_name(&config.sbom_path);
+            }
+            crate::reports::generate_quality_json_at(&report, &assessed, judged_at, &enriched_by)?
+        }
         ReportFormat::Sarif => {
             // SARIF results point at the SBOM lines of their components.
             let artifact = super::sarif_artifact(
