@@ -1296,7 +1296,7 @@ for `validate`. The options are one JSON object, `{}` for the defaults:
 |---|---|---|
 | `standards` | array of strings | `--standard` (validate and the catalogue). Default `["ntia"]` for validate; the catalogue lists every rule without it. |
 | `file_name` | string | Validate and score: the file the SBOM was read from, the `<FILE>` of `validate <FILE>` and `quality <FILE>`. The subject and the quality document's `sbom` name it without its directory. Default: no name in the subject and `-` in `sbom`, as for standard input. |
-| `profile` | string | `quality --profile` (score), any name or alias. Default `standard`. |
+| `profile` | string | `quality --profile` (score), any name or alias. Default: `cbom` for a CBOM, `standard` for anything else. |
 | `as_of` | string | `--as-of`, with the same spellings. |
 | `sidecar` | object | `--cra-sidecar`: the keys of a `.cra.json` file. The ABI reads no file, so it never finds the sidecar next to the SBOM that `validate <FILE>` discovers: pass that sidecar here. Without it, no sidecar is read. |
 | `product_class` | string | `--cra-product-class` |
@@ -1313,7 +1313,9 @@ option. An SBOM that does not parse fails as the parse calls do.
 
 The score call returns what `quality -o json` prints, through the same
 writer: `tool`, `version`, `sbom` (the file name, or `-`), `profile` as
-`--profile` names it, `applicable`, and the scorer's `report`. An
+`--profile` names it, `applicable`, and the scorer's `report`. Without a
+`profile`, a CBOM is scored with `cbom` and anything else with `standard`, as
+`quality` does (up to v0.5.0 the call scored a CBOM with `standard`). An
 AI-readiness profile that does not apply (no ML components) has
 `applicable: false`, a `null` `overall_score` and the grade `N/A`, rather
 than a failing 0 and F. The run options reach the profile's compliance check

@@ -360,9 +360,10 @@ def score_with_options_json(
     Returns the decoded document ``sbom-tools quality - -o json`` writes for
     the same content and options, or ``quality <FILE>`` when ``file_name``
     names the file (``sbom`` is ``"-"`` without it). ``profile`` is a
-    ``quality --profile`` name (default ``standard``); the other options are
-    those of ``validate_json``. An AI-readiness profile that does not apply
-    has ``applicable`` false, a ``None`` score and the grade ``N/A``.
+    ``quality --profile`` name (by default ``cbom`` for a CBOM and
+    ``standard`` for anything else); the other options are those of
+    ``validate_json``. An AI-readiness profile that does not apply has
+    ``applicable`` false, a ``None`` score and the grade ``N/A``.
     ``score_json`` keeps its old behaviour for compatibility.
     """
 

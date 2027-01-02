@@ -589,9 +589,6 @@ fn rule_catalog_document(filter: &str) -> Result<String, FfiError> {
     generate_rule_catalog_json(&entries).map_err(|e| render_error("the rule catalogue", e))
 }
 
-/// `quality`'s default profile when `--profile` is not given.
-const DEFAULT_PROFILE: ScoringProfile = ScoringProfile::Standard;
-
 /// The `quality -o json` document of `content`, the SBOM document as passed
 /// in, scored with `options` (see
 /// [`sbom_tools_score_sbom_with_options_json`]).
@@ -607,11 +604,12 @@ fn score_with_options(content: &str, options: &str) -> Result<String, FfiError> 
             name.parse::<ScoringProfile>()
                 .map_err(|e| invalid(format!("invalid profile: {e}")))
         })
-        .transpose()?
-        .unwrap_or(DEFAULT_PROFILE);
+        .transpose()?;
     let file_name = options.string("file_name")?;
     let run = options.run_config()?;
     let sbom = parse_sbom_str(content).map_err(map_parse_error)?;
+    // Without a profile, the one the document calls for, as in `quality`.
+    let profile = profile.unwrap_or_else(|| ScoringProfile::default_for(&sbom));
     let report = QualityScorer::new(profile)
         .with_compliance(run)
         .score(&sbom);
@@ -866,7 +864,8 @@ pub unsafe extern "C" fn sbom_tools_rule_catalog_json(
 ///
 /// `sbom` is the document as read (any format the parse functions accept).
 /// `options_json` is a JSON object (`{}` for the defaults) with `profile`
-/// (a `quality --profile` name or alias, default `standard`), `file_name`
+/// (a `quality --profile` name or alias; without it, `cbom` for a CBOM and
+/// `standard` for anything else, as `quality` chooses), `file_name`
 /// (the file the document was read from, which `sbom` names without its
 /// directory; else `-`, as for standard input) and the run options of
 /// [`sbom_tools_validate_json`], which reach the profile's compliance check

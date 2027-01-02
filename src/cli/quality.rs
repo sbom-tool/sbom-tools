@@ -127,18 +127,6 @@ pub fn run_quality(
     run_quality_impl(config)
 }
 
-/// The profile of a run that names none: `cbom` for a CBOM, `standard`
-/// otherwise. The `standard` profile grades package fields (a version, a
-/// supplier, a license, a hash) that a cryptographic asset cannot have, and
-/// runs no cryptographic check, so its score says little about a CBOM.
-fn default_profile(sbom: &crate::model::NormalizedSbom) -> ScoringProfile {
-    if crate::model::BomProfile::detect(sbom) == crate::model::BomProfile::Cbom {
-        ScoringProfile::Cbom
-    } else {
-        ScoringProfile::Standard
-    }
-}
-
 fn run_quality_impl(config: QualityConfig) -> Result<i32> {
     super::ensure_output_format_supported("quality", config.output, QUALITY_OUTPUT_FORMATS)?;
     super::check_sarif_flags(
@@ -178,7 +166,7 @@ fn run_quality_impl(config: QualityConfig) -> Result<i32> {
     // The profile named for the run, else the one the document calls for.
     let profile = config
         .profile
-        .unwrap_or_else(|| default_profile(parsed.sbom()));
+        .unwrap_or_else(|| ScoringProfile::default_for(parsed.sbom()));
     compliance.warn_on_unmatched_rules(
         &[profile.compliance_level()],
         "the profile's compliance checks",

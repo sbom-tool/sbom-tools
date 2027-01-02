@@ -420,7 +420,7 @@ fmt.Printf("Duplicates removed: %d components, %d edges\n",
 
 #### `func ScoreWithOptions(content string, options ScoreOptions) (*QualityOutput, error)`
 
-Scores raw SBOM content with a `quality --profile` name (`standard` when empty, and also `bsi` or `cbom`) and the compliance run options, judged at `options.AsOf`. It returns what `sbom-tools quality - -o json` prints for the same content and options (`quality <FILE>` when `options.FileName` names the file); `ScoreWithOptionsJSON` returns those bytes unchanged. `Score` keeps its old behaviour for compatibility.
+Scores raw SBOM content with a `quality --profile` name (when empty, `cbom` for a CBOM and `standard` for anything else) and the compliance run options, judged at `options.AsOf`. It returns what `sbom-tools quality - -o json` prints for the same content and options (`quality <FILE>` when `options.FileName` names the file); `ScoreWithOptionsJSON` returns those bytes unchanged. `Score` keeps its old behaviour for compatibility.
 
 ```go
 output, err := sbomtools.ScoreWithOptions(string(content), sbomtools.ScoreOptions{

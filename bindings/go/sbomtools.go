@@ -268,7 +268,8 @@ type ValidateOptions struct {
 // ScoreOptions are the inputs of ScoreWithOptions: the profile, the name of
 // the SBOM's file, and the run options.
 type ScoreOptions struct {
-	// Profile is a `quality --profile` name; empty means standard.
+	// Profile is a `quality --profile` name; empty means cbom for a CBOM and
+	// standard for anything else.
 	Profile string `json:"profile,omitempty"`
 
 	// FileName is the file the content was read from, which the output's

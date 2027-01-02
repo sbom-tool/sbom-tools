@@ -568,6 +568,23 @@ fn score_parity_cases() -> Vec<Case> {
             flags: vec!["--as-of", "2027-01-01"],
             options: json!({"as_of": "2027-01-01"}),
         },
+        // The default profile of a CBOM (cbom) and of an AI-BOM (standard).
+        Case {
+            sbom: "cyclonedx/cbom-pqc-calendar.cdx.json",
+            flags: vec!["--as-of", "2027-01-01"],
+            options: json!({"as_of": "2027-01-01"}),
+        },
+        Case {
+            sbom: "cyclonedx/aibom-complete.cdx.json",
+            flags: vec!["--as-of", "2027-01-01"],
+            options: json!({"as_of": "2027-01-01"}),
+        },
+        // A CBOM scored with the profile named for it.
+        Case {
+            sbom: "cyclonedx/cbom-pqc-calendar.cdx.json",
+            flags: vec!["--profile", "standard", "--as-of", "2027-01-01"],
+            options: json!({"profile": "standard", "as_of": "2027-01-01"}),
+        },
         // An alias in another case, a sidecar, a product class and a rule
         // setting.
         Case {
@@ -681,6 +698,25 @@ fn score_with_options_is_byte_identical_to_quality() {
             case.sbom, case.flags
         );
         assert_eq!(json(&abi)["sbom"], "-", "{}", case.sbom);
+    }
+}
+
+/// Without a `profile`, the document decides: a CBOM is scored with `cbom`
+/// and anything else with `standard`, as `quality` does. A `null` profile
+/// is not given; a named one is used whatever the document is.
+#[test]
+fn score_with_options_picks_the_default_profile_from_the_document() {
+    let cbom = "cyclonedx/cbom-pqc-calendar.cdx.json";
+    for (name, options, profile) in [
+        (cbom, json!({}), "cbom"),
+        (cbom, json!({"profile": null}), "cbom"),
+        (cbom, json!({"profile": "standard"}), "standard"),
+        ("demo-new.cdx.json", json!({}), "standard"),
+        ("demo-new.cdx.json", json!({"profile": "cbom"}), "cbom"),
+        ("cyclonedx/aibom-complete.cdx.json", json!({}), "standard"),
+    ] {
+        let output = json(&score(&fixture(name), &options).expect("scores"));
+        assert_eq!(output["profile"], profile, "{name} {options}");
     }
 }
 
